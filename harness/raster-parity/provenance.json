@@ -1,0 +1,30 @@
+{
+  "url": "https://fluxpayroll.ai/",
+  "captured": "2026-11-18",
+  "browser": "159.0.8154.6",
+  "fullPageComparison": {
+    "chromium": [1440, 10870],
+    "turboSurf": [1440, 11582],
+    "alignment": "top-left; white padded to maximum extent",
+    "changedFraction": 0.40963144438688387
+  },
+  "captureSha256": {
+    "chromium.html": "128a0147490365d489f38b5b38afb56b286cb956e35c29ee65b45e42c69ce3c1",
+    "chromium.png": "1f930242923ac4f67720d8b84fca6b04cf0f27e1b7bb81655d6d0b0cb65c271f",
+    "turbo-surf.html": "37e329e1a2b3a9908687783dd2f73f5ddf380bdb2b6b90d865ca76d607cbc415",
+    "turbo-surf.png": "0387c7db6bcb2f2e8ff60b6ecbc159d31ebfea53b6da6e42440f120dec83befd"
+  },
+  "assetsSha256": {
+    "assets/4e61e61647f031e6.svg": "4e61e61647f031e65e37f97b0cdd1c43af249c1b6277b12a13e64b7219f7c81d",
+    "assets/9493a7c1831e2ba5.png": "9493a7c1831e2ba526b497618b9b18dcff142943beadc44762878e586460cc2f",
+    "assets/46cb8476bc0e2152.png": "46cb8476bc0e2152e731075df5e03a8f330f0a0edc2cc50bebb26a57847f1a80",
+    "assets/da9f4488a7db7c72.svg": "da9f4488a7db7c723791677f498c7ff80650c28772d2b1c4066370560d3444f4",
+    "assets/f448a651682017b9.png": "f448a651682017b908ecb44d0c2c0c863a37ff3501ace31bab0f379b2155bf87",
+    "assets/f96207d6aa0d3d51.png": "f96207d6aa0d3d511b94f29169b2a3f9090901524ab4301f10100fc6e321d33e",
+    "assets/7a8d8a895fe35ca6.png": "7a8d8a895fe35ca62f27931ed4d3f86b7047e7d6f537a206197961fa50bb21d6",
+    "assets/eec577c0a2486b18.png": "eec577c0a2486b1842389e9433c401fcf03c3c144cd2a8f2a38ff94c89dc53e5",
+    "assets/1262f69064272abf.png": "1262f69064272abf4d8bdfc8b7699c15b0275b9ce8b109af798be541e0c18b8d",
+    "lottie/home-hero-placeholder.png": "b681404ae31e4ca46bdcc18328ab35d71f43ff3485a05fb2ba2f18a7b0fb759c",
+    "lottie/home-hero.lottie": "51c691ee8cd7e003e0bfe520aaedfbb8e223c5e03495480a97f6e697057d3937"
+  }
+}

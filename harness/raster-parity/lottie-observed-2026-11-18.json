@@ -1,0 +1,33 @@
+{
+  "browser": "159.0.8154.6",
+  "chromium": {
+    "state": {
+      "status": "ready",
+      "events": ["load"],
+      "frame": 30,
+      "nonzeroAlpha": 544214
+    },
+    "capabilities": {
+      "imageDataType": "function",
+      "constructed": [1, 1, 1, 2, 3, 255]
+    },
+    "errors": []
+  },
+  "turboSurf": {
+    "state": {
+      "status": "error",
+      "events": [],
+      "error": "Error: Failed to load animation data from URL: /lottie/home-hero.lottie. TypeError: ImageData is not a constructor"
+    },
+    "capabilities": {
+      "imageDataType": "function",
+      "error": "TypeError: ImageData is not a constructor"
+    },
+    "errors": []
+  },
+  "changedFraction": 0.010734567901234568,
+  "vendorSha256": {
+    "index.js": "9a35aed7b41fd97bbdcd1b1a2c9d9d1fbd4150ecfb8a807ba96b9f54ca0a31da",
+    "dotlottie-player.wasm": "3169df80d43187939d7d7ab81d27d0b6843694687f8e960e94606986544c7bcf"
+  }
+}

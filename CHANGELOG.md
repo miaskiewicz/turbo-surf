@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Prepare the seven Deno distributions for V8 158 and turbo-dom 0.8.8, preserving exact upstream source and license pins.
+- Port scoped V8 handles, startup flags, interceptor return slots, and native code-generation admission. Source builds require the matching V8 158 SDK.
+- Compose host document readiness with native `document.open/write/close` stream phases, preserving the prototype-only accessor.
+
 ## [0.8.7] - 2026-11-26 (unreleased candidate)
 
 - Retry locator clicks within the original action timeout when the target disappears before the first pointer event. Re-resolve the locator and deliver a single click.

@@ -4,25 +4,25 @@ These are preparation tools for seven explicitly named registry distributions.
 They do not modify Cargo's cache, publish packages or replace the Surf workspace's
 dependencies. Production consumers require six packages; the seventh preserves
 the upstream web/WebIDL benchmark and test graph without a second Deno/V8 runtime.
-The native binding is the external prerequisite `turbo-dom-v8` 150.4.x, published
+The native binding is the external prerequisite `turbo-dom-v8` 158.0.x, published
 from the turbo-dom repository (it carries the reviewed teardown and
 ShouldThrowOnError fixes formerly prepared here as `turbo-surf-v8`).
 
 | Publish order | Distribution | Version (upstream) | Internal dependency aliases |
 | --- | --- | --- | --- |
-| — | `turbo-dom-v8` (turbo-dom) | 150.4.x | prerequisite, not prepared here |
-| 1 | `turbo-surf-deno-v8` | 0.4.1 (0.4.0) | `rusty_v8` → registry `turbo-dom-v8 ~150.4` |
-| 2 | `turbo-surf-serde-v8` | 0.321.1 (0.321.0) | `v8` → forked facade |
-| 3 | `turbo-surf-deno-core` | 0.412.5 (0.412.0) | `v8`, `serde_v8` → forks |
-| 4 | `turbo-surf-deno-bench-util` | 0.253.5 (0.253.0) | `deno_core` → fork |
-| 5 | `turbo-surf-deno-crypto` | 0.273.5 (0.273.0) | `deno_core` → fork |
-| 6 | `turbo-surf-deno-webidl` | 0.259.5 (0.259.0) | `deno_core`, benchmark utility → forks |
-| 7 | `turbo-surf-deno-web` | 0.290.5 (0.290.0) | core, WebIDL and benchmark utility → forks |
+| — | `turbo-dom-v8` (turbo-dom) | 158.0.x | prerequisite, not prepared here |
+| 1 | `turbo-surf-deno-v8` | 0.4.2 (0.4.0) | `rusty_v8` → registry `turbo-dom-v8 ~158.0.0` |
+| 2 | `turbo-surf-serde-v8` | 0.321.2 (0.321.0) | `v8` → forked facade |
+| 3 | `turbo-surf-deno-core` | 0.412.6 (0.412.0) | `v8`, `serde_v8` → forks |
+| 4 | `turbo-surf-deno-bench-util` | 0.253.6 (0.253.0) | `deno_core` → fork |
+| 5 | `turbo-surf-deno-crypto` | 0.273.6 (0.273.0) | `deno_core` → fork |
+| 6 | `turbo-surf-deno-webidl` | 0.259.6 (0.259.0) | `deno_core`, benchmark utility → forks |
+| 7 | `turbo-surf-deno-web` | 0.290.6 (0.290.0) | core, WebIDL and benchmark utility → forks |
 
 Keep the original library names and dependency aliases. Rust handles, op macros,
 serde conversions and native CryptoKey snapshots must share one runtime type
 identity. All internal requirements are exact versions; the facade's native requirement is
-`~150.4` so a turbo-dom-v8 patch release needs no facade release. Local candidate paths
+`~158.0.0` so a turbo-dom-v8 patch release needs no facade release. Local candidate paths
 are preparation conveniences; Cargo's actual packaged manifests must retain the
 named registry dependencies and remove paths. No root `[patch]` may be required.
 
@@ -34,11 +34,11 @@ enclosing consumer to select V8. Callers can disable a leaf's defaults rather th
 having V8 forced unconditionally. This is not validation of a QuickJS backend.
 
 The new package names distinguish these distributions from the upstream releases.
-The facade and serde versions are upstream + 1 patch; the core and its dependent
+The facade and serde versions are upstream + 2 patches; the core and its dependent
 leaves include the next reviewed patch. Each manifest records the upstream name and
 version in `[package.metadata.turbo-surf-upstream]`, and preparation verifies the
 downloaded archive at that exact upstream identity. Native engine identity remains
-V8 150 (turbo-dom-v8); these packages do not contain the experimental V8 155 SDK.
+V8 158 (turbo-dom-v8); these packages do not contain the experimental V8 155 SDK.
 
 Core 0.412.2 adds owner-scoped module contexts with cancellation and explicit
 retirement, plus host-only inspector context registration. The generator patch
@@ -164,7 +164,7 @@ Prepublication directory-source success proves the actual archives work together
 it does not prove crates.io serves them. Publish only after release authorization
 and required gates. Publish turbo-dom-v8 from turbo-dom first, then these in dependency order, then
 repeat a clean consumer against the real registry without the directory-source
-replacement; it must resolve exactly one registry `turbo-dom-v8` 150.4.x and no
+replacement; it must resolve exactly one registry `turbo-dom-v8` 158.0.x and no
 `v8`, `v8x` or `turbo-surf-v8`. Stock V8 and
 the experimental native155 overlay require separate integration validation before
 claiming that both engine configurations remain supported.
@@ -180,3 +180,28 @@ explicit owned-core JavaScript patch, not an unchanged-upstream-source claim.
 The four dependent distributions advance to .5 only to retain exact core/type
 edges; their embedded extension JavaScript, facade/serde and native V8 identities
 remain unchanged. Archive publication requires the reviewed proof packet.
+
+## V8 158 candidates
+
+See [V8-158-VALIDATION.md](V8-158-VALIDATION.md) for exact archive hashes,
+local test results, SDK provenance, and publication status.
+
+Facade 0.4.2 selects `turbo-dom-v8 ~158.0.0`. Serde 0.321.2, core
+0.412.6 and the four .6 extension/benchmark leaves retain exact internal
+edges to that facade. These are new distributions; published 150.4 packages
+remain immutable. Upstream archive identities and extension JS remain pinned.
+
+V8 158 builds require a matching patched native SDK and source binding, with
+`RUSTY_V8_ARCHIVE`, `RUSTY_V8_ARCHIVE_SHA256`,
+`RUSTY_V8_SRC_BINDING_PATH`, and `RUSTY_V8_SRC_BINDING_SHA256` set.
+Use the SDK variant matching the enabled V8 features. A stock upstream archive
+is incompatible. Local source and actual-archive tests must pass before publishing.
+
+The core port uses scoped `Local` handles instead of unsafe global borrows and
+rejects unrecognized startup flags. Retired asm.js, Float16Array and explicit
+resource-management flags are removed; the latter two features are shipped by
+V8 158. The facade removes dead QuickJS source branches as well as manifest
+edges. Core regression fixtures use enough startup heap for V8 158, resolve
+source locations relative to the packaged file, and distinguish the test ops
+from host async-work bookkeeping. The GC/import consumer verifies successful
+and rejected dynamic imports across collection.

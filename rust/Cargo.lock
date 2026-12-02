@@ -1614,7 +1614,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2679,7 +2679,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5827,9 +5827,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom"
-version = "0.8.7"
+version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "362d1b822a22d9e37827db0b6ae2ff7c52983977dad896f641a0054e2ae08471"
+checksum = "3d91fbadd4c82a19bfe8721e8431c5229210c4f15f138eae37237ee80406f954"
 dependencies = [
  "cssparser 0.37.0",
  "html5ever",
@@ -5843,9 +5843,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom-browser-env"
-version = "0.8.7"
+version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d957373cda0f4af2af9b891d9826dcc32003670d0609ff03944dd3e4f130b3e6"
+checksum = "2acb475a23dabe2406faaf690ff508314dd9460ca1c6f99e11bc871d596651ce"
 dependencies = [
  "cssparser 0.37.0",
  "lightningcss",
@@ -5862,9 +5862,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom-layout"
-version = "0.8.7"
+version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15b2eb0b5b0f3a997fbd6fcd0e0c405edbd7db3d9b82a21357d416d7d75bf28f"
+checksum = "ff1a33c1da02c3041344e99c95f830f914fff74145434ae236eb094cdab14667"
 dependencies = [
  "core-foundation",
  "core-text",
@@ -5885,9 +5885,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom-raster"
-version = "0.8.7"
+version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da66e4ef938893c913bb6f5e6ce52458faaf9edbe6483ca2616d6e662e39c47a"
+checksum = "a11e0199332461f7661ebdfe05858ea0c407b6b2805f4bc53918cd409151df02"
 dependencies = [
  "base64",
  "core-foundation",
@@ -5900,10 +5900,10 @@ dependencies = [
  "naga",
  "pollster",
  "serde_json",
- "tiny-skia",
  "ttf-parser",
  "turbo-dom-layout",
  "turbo-dom-rav1d",
+ "turbo-dom-tiny-skia",
  "wgpu",
 ]
 
@@ -5929,10 +5929,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "turbo-dom-v8"
-version = "150.4.2"
+name = "turbo-dom-tiny-skia"
+version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67c3b5d118f416f4fd9b2da942f4122e1e084483a2b080ca2e2a1e75579217b7"
+checksum = "013f1561b35d97a4757459e5ac31918092d63219a2c1cf1c02f27adc5cbe7fb1"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if",
+ "log",
+ "png 0.17.16",
+ "tiny-skia-path",
+]
+
+[[package]]
+name = "turbo-dom-v8"
+version = "158.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "570ffdc2204ac2fa339e886ef82d0f400b1ba6b0dd7bb176f8fdab8a932f0b9d"
 dependencies = [
  "bindgen 0.72.1",
  "bitflags 2.13.0",
@@ -6010,9 +6025,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-deno-core"
-version = "0.412.5"
+version = "0.412.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aec0d1bc4faf42bd3e909accb722be36071d003eb7a2922b4c7dadf400f08ef1"
+checksum = "672558a7249b38c06e4f3f665403f60889f05bf814ab991b5d93c60deed1360f"
 dependencies = [
  "anyhow",
  "base64",
@@ -6052,9 +6067,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-deno-crypto"
-version = "0.273.5"
+version = "0.273.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e41071b0c3d2214b855bcee010d8e4a8b7794f26a403730d998b1d7f6d6226c"
+checksum = "8716461a54f3cdee0f969b5f756e516cfdfa72f8554c9ae065d4fefb66381856"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -6099,18 +6114,18 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-deno-v8"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "babfa55d13caf3b4d7ac1830c64180e26ae1c8465343a2645616367f5d76e810"
+checksum = "701223b3ba60de81b83980951e4e71ac0ee55637d5a4bddf41fecf62d48b899c"
 dependencies = [
  "turbo-dom-v8",
 ]
 
 [[package]]
 name = "turbo-surf-deno-web"
-version = "0.290.5"
+version = "0.290.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a730d7c90b0589279ba34ec805a8ab4cdd6315ab874cd3ded6fa7bfc8e1421ae"
+checksum = "c4a730fc52ddca10bee468a3e97fb58a516c638c7d6b588210f9217814189a52"
 dependencies = [
  "async-trait",
  "brotli 6.0.0",
@@ -6131,9 +6146,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-deno-webidl"
-version = "0.259.5"
+version = "0.259.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cff9ad1e37bc862289d58599ac3e5e75ac4f783141021979dd085eb9edd82a1"
+checksum = "0ed76447fc5b74adc83fd697c3a9279ab0760f360626e181daf404c26821eb07"
 dependencies = [
  "turbo-surf-deno-core",
 ]
@@ -6251,9 +6266,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-serde-v8"
-version = "0.321.1"
+version = "0.321.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c13b1d2a949c1e218c814aecc88e92e0dbfd4a4bcd6fa7023e3dc549e1522577"
+checksum = "186765f4aacdaf0ce980e7790814126d7e27189342d7a901dccfa59e13baf3a0"
 dependencies = [
  "deno_error",
  "num-bigint",
@@ -6894,7 +6909,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

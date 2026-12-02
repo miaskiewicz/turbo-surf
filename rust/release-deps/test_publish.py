@@ -257,14 +257,14 @@ class PublicationControls(unittest.TestCase):
         registry = "registry+https://github.com/rust-lang/crates.io-index"
         def graph(*packages):
             return {"packages": [{"name": n, "version": v, "source": s} for n, v, s in packages]}
-        publish.require_deno_runtime(graph(("turbo-dom-v8", "150.4.0", registry), ("turbo-surf-deno-v8", "0.4.1", registry)))
-        for packages in [[], [("turbo-dom-v8", "150.5.0", registry)], [("turbo-dom-v8", "150.4.0", "git+https://x")],
-                         [("turbo-dom-v8", "150.4.0", registry), ("turbo-dom-v8", "150.4.1", registry)]]:
+        publish.require_deno_runtime(graph(("turbo-dom-v8", "158.0.0", registry), ("turbo-surf-deno-v8", "0.4.2", registry)))
+        for packages in [[], [("turbo-dom-v8", "158.1.0", registry)], [("turbo-dom-v8", "158.0.0", "git+https://x")],
+                         [("turbo-dom-v8", "158.0.0", registry), ("turbo-dom-v8", "158.0.2", registry)]]:
             with self.subTest(packages=packages), self.assertRaisesRegex(ValueError, "exactly one"):
                 publish.require_deno_runtime(graph(*packages))
         for retired in ["turbo-surf-v8", "v8", "v8x", "deno_core"]:
             with self.subTest(retired=retired), self.assertRaisesRegex(ValueError, "original runtime"):
-                publish.require_deno_runtime(graph(("turbo-dom-v8", "150.4.0", registry), (retired, "1.0.0", registry)))
+                publish.require_deno_runtime(graph(("turbo-dom-v8", "158.0.0", registry), (retired, "1.0.0", registry)))
 
     def test_commit_guard_tracks_release_tooling_without_vendor_copies(self):
         with patch.object(publish.subprocess, "check_output", side_effect=["1" * 40 + "\n", ""]) as output:

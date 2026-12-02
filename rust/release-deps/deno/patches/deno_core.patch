@@ -1386,3 +1386,165 @@
 +++ b/runtime/v8_static_strings.rs
 @@ -32,0 +33 @@
 +  SCOPED_REJECTION_CALLBACK = "__scopedRejectionCallback",
+--- a/error.rs
++++ b/error.rs
+@@ -406 +406 @@
+-  let cb = cb.open(tc_scope);
++  let cb = v8::Local::new(tc_scope, &cb);
+@@ -1043 +1043 @@
+-      let format_exception_cb = format_exception_cb.open(scope);
++      let format_exception_cb = v8::Local::new(scope, &format_exception_cb);
+--- a/lib.rs
++++ b/lib.rs
+@@ -284,2 +283,0 @@
+-    // Note that this test will fail if this file is moved. We don't
+-    // test line locations because that's just too brittle.
+@@ -287,5 +285 @@
+-    let expected = if cfg!(windows) {
+-      "[ext:libs\\core\\lib.rs:"
+-    } else {
+-      "[ext:libs/core/lib.rs:"
+-    };
++    let expected = concat!("[ext:", file!(), ":");
+--- a/modules/map/dynamic.rs
++++ b/modules/map/dynamic.rs
+@@ -101 +101 @@
+-        let resolver = resolver_handle.open(scope);
++        let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -118 +118 @@
+-          let resolver = resolver_handle.open(scope);
++          let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -126 +126 @@
+-          let resolver = resolver_handle.open(scope);
++          let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -149 +149 @@
+-          let resolver = resolver_handle.open(scope);
++          let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -157 +157 @@
+-          let resolver = resolver_handle.open(scope);
++          let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -213 +213 @@
+-      let module = module_handle.open(scope);
++      let module = v8::Local::new(scope, &module_handle);
+@@ -309 +309 @@
+-      let promise = eval.promise.open(scope);
++      let promise = v8::Local::new(scope, &eval.promise);
+@@ -344 +344 @@
+-        let resolver = resolver_handle.open(scope);
++        let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -364 +364 @@
+-        let resolver = resolver_handle.open(scope);
++        let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -385 +385 @@
+-    let resolver = resolver_handle.open(scope);
++    let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -406 +406 @@
+-    let resolver = resolver_handle.open(scope);
++    let resolver = v8::Local::new(scope, &resolver_handle);
+@@ -630 +630 @@
+-                  let resolver = resolver_handle.open(tc_scope);
++                  let resolver = v8::Local::new(tc_scope, &resolver_handle);
+@@ -678 +678 @@
+-              let resolver = state.resolver.open(scope);
++              let resolver = v8::Local::new(scope, &state.resolver);
+--- a/modules/map.rs
++++ b/modules/map.rs
+@@ -1749 +1749 @@
+-    let module = module_handle.open(scope);
++    let module = v8::Local::new(scope, &module_handle);
+--- a/ops_builtin_v8.rs
++++ b/ops_builtin_v8.rs
+@@ -1452,2 +1452 @@
+-  cb_handle
+-    .open(scope)
++  v8::Local::new(scope, &cb_handle)
+--- a/runtime/jsrealm.rs
++++ b/runtime/jsrealm.rs
+@@ -362 +362 @@
+-      let ctx = self.context().open(scope);
++      let ctx = v8::Local::new(scope, self.context());
+--- a/runtime/jsruntime.rs
++++ b/runtime/jsruntime.rs
+@@ -2306 +2306 @@
+-    let cb = function.open(scope);
++    let cb = v8::Local::new(scope, function);
+@@ -3807 +3807 @@
+-      run_immediate_callbacks_cb.as_ref().unwrap().open(tc_scope);
++      v8::Local::new(tc_scope, run_immediate_callbacks_cb.as_ref().unwrap());
+@@ -3877 +3877 @@
+-    let process_timers_fn = process_timers_cb.as_ref().unwrap().open(tc_scope);
++    let process_timers_fn = v8::Local::new(tc_scope, process_timers_cb.as_ref().unwrap());
+@@ -3988 +3988 @@
+-    let tick_fn = tick_cb.as_ref().unwrap().open(tc_scope);
++    let tick_fn = v8::Local::new(tc_scope, tick_cb.as_ref().unwrap());
+@@ -4020 +4020 @@
+-        let function = handler.open(scope);
++        let function = v8::Local::new(scope, handler);
+@@ -4066 +4066 @@
+-      handle_rejections_cb.as_ref().unwrap().open(tc_scope);
++      v8::Local::new(tc_scope, handle_rejections_cb.as_ref().unwrap());
+@@ -4113 +4113 @@
+-    let drain_fn = drain_cb.as_ref().unwrap().open(tc_scope);
++    let drain_fn = v8::Local::new(tc_scope, drain_cb.as_ref().unwrap());
+--- a/runtime/setup.rs
++++ b/runtime/setup.rs
+@@ -167 +166,0 @@
+-    " --no-validate-asm",
+@@ -170,2 +168,0 @@
+-    " --js-float16array",
+-    " --js-explicit-resource-management",
+@@ -198 +195,6 @@
+-  v8::V8::set_flags_from_string(&flags);
++  // Reject obsolete flags instead of silently ignoring all subsequent flags.
++  let args = std::iter::once("deno_core".to_owned())
++    .chain(flags.split_whitespace().map(str::to_owned))
++    .collect();
++  let unrecognized = v8::V8::set_flags_from_command_line(args);
++  assert_eq!(unrecognized, ["deno_core"], "Unsupported V8 startup flags");
+--- a/runtime/tests/misc.rs
++++ b/runtime/tests/misc.rs
+@@ -50 +50 @@
+-    let value = value_global.open(scope);
++    let value = v8::Local::new(scope, &value_global);
+@@ -56 +56 @@
+-    let value = value_global.open(scope);
++    let value = v8::Local::new(scope, &value_global);
+@@ -283 +283 @@
+-      let value = value.open(scope);
++      let value = v8::Local::new(scope, &value);
+@@ -289 +289 @@
+-        let value = value.open(scope);
++        let value = v8::Local::new(scope, &value);
+@@ -421 +421 @@
+-  let val = value.open(scope);
++  let val = v8::Local::new(scope, &value);
+@@ -565,0 +566 @@
++  // V8 158 needs startup headroom before the test installs its limit callback.
+@@ -567 +568 @@
+-    v8::Isolate::create_params().heap_limits(0, 5 * 1024 * 1024);
++    v8::Isolate::create_params().heap_limits(0, 16 * 1024 * 1024);
+@@ -614,0 +616 @@
++  // V8 158 needs startup headroom before the test installs its limit callback.
+@@ -616 +618 @@
+-    v8::Isolate::create_params().heap_limits(0, 5 * 1024 * 1024);
++    v8::Isolate::create_params().heap_limits(0, 16 * 1024 * 1024);
+@@ -1342 +1344 @@
+-  let value = value_global.open(scope);
++  let value = v8::Local::new(scope, &value_global);
+@@ -1562 +1564 @@
+-    _rv: v8::ReturnValue<()>,
++    _rv: v8::ReturnValue<v8::Boolean>,
+@@ -1573 +1575 @@
+-    _rv: v8::ReturnValue<()>,
++    _rv: v8::ReturnValue<v8::Boolean>,
+--- a/runtime/tests/ops.rs
++++ b/runtime/tests/ops.rs
+@@ -196 +196 @@
+-  assert_eq!(r.open(scope).integer_value(scope), Some(10));
++  assert_eq!(v8::Local::new(scope, &r).integer_value(scope), Some(10));
+@@ -632 +632,4 @@
+-      if !name.starts_with("op_async") && !name.starts_with("op_sync") {
++      // Measure the test extension, not host async lifecycle bookkeeping.
++      if name.starts_with("op_async_work_")
++        || (!name.starts_with("op_async") && !name.starts_with("op_sync"))
++      {

@@ -55,3 +55,28 @@ fn pending_module_cancel_api_does_not_register_the_infrastructure_context() {
         scope, context
     ));
 }
+
+#[test]
+fn v8_158_dynamic_imports_and_callbacks_survive_gc() {
+    assert!(v8::V8::get_version().starts_with("15.8."));
+    let loader = deno_core::StaticModuleLoader::with(
+        deno_core::ModuleSpecifier::parse("file:///answer.js").unwrap(),
+        "export const answer = await Promise.resolve(42);",
+    );
+    let mut runtime = deno_core::JsRuntime::new(deno_core::RuntimeOptions {
+        module_loader: Some(std::rc::Rc::new(loader)),
+        ..Default::default()
+    });
+    runtime.execute_script("imports.js", r#"
+        globalThis.results = [];
+        import('file:///answer.js').then(m => results.push(m.answer));
+        import('file:///missing.js').catch(e => results.push(e instanceof Error));
+    "#).unwrap();
+    runtime.v8_isolate().low_memory_notification();
+    deno_core::futures::executor::block_on(runtime.run_event_loop(Default::default())).unwrap();
+    runtime.v8_isolate().low_memory_notification();
+    runtime.execute_script("check-imports.js", r#"
+        if (results.length !== 2 || !results.includes(42) || !results.includes(true))
+            throw Error('dynamic import or rejection callback lost after GC');
+    "#).unwrap();
+}

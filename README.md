@@ -541,22 +541,18 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The default render tier's `deno_core` alias resolves
-`turbo-surf-deno-core` 0.412.5. Its `v8` alias resolves the facade
-`turbo-surf-deno-v8` 0.4.1, backed by turbo-dom's teardown- and
-interceptor-hardened `turbo-dom-v8` 150.4.2 fork, the only V8 in the graph
-(native engine 15.0.245.2, corresponding to
-Chrome 150). Numeric versions and official native archive identities retain their
-upstream meanings; package renaming does not upgrade the engine. The harness
-records actual engine/template versions separately from the Chrome 155 identity. The TLS
-upgrade does not upgrade the JavaScript engine. The reproducible
-[Chrome 155 source profile](harness/detection/engine-155/README.md) builds and
-validates actual V8 **15.5.35.23-rusty** and the corresponding SDK/context seams.
-The historical [Chrome 154 profile](harness/detection/engine-154/README.md) remains
-reproducible. [TRANSPORT-155.json](harness/detection/TRANSPORT-155.json) records zero
-normalized differences for the measured local ClientHello, HTTP/2 settings/window
-and navigation header-order controls against Chrome 155. The upstream transport
-recipe is still 154; these controls do not cover all HTTP/2 frames or HTTP/3.
+The release/v0.8.8 render tier selects `turbo-surf-deno-core` 0.412.6 and
+`turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
+with `turbo-dom-browser-env` 0.8.8. Source builds require the matching patched
+V8 158 SDK archive and binding with verified SHA-256 values; see the
+[Deno build requirements](rust/release-deps/deno/README.md#v8-158-candidates).
+The Deno core port validates startup flags and uses scoped local handles.
+Engine identity and the harness's browser identity remain separate measurements.
+The [Chrome 155 source profile](harness/detection/engine-155/README.md) and
+[Chrome 154 profile](harness/detection/engine-154/README.md) describe historical
+SDK integrations; their earlier validation does not establish support with the
+V8 158 dependency graph. [TRANSPORT-155.json](harness/detection/TRANSPORT-155.json)
+retains the earlier measured ClientHello, HTTP/2 and navigation header controls.
 The differential harness records which engine was built; this experimental profile
 does not change the published default or establish complete browser parity.
 

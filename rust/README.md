@@ -8,10 +8,10 @@ process); it's a thin shim over the napi addon — all the muscle is Rust.
 turbo-dom is consumed through the public `turbo-dom-parser` alias and its pure-Rust
 `rtdom::Tree` (handle-based `u32` DOM, no napi/wasm boundary). The workspace
 pins `turbo-dom`, `turbo-dom-layout`, `turbo-dom-raster` and
-`turbo-dom-browser-env` to the published 0.8.7 crates. See
+`turbo-dom-browser-env` to the published 0.8.8 crates. See
 [Cargo.lock](Cargo.lock) for registry checksums and [PUBLISHING.md](../PUBLISHING.md)
 for release verification. The single
-V8 binding is the registry `turbo-dom-v8` 150.4.2. Since 0.6 turbo-dom brings the one Chrome-checked selector engine, the
+V8 binding is the registry `turbo-dom-v8` 158.0.0. Since 0.6 turbo-dom brings the one Chrome-checked selector engine, the
 original-UTF-16 payload/name/parser APIs, native custom states and checkedness, native
 mutation batches and bounded storage collection (the per-release history is in
 [CHANGELOG.md](../CHANGELOG.md)).
@@ -90,14 +90,14 @@ from turbo-dom):
 | `turbo-surf-btls-sys` | 0.5.6 | transport native dependency |
 | `turbo-surf-btls` | 0.5.6 | transport dependency |
 | `turbo-surf-tokio-btls` | 0.5.6 | transport runtime dependency |
-| `turbo-dom-v8` | 150.4.2 | the native V8 binding (turbo-dom's rusty_v8 fork; the only V8) |
-| `turbo-surf-deno-v8` | 0.4.1 | `v8` (the shared facade) |
-| `turbo-surf-serde-v8` | 0.321.1 | shared value conversion |
-| `turbo-surf-deno-core` | 0.412.4 | `deno_core` |
-| `turbo-surf-deno-bench-util` | 0.253.4 | upstream test/benchmark identity |
-| `turbo-surf-deno-crypto` | 0.273.4 | `deno_crypto` |
-| `turbo-surf-deno-webidl` | 0.259.4 | `deno_webidl` |
-| `turbo-surf-deno-web` | 0.290.4 | `deno_web` |
+| `turbo-dom-v8` | 158.0.0 | the native V8 binding (turbo-dom's rusty_v8 fork; the only V8) |
+| `turbo-surf-deno-v8` | 0.4.2 | `v8` (the shared facade) |
+| `turbo-surf-serde-v8` | 0.321.2 | shared value conversion |
+| `turbo-surf-deno-core` | 0.412.6 | `deno_core` |
+| `turbo-surf-deno-bench-util` | 0.253.6 | upstream test/benchmark identity |
+| `turbo-surf-deno-crypto` | 0.273.6 | `deno_crypto` |
+| `turbo-surf-deno-webidl` | 0.259.6 | `deno_webidl` |
+| `turbo-surf-deno-web` | 0.290.6 | `deno_web` |
 
 The core host API cancels only unfinished module work in an authenticated document
 context. Compiled module maps and healthy namespaces remain available for later
@@ -113,10 +113,11 @@ and actual-archive/registry consumer procedures are in
 [DENO_CRYPTO.md](release-deps/deno/DENO_CRYPTO.md); the V8 fork's patches, pins and
 generator live in turbo-dom (`crates/turbo-dom-v8`).
 
-Stock releases still embed V8 150, not Chrome 155. The experimental native155 SDK
-is an explicit, separately built and validated profile; its package aliases do
-not change the engine version by themselves. Source, distribution, registry and
-native-profile validation remain separate evidence scopes.
+The release/v0.8.8 graph selects V8 158 and requires its matching patched SDK
+archive and binding, each with a verified SHA-256. Deno enables the `simdutf`
+variant. See [SDK inputs](release-deps/deno/README.md#v8-158-candidates).
+Earlier native154/155 profile results do not validate this new graph. Source,
+actual-archive and real-registry checks remain separate evidence scopes.
 
 ## Tier 1 — `turbo-surf-core`
 

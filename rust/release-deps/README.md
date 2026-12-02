@@ -19,10 +19,10 @@ published registry consumer. Keep those verdicts separate.
   (seven packages). Its source archives, licenses, reviewed hardening and
   embedded-source inventories have explicit hashes. See its README for
   preparation and graph details.
-- The native V8 binding is **not** prepared here. `turbo-dom-v8` 150.4.x (the
+- The native V8 binding is **not** prepared here. `turbo-dom-v8` 158.0.x (the
   reviewed rusty_v8 fork, library `v8`, `links = "rusty_v8"`) is published from the
   turbo-dom repository and is an external prerequisite: the facade requires it from
-  the registry (`~150.4`). Publish it first. Neither is the experimental
+  the registry (`~158.0.0`). Publish it first. Neither is the experimental
   Chrome155 SDK.
 
 Each distribution records its upstream identity (`[package.metadata.turbo-surf-upstream]`)

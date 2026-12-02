@@ -2505,22 +2505,25 @@ async fn xhr_add_event_listener_fires_load() {
     );
 }
 
-// document.open() / document.close() — RUM beacons (Nike's Boomerang/mPulse) do
-// `O.document.open()` (writing a loader into an iframe's document, and our iframe
-// contentWindow IS the realm) then `document.write(...)`. The binding had no `open`,
-// so it threw "document.open is not a function" and aborted the beacon script. open()
-// must return the document (so `d = document.open()` chains) and must NOT wipe the
-// already-parsed DOM (a real open() clears, but wiping the hydrated tree is worse than
-// a no-op here); close() is a no-op.
+// Opening a post-parse stream replaces the tree while preserving Document identity.
+// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
 #[test]
-fn document_open_close_do_not_throw_and_keep_dom() {
+fn document_open_close_replace_tree_and_preserve_document() {
     let html = render_html(
         "<body><div id='keep'>x</div></body>",
         r#"
+        const old = document.getElementById('keep');
+        if (Object.hasOwn(document, 'readyState')) throw Error('own readiness descriptor');
+        const read = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState').get;
         const d = document.open();
+        const opened = document.readyState;
+        if (read.call(d) !== opened) throw Error('borrowed readiness getter');
         d.write("<p class='wrote'>hi</p>");
         document.close();
-        document.getElementById('keep').setAttribute('data-open-ok', String(d === document));
+        const wrote = document.querySelector('.wrote');
+        wrote.setAttribute('data-open-ok', String(d === document));
+        wrote.setAttribute('data-old-detached', String(!old.isConnected && old.ownerDocument === d));
+        wrote.setAttribute('data-phases', opened + ':' + document.readyState);
         "#,
     )
     .unwrap();
@@ -2533,8 +2536,12 @@ fn document_open_close_do_not_throw_and_keep_dom() {
         "document.write after open() must land: {html}"
     );
     assert!(
-        html.contains(r#"id="keep""#),
-        "document.open() must NOT wipe the already-parsed DOM: {html}"
+        !html.contains(r#"id="keep""#) && html.contains(r#"data-old-detached="true""#),
+        "document.open() must detach the old tree without changing its owner: {html}"
+    );
+    assert!(
+        html.contains(r#"data-phases="loading:complete""#),
+        "document.close() must finish the new input stream: {html}"
     );
 }
 

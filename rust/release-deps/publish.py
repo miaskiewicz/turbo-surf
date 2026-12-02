@@ -27,20 +27,20 @@ REPO = ROOT.parent.parent
 # The native V8 binding (turbo-dom-v8) is an external prerequisite published from
 # the turbo-dom repository; the facade requires it from the registry.
 ORDER = [
-    ("turbo-surf-deno-v8", "0.4.1", "deno"),
-    ("turbo-surf-serde-v8", "0.321.1", "deno"),
-    ("turbo-surf-deno-core", "0.412.5", "deno"),
-    ("turbo-surf-deno-bench-util", "0.253.5", "deno"),
-    ("turbo-surf-deno-crypto", "0.273.5", "deno"),
-    ("turbo-surf-deno-webidl", "0.259.5", "deno"),
-    ("turbo-surf-deno-web", "0.290.5", "deno"),
+    ("turbo-surf-deno-v8", "0.4.2", "deno"),
+    ("turbo-surf-serde-v8", "0.321.2", "deno"),
+    ("turbo-surf-deno-core", "0.412.6", "deno"),
+    ("turbo-surf-deno-bench-util", "0.253.6", "deno"),
+    ("turbo-surf-deno-crypto", "0.273.6", "deno"),
+    ("turbo-surf-deno-webidl", "0.259.6", "deno"),
+    ("turbo-surf-deno-web", "0.290.6", "deno"),
     ("turbo-surf-btls-sys", "0.5.6", "transport"),
     ("turbo-surf-btls", "0.5.6", "transport"),
     ("turbo-surf-tokio-btls", "0.5.6", "transport"),
     ("turbo-surf-wreq", "0.16.1", "transport"),
     ("turbo-surf-wreq-util", "0.2.0", "transport"),
 ]
-NATIVE_V8 = ("turbo-dom-v8", "150.4.")
+NATIVE_V8 = ("turbo-dom-v8", "158.0.")
 RETIRED_RUNTIMES = {"v8", "v8x", "turbo-surf-v8", "deno_v8", "deno_core", "serde_v8", "deno_crypto",
                     "deno_web", "deno_webidl", "deno_bench_util"}
 GENERATED = {"Cargo.lock", ".cargo_vcs_info.json"}
@@ -390,14 +390,14 @@ def publish_package(package, runner, registry, output, deadline):
 
 
 def require_deno_runtime(graph):
-    """One registry turbo-dom-v8 150.4.x and no original/retired runtime crate."""
+    """One registry turbo-dom-v8 158.0.x and no original/retired runtime crate."""
     names = {p["name"] for p in graph["packages"]}
     if RETIRED_RUNTIMES & names:
         raise ValueError("Real registry consumer selected an original runtime fork")
     native = [p for p in graph["packages"] if p["name"] == NATIVE_V8[0]]
     if (len(native) != 1 or not native[0]["version"].startswith(NATIVE_V8[1]) or
             native[0].get("source") != "registry+https://github.com/rust-lang/crates.io-index"):
-        raise ValueError("Real registry consumer must link exactly one registry turbo-dom-v8 150.4")
+        raise ValueError("Real registry consumer must link exactly one registry turbo-dom-v8 158.0")
 
 
 def publish(plan_path, expected, expected_plan_sha, output):

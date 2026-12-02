@@ -1,0 +1,18 @@
+--- a/lib.rs
++++ b/lib.rs
+@@ -1,12 +1,7 @@
+ // Copyright 2018-2026 the Deno authors. MIT license.
+ 
+-#[cfg(all(feature = "v8", feature = "quickjs"))]
+-compile_error!("features `v8` and `quickjs` are mutually exclusive");
++#[cfg(not(feature = "v8"))]
++compile_error!("feature `v8` must be enabled");
+ 
+-#[cfg(not(any(feature = "v8", feature = "quickjs")))]
+-compile_error!("either feature `v8` or `quickjs` must be enabled");
+-
+-#[cfg(all(feature = "v8", not(feature = "quickjs")))]
++#[cfg(feature = "v8")]
+ pub use rusty_v8::*;
+-#[cfg(all(feature = "quickjs", not(feature = "v8")))]
+-pub use v8x_backend::*;

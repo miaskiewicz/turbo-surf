@@ -7904,7 +7904,12 @@ fn op_run_local_timers<'s>(
         return 0;
     }
     let max = max.number_value(scope).unwrap_or(0.0);
-    if max.is_nan() || max <= 0.0 || context.get_microtask_queue().is_running_microtasks() {
+    if max.is_nan()
+        || max <= 0.0
+        || context
+            .get_microtask_queue()
+            .is_none_or(|queue| queue.is_running_microtasks())
+    {
         return 0;
     }
     // Hydration may call this private drain from a Promise continuation. Such
@@ -8162,6 +8167,14 @@ fn op_set_document_runtime_state_accessor(
         };
         context.set_slot(Rc::new(DocumentRuntimeStateAccessor(callback)));
     }
+}
+#[op2(fast, reentrant)]
+fn op_register_document_stream_readiness<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+) -> Result<(), JsErrorBox> {
+    turbo_dom_browser_env::host_internals::register_document_stream_readiness(scope, document)
+        .map_err(JsErrorBox::type_error)
 }
 #[op2(reentrant)]
 fn op_document_runtime_state<'s>(
@@ -9808,6 +9821,7 @@ deno_core::extension!(
         op_frame_owner_window,
         op_document_cookie_site,
         op_set_document_runtime_state_accessor,
+        op_register_document_stream_readiness,
         op_document_runtime_state,
         op_document_has_active_window,
         op_document_cookie_allowed,
@@ -14988,6 +15002,12 @@ __G.domSig = (() => {
   // host-dispatch record private; writable page flags must never confer trust.
   // Lifecycle transitions remain receiver-local in reused isolates and frames.
   __defineDocumentAccessor("readyState", state => state.readyState);
+  // Compose host lifecycle state with native document.open/write/close phases,
+  // then restore the prototype-only Web IDL shape before guest code can run.
+  Object.defineProperty(__document, "readyState", Object.getOwnPropertyDescriptor(Document.prototype, "readyState"));
+  ops.op_register_document_stream_readiness(__document);
+  Object.defineProperty(Document.prototype, "readyState", Object.getOwnPropertyDescriptor(__document, "readyState"));
+  delete __document.readyState;
   function lifecycleEvent(target, type, bubbles) {
     "use strict";
     const event = new __hostEvent(type, {bubbles});

@@ -277,7 +277,7 @@ cargo build --locked --release -p turbo-surf-mcp -p turbo-surf-napi \
 ```
 
 It enables the two crates' default `impersonate`, `avif` and `jxl` features,
-uses the stock V8 150-family backend, and adds no `gpu-metal`, `coretext` or
+requires the target-specific V8 158 SDK described below, and adds no `gpu-metal`, `coretext` or
 `native-sdk-frame-read` switches. The four npm targets are macOS arm64,
 Linux GNU x86_64/aarch64, and Windows MSVC x64. Neither a native 154/155 SDK
 nor a working GPU bridge is established by that build.
@@ -370,14 +370,16 @@ from `turbo-dom-raster`. The release guard
 requires the published registry graph described above. turbo-surf no longer
 depends on turbo-html2pdf.
 
-The current lockfile resolves turbo-dom's registry `turbo-dom-v8` 150.4.2, a generated fork
-of the RustyV8 150.4 family (patches + pins + generator in turbo-dom's
-`crates/turbo-dom-v8`) carrying the native weak-handle teardown hardening and the
-interceptor ShouldThrowOnError fix. Those ownership fixes are required by the
-retained regressions; silently resolving the unpatched upstream crate would lose
-them. The release graph must use exactly one `turbo-dom-v8` through the matching
-turbo-surf-deno-v8 0.4.1 / deno_core 0.412.5 packages (`scripts/check-single-v8.sh`).
-Workspace binary tests cannot substitute for clean downstream package tests.
+The release/v0.8.8 dependency update selects `turbo-dom-v8` 158.0.0,
+`turbo-surf-deno-v8` 0.4.2 and `turbo-surf-deno-core` 0.412.6. Exactly one
+native V8 must remain in the graph (`scripts/check-single-v8.sh`). Source builds
+need the matching patched V8 158 SDK; Deno requires the `simdutf` variant.
+Set `RUSTY_V8_ARCHIVE`, `RUSTY_V8_ARCHIVE_SHA256`,
+`RUSTY_V8_SRC_BINDING_PATH`, and `RUSTY_V8_SRC_BINDING_SHA256` before the build.
+The standalone facade's default build uses the default SDK variant. Every build
+host, including future CI/release jobs, must receive its target's matching SDK;
+the old automatic V8 150 archive download is no longer a valid build path.
+Workspace tests cannot substitute for clean downstream package tests.
 
 The [earlier reviewed dependency run](https://github.com/miaskiewicz/turbo-surf/actions/runs/39590311206)
 verified thirteen dependency distributions and eleven fresh registry consumers
@@ -398,8 +400,8 @@ it does not verify per-platform binaries staged by release CI.
 transport packages and the seven-package Deno/crypto closure, including the
 benchmark dependency needed to retain test type identity. Exact published
 versions are defined by the preparation manifests and selected release lockfile;
-the current family includes the 0.x.5 core/extension distributions listed above.
-The native V8 binding is the external prerequisite `turbo-dom-v8` 150.4.x,
+the V8 158 family uses the 0.x.6 core/extension distributions in the preparation table.
+The native V8 binding is the external prerequisite `turbo-dom-v8` 158.0.x,
 published from the turbo-dom repository before the Deno family; `turbo-surf-v8`
 is retired (its published versions stay untouched). Before dependency publication,
 consumer PRs may test `[patch.crates-io]` candidates by Git `rev` from the orphan branch

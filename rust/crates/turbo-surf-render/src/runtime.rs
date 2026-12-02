@@ -8392,13 +8392,34 @@ fn op_frame_owner_metadata(
         .map_err(|error| JsErrorBox::generic(error.to_string()))
 }
 
-#[op2]
+#[op2(reentrant)]
 #[string]
-fn op_auxiliary_fallback_base(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> String {
-    document
+fn op_auxiliary_fallback_base(
+    scope: &mut v8::PinScope,
+    document: v8::Local<v8::Object>,
+) -> Result<String, JsErrorBox> {
+    let context = document
         .get_creation_context(scope)
-        .and_then(|context| context.get_slot::<AuxiliaryFallbackBase>())
-        .map_or_else(String::new, |base| base.0.clone())
+        .ok_or_else(|| JsErrorBox::type_error("Document base owner is unavailable"))?;
+    if let Some(parent) = context.get_slot::<FrameParent>() {
+        let parent = parent
+            .0
+            .to_local(scope)
+            .filter(|parent| parent.get_slot::<FrameRetired>().is_none())
+            .ok_or_else(|| JsErrorBox::type_error("Document base parent is unavailable"))?;
+        let scope = &mut v8::ContextScope::new(scope, parent);
+        let callback = host_capability(scope, parent, "documentBaseURL")
+            .ok_or_else(|| JsErrorBox::type_error("Document base capability is unavailable"))?;
+        let receiver = v8::undefined(scope).into();
+        return callback
+            .call(scope, receiver, &[])
+            .and_then(|value| v8::Local::<v8::String>::try_from(value).ok())
+            .map(|value| value.to_rust_string_lossy(scope))
+            .ok_or_else(|| JsErrorBox::type_error("Document base could not be read"));
+    }
+    Ok(context
+        .get_slot::<AuxiliaryFallbackBase>()
+        .map_or_else(String::new, |base| base.0.clone()))
 }
 
 #[op2]

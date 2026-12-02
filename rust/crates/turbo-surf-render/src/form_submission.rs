@@ -153,7 +153,7 @@ fn collect<'s>(
         String::from("Native form entries require supported text or private File values")
     })?;
     payload.entries = entries(scope, context, raw)?;
-    let (source, action) = submission_urls(scope, context, form, &payload)?;
+    let (source, action) = submission_urls(scope, context, &payload)?;
     let target = if payload.target.is_empty() {
         crate::browser_env::form_submission_base_target(scope, form).unwrap_or_default()
     } else {
@@ -190,7 +190,6 @@ fn collect<'s>(
 fn submission_urls<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
-    form: v8::Local<'s, v8::Object>,
     payload: &Payload,
 ) -> Result<(String, String), String> {
     let state = JsRuntime::op_state_from(scope);
@@ -202,47 +201,18 @@ fn submission_urls<'s>(
                 .map(|url| url.0.clone())
         })
         .unwrap_or(source);
-    // Request origin and policy keep the actual document URL. Resolution alone
-    // inherits the native parent's accepted base, never a guest baseURI getter.
-    let fallback = inherited_form_base(scope, context, &source)?;
-    let base = approved_base(scope, context, form, &fallback);
+    // Request origin keeps the actual document URL. Resolution uses the same
+    // frozen, policy-approved base as baseURI, without a guest property lookup.
+    let base = call_capability(scope, context, "documentBaseURL", &[])
+        .and_then(|value| v8::Local::<v8::String>::try_from(value).ok())
+        .map(|value| value.to_rust_string_lossy(scope))
+        .ok_or("Native form document base is unavailable")?;
     let action = match payload.action.as_deref().filter(|value| !value.is_empty()) {
         Some(action) => resolve(&base, action),
         None => Some(source.clone()),
     }
     .ok_or("Native form action cannot be resolved")?;
     Ok((source, action))
-}
-
-fn inherited_form_base<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    context: v8::Local<'s, v8::Context>,
-    source: &str,
-) -> Result<String, String> {
-    let inherited = url::Url::parse(source)
-        .is_ok_and(|url| url.scheme() == "about" && matches!(url.path(), "blank" | "srcdoc"));
-    if !inherited {
-        return Ok(source.to_string());
-    }
-    if context.get_slot::<FrameHost>().is_some() {
-        let owner = parent(scope, context).ok_or("Native inherited form parent is unavailable")?;
-        if owner.get_slot::<FrameRetired>().is_some() {
-            return Err("Native inherited form parent is retired".into());
-        }
-        return call_capability(scope, owner, "documentBaseURL", &[])
-            .and_then(|value| v8::Local::<v8::String>::try_from(value).ok())
-            .map(|value| value.to_rust_string_lossy(scope))
-            .ok_or_else(|| "Native inherited form base is unavailable".into());
-    }
-    Ok(context
-        .get_slot::<AuxiliaryFallbackBase>()
-        .map(|base| base.0.clone())
-        .or_else(|| {
-            context
-                .get_slot::<FrameDocumentUrl>()
-                .map(|url| url.0.clone())
-        })
-        .unwrap_or_else(|| source.to_string()))
 }
 
 /// Fires `formdata` over a fresh submission FormData and snapshots its entries.
@@ -951,33 +921,6 @@ impl PageSession {
             drop(next);
         }
         Err("Native form navigation exceeded its redirect/document budget".into())
-    }
-}
-
-fn approved_base(
-    scope: &mut v8::PinScope,
-    context: v8::Local<v8::Context>,
-    form: v8::Local<v8::Object>,
-    source: &str,
-) -> String {
-    let Some(base) = crate::browser_env::form_submission_base_href(scope, form)
-        .and_then(|href| resolve(source, &href))
-    else {
-        return source.to_string();
-    };
-    let safe =
-        url::Url::parse(&base).is_ok_and(|url| !matches!(url.scheme(), "data" | "javascript"));
-    let allowed = context.get_slot::<CspHandle>().is_none_or(|handle| {
-        handle
-            .policy
-            .borrow()
-            .active
-            .allows_request("base-uri", &base, "", false)
-    });
-    if safe && allowed {
-        base
-    } else {
-        source.to_string()
     }
 }
 

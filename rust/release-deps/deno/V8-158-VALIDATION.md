@@ -1,6 +1,6 @@
 # Deno V8 158 validation — 2026-12-02
 
-Scope: the seven Deno distribution candidates on `release/v0.8.8`,
+Scope: the seven published Deno distributions on `release/v0.8.8`,
 plus Surf's V8 API port. All checks below ran locally on macOS arm64.
 No GitHub workflow, product release tag, or Surf package publication was invoked.
 
@@ -85,9 +85,16 @@ matching target SDK; no cross-platform CI result is claimed here.
 
 ## Publication
 
-Not published yet. All prepublication tests passed; the exact tested archives
-are ready for upload.
-A fresh real-registry consumer and registry archive readback must follow upload.
+Published all seven versions in the table from source commit
+`e43439d71a2cc9890222194e331d9165714fb9bb`. crates.io readback matched every
+raw archive SHA-256. Upload plan SHA-256:
+`c7b7534342cf9c285ced791febea36de36230a03b4534772f6b4839470e1f5d6`.
+
+A new private Cargo home fetched the seven real registry archives with no path
+patches or source replacements. All 6 consumer tests passed. Cargo metadata
+confirmed exactly one registry `turbo-dom-v8` 158.0.0 and all seven new versions;
+its cached archive bytes equal the prepublication archives. The Surf locked graph
+also passes `scripts/check-single-v8.sh` against the live crates.io index.
 
 ## Local evidence digests
 
@@ -97,3 +104,5 @@ A fresh real-registry consumer and registry archive readback must follow upload.
 - `turbo-surf-v088-archive-consumer.log`: `f595479885d75f55a8b807a4ae9d1bc6149c29533d855d9b39c8ea7a30e4f1ab`.
 - `turbo-surf-v088-facade-consumer.log`: `a4e19d292e869b297ab5f971bbd397c0ac4dbf8c3184243246fbea7f778617bb`.
 - `turbo-surf-v088-release-tests-final.log`: `b711f48cff334b35039f7cb144963ec4fa3a8d05fdaf905be41b45d88e1e050d`.
+- `turbo-surf-v088-registry-consumer.log`: `de264d617575d127d0125e62a604520d726ddbec22ea693cceea43d4d2690f8e`.
+- `turbo-surf-v088-single-v8.log`: `88456f7c9b441865646651b60370f0f6df7970671fb3a58d29b8fcb732d98152`.

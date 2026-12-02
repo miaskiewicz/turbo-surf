@@ -15,7 +15,8 @@ const __baseLocationHref = ops.op_native_location_installed(__document)
   ? () => ops.op_document_location_url(__document)
   : Object.getOwnPropertyDescriptor(__baseLocation, "href").get;
 __documentRuntimeState.baseFallback = () => {
-  if (__documentRuntimeState.frame) return __documentRuntimeState.frame.url;
+  const frame = __documentRuntimeState.frame;
+  if (frame) return frame.inherited ? ops.op_auxiliary_fallback_base(__document) : frame.url;
   const location = __baseApply(__baseLocationHref, __baseLocation, []);
   return location === "about:blank" || location === "about:srcdoc"
     ? ops.op_auxiliary_fallback_base(__document) || location

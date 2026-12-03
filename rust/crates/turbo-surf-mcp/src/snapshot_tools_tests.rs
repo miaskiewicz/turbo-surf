@@ -341,4 +341,5 @@ async fn captured_native_handle_rejects_detached_node_without_clicking_lookalike
         tool(&mut session, "evaluate", json!({"script":"clicks"})).await,
         0
     );
+    tool(&mut session, "close_session", json!({})).await;
 }

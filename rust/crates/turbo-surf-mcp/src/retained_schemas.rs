@@ -16,6 +16,7 @@ pub(super) fn extend(list: &mut [Value]) {
         }
     }
     for (names, constraints) in [
+        ("set_cookie",json!({"required":["name"]})),
         ("set_extra_headers",json!({"required":["headers"]})),
         ("goto",json!({"required":["url"]})),
         ("eval_js|evaluate|inject_js",json!({"required":["script"]})),
@@ -41,6 +42,7 @@ pub(super) fn extend(list: &mut [Value]) {
 
 fn contracts() -> Vec<(&'static str, Value, &'static str)> {
     vec![
+        ("set_cookie", json!({"name":{"type":"string"},"value":{"type":"string"},"domain":{"type":"string"},"path":{"type":"string"},"expires":{"type":"number"}}), "{ok:true}; updates the actual retained context cookie jar without replacing its Pages."),
         ("set_extra_headers", json!({"headers":{"type":"object","additionalProperties":{"type":"string"}}}), "{ok:true}; updates future requests in this session and its retained native Pages."),
         ("close_target|select_target", json!({"id":{"type":"string","description":"Opaque Page ID from list_targets. The Page must still be live."}}), "the closed Page ID or selected Page snapshot; never closes an opener's surviving popups."),
         ("list_targets", json!({}), "{targets:[{id,url,closed,opener,frames:[{id,main,document_generation}],document_generation}]}. Frame IDs name physical native documents and retire on replacement."),

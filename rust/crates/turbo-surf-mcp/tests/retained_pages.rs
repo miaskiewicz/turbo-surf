@@ -654,10 +654,27 @@ async fn frame_navigation_never_silently_changes_the_owning_page() {
         .find(|f| f["main"] == false)
         .unwrap()["id"]
         .clone();
+    call(
+        &mut session,
+        "evaluate",
+        json!({"frame":frame,"script":"document.querySelector('p').textContent='mutated';true"}),
+    )
+    .await;
+    let source = call(&mut session, "reload", json!({"frame":frame})).await;
+    assert_ne!(source["frame"], frame);
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":source["frame"],"selector":"p"})
+        )
+        .await,
+        "child"
+    );
     let snapshot = call(
         &mut session,
         "goto",
-        json!({"frame":frame,"url":"about:blank"}),
+        json!({"frame":source["frame"],"url":"about:blank"}),
     )
     .await;
     assert_ne!(snapshot["frame"], frame);
@@ -678,14 +695,30 @@ async fn frame_navigation_never_silently_changes_the_owning_page() {
     )
     .await
     .is_err());
-    for operation in ["reload", "go_back", "go_forward"] {
-        assert!(
-            call_tool(&mut session, operation, &json!({"frame":snapshot["frame"]}))
-                .await
-                .unwrap_err()
-                .contains("frame navigation")
-        );
-    }
+    let reloaded = call(&mut session, "reload", json!({"frame":snapshot["frame"]})).await;
+    assert_ne!(reloaded["frame"], snapshot["frame"]);
+    assert_eq!(reloaded["url"], "about:blank");
+    let back = call(&mut session, "go_back", json!({"frame":reloaded["frame"]})).await;
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":back["frame"],"selector":"p"})
+        )
+        .await,
+        "child"
+    );
+    let forward = call(&mut session, "go_forward", json!({"frame":back["frame"]})).await;
+    assert_eq!(forward["url"], "about:blank");
+    assert_eq!(
+        call(
+            &mut session,
+            "evaluate",
+            json!({"target":opened["target"],"script":"document.URL"})
+        )
+        .await,
+        "https://root.test/"
+    );
 }
 
 #[test]
@@ -995,4 +1028,33 @@ async fn retained_extra_headers_reach_native_fetch_and_navigation() {
     for request in &requests[1..] {
         assert!(request.contains("x-owner: second\r\n"), "{request}");
     }
+}
+
+#[tokio::test]
+async fn retained_cookie_tool_updates_native_context_without_rebootstrapping() {
+    let mut session = Session::new();
+    call(&mut session,"create_page",json!({"url":"https://cookie.test/","html":"<script>window.boots=(window.boots||0)+1;document.cookie='guest=one; Path=/';window.saved=()=>42</script>"})).await;
+    call(
+        &mut session,
+        "set_cookie",
+        json!({"name":"host","value":"two","domain":"cookie.test","path":"/"}),
+    )
+    .await;
+    assert_eq!(call(&mut session,"evaluate",json!({"script":"({boot:boots,closure:saved(),guest:document.cookie.includes('guest=one'),host:document.cookie.includes('host=two')})"})).await,json!({"boot":1,"closure":42,"guest":true,"host":true}));
+    let cookies = call(&mut session, "get_cookies", json!({})).await;
+    assert!(cookies
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|cookie| cookie["name"] == "host" && cookie["value"] == "two"));
+    assert!(
+        call_tool(&mut session, "set_cookie", &json!({"value":"bad"}))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        call(&mut session, "evaluate", json!({"script":"saved()"})).await,
+        42
+    );
+    call(&mut session, "close_session", json!({})).await;
 }

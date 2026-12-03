@@ -7,9 +7,11 @@ use std::rc::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_NAVIGATION: AtomicU64 = AtomicU64::new(1);
-struct Pending {
+pub(super) struct Pending {
     host: v8::Global<v8::Object>,
-    completion: Option<v8::Global<v8::Promise>>,
+    pub(super) completion: Option<v8::Global<v8::Promise>>,
+    generation: u64,
+    canceled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 #[derive(Default)]
 struct Navigations(Rc<RefCell<BTreeMap<u64, Pending>>>);
@@ -17,8 +19,9 @@ struct Navigations(Rc<RefCell<BTreeMap<u64, Pending>>>);
 pub struct DocumentNavigation {
     previous: DocumentHandle,
     owner: DocumentHandle,
-    key: u64,
+    pub(super) key: u64,
     registry: Weak<RefCell<BTreeMap<u64, Pending>>>,
+    history: Option<frame_history::Receipt>,
 }
 impl Drop for DocumentNavigation {
     fn drop(&mut self) {
@@ -28,7 +31,7 @@ impl Drop for DocumentNavigation {
     }
 }
 
-fn retain(
+pub(super) fn retain(
     scope: &mut v8::PinScope,
     registry: &Rc<RefCell<BTreeMap<u64, Pending>>>,
     handle: &DocumentHandle,
@@ -40,6 +43,8 @@ fn retain(
     registry.borrow_mut().insert(
         key,
         Pending {
+            generation: handle.generation(),
+            canceled: input_runs::command_cancel_flag(&JsRuntime::op_state_from(scope).borrow()),
             host: v8::Global::new(scope, host),
             completion: completion.map(|value| v8::Global::new(scope, value)),
         },
@@ -49,10 +54,11 @@ fn retain(
         owner,
         key,
         registry: Rc::downgrade(registry),
+        history: None,
     }
 }
 
-fn registry(rt: &JsRuntime) -> Result<Rc<RefCell<BTreeMap<u64, Pending>>>, String> {
+pub(super) fn registry(rt: &JsRuntime) -> Result<Rc<RefCell<BTreeMap<u64, Pending>>>, String> {
     let registry = {
         let shared = rt.op_state();
         let mut state = shared.borrow_mut();
@@ -73,6 +79,65 @@ impl PageSession {
         &mut self,
         handle: &DocumentHandle,
         url: &str,
+    ) -> Result<DocumentNavigation, String> {
+        self.begin_document_request(handle, url, None, None)
+    }
+
+    /// Reload the exact final native request of the committed child document.
+    pub fn begin_document_reload(
+        &mut self,
+        handle: &DocumentHandle,
+    ) -> Result<DocumentNavigation, String> {
+        let fallback = {
+            let _activation = self.rt.activation_key().enter();
+            let selected = input_documents::resolve(&mut self.rt, handle)?;
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, selected);
+            frame_history::reload_fallback(scope, context)?
+        };
+        if let Some((url, request)) = fallback {
+            return self.begin_document_request(handle, &url, Some(&request), None);
+        }
+        self.begin_document_history(handle, 0)
+    }
+
+    /// Traverse retained responses for the addressed child without replaying HTTP.
+    pub fn begin_document_history(
+        &mut self,
+        handle: &DocumentHandle,
+        delta: i32,
+    ) -> Result<DocumentNavigation, String> {
+        if !(-1..=1).contains(&delta) {
+            return Err("Frame history delta must be -1, 0, or 1".into());
+        }
+        if delta != 0 {
+            if let Some(receipt) = self.begin_document_local_history(handle, delta)? {
+                return Ok(receipt);
+            }
+        }
+        let navigation = {
+            let _activation = self.rt.activation_key().enter();
+            let selected = input_documents::resolve(&mut self.rt, handle)?;
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, selected);
+            frame_history::navigate(scope, context, delta)?
+        };
+        let mut receipt = self.begin_document_request(
+            handle,
+            &navigation.url,
+            Some(&navigation.request),
+            navigation.response.as_deref(),
+        )?;
+        receipt.history = Some(navigation.receipt);
+        Ok(receipt)
+    }
+
+    fn begin_document_request(
+        &mut self,
+        handle: &DocumentHandle,
+        url: &str,
+        request: Option<&str>,
+        response: Option<&str>,
     ) -> Result<DocumentNavigation, String> {
         let registry = registry(&self.rt)?;
         let owner = self
@@ -98,25 +163,16 @@ impl PageSession {
             .and_then(|callback| callback.0.to_local(scope))
             .ok_or("Native frame navigation is unavailable")?;
         let url = resolve_url(scope, context, url)?;
-        if window_proxy::navigate_hyperlink_fragment(scope, context, &url) {
+        if request.is_none() && window_proxy::navigate_hyperlink_fragment(scope, context, &url) {
             return Ok(retain(scope, &registry, handle, owner, host, None));
         }
-        let source = context
-            .get_slot::<FrameDocumentUrl>()
-            .map(|source| source.0.clone())
-            .ok_or("Frame navigation has no source URL")?;
-        let href =
-            v8::String::new(scope, url.as_str()).ok_or("Frame navigation URL allocation failed")?;
-        let source = v8::String::new(scope, &source).ok_or("Frame source URL allocation failed")?;
+        let arguments =
+            navigation_arguments(scope, context, host, url.as_str(), request, response)?;
         let receiver = v8::undefined(scope);
         let scope = &mut v8::ContextScope::new(scope, parent);
         v8::tc_scope!(let scope, scope);
         let completion = navigator
-            .call(
-                scope,
-                receiver.into(),
-                &[host.into(), href.into(), source.into()],
-            )
+            .call(scope, receiver.into(), &arguments)
             .ok_or_else(|| {
                 scope
                     .exception()
@@ -196,6 +252,57 @@ impl PageSession {
         }
         Ok(None)
     }
+}
+
+#[op2(fast)]
+pub(super) fn op_driver_navigation_active<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    #[bigint] key: u64,
+) -> bool {
+    let Some(context) = document.get_creation_context(scope) else {
+        return false;
+    };
+    let Ok(generation) = native_history::physical_document_identity(scope, context, document)
+    else {
+        return false;
+    };
+    let state = JsRuntime::op_state_from(scope);
+    let state = state.borrow();
+    let Some(registry) = state.try_borrow::<Navigations>() else {
+        return false;
+    };
+    let active = registry.0.borrow().get(&key).is_some_and(|pending| {
+        pending.generation == generation && !pending.canceled.load(Ordering::Acquire)
+    });
+    active
+}
+
+fn navigation_arguments<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    host: v8::Local<'s, v8::Object>,
+    url: &str,
+    request: Option<&str>,
+    response: Option<&str>,
+) -> Result<[v8::Local<'s, v8::Value>; 5], String> {
+    let source = context
+        .get_slot::<FrameDocumentUrl>()
+        .map(|source| source.0.clone())
+        .ok_or("Frame navigation has no source URL")?;
+    let href = v8::String::new(scope, url).ok_or("Frame navigation URL allocation failed")?;
+    let source = v8::String::new(scope, &source).ok_or("Frame source URL allocation failed")?;
+    let request =
+        v8::String::new(scope, request.unwrap_or("")).ok_or("Frame request allocation failed")?;
+    let response =
+        v8::String::new(scope, response.unwrap_or("")).ok_or("Frame response allocation failed")?;
+    Ok([
+        host.into(),
+        href.into(),
+        source.into(),
+        request.into(),
+        response.into(),
+    ])
 }
 
 fn validate_host(

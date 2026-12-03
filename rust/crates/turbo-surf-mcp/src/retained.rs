@@ -17,6 +17,7 @@ pub(crate) enum LiveCommand {
     Read(String),
     Input(Value),
     Snapshot,
+    Cookie(Value),
     Navigate { url: String, history: String },
     List,
     Close,
@@ -451,12 +452,9 @@ impl Owner {
         follow: bool,
     ) -> Result<Value, String> {
         let target = document.page_id();
-        if matches!(command, LiveCommand::Close | LiveCommand::Resize(_, _))
-            && !document.is_main_frame()
-        {
-            return Err("This Page-level operation cannot address a child frame".into());
-        }
+        validate_page_scope(&document, &command)?;
         match command {
+            LiveCommand::Cookie(args) => self.set_cookie(&args),
             LiveCommand::Eval(expression) => {
                 parse(self.page.eval_in_document(&document, &expression).await?)
             }
@@ -518,6 +516,17 @@ impl Owner {
         Ok(events)
     }
 
+    fn set_cookie(&mut self, args: &Value) -> Result<Value, String> {
+        let mut jar = crate::CookieJar::from_storage_state(&self.page.cookies());
+        crate::set_jar_cookie(&mut jar, args)?;
+        let cookies = jar.storage_state();
+        if cookies.len() > MAX_HTML {
+            return Err("Retained cookie state exceeds 16 MiB".into());
+        }
+        self.page.set_cookies(&cookies);
+        Ok(json!({"cookies":cookies}))
+    }
+
     async fn navigate_document(
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
@@ -567,10 +576,13 @@ impl Owner {
         history: &str,
         deadline: Instant,
     ) -> Result<Value, String> {
-        if history != "push" {
-            return Err("Native frame navigation currently supports goto only; reload/history require preserved frame request provenance".into());
-        }
-        let navigation = self.page.begin_document_navigation(document, url)?;
+        let navigation = match history {
+            "push" => self.page.begin_document_navigation(document, url)?,
+            "reload" => self.page.begin_document_reload(document)?,
+            "back" => self.page.begin_document_history(document, -1)?,
+            "forward" => self.page.begin_document_history(document, 1)?,
+            _ => return Err("Invalid native frame navigation history mode".into()),
+        };
         loop {
             let root = self.document(&Address {
                 target: Some(self.id(document.page_id())),
@@ -708,10 +720,28 @@ fn parse(value: String) -> Result<Value, String> {
     serde_json::from_str(&value).map_err(|error| format!("Native result is not JSON: {error}"))
 }
 
+fn validate_page_scope(
+    document: &turbo_surf_render::DocumentHandle,
+    command: &LiveCommand,
+) -> Result<(), String> {
+    if matches!(command, LiveCommand::Close | LiveCommand::Resize(_, _))
+        && !document.is_main_frame()
+    {
+        return Err("This Page-level operation cannot address a child frame".into());
+    }
+    Ok(())
+}
+
 fn validate_command(command: &LiveCommand) -> Result<(), String> {
     match command {
         LiveCommand::Eval(source) | LiveCommand::Read(source) if source.len() > 1024 * 1024 => {
             Err("Retained script exceeds 1 MiB".into())
+        }
+        LiveCommand::Cookie(args) => {
+            if args.to_string().len() > MAX_HTML {
+                return Err("Retained cookie state exceeds 16 MiB".into());
+            }
+            Ok(())
         }
         LiveCommand::Input(steps) => {
             let steps = steps.as_array().ok_or("Input steps must be an array")?;
@@ -730,6 +760,11 @@ mod tests {
 
     #[test]
     fn command_limits_reject_oversized_work_before_enqueue() {
+        assert!(validate_command(&LiveCommand::Cookie(
+            json!({"value":"x".repeat(MAX_HTML + 1)})
+        ))
+        .is_err());
+        assert!(validate_command(&LiveCommand::Cookie(json!({}))).is_ok());
         let source = "x".repeat(1024 * 1024 + 1);
         assert_eq!(
             validate_command(&LiveCommand::Eval(source.clone())).unwrap_err(),

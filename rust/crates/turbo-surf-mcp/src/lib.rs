@@ -4245,12 +4245,16 @@ fn tool_set_headers(session: &mut Session, args: &Value) -> Result<Value, String
 }
 
 fn tool_set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {
+    set_jar_cookie(&mut session.jar, args)
+}
+
+fn set_jar_cookie(jar: &mut CookieJar, args: &Value) -> Result<Value, String> {
     let name = arg_str(args, "name").ok_or("set_cookie: missing 'name'")?;
     let value = arg_str(args, "value").unwrap_or("");
     let domain = arg_str(args, "domain").unwrap_or("");
     let path = arg_str(args, "path").unwrap_or("/");
     let expires = args.get("expires").and_then(Value::as_f64);
-    session.jar.add(name, value, domain, path, expires);
+    jar.add(name, value, domain, path, expires);
     Ok(json!({ "ok": true }))
 }
 

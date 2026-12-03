@@ -15,6 +15,10 @@
 
 #[path = "document_navigation.rs"]
 mod document_navigation;
+#[path = "frame_history.rs"]
+mod frame_history;
+#[path = "frame_history_same_document.rs"]
+mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
@@ -3750,6 +3754,10 @@ fn handle_data_iframe_fetch(
     frames.documents.insert(
         id,
         FrameDocument {
+            history_state: None,
+            local: None,
+            history_action: None,
+            request: None,
             response_metadata: crate::DocumentResponseMetadata {
                 status: 200,
                 referrer: crate::document_response::local_navigation_referrer(
@@ -3789,6 +3797,7 @@ struct FetchResponseOut<'a> {
     response_location: &'a std::sync::Mutex<String>,
     crossed_origin: &'a std::sync::atomic::AtomicBool,
     script_errors_muted: bool,
+    frame_request: Option<frame_history::Request>,
 }
 
 /// Convert a successful [`fetch_html::Response`] into the [`FetchOut`] wire
@@ -3807,6 +3816,7 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         response_location,
         crossed_origin,
         script_errors_muted,
+        frame_request,
     } = args;
     let frame_document = if destination == Destination::Iframe {
         let mut state = state.borrow_mut();
@@ -3816,6 +3826,12 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         frames.documents.insert(
             id,
             FrameDocument {
+                history_state: None,
+                local: None,
+                history_action: init
+                    .get("frame_history_action")
+                    .and_then(serde_json::Value::as_u64),
+                request: frame_request,
                 response_metadata: crate::DocumentResponseMetadata {
                     status: r.status,
                     referrer: response_referrer.lock().unwrap().clone(),
@@ -4133,7 +4149,13 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         log: &event_log,
         trace: Some(&response_trace),
     };
-    let observer = |hop| response_trace.observe(&event_log, &event_context, hop);
+    let frame_request = std::sync::Mutex::new(None);
+    let observer = |hop| {
+        if destination == Destination::Iframe {
+            *frame_request.lock().unwrap() = Some(frame_history::Request::from_response(&hop));
+        }
+        response_trace.observe(&event_log, &event_context, hop);
+    };
     let mut opts = FetchOptions {
         response_observer: Some(&observer),
         http_credentials: auth_credentials.as_ref(),
@@ -4263,6 +4285,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
             response_location: &response_location,
             crossed_origin: &crossed_origin,
             script_errors_muted,
+            frame_request: frame_request.lock().unwrap().take(),
         }),
         Err(error) => fetch_error_to_out(FetchErrorOut {
             error,
@@ -5359,7 +5382,12 @@ struct FrameContexts {
     next_script: u32,
     scripts: std::collections::HashMap<u32, FrameScriptResponse>,
 }
+#[derive(Clone)]
 struct FrameDocument {
+    history_state: Option<Rc<crate::crypto_clone::CloneSnapshot>>,
+    local: Option<frame_history::LocalDocument>,
+    history_action: Option<u64>,
+    request: Option<frame_history::Request>,
     response_metadata: crate::DocumentResponseMetadata,
     partition: Option<Rc<CredentiallessPartition>>,
     url: String,
@@ -6420,6 +6448,8 @@ struct FrameDocumentInstall<'s, 'a> {
     parent_window: v8::Local<'s, v8::Object>,
     host: v8::Local<'s, v8::Object>,
     document: Option<&'a FrameDocument>,
+    history_state: Option<&'a crate::crypto_clone::CloneSnapshot>,
+    history_direction: i32,
     html_units: &'a [u16],
     url: &'a str,
     metadata: &'a mut serde_json::Value,
@@ -6484,6 +6514,8 @@ fn finish_frame_document_install<'s>(
         parent_window,
         host,
         document,
+        history_state,
+        history_direction,
         html_units,
         url,
         metadata,
@@ -6543,6 +6575,7 @@ fn finish_frame_document_install<'s>(
         host,
         &metadata_location,
     )?;
+    frame_history::import_local(scope, context, history_state, history_direction)?;
     run_frame_init_script(scope)?;
     Ok(global)
 }
@@ -6982,18 +7015,12 @@ fn set_frame_document_active<'s>(
         serde_json::from_str(metadata).map_err(|e| JsErrorBox::generic(e.to_string()))?;
     // Origin assignment is authorized by a native network result, never by the
     // guest's JSON or URL getters. srcdoc/blank documents inherit their owner.
-    let document = if response_id != 0 {
-        Some(
-            JsRuntime::op_state_from(scope)
-                .borrow_mut()
-                .borrow_mut::<FrameContexts>()
-                .documents
-                .remove(&response_id)
-                .ok_or_else(|| JsErrorBox::generic("frame response unavailable"))?,
-        )
-    } else {
-        None
-    };
+    let frame_history::Prepared {
+        document,
+        state: history_state,
+        commit: history_commit,
+        units: supplied_units,
+    } = frame_history::prepare(scope, context, &mut metadata, response_id, supplied_units)?;
     let mut replaced = None;
     if cfg!(turbo_surf_native_proxy)
         || context.get_slot::<FrameConfigured>().is_some()
@@ -7149,7 +7176,7 @@ fn set_frame_document_active<'s>(
         }
         let document_base = policy.base.clone();
         context.set_slot(Rc::new(policy));
-        finish_frame_document_install(
+        let installed = finish_frame_document_install(
             scope,
             FrameDocumentInstall {
                 attempt,
@@ -7159,10 +7186,25 @@ fn set_frame_document_active<'s>(
                 parent_window,
                 host,
                 document: document.as_ref(),
+                history_state: history_state.as_deref(),
+                history_direction: history_commit.direction,
                 html_units: &html_units,
                 url,
                 metadata: &mut metadata,
                 document_base,
+            },
+        );
+        frame_history::finish_result(
+            installed,
+            frame_history::Installed {
+                context,
+                commit: history_commit,
+                document: document.as_ref(),
+                state: history_state,
+                metadata: &metadata,
+                units: html_units,
+                response_metadata,
+                url: url_owned,
             },
         )
     };
@@ -7718,6 +7760,7 @@ fn retire_frame_tree_impl<'s>(
                 indexeddb_store::retire_context(scope, context);
                 resident_image_assets::retire(context);
                 initial_document_images::retire(scope, context);
+                frame_history::retire(context);
                 context.set_slot(Rc::new(FrameRetired));
                 crate::context_ownership::release_parent(scope, context);
                 retire_module_context(scope, context);
@@ -9825,6 +9868,7 @@ deno_core::extension!(
         op_route_promise_rejection,
         op_set_host_input_driver,
         input_runs::op_host_input_check,
+        document_navigation::op_driver_navigation_active,
         input_runs::op_host_input_delay,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
@@ -14588,6 +14632,7 @@ __G.domSig = (() => {
     refreshFrameTree();
     return window;
   };
+  const frameParseResponse = JSON.parse;
   const loadFrameImpl = async (el) => {
     const record = recordFor(el);
     if (!record || record.owner !== globalThis || record.started || !frameConnected(el) || !ops.op_window_active(__document)) return;
@@ -14604,7 +14649,7 @@ __G.domSig = (() => {
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
       let frameUrl = record.metadata.url;
-      let html = "", responseId = 0;
+      let html = "", responseId = 0, historyAction = 0;
       const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
       const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
       if (srcdoc !== null) html = srcdoc;
@@ -14617,12 +14662,12 @@ __G.domSig = (() => {
           let response;
           // The iframe request belongs to this captured parent document, not the
           // private realm that owns the native op wrapper.
-          try { response = await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); }
+          try { response = record.navigationResponse ? frameParseResponse(record.navigationResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); record.navigationResponse = ""; }
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
-          if (response.status === 0) return false;
-          html = response.body || ""; responseId = response.frame_document || 0;
+          if (response.status === 0 && !response.frame_history_action) return false;
+          html = response.body || ""; responseId = response.frame_document || 0; historyAction = response.frame_history_action || 0;
           frameUrl = response.final_url || url;
         }
       }
@@ -14631,7 +14676,7 @@ __G.domSig = (() => {
       if (!blank || record.navigation) {
         window = ops.op_frame_set_document(window, record.owner, el,
           html || "<!DOCTYPE html><html><head></head><body></body></html>",
-          __stringify({__proto__:null,...record.metadata, url: frameUrl}), responseId, attempt);
+          __stringify({__proto__:null,...record.metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
         record.realm = window; record.navigation = false;
         refreshFrameTree();
       }
@@ -14857,10 +14902,10 @@ __G.domSig = (() => {
     Object.defineProperty(Element.prototype, name, {...descriptor, value: __documentFunction(delegate, name, original.length)});
   }
   // `request` is a form navigation's native JSON (method, headers, body bytes).
-  const navigateFrame = (el,url,source,request) => {
+  const navigateFrame = (el,url,source,request,response) => {
     const record = recordFor(el);
     if (!record || !frameConnected(el) || !record.realm) return;
-    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || "";
+    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || ""; record.navigationResponse = response || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
     return loadFrame(el);

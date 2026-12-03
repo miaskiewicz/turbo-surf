@@ -267,6 +267,7 @@ fn public_snapshot(mut snapshot: Value) -> Value {
 async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "list_targets" => session.live_command(args,LiveCommand::List).await,
+        "set_cookie" => set_cookie(session,args).await,
         "get_cookies" => {
             session.refresh_live_state().await?;
             serde_json::from_str(&session.jar.storage_state()).map_err(|error|error.to_string())
@@ -305,6 +306,15 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "run_playwright" => Err("run_playwright is a separate lightweight static contract; use retained evaluate/actions/waits instead".into()),
         _ => observe(session,name,args).await,
     }
+}
+
+async fn set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let result = session
+        .live_command(args, LiveCommand::Cookie(args.clone()))
+        .await?;
+    session.jar =
+        CookieJar::from_storage_state(result["cookies"].as_str().expect("native cookie state"));
+    Ok(json!({"ok":true}))
 }
 
 async fn select_target(session: &mut Session, args: &Value) -> Result<Value, String> {

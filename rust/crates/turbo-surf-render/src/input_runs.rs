@@ -5,6 +5,15 @@ use std::collections::BTreeMap;
 type Key = (u64, u64);
 #[derive(Clone, Default)]
 struct CommandCancelFlag(std::sync::Arc<std::sync::atomic::AtomicBool>);
+pub(super) fn command_cancel_flag(
+    state: &OpState,
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    state
+        .try_borrow::<CommandCancelFlag>()
+        .map(|flag| flag.0.clone())
+        .unwrap_or_default()
+}
+
 struct Pending {
     context: v8::Global<v8::Context>,
     cancel: v8::Global<v8::Function>,
@@ -49,12 +58,7 @@ pub(super) fn begin(
     for (_, pending) in abandoned {
         cancel(rt, pending);
     }
-    let command_cancel = rt
-        .op_state()
-        .borrow()
-        .try_borrow::<CommandCancelFlag>()
-        .cloned()
-        .unwrap_or_default();
+    let command_cancel = CommandCancelFlag(command_cancel_flag(&rt.op_state().borrow()));
     let (key, input, pending) = {
         deno_core::scope!(scope, rt);
         let context = v8::Local::new(scope, selected);

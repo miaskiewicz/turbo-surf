@@ -204,3 +204,36 @@ async fn detached_blob_anchor_keeps_exact_export_bytes() {
         "\"Kept\""
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn detached_auxiliary_anchor_does_not_navigate_its_page() {
+    let mut page = PageSession::open("<title>Root</title>", "https://files.test/", "", "", 60_000)
+        .await
+        .unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    page.eval("window.open('about:blank', '_blank')")
+        .await
+        .unwrap();
+    let child = page
+        .auxiliary_event_log()
+        .pages()
+        .into_iter()
+        .find(|info| info.target != root.to_string())
+        .unwrap();
+    let child_id = child.target.parse().unwrap();
+    let result = page.eval_target_expression(child_id, r#"document.title='Child';const a=document.createElement('a');a.href='https://files.test/other';a.click();document.title"#, false, false).await.unwrap();
+    assert_eq!(result, "Child");
+    assert_eq!(
+        page.eval_target_expression(child_id, "location.href", false, false)
+            .await
+            .unwrap(),
+        "about:blank"
+    );
+    assert!(
+        !page
+            .auxiliary_event_log()
+            .info(&child.target)
+            .unwrap()
+            .closed
+    );
+}

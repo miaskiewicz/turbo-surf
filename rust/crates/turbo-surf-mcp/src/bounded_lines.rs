@@ -101,6 +101,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn zero_limit_accepts_empty_frames_and_discards_nonempty_eof_once() {
+        let source = b"\nabc\nlast";
+        let mut lines = BoundedLines::new(BufReader::with_capacity(1, &source[..]), 0);
+        assert_eq!(
+            lines.next_line().await.unwrap(),
+            Some(Line::Text(String::new()))
+        );
+        assert_eq!(lines.next_line().await.unwrap(), Some(Line::TooLarge));
+        assert_eq!(lines.next_line().await.unwrap(), Some(Line::TooLarge));
+        assert_eq!(lines.next_line().await.unwrap(), None);
+        assert_eq!(lines.next_line().await.unwrap(), None);
+        assert!(lines.bytes.is_empty());
+        assert_eq!(lines.bytes.capacity(), 0);
+    }
+
+    #[tokio::test]
     async fn canceled_read_preserves_partial_line_and_overflow_state() {
         let (reader, mut writer) = tokio::io::duplex(16);
         let mut lines = BoundedLines::new(BufReader::with_capacity(2, reader), 4);

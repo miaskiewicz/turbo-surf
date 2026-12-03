@@ -983,6 +983,43 @@ mod lifecycle_tests {
         );
     }
     #[tokio::test]
+    async fn expired_target_observation_leaves_owner_usable() {
+        let mut owner = Owner::open(options(), "observe-".into()).await.unwrap();
+        assert_eq!(
+            owner
+                .observe_targets(Instant::now() - Duration::from_millis(1))
+                .await
+                .unwrap_err(),
+            "Target observation timed out"
+        );
+        assert!(owner
+            .observe_targets(Instant::now() + Duration::from_secs(5))
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn cookie_serialization_limit_preserves_the_native_jar() {
+        let mut owner = Owner::open(options(), "cookies-".into()).await.unwrap();
+        owner
+            .set_cookie(&json!({"name":"kept","value":"before","domain":"owned.test"}))
+            .unwrap();
+        let before = owner.page.cookies();
+        // JSON escaping can exceed the state cap even with a smaller input value.
+        let args =
+            json!({"name":"large","value":"\u{1}".repeat(MAX_HTML / 5),"domain":"owned.test"});
+        assert_eq!(
+            owner.set_cookie(&args).unwrap_err(),
+            "Retained cookie state exceeds 16 MiB"
+        );
+        assert_eq!(owner.page.cookies(), before);
+        let after = owner
+            .set_cookie(&json!({"name":"kept","value":"after","domain":"owned.test"}))
+            .unwrap();
+        assert!(after["cookies"].as_str().unwrap().contains("after"));
+    }
+
+    #[tokio::test]
     async fn expired_progress_deadline_does_not_run_pending_native_tasks() {
         let mut owner = Owner::open(options(), "deadline-".into()).await.unwrap();
         let document = owner

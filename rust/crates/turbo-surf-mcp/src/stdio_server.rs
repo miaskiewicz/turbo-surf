@@ -265,6 +265,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancellation_ignores_responses_and_other_methods_with_same_id() {
+        let mut pending = VecDeque::from([
+            Pending::Response(json!({"id":9,"result":{}})),
+            Pending::Request(json!({"id":9,"method":"ping"})),
+            Pending::Request(json!({"id":9,"method":"tools/call"})),
+        ]);
+        let mut output = Vec::new();
+        enqueue(
+            json!({"method":"notifications/cancelled","params":{"requestId":9}}),
+            &mut pending,
+            &mut output,
+        )
+        .await
+        .unwrap();
+        assert_eq!(pending.len(), 2);
+        assert!(matches!(pending[0], Pending::Response(_)));
+        assert!(matches!(&pending[1], Pending::Request(request) if request["method"] == "ping"));
+        let reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(reply["id"], 9);
+        assert_eq!(reply["error"]["code"], -32800);
+    }
+
+    #[tokio::test]
+    async fn blank_frames_and_notifications_leave_queue_and_output_empty() {
+        let mut pending = VecDeque::new();
+        let mut output = Vec::new();
+        for text in [" \r\t", r#"{"method":"notifications/initialized"}"#] {
+            receive(&Line::Text(text.into()), &mut pending, &mut output)
+                .await
+                .unwrap();
+        }
+        assert!(pending.is_empty());
+        assert!(output.is_empty());
+        // An invalid request with no method still needs a protocol error response.
+        receive(&Line::Text("{}".into()), &mut pending, &mut output)
+            .await
+            .unwrap();
+        assert_eq!(pending.len(), 1);
+        assert!(matches!(&pending[0], Pending::Request(request) if request == &json!({})));
+    }
+
+    #[tokio::test]
     async fn eof_drains_requests_and_bad_json_does_not_break_next_request() {
         let input=b"\nnot json\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\ninvalid after first request\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
         let mut output = Vec::new();

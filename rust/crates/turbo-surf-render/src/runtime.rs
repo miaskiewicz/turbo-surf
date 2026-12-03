@@ -13767,13 +13767,18 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
   // is inert in this env — promises never settle and the render never commits.
   if (prepared.kind !== "module" && get("nomodule") !== null) return;
   const parserType=prepared.kind;
+  let stylesheetGate=null;
   if(prepared.parserInserted) {
     // Claim above before awaiting styles, so load handlers cannot run this script twice.
     // Later parser resources cannot dispatch before this script installs its listeners.
     const external=!!get("src"),module=parserType==="module";
     const deferred=!prepared.asynchronous&&(module||external&&get("defer")!==null);
     const resources=__G.loadDocumentResources(__document,globalThis,deferred?null:el);
-    if(!prepared.asynchronous||!(external||module))await resources;
+    if(!prepared.asynchronous||!(external||module)) {
+      // Styles block classic execution, not its network download.
+      if(external&&!module)stylesheetGate=resources;
+      else await resources;
+    }
   }
   if(generation!==__resourceDocumentGeneration)return;
   const absoluteSource=get("src")?new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href:"";
@@ -13826,6 +13831,7 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     } else {
       code = prepared.source;
     }
+    if (stylesheetGate) await stylesheetGate;
     if (executionGate) await executionGate;
     if(generation!==__resourceDocumentGeneration)return;
     // Legacy classic bundles retain their import.meta compatibility rewrite.

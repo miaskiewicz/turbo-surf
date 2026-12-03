@@ -1,5 +1,6 @@
 //! Dropping a native receipt cannot commit a queued cached response later.
 #[path = "support/popup_contract.rs"]
+#[allow(dead_code)]
 mod fixture;
 use std::time::{Duration, Instant};
 use turbo_surf_render::{

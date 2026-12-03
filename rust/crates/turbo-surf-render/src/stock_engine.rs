@@ -248,4 +248,42 @@ mod tests {
             super::frame_modules::register_frame_modules(scope, "https://frames.test/").unwrap();
         }
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn detached_module_graph_cannot_be_registered_again() {
+        let mut page = PageSession::open(
+            r#"<iframe srcdoc="<script type=module>globalThis.moduleRuns=1</script>"></iframe>"#,
+            "https://frames.test/",
+            "",
+            "",
+            5000,
+        )
+        .await
+        .unwrap();
+        let contexts = page
+            .rt
+            .op_state()
+            .borrow()
+            .borrow::<FrameContexts>()
+            .contexts
+            .clone();
+        let activation = page.rt.activation_key();
+        let _activation = activation.enter();
+        deno_core::scope!(scope, page.rt);
+        let child = contexts
+            .iter()
+            .find_map(|context| {
+                let context = v8::Local::new(scope, context);
+                context.get_slot::<FrameParent>().map(|_| context)
+            })
+            .expect("real child document");
+        assert!(child.get_slot::<NativePageModuleContext>().is_some());
+        // The embedder may detach module work before retiring the document.
+        // Registration must not revive the detached graph in that interval.
+        JsRuntime::detach_module_context(scope, child);
+        let scope = &mut v8::ContextScope::new(scope, child);
+        let error = super::frame_modules::register_frame_modules(scope, "https://frames.test/")
+            .expect_err("detached module graph must stay closed");
+        assert_eq!(error.to_string(), "Native Page module context unavailable");
+    }
 }

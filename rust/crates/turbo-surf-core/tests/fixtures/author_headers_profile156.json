@@ -28,6 +28,26 @@
       ]
     },
     {
+      "id": "nocors-language",
+      "author_headers": [["Accept-Language", "fr"], ["Content-Type", "text/plain"]],
+      "wire_headers": [
+        "host",
+        "connection",
+        "sec-ch-ua-platform",
+        "accept-language",
+        "sec-ch-ua",
+        "content-type",
+        "sec-ch-ua-mobile",
+        "user-agent",
+        "accept",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding"
+      ]
+    },
+    {
       "id": "fetch-numeric",
       "author_headers": [
         ["17", "a"],

@@ -72,6 +72,13 @@ try {
   const cases = [
     ["fetch-empty", []],
     [
+      "nocors-language",
+      [
+        ["Accept-Language", "fr"],
+        ["Content-Type", "text/plain"],
+      ],
+    ],
+    [
       "fetch-numeric",
       [
         ["17", "a"],
@@ -213,7 +220,7 @@ try {
     await previous;
     const expression = id.startsWith("xhr")
       ? `new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('GET',${JSON.stringify(origin + "/?case=" + id)});for(const [k,v] of ${JSON.stringify(pairs)})x.setRequestHeader(k,v);x.onload=()=>resolve(x.status);x.onerror=reject;x.send();})`
-      : `fetch(${JSON.stringify(origin + "/?case=" + id)},{headers:${JSON.stringify(pairs)}${id.startsWith("post") ? ",method:'POST',body:'{}'" : ""}}).then(r=>r.text())`;
+      : `fetch(${JSON.stringify(origin + "/?case=" + id)},{headers:${JSON.stringify(pairs)}${id.startsWith("nocors") ? ",mode:'no-cors'" : ""}${id.startsWith("post") ? ",method:'POST',body:'{}'" : ""}}).then(r=>r.text())`;
     const result = await cdp.call(
       "Runtime.evaluate",
       { expression, awaitPromise: true, returnByValue: true },

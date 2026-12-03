@@ -794,7 +794,8 @@ fn request_order(
         class.push_str("-restart");
     }
     let order = release.request_order(&class)?;
-    if !authored.is_empty() && matches!(class.split('-').next(), Some("cors" | "no")) {
+    let dynamic = class.starts_with("cors") || class.starts_with("no-cors");
+    if !authored.is_empty() && dynamic {
         let mut map = http::header::OrigHeaderMap::new();
         map.insert("Host");
         map.insert("Connection");

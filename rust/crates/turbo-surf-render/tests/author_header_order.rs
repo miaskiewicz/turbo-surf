@@ -9,6 +9,7 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
     .unwrap();
     let cases = [
         ("fetch-large", false),
+        ("nocors-language", false),
         ("fetch-numeric", false),
         ("fetch-numeric-reverse", false),
         ("fetch-large-reverse", false),
@@ -53,7 +54,12 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
         let expression = if id.starts_with("xhr") {
             format!("new Promise((resolve,reject)=>{{const x=new XMLHttpRequest();x.open('GET','/',{asynchronous});for(const [k,v] of {pairs})x.setRequestHeader(k,v);x.onload=()=>resolve(x.responseText);x.onerror=reject;x.send();}})")
         } else {
-            format!("fetch('/',{{headers:{pairs}}}).then(r=>r.text())")
+            let mode = if id.starts_with("nocors") {
+                "no-cors"
+            } else {
+                "cors"
+            };
+            format!("fetch('/',{{headers:{pairs},mode:'{mode}'}}).then(r=>r.text())")
         };
         let script = format!(
             "{expression}.then(value=>document.getElementById('result').textContent=value)"

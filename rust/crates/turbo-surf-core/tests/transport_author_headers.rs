@@ -30,7 +30,7 @@ async fn authored_headers_match_chrome_wire_order_including_xhr_collisions() {
                 .unwrap()
                 .lines()
                 .skip(1)
-                .map(|line| line.split_once(':').unwrap().0.to_ascii_lowercase())
+                .map(|line| line.split_once(':').unwrap().0.to_owned())
                 .collect::<Vec<_>>()
         });
         let mut pairs: Vec<_> = case["author_headers"]
@@ -51,14 +51,15 @@ async fn authored_headers_match_chrome_wire_order_including_xhr_collisions() {
             .starts_with("xhr")
             .then(|| pairs.iter().map(|(name, _)| name.clone()).collect());
         let headers: BTreeMap<_, _> = pairs.into_iter().collect();
+        let mode = if id.starts_with("nocors") {
+            RequestMode::NoCors
+        } else {
+            RequestMode::Cors
+        };
         let result = fetch_bytes(
             &url,
             FetchOptions {
-                context: Some(RequestContext::resource(
-                    &url,
-                    Destination::Empty,
-                    RequestMode::Cors,
-                )),
+                context: Some(RequestContext::resource(&url, Destination::Empty, mode)),
                 client_hints: Some(&hints),
                 headers,
                 author_header_order: explicit,
@@ -70,7 +71,19 @@ async fn authored_headers_match_chrome_wire_order_including_xhr_collisions() {
         .await
         .unwrap();
         assert_eq!(result.1, b"ok");
-        let actual = server.await.unwrap();
+        let original = server.await.unwrap();
+        for name in ["Host", "Connection", "User-Agent", "Accept-Language"] {
+            if let Some(actual) = original
+                .iter()
+                .find(|field| field.eq_ignore_ascii_case(name))
+            {
+                assert_eq!(actual, name, "{id}: standard HTTP/1.1 spelling");
+            }
+        }
+        let actual: Vec<_> = original
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
         let expected: Vec<_> = case["wire_headers"]
             .as_array()
             .unwrap()

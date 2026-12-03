@@ -201,6 +201,15 @@ fn network_field(name: &str) -> bool {
     )
 }
 
+fn spelling(name: &str, template: &[&str]) -> String {
+    template
+        .iter()
+        .copied()
+        .find(|field| field.eq_ignore_ascii_case(name))
+        .unwrap_or(name)
+        .to_owned()
+}
+
 /// Place Blink's dynamic block within the measured network-stack template.
 pub(crate) fn compose(
     template: &[&str],
@@ -223,14 +232,14 @@ pub(crate) fn compose(
         let lower = name.to_ascii_lowercase();
         if block.contains(&lower.as_str()) {
             if let Some(block) = pending.take() {
-                result.extend(block.iter().map(|name| (*name).to_owned()));
+                result.extend(block.iter().map(|name| spelling(name, template)));
             }
         } else {
             result.push((*name).to_owned());
         }
     }
     if let Some(block) = pending {
-        result.extend(block.iter().map(|name| (*name).to_owned()));
+        result.extend(block.iter().map(|name| spelling(name, template)));
     }
     result
 }
@@ -363,5 +372,24 @@ mod tests {
             ["accept", "x-only"]
         );
         assert_eq!(compose(&[], &[], &Default::default()), Vec::<String>::new());
+    }
+    #[test]
+    fn dynamic_block_retains_measured_standard_header_spelling() {
+        let present = [
+            ("user-agent".into(), "ua".into()),
+            ("x-probe".into(), "1".into()),
+            ("content-type".into(), "text/plain".into()),
+        ]
+        .into_iter()
+        .collect();
+        let names = compose(
+            &["User-Agent", "Content-Type"],
+            &["x-probe".into(), "content-type".into()],
+            &present,
+        );
+        assert!(names.contains(&"User-Agent".to_owned()));
+        assert!(names.contains(&"Content-Type".to_owned()));
+        assert!(names.contains(&"x-probe".to_owned()));
+        assert!(!names.contains(&"user-agent".to_owned()));
     }
 }

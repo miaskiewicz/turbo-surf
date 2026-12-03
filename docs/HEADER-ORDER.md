@@ -20,7 +20,7 @@ Accept-Language still participates in Blink map ordering.
 
 The offline fixtures in `turbo-surf-core/tests/fixtures/author_headers_*.json`
 cover sixteen cases in each feature configuration, plus four selected-profile
-fetch/XHR cases with numeric and prototype-named keys: empty and single custom
+fetch/XHR cases with numeric and prototype-named keys and a no-CORS safelist case: empty and single custom
 headers, reversed sets, 24-header collisions/growth, standard-header overrides,
 JSON/text POST, and XHR. Tests compare full actual HTTP/1.1 wire header names with
 the selected-profile fixture. Render integration tests send the large forward

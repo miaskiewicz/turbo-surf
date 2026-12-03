@@ -65,3 +65,24 @@ Consumer log: `/tmp/turbo-surf-v088-transport-consumer-final-archives.log`.
 Registry readback and a consumer with normal registry resolution remain required
 after publication. Never rebuild or substitute archives after approving their
 hashes; use the exact-archive publication controls.
+
+## Registry verification completed
+
+All five exact archives above were uploaded after plan review and read back with
+identical SHA-256 values. Plan SHA-256:
+`2eddf534d6c1efabbaafa8bfb8f4f5a289a06d61a64068da897fe9d93cb58efa`.
+The uploader was bound to source commit
+`cbfed876576bd70fd7f0e7422e2177a7c67f5b03`; no archive was repacked.
+
+A fresh standalone consumer with no lockfile, workspace patch or replacement
+source resolved the five packages through crates.io and passed all four real
+HTTP/TLS tests. Its generated lockfile identifies the normal crates.io source
+and the exact five archive checksums above. Existing native 0.5.6 packages were
+consumed, not republished.
+
+Registry receipts:
+`/tmp/turbo-surf-v088-transport-upload-receipt.json` and
+`/tmp/turbo-surf-v088-transport-registry-consumer-receipt.json`.
+The exact publisher's additional package-group controls passed 31 tests; both
+changed/new branch decisions reached all four outcomes. Partial, duplicate and
+foreign groups are rejected; input order cannot change dependency upload order.

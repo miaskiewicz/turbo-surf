@@ -158,3 +158,16 @@ Coverage: `/tmp/turbo-surf-v088-http2-band-coverage.json`.
 Protocol red/green logs: `/tmp/turbo-surf-v088-http2-band-{red,green,all}.log`.
 Five ownership/version checks confirm owner `miaskiewicz` and unused versions;
 this is prepublication evidence, not a claim that the versions are uploaded.
+
+### Priority-band registry proof
+
+All five follow-up archives were uploaded from reviewed plan
+`5b3ff1001fefe0bd8a469010aa7b5bc121b69abae9d11b71b7f1d809fd969fd4`
+and read back byte-for-byte unchanged. Source commit:
+`f92cb5236dbac263f351e624e6d1d71e74b51ecc`.
+A fresh external consumer started without a lockfile or source replacement,
+resolved all five exact packages through crates.io, and passed all four real
+HTTP/TLS/type-identity tests. Its lockfile checksums equal the approved archive
+hashes. No native TLS package was republished; no PR, tag or CI was started.
+Receipts: `/tmp/turbo-surf-v088-h2-band-upload-receipt.json` and
+`/tmp/turbo-surf-v088-h2-band-registry-consumer-receipt.json`.

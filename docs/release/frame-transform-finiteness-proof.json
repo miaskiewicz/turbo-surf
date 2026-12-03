@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "kind": "source-bound-frame-transform-defensive-outcome-proof",
+  "candidateHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+  "releaseBase": "1e6ad7dd65422efd5e9794e292c0ebd6db78512d",
+  "proof": "docs/coverage/frame-transform-finiteness.md",
+  "strictLedger": "docs/coverage/defensive-branch-waivers.json",
+  "strictLedgerSha256": "278fa2b00fc7d632d8003af8e01ec8ab3730662e5ec0b9c7a6bbc6a3413e0575",
+  "entryId": "FRAME-WORLD-MATRIX-NONFINITE",
+  "measurement": {
+    "audit": "/private/tmp/turbo-surf-6a1b465-validation/reviewed-changed-branch-audit.json",
+    "auditSha256": "aede20449d1ce50a41084040cf623a43a9dcbdf31f28d75c78021527d020e695",
+    "raw": "/tmp/turbo-surf-6a1b465-validation/coverage-raw.json",
+    "rawSha256": "99abb3ab8429dad0796f1b0924ad5ddf5abd0d28391a283202e4b566f9afac05",
+    "counts": [0, 96],
+    "newCoverageMeasurement": false
+  },
+  "packageProof": {
+    "name": "turbo-dom-layout",
+    "version": "0.8.8",
+    "registry": "crates.io",
+    "crateChecksum": "ff1a33c1da02c3041344e99c95f830f914fff74145434ae236eb094cdab14667",
+    "measuredSourceDirectory": "/private/tmp/turbo-surf-v088-final-stage/sources/turbo-dom-layout-0.8.8",
+    "auditedFiles": [
+      {
+        "path": "src/live.rs",
+        "sha256": "73cb335dbb22440d08326624727d9aebb7e851d1d518baa6a8edd26510d37a53"
+      },
+      {
+        "path": "src/layout_snapshot.rs",
+        "sha256": "c54ff09f389b14af54126d36ddcb92c93053b9862ed681846dbca08fb57a3d4a"
+      },
+      {
+        "path": "src/layout_snapshot/geometry.rs",
+        "sha256": "c0d03a0759b1050c0e0fb17b0522ba5db46da374b8baa63c8d808b83780710ef"
+      },
+      {
+        "path": "src/layout_snapshot/text_finite.rs",
+        "sha256": "10c46e00afdf2661c5737de03c3051c4ab7f8eea99658dc73fb4194b05a48020"
+      }
+    ],
+    "verification": "All 445 package file hashes matched the staged .cargo-checksum.json. The four audited files also matched the cached registry package byte for byte. Cargo.lock pins the package checksum."
+  },
+  "corroboration": {
+    "test": "native_mouse_coordinates::unsupported_frame_geometry_fails_before_child_dispatch",
+    "binary": "/tmp/turbo-surf-retained523-guard-target/debug/deps/native_mouse_coordinates-76eacd6d8266d423",
+    "binarySha256": "1bc8aa0e84890cef8fb38c991c5e96941fac345ea8c6685f697ceeebd5b94575",
+    "result": "1 passed; singular, CSS zoom, and missing-box rejection still prevent child clicks",
+    "freshRun": true,
+    "newBuild": false
+  },
+  "policyTests": {
+    "command": "python3 scripts/test_apply_branch_waivers.py",
+    "passed": 9
+  },
+  "strictLedgerApplication": {
+    "command": "python3 scripts/apply-branch-waivers.py /tmp/turbo-surf-6a1b465-validation/branch-audit.json /tmp/layout-matrix-combined-reviewed-audit.json",
+    "outcomeIds": ["DN-CONTEXT-NONE", "FRAME-WORLD-MATRIX-NONFINITE"],
+    "rawAuditPreserved": true,
+    "changedBranches": {
+      "covered": 443,
+      "waived": 2,
+      "total": 446,
+      "eligible": 444,
+      "uncoveredEligible": 1
+    }
+  },
+  "newBuild": false,
+  "productionGuardChanged": false,
+  "priorStrictLedgerSha256": "281f7e4ffeec125790b0caa91830eaf28f781d8dcd30d8ce660331d0871fb99f",
+  "integrationReview": {
+    "sourceCommit": "0c1942205eae40c2d907eba276f0c85a5a0b0f21",
+    "retainedNavigationRuntimePin": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "scope": "Matrix entry and policy test merged alongside the current navigation waiver and post-measurement test-module review. Runtime guards and raw measurement unchanged."
+  }
+}

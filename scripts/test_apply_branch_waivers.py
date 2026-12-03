@@ -43,6 +43,25 @@ class WaiverTests(unittest.TestCase):
         self.assertEqual(result["reviewedUnreachableOutcomes"]["scopes"]["changedBranches"],
                          {"covered": 1, "waived": 1, "total": 2, "eligible": 1, "uncoveredEligible": 0})
 
+    def test_adds_true_predicate_outcome_without_losing_existing_waiver(self):
+        path = self.root / "matrix.rs"
+        path.write_bytes(self.path.read_bytes())
+        file = copy.deepcopy(self.audit["results"][0])
+        file["path"] = path.name
+        for key in ("changedGaps", "changedFunctionGaps"):
+            file[key][0]["counts"] = [0, 96]
+        self.audit["results"].append(file)
+        entry = copy.deepcopy(self.ledger["entries"][0])
+        entry.update(id="matrix-outcome", path=path.name, outcomeIndex=0)
+        self.ledger["entries"].append(entry)
+        result = self.apply()
+        self.assertEqual(result["results"], self.audit["results"])
+        reviewed = result["reviewedUnreachableOutcomes"]
+        self.assertEqual([outcome["id"] for outcome in reviewed["outcomes"]],
+                         ["one-outcome", "matrix-outcome"])
+        self.assertEqual(reviewed["scopes"]["changedBranches"],
+                         {"covered": 2, "waived": 2, "total": 4, "eligible": 2, "uncoveredEligible": 0})
+
     def test_newly_reachable_outcome_requires_new_review(self):
         self.audit["results"][0]["changedGaps"][0]["counts"] = [3, 1]
         with self.assertRaisesRegex(ValueError, "reachable"):

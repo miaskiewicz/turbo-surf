@@ -24,7 +24,7 @@
         },
         {
           "path": "rust/crates/turbo-surf-render/src/runtime.rs",
-          "sha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e"
+          "sha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688"
         },
         {
           "path": "rust/crates/turbo-surf-render/src/window_location.js",
@@ -45,6 +45,46 @@
         "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
         "cfgTurboSurfNativeProxy": false
       }
+    },
+    {
+      "id": "FRAME-WORLD-MATRIX-NONFINITE",
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "sourceSha256": "d26f523f3285fa7824f268b5b07138568eefd35006efe3b6e5e19eea2a2eaec3",
+      "function": "frame_viewport_transform",
+      "span": [
+        2315,
+        30,
+        2315,
+        75
+      ],
+      "condition": "if determinant == 0.0 || matrix.iter().any(|value| !value.is_finite()) {",
+      "outcomeIndex": 0,
+      "outcome": "matrix.iter().any(|value| !value.is_finite()) is true",
+      "proof": "docs/coverage/frame-transform-finiteness.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/live_layout.rs",
+          "sha256": "cb65b5684df307af9e4bf6257e91a54b7a51d10be802850ee60cd556ba805814"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
     }
-  ]
+  ],
+  "postMeasurementTestModuleGuardReview": {
+    "measuredHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+    "previousRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "runtimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
+    "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
+    "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed."
+  }
 }

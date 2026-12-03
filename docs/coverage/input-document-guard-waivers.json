@@ -71,7 +71,7 @@
     "renderSourceTree": {
       "root": "rust/crates/turbo-surf-render/src",
       "fileCount": 234,
-      "sha256": "9da496501c06edb2fc41d05792d9e2b660d519858b99a3703e8a62ac7463a575",
+      "sha256": "e13d983b11f53a4b6611ff25f7774af294ba40f10c58de3286737c15a98b151f",
       "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
     },
     "files": [
@@ -251,5 +251,20 @@
     "proofStatus": "Source invariants re-audited on the pinned combined working tree. Waiver review remains narrow; no new execution or coverage claim.",
     "finalCombinedMeasurementRequired": true,
     "receiptSerialization": "Both receipt JSON documents were reformatted in the combined integration. Parsed objects equal the 6b3d7fa versions exactly; current serialized hashes refreshed, prior hashes retained."
+  },
+  "postMeasurementTestModuleGuardReview": {
+    "measuredHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+    "previousRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "runtimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
+    "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
+    "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed.",
+    "previousRenderSourceTree": {
+      "root": "rust/crates/turbo-surf-render/src",
+      "fileCount": 234,
+      "sha256": "9da496501c06edb2fc41d05792d9e2b660d519858b99a3703e8a62ac7463a575",
+      "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
+    },
+    "renderSourceTreeSha256": "e13d983b11f53a4b6611ff25f7774af294ba40f10c58de3286737c15a98b151f"
   }
 }

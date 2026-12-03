@@ -136,5 +136,13 @@
     "turboDomV8AndBrowserEnvLockEntriesUnchanged": true,
     "review": "Cargo.lock changes four turbo-surf-deno packages from reviewed .6 to .7; V8 and browser-env versions/checksums are identical. Runtime changes add worker/module scheduling, Blob restoration, platform-value handling and related imports/ops; no new caller of op_driver_navigation_active, no change to immutable Document capture or history capability, no change to ordinary Document wrapping or native identity validation. Additional retirement cleanup does not alter ordinary V8 Document maps.",
     "measuredSdkIdentity": "The existing measurementConfiguration and validation receipts describe the genuinely executed bc28ab5b proof build only. The ledger configuration remains an exact SDK requirement, not evidence that the combined tree was measured with it. Final combined audit must independently attest the actual archive/revision/runtime mode from its build."
+  },
+  "postMeasurementTestModuleGuardReview": {
+    "measuredHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+    "previousRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "runtimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
+    "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
+    "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed."
   }
 }

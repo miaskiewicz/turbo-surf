@@ -21351,5 +21351,6 @@ mod module_stage_tests;
 pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
     dedicated_workers::is_worker(context)
 }
+#[cfg(test)]
 #[path = "host_input_registration_tests.rs"]
 mod host_input_registration_tests;

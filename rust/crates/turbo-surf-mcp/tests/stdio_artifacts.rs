@@ -661,6 +661,27 @@ fn stdio_foreign_page_cannot_consume_or_destroy_an_armed_download() {
             .unwrap()["bytesBase64"],
         "CA=="
     );
+    let armed = rpc.call("download_arm", json!({"target":other})).unwrap();
+    assert_eq!(
+        rpc.call(
+            "download_read",
+            json!({"target":other,"downloadId":armed["downloadId"]})
+        )
+        .unwrap()["status"],
+        "pending"
+    );
+    rpc.call("evaluate",json!({"target":other,"script":"(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([9])]));a.download='popup.bin';a.click();return true})()"})).unwrap();
+    let download = rpc
+        .call(
+            "download_wait",
+            json!({"target":other,"downloadId":armed["downloadId"]}),
+        )
+        .unwrap();
+    assert_eq!(
+        rpc.call("artifact_read", json!({"id":download["artifactId"]}))
+            .unwrap()["bytesBase64"],
+        "CQ=="
+    );
     rpc.finish();
 }
 
@@ -703,6 +724,40 @@ fn stdio_navigation_during_download_wait_retires_the_original_capture() {
     assert_eq!(
         rpc.call("artifact_list", json!({})).unwrap()["artifacts"],
         json!([])
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_cross_origin_download_attribute_performs_normal_navigation() {
+    let server = ExportServer::start();
+    let mut rpc = Rpc::open();
+    let page = rpc.call("create_page", json!({"url":"https://files.test/","html":format!("<a id=link href='{}/next' download='must-not-export.html'>Next</a>", server.url)})).unwrap();
+    let target = page["target"].clone();
+    let armed = rpc.call("download_arm", json!({"target":target})).unwrap();
+    rpc.call("click", json!({"target":target,"selector":"#link"}))
+        .unwrap();
+    let error = rpc
+        .call(
+            "download_wait",
+            json!({"target":target,"downloadId":armed["downloadId"],"timeout_ms":5000}),
+        )
+        .unwrap_err();
+    assert!(
+        error.contains("another target or document") || error.contains("unknown download capture"),
+        "{error}"
+    );
+    assert_eq!(
+        rpc.call(
+            "evaluate",
+            json!({"target":target,"script":"({title:document.title,url:location.href})"})
+        )
+        .unwrap(),
+        json!({"title":"Original Page","url":format!("{}/next",server.url)})
+    );
+    assert_eq!(
+        rpc.call("artifact_list", json!({})).unwrap(),
+        json!({"artifacts": []})
     );
     rpc.finish();
 }

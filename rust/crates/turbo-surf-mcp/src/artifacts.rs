@@ -172,6 +172,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn direct_artifact_creation_rejects_oversize_without_retaining_bytes() {
+        let mut session = Session::default();
+        let kept = session.artifact_create(vec![7], "kept", "").unwrap();
+        let error = session
+            .artifact_create(vec![0; MAX_ARTIFACT_BYTES + 1], "too-large", "")
+            .unwrap_err();
+        assert!(error.contains("per-artifact cap"), "{error}");
+        assert_eq!(session.artifact_total_bytes, 1);
+        assert_eq!(session.artifact_list().len(), 1);
+        assert_eq!(session.artifacts[&kept.id].bytes, vec![7]);
+    }
+
+    #[test]
     fn artifact_listing_keeps_registration_order() {
         const CHILD: &str = "TURBO_SURF_ARTIFACT_ORDER_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {

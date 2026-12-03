@@ -182,3 +182,25 @@ async fn blob_capture_uses_actual_target_and_captured_queue_and_deduplication() 
         assert_eq!(row["bodyBytes"], json!([114, 101, 97, 108]));
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn detached_blob_anchor_keeps_exact_export_bytes() {
+    let mut page = PageSession::open("<title>Kept</title>", "https://files.test/", "", "", 60_000)
+        .await
+        .unwrap();
+    page.eval("const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([3,0,255])]));a.download='detached.bin';a.click();").await.unwrap();
+    let rows: Value = serde_json::from_str(
+        &page
+            .eval_engine_json_expression("__tsNs.takeDownloads()")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["filename"], "detached.bin");
+    assert_eq!(rows[0]["bodyBytes"], json!([3, 0, 255]));
+    assert_eq!(
+        page.eval_json_expression("document.title").await.unwrap(),
+        "\"Kept\""
+    );
+}

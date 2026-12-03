@@ -44,12 +44,10 @@ pub(super) fn activate<'s>(
         noreferrer,
         source: binding::OpenSource::Hyperlink,
     };
-    let previous = context.get_slot::<DownloadName>();
+    // Existing _top admission only snapshots and queues native work. It cannot
+    // run guest code or reenter this action before the slot is removed.
     context.set_slot(Rc::new(DownloadName(name)));
     binding::open_auxiliary_context(scope, context, &request);
     context.remove_slot::<DownloadName>();
-    if let Some(previous) = previous {
-        context.set_slot(previous);
-    }
     Some(true)
 }

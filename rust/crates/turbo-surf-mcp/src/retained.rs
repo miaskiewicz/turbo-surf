@@ -440,26 +440,30 @@ impl Owner {
                     crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
                 )
             }
-            LiveCommand::NetworkEvents => {
-                let mut events = parse_transfer(
-                    self.page.drain_network_log(),
-                    crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
-                )?;
-                if let Some(rows) = events.as_array_mut() {
-                    for event in rows {
-                        if let Some(native) = event
-                            .pointer("/context/frame/pageId")
-                            .and_then(Value::as_str)
-                            .and_then(|id| id.parse().ok())
-                        {
-                            event["target"] = self.id(native).into();
-                        }
-                    }
-                }
-                Ok(events)
-            }
+            LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
         }
+    }
+
+    fn network_events(&mut self) -> Result<Value, String> {
+        let mut events = parse_transfer(
+            self.page.drain_network_log(),
+            crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+        )?;
+        // drain_snapshot serializes a native Vec<Value>, including its [] fallback.
+        let rows = events
+            .as_array_mut()
+            .expect("native network log is an array");
+        for event in rows {
+            if let Some(native) = event
+                .pointer("/context/frame/pageId")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse().ok())
+            {
+                event["target"] = self.id(native).into();
+            }
+        }
+        Ok(events)
     }
 
     async fn wait(

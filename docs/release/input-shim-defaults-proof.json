@@ -1,0 +1,81 @@
+{
+  "baseHead": "f65ce710e65e01a0fc23400521207643fce4fa91",
+  "test": "rust/crates/turbo-surf-render/tests/shim_keyboard_defaults.rs",
+  "testSha256": "cf02fee0eda5418553895ad2ca6bbc9138534c958b4e34ee9fbdf4f8c88949f6",
+  "productionShimSource": "rust/playwright-shim/keyboard-defaults.mjs",
+  "productionShimSourceSha256": "bb8396d7f5f9b8cb3082472373d974626a762ee3d0a9c173ffc464e997e46376",
+  "testResult": "1 passed;0 failed",
+  "engineRebuild": false,
+  "method": "Standalone Rust integration test links existing combined-candidate instrumented render library and Tokio artifacts. Both rmeta and rlib explicit extern paths preserve Cargo split-metadata artifacts. Native engine/dependencies were not rebuilt.",
+  "adapter": "Load actual production keyboard-default function bodies through host engine read; strip only ESM export syntax. Dispatch actual untrusted keyboard events then production applyKeyboardDefault with actual private implicitSubmit/keyboardClick callbacks. This covers shim default behavior, not an end-to-end NAPI Page.keyboard run.",
+  "assertions": [
+    "Enter in real form causes untrusted native submit-button click and actual SubmitEvent with correct submitter and live FormData",
+    "Canceled keydown and disabled default submitter suppress further submission",
+    "Enter on real button and Space on checkbox cause untrusted native activation; canceled checkbox click restores native checked state",
+    "No user activation, navigation, or guest-visible engine namespace"
+  ],
+  "reusedLibraries": [
+    {
+      "path": "/tmp/turbo-surf-input-candidate-llvm/debug/build/turbo-surf-render/36764144056ef186/out/libturbo_surf_render-36764144056ef186.rmeta",
+      "sha256": "e5c849f11183634d66677c3ea0965ea56a656c99bb0f70c7939334dbd2158978"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-candidate-llvm/debug/build/tokio/d794f8c7d48ea1b8/out/libtokio-d794f8c7d48ea1b8.rmeta",
+      "sha256": "b1f1604a724e86cce87c26de4c2391dcb9d6264f196c1d4780687995ac10e098"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-candidate-llvm/debug/build/turbo-surf-render/36764144056ef186/out/libturbo_surf_render-36764144056ef186.rlib",
+      "sha256": "2c2be53f01416dffb754cb8ccc133b4e614210361f45f5bad801c3c514365d04"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-candidate-llvm/debug/build/tokio/d794f8c7d48ea1b8/out/libtokio-d794f8c7d48ea1b8.rlib",
+      "sha256": "ff50a80de43a596afb33a0d7348136fa96e81a2c022e766cf9c702b4aad764d6"
+    }
+  ],
+  "hostInputCoverage": {
+    "sha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+    "compiledSnapshots": 489,
+    "lines": "1024/1024",
+    "observedV8Branches": "411/411",
+    "functions": "75/75",
+    "claim": "Measured100% for exact host_input.js source through native V8 precise ranges and Node26.11 TestCoverage. Not a claim of complete engine/Rust/API coverage.",
+    "provenance": "95 passing native suites with unique per-executable roots +6 passing real control contracts +1 passing production shim-default contract. Exact host_input.js source bytes matched every compiled snapshot; failed sandbox traces excluded.",
+    "gaps": {
+      "sourceSha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+      "unexecutedFunctions": [],
+      "uncoveredBranches": [],
+      "uncoveredLines": []
+    }
+  },
+  "rustInputCoverage": "88/92 remains; all four native ownership/retirement checks retained and unchanged",
+  "artifacts": [
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/build-command.json",
+      "sha256": "9b6551fe85546c13a32607aa9244dea09ea632d090f3aab2a98a690d6d262d1a"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/build.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/test.log",
+      "sha256": "afd1e2992b77fcb357b079e00dba6115ed20cda13bdf6b5129d31cf4f2b1ffff"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/shim-keyboard-defaults",
+      "sha256": "b411d25881ebd24c5a86d538eb99570878961e2b4d4d05a04e10f8ab5a1c63c6"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/js-combined/manifest.json",
+      "sha256": "472c25aa9aace083823b704df5cdedb2acac62c4d008cd26018614b759123058"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/js-combined/summary.json",
+      "sha256": "23e0da821154a608c74297a069e17e9882f02cece06cb14b286eef550bc52627"
+    },
+    {
+      "path": "/tmp/turbo-surf-shim-defaults-proof/js-combined/gaps.json",
+      "sha256": "e8e8a2ffab54e8f97c8387fd212af2703f8c92d5a1f0488a7a01aeefbe52c71a"
+    }
+  ]
+}

@@ -443,6 +443,8 @@ pub enum RedirectMode {
 pub struct FetchOptions<'a> {
     pub http_credentials: Option<&'a crate::http_auth::Credentials>,
     pub headers: BTreeMap<String, String>,
+    /// Author insertion order (XHR); None uses Fetch's sorted header order.
+    pub author_header_order: Option<Vec<String>>,
     /// Browser metadata for this request. Unspecified requests are top-level
     /// navigations; script/fetch/image callers should identify their context.
     pub context: Option<RequestContext>,
@@ -780,6 +782,7 @@ fn request_order(
     method: &str,
     headers: &BTreeMap<String, String>,
     restart: bool,
+    _authored: &[String],
 ) -> Option<http::header::OrigHeaderMap> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -1070,12 +1073,19 @@ impl RequestPriority {
     }
 }
 
+fn authored_header_order(opts: &FetchOptions<'_>) -> Vec<String> {
+    opts.author_header_order
+        .clone()
+        .unwrap_or_else(|| opts.headers.keys().cloned().collect())
+}
+
 /// One outgoing hop through the transport seam.
 struct Outgoing<'a> {
     method: &'a str,
     url: &'a str,
     headers: &'a BTreeMap<String, String>,
     priority: RequestPriority,
+    author_header_order: Vec<String>,
     body: &'a Option<String>,
     body_bytes: &'a Option<Vec<u8>>,
     upload: Option<crate::upload_body::UploadBody>,
@@ -1127,11 +1137,11 @@ fn request_with_transport(
         }
     }
     #[cfg(feature = "impersonate")]
-    if let Some(order) = request_order(method, &wire, restart) {
+    if let Some(order) = request_order(method, &wire, restart, &hop.author_header_order) {
         req = req.orig_headers(order);
     }
     #[cfg(not(feature = "impersonate"))]
-    let _ = (restart, priority.browser_value);
+    let _ = (restart, priority.browser_value, &hop.author_header_order);
     // Fetch already chose a Range request's Accept-Encoding (identity, plus
     // dcb/dcz with a dictionary). wreq's decoder would overwrite it with bare
     // identity, so it owns no content coding for this request.
@@ -1884,6 +1894,7 @@ async fn send_and_revalidate<'a, 'b>(
             url: &hop.url,
             headers,
             priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             body: &hop.body,
             body_bytes: &hop.body_bytes,
             upload: opts.upload_body.take(),
@@ -2643,6 +2654,7 @@ async fn follow_auto(
             url,
             headers: &headers,
             priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2886,6 +2898,7 @@ async fn fetch_typed_bytes_direct(
             url,
             headers: &headers,
             priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2975,6 +2988,30 @@ mod tests {
         assert_eq!(error.code, super::ErrorCode::Network);
     }
 
+    #[test]
+    fn authored_header_order_preserves_xhr_and_sorts_fetch() {
+        let mut options = FetchOptions {
+            headers: BTreeMap::from([
+                ("x-zebra".into(), "last".into()),
+                ("accept".into(), "text/plain".into()),
+                ("x-alpha".into(), "first".into()),
+            ]),
+            ..Default::default()
+        };
+        assert_eq!(
+            authored_header_order(&options),
+            ["accept", "x-alpha", "x-zebra"]
+        );
+        options.author_header_order =
+            Some(vec!["x-zebra".into(), "accept".into(), "x-alpha".into()]);
+        assert_eq!(
+            authored_header_order(&options),
+            ["x-zebra", "accept", "x-alpha"]
+        );
+        options.author_header_order = Some(Vec::new());
+        assert!(authored_header_order(&options).is_empty());
+    }
+
     #[cfg(feature = "impersonate")]
     #[tokio::test]
     async fn transport_priority_policy_keeps_author_headers_on_actual_http1() {
@@ -3008,6 +3045,7 @@ mod tests {
                     method: "GET",
                     url: &url,
                     headers: &headers,
+                    author_header_order: Vec::new(),
                     priority: RequestPriority {
                         browser_value: "u=1",
                         authored,
@@ -3040,6 +3078,7 @@ mod tests {
                 method: "GET",
                 url: &url,
                 headers: &headers,
+                author_header_order: Vec::new(),
                 priority: RequestPriority {
                     browser_value: "u=7",
                     authored: false,
@@ -3167,6 +3206,7 @@ mod tests {
                 method: "PUT",
                 url: &url,
                 headers: &headers,
+                author_header_order: Vec::new(),
                 priority: RequestPriority {
                     browser_value: "u=0",
                     authored: false,
@@ -3218,7 +3258,7 @@ mod tests {
             ("sec-fetch-mode".to_string(), "no-cors".to_string()),
             ("sec-fetch-dest".to_string(), "image".to_string()),
         ]);
-        let order = request_order("GET", &headers, false);
+        let order = request_order("GET", &headers, false, &[]);
         match crate::browser::default_release().request_order("no-cors") {
             Some(expected) => {
                 let names: Vec<String> = order
@@ -4303,6 +4343,7 @@ mod edge_tests {
                     method: "GET",
                     url: &url,
                     headers: &headers,
+                    author_header_order: Vec::new(),
                     priority: RequestPriority {
                         browser_value: "u=0",
                         authored: false,

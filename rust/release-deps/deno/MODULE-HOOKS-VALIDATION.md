@@ -62,5 +62,10 @@ Evidence digests:
 | `turbo-surf-v088-core-hooks-final-validation.json` | `d198cb1c283b6d87b4c5a86de9469ddbe0952f1775264114ac25f5d9d3acd3d0` |
 | `turbo-surf-v088-engine112-final-render.log` | `11a77413eb4dce000f859547affc9f6ea3f102cb10b0c50e735a5b81fb1683af` |
 
-Publication still requires the final combined Surf/worker gates, a registry
-version preflight, and post-publication archive readback and consumer validation.
+The five reviewed archives were published to crates.io and read back byte for
+byte. A fresh registry consumer passed all 11 tests. The combined Surf workspace
+passed 2,767 tests with 7 existing ignored, including worker module and transport
+lifecycle tests. The upload receipt SHA-256 is
+`c72900a925731d82acb7ef9eb1230d0e031449ddb5e7f6a093afc6fc5ad24100`;
+the registry consumer log SHA-256 is
+`6d2f4d987feede3619c008c906991077706d5faab81880b28eddd25a0011d341`.

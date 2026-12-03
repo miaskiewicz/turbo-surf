@@ -76,6 +76,42 @@ export function encodeEvaluationValue(value, references = new Map()) {
   ];
 }
 
+// Serialize only the bridge's tagged carrier, without consulting guest toJSON hooks.
+// Evaluation objects are tagged first; raw driver records retain JSON scalar forms.
+export function stringifyEvaluationEnvelope(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    let result = "[";
+    for (let index = 0; index < value.length; index++) {
+      if (index) result += ",";
+      result += stringifyEvaluationEnvelope(value[index]) ?? "null";
+    }
+    return result + "]";
+  }
+  const brand = Object.prototype.toString.call(value);
+  if (brand === "[object Date]") {
+    const time = Date.prototype.getTime.call(value);
+    return Number.isFinite(time) ? JSON.stringify(Date.prototype.toISOString.call(value)) : "null";
+  }
+  if (brand === "[object Number]") return JSON.stringify(Number.prototype.valueOf.call(value));
+  if (brand === "[object String]") return JSON.stringify(String.prototype.valueOf.call(value));
+  if (brand === "[object Boolean]") return JSON.stringify(Boolean.prototype.valueOf.call(value));
+  if (brand === "[object BigInt]") return JSON.stringify(BigInt.prototype.valueOf.call(value));
+  let result = "{";
+  let separator = "";
+  for (const key of Object.keys(value)) {
+    const encoded = stringifyEvaluationEnvelope(value[key]);
+    if (encoded === undefined) continue;
+    result += separator + JSON.stringify(key) + ":" + encoded;
+    separator = ",";
+  }
+  return result + "}";
+}
+
+export function evaluationReadSource(script) {
+  return `return (${stringifyEvaluationEnvelope.toString()})((() => { ${script} })());`;
+}
+
 export function decodeEvaluationValue(value, references = new Map()) {
   const [kind, payload, entries] = value;
   if (kind === "undefined") return undefined;

@@ -133,6 +133,9 @@ source-build overrides.
 
 ## MCP server (agents)
 
+Compact `snapshot` views, scoped action refs, semantic baselines, and synthetic PNG
+comparisons are described in [Bounded snapshots](docs/SNAPSHOTS.md).
+
 ```sh
 npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server (88 tools), e.g.:
 # navigation:  goto, go_back, go_forward, reload, set_user_agent

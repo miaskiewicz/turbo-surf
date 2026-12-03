@@ -13,6 +13,11 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "document_reads.rs"]
+mod document_reads;
+#[path = "input_documents.rs"]
+mod input_documents;
+pub use input_documents::DocumentHandle;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -2518,6 +2523,11 @@ fn op_now_epoch() -> Result<f64, JsErrorBox> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64() * 1000.0)
         .map_err(|error| JsErrorBox::generic(error.to_string()))
+}
+
+#[op2(fast)]
+fn op_raster_rgba_available() -> bool {
+    RASTER_RGBA.read().is_ok_and(|raster| raster.is_some())
 }
 
 // Host canvas rasterizer: replay a 2D draw list into real PNG bytes. Same injection
@@ -9657,6 +9667,7 @@ fn op_script_navigation_admitted(scope: &mut v8::PinScope, #[string] target: Str
 }
 
 struct HostInputDriver {
+    initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
 }
@@ -9666,6 +9677,7 @@ fn op_set_host_input_driver(
     scope: &mut v8::PinScope,
     callback: v8::Local<v8::Function>,
     cancel: v8::Local<v8::Function>,
+    initialize_cursor: v8::Local<v8::Function>,
 ) {
     let context = callback
         .get_creation_context(scope)
@@ -9676,7 +9688,15 @@ fn op_set_host_input_driver(
     let Some(cancel) = crate::context_ownership::function(scope, cancel) else {
         return;
     };
-    context.set_slot(Rc::new(HostInputDriver { input, cancel }));
+    let Some(initialize_cursor) = crate::context_ownership::function(scope, initialize_cursor)
+    else {
+        return;
+    };
+    context.set_slot(Rc::new(HostInputDriver {
+        input,
+        cancel,
+        initialize_cursor,
+    }));
 }
 
 #[op2(nofast, reentrant)]
@@ -9764,6 +9784,8 @@ deno_core::extension!(
         op_register_rejection_realm,
         op_route_promise_rejection,
         op_set_host_input_driver,
+        input_documents::op_host_pointer_device,
+        input_documents::op_host_pointer_position,
         op_host_user_activation,
         op_host_input_dispatch,
         op_host_close_request,
@@ -9947,6 +9969,7 @@ deno_core::extension!(
         op_url_update,
         op_url_params_parse,
         op_url_params_serialize,
+        op_raster_rgba_available,
         op_measure_text,
         op_raster_png,
         op_raster_rgba,
@@ -13201,6 +13224,7 @@ const __elementFirstElementChild=Object.getOwnPropertyDescriptor(Element.prototy
 const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.prototype,"nextElementSibling").get;
 "##,
     include_str!("compression_dictionary.js"),
+    include_str!("canvas_snapshot.js"),
     r##"
 function __cssHost(doc) {let host=__intrinsicApply(__intrinsicWeakGet,__resourceCSSHosts,[doc]);if(!host){host=ops.op_interface_record_get(doc).cssHost;__intrinsicApply(__intrinsicWeakSet,__resourceCSSHosts,[doc,host]);}return host;}
 function __cssOriginClean(response) {return response.originClean===true;}
@@ -15397,7 +15421,8 @@ __G.domSig = (() => {
     // so a page that calls it twice would otherwise re-wrap getParameter/readPixels over our
     // own overrides — double-recording draws and eventually stack-overflowing the bind chain.
     // Track patched contexts so each is spoofed + instrumented exactly once.
-    const glPatched = new WeakSet();
+    const glPatched = new WeakSet(), twoDPatched = new WeakSet();
+    const twoDHas = WeakSet.prototype.has, twoDAdd = WeakSet.prototype.add;
     const wrapped = function getContext(kind, opts) {
       requireCanvas(this);
       if (!arguments.length) throw new TypeError("A context type is required");
@@ -15470,19 +15495,28 @@ __G.domSig = (() => {
           // live layout uses plus the document's @font-face faces). The host measurer knows
           // system faces only and widths alone, so routing through it was a metrics tell.
         }
-        if (k === "2d" && Object.prototype.hasOwnProperty.call(ctx, "getImageData")) {
+        if (k === "2d" && !__resourceListApply(twoDHas, twoDPatched, [ctx]) && Object.prototype.hasOwnProperty.call(ctx, "getImageData")) {
+          __resourceListApply(twoDAdd, twoDPatched, [ctx]);
           const origGID = ctx.getImageData;
           const rgbaOp2 = ops && ops.op_raster_rgba;
-          const b64ToBytes = (b64) => { try { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; } catch (e) { return null; } };
+          const b64ToBytes = (b64) => { try { const s = __canvasSnapshotAtob(b64); const u = new __canvasSnapshotBytes(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; } catch (e) { return null; } };
           ctx.getImageData = nativize(({ getImageData(sx, sy, sw, sh) {
-            try {
-              const cv = this.canvas, ops = this._ops;
-              const W = (cv && cv.width) || 300, H = (cv && cv.height) || 150;
-              if (rgbaOp2 && cv && ops && sw > 0 && sh > 0) {
-                const full = b64ToBytes(rgbaOp2(W, H, JSON.stringify(ops)));
+            const cv = __canvasHost.readCanvas(this);
+            if (!cv || arguments.length < 4) return __resourceListApply(origGID, this, arguments);
+            // Convert authored coordinates once, then let the binding validate
+            // signed ranges, zero dimensions and settings using primitive values.
+            sx = __canvasSnapshotTrunc(+sx); sy = __canvasSnapshotTrunc(+sy);
+            sw = __canvasSnapshotTrunc(+sw); sh = __canvasSnapshotTrunc(+sh);
+            const original = __resourceListApply(origGID, this, [sx, sy, sw, sh, arguments[4]]);
+            if (sw < 0) { sx += sw; sw = -sw; }
+            if (sh < 0) { sy += sh; sh = -sh; }
+            {
+              const size = __canvasHost.size(cv);
+              const W = size ? size[0] : 0, H = size ? size[1] : 0;
+              if (rgbaOp2 && ops.op_raster_rgba_available() && size && sw > 0 && sh > 0) {
+                const full = b64ToBytes(rgbaOp2(W, H, __canvasHost.snapshotJSON(this)));
                 if (full && full.length >= W * H * 4) {
-                  sx = sx | 0; sy = sy | 0; sw = sw | 0; sh = sh | 0;
-                  const out = new Uint8ClampedArray(sw * sh * 4);
+                  const out = new __canvasSnapshotClamped(sw * sh * 4);
                   for (let row = 0; row < sh; row++) {
                     for (let col = 0; col < sw; col++) {
                       const yy = sy + row, xx = sx + col, di = (row * sw + col) * 4;
@@ -15492,15 +15526,11 @@ __G.domSig = (() => {
                       }
                     }
                   }
-                  // The stub `ImageData` ctor ignores its args (no `.data`), so build the object
-                  // directly and brand it so `Object.prototype.toString.call(img)` reads ImageData.
-                  const img = { data: out, width: sw, height: sh, colorSpace: "srgb" };
-                  try { Object.defineProperty(img, Symbol.toStringTag, { value: "ImageData", configurable: true }); } catch (e) {}
-                  return img;
+                  return new __canvasSnapshotImageData(out, sw, sh);
                 }
               }
-            } catch (e) {}
-            return origGID ? origGID.call(this, sx, sy, sw, sh) : { data: new Uint8ClampedArray(Math.max(0, sw | 0) * Math.max(0, sh | 0) * 4), width: sw | 0, height: sh | 0 };
+            }
+            return original;
           } }).getImageData, "getImageData", 4);
         }
         markOwn(ctx);
@@ -15519,19 +15549,22 @@ __G.domSig = (() => {
       // Concise-method form (no own `prototype`, native shape); toDataURL.length === 0.
       canvasProto.toDataURL = nativize(({ toDataURL(type) {
         requireCanvas(this);
-        if (this.width === 0 || this.height === 0) return "data:,";
+        const size = __canvasHost.size(this);
+        if (size && (size[0] === 0 || size[1] === 0)) return "data:,";
         // The raster op only encodes PNG. For a non-PNG request (e.g. the webp-support probe
         // toDataURL('image/webp') or an explicit image/jpeg) defer to the binding's path, which
         // labels the data URL with the requested MIME — returning PNG for a webp request would be
         // both wrong bytes and a tell.
         const mime = typeof type === "string" && type ? type.toLowerCase() : "image/png";
-        try {
-          const ctx = this.__ctx2d;
-          if (mime === "image/png" && rasterOp && ctx && ctx._ops) {
-            const b64 = rasterOp(this.width || 300, this.height || 150, JSON.stringify(ctx._ops));
+        {
+          const ctx = __canvasHost.readContext(this);
+          const snapshot = ctx ? __canvasHost.snapshotJSON(ctx) : "[]";
+          if (mime === "image/png" && rasterOp && size && snapshot !== null) {
+            const b64 = rasterOp(size[0], size[1], snapshot);
             if (b64) return "data:image/png;base64," + b64;
           }
-        } catch (e) {}
+        }
+        if (mime === "image/png") throw new __canvasSnapshotError("Canvas PNG encoding is unavailable: the host rasterizer produced no image");
         return origToDataURL.call(this, type);
       } }).toDataURL, "toDataURL", 0);
     }
@@ -20212,6 +20245,19 @@ impl PageSession {
         }
         // Cancellation belongs to this operation's document, even if navigation replaces it.
         let selected = private_infrastructure::context(&mut self.rt)?;
+        self.input_selected(steps, selected).await
+    }
+
+    async fn input_selected(
+        &mut self,
+        steps: &serde_json::Value,
+        selected: v8::Global<v8::Context>,
+    ) -> Result<(), String> {
+        let owner = {
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, &selected);
+            auxiliary_pages::top_level_identity(scope, context).map(|id| id.0)
+        };
         let execution = AsyncEntryBudget::new(self.rt.v8_isolate(), self.budget_ms, None);
         let result = execution
             .run(
@@ -20237,8 +20283,20 @@ impl PageSession {
                         return Err("Host input exceeded the session execution budget".into());
                     }
                     let completion = self.rt.resolve(promise.clone());
-                    namespace_call(&mut self.rt, "resetTimerBudget", &[])?;
-                    drain_event_loop_until_completion(&mut self.rt, None, Some(&promise)).await?;
+                    {
+                        deno_core::scope!(scope, self.rt);
+                        let context = v8::Local::new(scope, &selected);
+                        let scope = &mut v8::ContextScope::new(scope, context);
+                        call_frame_helper(scope, "resetTimerBudget", &[])
+                            .ok_or("Input timer budget unavailable")?;
+                    }
+                    drain_event_loop_until_completion_for(
+                        &mut self.rt,
+                        None,
+                        Some(&promise),
+                        owner,
+                    )
+                    .await?;
                     self.rt
                         .with_event_loop_promise(completion, Default::default())
                         .await

@@ -90,6 +90,10 @@ export function liveDispatchEngine(
 export function liveReadEngine(id: number, script: string): string;
 /** Same non-pumping query, yielding Node while the native actor is busy. */
 export function liveReadEngineAsync(id: number, script: string): Promise<string>;
+/** Atomic non-pumping driver read and HTML capture: JSON {html, value}. */
+export function liveReadSnapshot(id: number, script: string): string;
+/** Same atomic capture, yielding Node while waiting for its target actor. */
+export function liveReadSnapshotAsync(id: number, script: string): Promise<string>;
 /** Read current-document image bytes through the trusted native actor. */
 export function liveImageAssets(id: number, query: string): Promise<string>;
 /** Await an expression’s actual native Promise completion. */

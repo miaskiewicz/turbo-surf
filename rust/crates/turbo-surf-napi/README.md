@@ -75,7 +75,9 @@ disable core/page dependency defaults. See the complete
 
 On a `gpu-metal` build, `ensure_render_init` installs recorded-WebGL execution
 and adapter-metadata callbacks. Its normal hooks install text measurement and
-canvas PNG replay; it does not install the same RGBA hook as MCP. Backend
+canvas PNG replay and RGBA readback. Live screenshots capture canonical canvas
+records and HTML atomically; `canvasOps` is an owned indexed JSON map for direct
+screenshot callers. Backend
 compilation, successful adapter initialization and guest readback are separate
 checks; see [GPU bridge](../../../docs/GPU-BRIDGE.md). Stock npm builds leave the
 optional Metal/CoreText/native-SDK switches off.

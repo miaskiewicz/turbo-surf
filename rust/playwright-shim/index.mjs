@@ -32,6 +32,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { closeScreenshotScene, paintScreenshotScene } from "./screenshot-scene.mjs";
+import { captureCanvasSnapshot } from "./screenshot-canvas.mjs";
 import { historyUrl, syncHistory, traverseLive } from "./history-navigation.mjs";
 import {
   emitNativeFrameNavigation,
@@ -50,6 +51,8 @@ import {
   encodeEvaluationError,
   encodeEvaluationValue,
   evaluationArgument,
+  evaluationReadSource,
+  stringifyEvaluationEnvelope,
   safeStringifyEnvelope,
   safeStringifyTuple,
 } from "./evaluation-codec.mjs";
@@ -2419,12 +2422,14 @@ class Frame {
     await this._sessionEval(`location.href = ${JSON.stringify(intent.url)}; return "OK";`);
   }
   _readEngine(script) {
-    const expression = this._realmExpression(`(() => { ${script} })()`, true);
-    return JSON.parse(native.liveReadEngine(this._session, `return ${expression};`));
+    const expression = this._realmExpression(`(() => { ${evaluationReadSource(script)} })()`, true);
+    return JSON.parse(JSON.parse(native.liveReadEngine(this._session, `return ${expression};`)));
   }
   async _readEngineAsync(script) {
-    const expression = this._realmExpression(`(() => { ${script} })()`, true);
-    return JSON.parse(await native.liveReadEngineAsync(this._session, `return ${expression};`));
+    const expression = this._realmExpression(`(() => { ${evaluationReadSource(script)} })()`, true);
+    return JSON.parse(
+      JSON.parse(await native.liveReadEngineAsync(this._session, `return ${expression};`)),
+    );
   }
   _evalEngine(script, waitForNavigation = false) {
     const expression = this._realmExpression(
@@ -2892,7 +2897,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
             }
           };
           walk(globalThis);
-          globalThis.__RESULT = JSON.stringify(out);
+          globalThis.__RESULT = (${stringifyEvaluationEnvelope.toString()})(out);
         })();`,
       true,
     );
@@ -3786,10 +3791,14 @@ return String(globalThis.__RESULT ?? ""); })()`,
   // Drive an interaction in the live isolate (real DOM events → running app handlers →
   // re-render), then refresh the Page snapshot. `kind` is "click" | "fill".
   _readEngine(script) {
-    return JSON.parse(native.liveReadEngine(this._session, script));
+    return JSON.parse(
+      JSON.parse(native.liveReadEngine(this._session, evaluationReadSource(script))),
+    );
   }
   async _readEngineAsync(script) {
-    return JSON.parse(await native.liveReadEngineAsync(this._session, script));
+    return JSON.parse(
+      JSON.parse(await native.liveReadEngineAsync(this._session, evaluationReadSource(script))),
+    );
   }
   _evalEngine(script) {
     return native.liveEvalEngine(this._session, script);
@@ -5291,13 +5300,15 @@ return String(globalThis.__RESULT ?? ""); })()`,
     const vp = this._viewport;
     const width = opts.width ?? vp.width;
     const height = opts.height ?? vp.height;
-    const html = this._html;
+    const { html, canvasOps } = await captureCanvasSnapshot(this, native);
+    this._html = html;
     const maskIndices = screenshotMaskIndices(this, opts.mask);
     const deviceScale = screenshotDeviceScale(opts, this._context._deviceScaleFactor);
     const type = screenshotEncoding(opts);
     const asSvg = type === "svg";
     const optionsJson = JSON.stringify({
       fullPage: opts.fullPage === true,
+      canvasOps,
       deviceScale,
       maskIndices,
       maskColor: opts.maskColor ?? "#ff00ff",

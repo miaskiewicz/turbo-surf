@@ -58,6 +58,7 @@ turbo-dom-layout = { version = "0.8.8", default-features = false }
 turbo-surf-render = { path = "../turbo-surf-render", version = "0.8.7" }
 turbo-dom-parser = { package = "turbo-dom", version = "0.8.8" }
 async-trait = "0.1"
+ring = "0.17"
 base64 = "0.22"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

@@ -120,9 +120,9 @@ RustFFT 6.4.1 is licensed under MIT OR Apache-2.0; its Cargo package includes bo
 
 ## XPath 0.0.35 MIT license
 
-MIT License 
+MIT License
 
-Copyright (c) 2018 Cameron McCormack 
+Copyright (c) 2018 Cameron McCormack
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -494,4 +494,3 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 You can contact the author at:
   - rapidhash source repository: https://github.com/Nicoshev/rapidhash
- 

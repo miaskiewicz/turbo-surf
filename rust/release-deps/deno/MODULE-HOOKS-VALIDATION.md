@@ -43,6 +43,16 @@ behavior regions, including trait defaults and UTF-16 selection arms, executed.
 The measured copy matched all 122 Rust/JS files in the exact core archive. This
 is a changed-core proof, not a whole-file or Surf runtime coverage claim.
 
+The complete Surf render gate against these exact archives passed 1,717 tests
+across 333 suites, with no failures. Six existing generated extension doctests
+remain ignored. This includes the default Chrome engine controls, original
+UTF-16 frame source, child module lifecycle, owner-scoped graph staging, retired
+frame geometry, initial execution budgets, and direct/eval/Function import realm
+authority for both HTTP and data modules.
+
+Strict render Clippy passed for all targets with warnings denied. Workspace
+formatting and the changed-code complexity check (maximum 15) also passed.
+
 Evidence digests:
 
 | Local evidence | SHA-256 |
@@ -50,6 +60,7 @@ Evidence digests:
 | `turbo-surf-v088-engine112-source-identity-core-full.log` | `8b423c288a14a9848b8444374fc768a1fced3a042b745e4eaf43fceb39816f3a` |
 | `turbo-surf-v088-engine112-source-identity-consumer-full.log` | `dd8bec0466951c342d167cdb7570006d04228d5a7d56b1860674638e290e1a09` |
 | `turbo-surf-v088-core-hooks-final-validation.json` | `d198cb1c283b6d87b4c5a86de9469ddbe0952f1775264114ac25f5d9d3acd3d0` |
+| `turbo-surf-v088-engine112-final-render.log` | `11a77413eb4dce000f859547affc9f6ea3f102cb10b0c50e735a5b81fb1683af` |
 
 Publication still requires the final combined Surf/worker gates, a registry
 version preflight, and post-publication archive readback and consumer validation.

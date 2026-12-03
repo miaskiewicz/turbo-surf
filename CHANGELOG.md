@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fetch parser images speculatively while preceding classic scripts wait for styles, while retaining parser completion gates for image load events and initial iframe requests.
+
 - Dispatch authorized HTTP/2 requests from preflight response headers before reading the unused body, preserving the real live-stream dependency and document cancellation.
 
 - Add bounded interactive/form MCP snapshots, document-scoped action refs, semantic baseline diffs, and decoded PNG artifact comparisons.

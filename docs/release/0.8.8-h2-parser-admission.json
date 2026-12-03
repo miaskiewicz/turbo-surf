@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-03T19:38:24.148659+00:00",
+  "issue": 113,
+  "scope": "Parser resource admission and speculative image fetch; issue113 remains open for fetch POST stream lifetime.",
+  "sourceParent": "df98353a",
+  "sourceHashes": {
+    "rust/crates/turbo-surf-render/src/runtime.rs": "f974e36d5b77cf60a90bc2337874e4b6539b0198a7e6e46e54dec5fbec2efd73",
+    "rust/crates/turbo-surf-render/src/parser_resource_gates.js": "83e83b839dc64d854793fd44d067897dd014c32aeea891c7d9c5aab56d05cc09",
+    "rust/crates/turbo-surf-render/Cargo.toml": "774752024d156b9303cbdbf75052e53c354bec4a69a360360b88d75440dc0d16",
+    "rust/crates/turbo-surf-render/tests/parser_frame_admission.rs": "ecae58a64dbbeffd4616b6579eafe3350a4a47ac98dc591625b9a384f6d164a4",
+    "rust/crates/turbo-surf-render/tests/parser_http2_order.rs": "5815ab3f54165df16f58f85d80429872e1d37f3a7a36c7da44325543503777d5",
+    "harness/detection/parser-frame-admission-chrome.mjs": "a6e9e7f82c6fc237d966578cdd4a8acf7c1cb75919461859c1f58e34aeed00c6",
+    "harness/detection/fixtures/parser-frame-admission-chrome156.json": "cd0c944b2c2d8a86abb27c07a155ccc712207d77c7622e58c05d790f2a3c0469"
+  },
+  "behavior": {
+    "iframeBeforeBlockingClassicCompletes": false,
+    "imageFetchWhileBlockingStyleHeld": true,
+    "imageLoadAfterClassic": true,
+    "earlierIframeCanLoadWhileLaterClassicWaits": true,
+    "foreignScriptsDoNotBlock": true,
+    "documentRetirementReleasesParserGates": true
+  },
+  "chromeControl": {
+    "path": "harness/detection/fixtures/parser-frame-admission-chrome156.json",
+    "browser": "Chrome/156.0.8078.80",
+    "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+    "sourceSha256": "a6e9e7f82c6fc237d966578cdd4a8acf7c1cb75919461859c1f58e34aeed00c6",
+    "observed": {
+      "iframeBeforeStyle": false,
+      "imageBeforeStyle": true,
+      "imageAfterClassic": true,
+      "moduleBeforeStyle": true,
+      "ranWhileStyleHeld": false
+    },
+    "requests": [
+      "/",
+      "/style",
+      "/script",
+      "/module",
+      "/image",
+      "/ran",
+      "/frame",
+      "/module-ran",
+      "/favicon.ico"
+    ]
+  },
+  "nativeIdentity": {
+    "path": "/tmp/turbo-surf-h2-parser-final-native-identity.json",
+    "sha256": "0f30d88a62628ea5c781a3a9735993b2bcbdce2d4792b1821cbb4c2ef1fbfed6",
+    "binarySha256": "4346f6d908891194d09f50176bfc685cf1c8028fa02c2dc0bbc97045bdc9bd1c",
+    "build": {
+      "crate": "0.8.7",
+      "impersonate": true,
+      "v8Version": "15.8.62.31-rusty",
+      "stableWindowProxy": true,
+      "defaultMajor": 156,
+      "reportedFullVersion": "156.0.8078.80",
+      "transportChromeMajor": 156,
+      "transportBaseChromeMajor": 154
+    },
+    "requests": 25,
+    "connections": 8,
+    "missing": [],
+    "errors": [],
+    "pageErrors": [],
+    "render": {
+      "finished": true,
+      "hintsFinished": true,
+      "click": null,
+      "followed": {
+        "target": "https://127.0.0.1:57794/t/render/k/click-nav",
+        "active": true,
+        "status": 200
+      }
+    }
+  },
+  "parity": {
+    "fixture": "harness/detection/fixtures/chrome-identity-156.json",
+    "fixtureSha256": "127daa02331e41a1838067c3c65a06709232c4aa66c5b00f09da83e4a2f533fc",
+    "diff": "/tmp/turbo-surf-h2-parser-final-identity-diff.json",
+    "diffSha256": "2c024f24380e41e235db02cc04def3e289676fde4601f86ada6da22eab396bb8",
+    "summary": {
+      "tell": 0,
+      "environment": 15,
+      "known-gap": 6,
+      "collector": 1
+    },
+    "remainingH2": [
+      {
+        "area": "request",
+        "type": "stream-priority",
+        "tier": "render",
+        "kind": "fetch-post",
+        "key": "fetch-post@A#POST#0",
+        "expected": {
+          "exclusive": true,
+          "dependency": 1,
+          "weight": 220
+        },
+        "actual": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220
+        },
+        "gap": "h2-stream-priority",
+        "class": "known-gap"
+      }
+    ]
+  },
+  "validation": {
+    "parserFrameModuleFocused": {
+      "passed": 22,
+      "log": "/tmp/turbo-surf-h2-parser-images-focused.log"
+    },
+    "existingImageResourceContracts": {
+      "passed": 36,
+      "log": "/tmp/turbo-surf-h2-parser-images-contracts.log"
+    },
+    "finalSourceBoundTests": "/tmp/turbo-surf-h2-parser-handoff-tests.log",
+    "strictRenderClippy": "/tmp/turbo-surf-h2-parser-handoff-clippy.log",
+    "rustComplexityMaximum": 15,
+    "jsComplexityMaximum": 15,
+    "parserRed": "/tmp/turbo-surf-h2-parser-frame-red.log",
+    "imageDiscoveryRed": "/tmp/turbo-surf-h2-parser-images-red.log"
+  },
+  "limits": [
+    "No static parent stream IDs are stored or synthesized.",
+    "No turbo-dom source changes, CI, PR, tag or publication in this change.",
+    "Transport checksums were copied for local archive validation; root owns their separate lockfile edit."
+  ]
+}

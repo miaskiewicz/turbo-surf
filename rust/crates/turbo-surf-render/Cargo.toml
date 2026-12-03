@@ -85,6 +85,8 @@ wuff = "=0.2.9"
 cc = "1"
 
 [dev-dependencies]
+h2 = "0.4"
+http = "1"
 wtransport = { version = "=0.7.2", default-features = false, features = ["ring", "self-signed", "quinn"] }
 # Probe/control data of the binding's Chrome-parity files for the integration tests.
 turbo-dom-browser-env = { version = "0.8.8", features = ["host-internals", "test-support"] }

@@ -5985,6 +5985,7 @@ fn call_frame_helper<'s>(
         name,
         "frameParsingDone"
             | "frameDomReady"
+            | "frameParserScriptDone"
             | "fireFrameLoad"
             | "deliverWindowMessage"
             | "postWindowMessage"
@@ -7541,6 +7542,23 @@ fn op_frame_finish<'s>(
     let scope = &mut v8::ContextScope::new(scope, context);
     call_frame_helper(scope, "fireFrameLoad", &[])
         .ok_or_else(|| JsErrorBox::generic("frame lifecycle unavailable"))
+}
+
+#[op2(fast, reentrant)]
+fn op_frame_parser_script_done(
+    scope: &mut v8::PinScope,
+    window: v8::Local<v8::Object>,
+    index: u32,
+) {
+    let Some(context) = window.get_creation_context(scope) else {
+        return;
+    };
+    if context.get_slot::<FrameRetired>().is_some() {
+        return;
+    }
+    let scope = &mut v8::ContextScope::new(scope, context);
+    let index = v8::Integer::new_from_unsigned(scope, index);
+    call_frame_helper(scope, "frameParserScriptDone", &[index.into()]);
 }
 
 #[op2(fast, reentrant)]
@@ -9986,6 +10004,7 @@ deno_core::extension!(
         op_frame_finish,
         op_frame_dom_ready,
         op_frame_parser_done,
+        op_frame_parser_script_done,
         op_frame_scripts,
         op_frame_resources,
         op_timer_clock,
@@ -13450,6 +13469,7 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __replacingDocumentContent=true;
   try{
     scripts=ops.op_replace_document_content(__document,html);
+    __resetParserResourceGates(scripts);
     // Native replacement bypasses the guest insertion delegates.
     ops.op_frame_host_helper(__document,"syncFrameConnections",[__document]);
   }
@@ -13492,6 +13512,9 @@ const __resourceNativeOwner=Function.prototype.call.bind(Object.getOwnPropertyDe
 const __resourceNativeBase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Node.prototype,"baseURI").get);
 const __resourceDocumentQuery=Document.prototype.querySelectorAll;
 const __resourceCompare=Node.prototype.compareDocumentPosition;
+"##,
+    include_str!("parser_resource_gates.js"),
+    r##"
 let __resourceMutationEpoch = 0;
 const __resourceBaseURL=Object.getOwnPropertyDescriptor(Node.prototype,"baseURI").get;
 const __documentURL=Object.getOwnPropertyDescriptor(Document.prototype,"URL").get;
@@ -13582,12 +13605,13 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   if (!src) {__imageHost.setState(el,null);return state.promise=Promise.resolve();}
   const doc = __resourceNativeOwner(el);
   const source = __resourceNativeBase(el);
+  const parserGate = __parserElementResourceGate(el);
   const currentSrc = __imageSource(src,source);
   // turbo-surf#38: a data: image is decoded synchronously, as Chrome loads it the moment
   // its source is set; its load/error event still fires as a later task.
   const data = /^data:/i.test(currentSrc);
   const decoded = data && ops.op_csp_request(doc,currentSrc,"img-src","") ? ops.op_decode_data_image(currentSrc) : null;
-  if (decoded && decoded.ok || data && parser) __imageLoaded(el,choice,decoded,currentSrc);
+  if (!parserGate && (decoded && decoded.ok || data && parser)) __imageLoaded(el,choice,decoded,currentSrc);
   else __imageHost.setState(el,{complete:false,naturalWidth:0,naturalHeight:0,currentSrc});
   state.promise = __trackResource((async () => {
     let result = decoded;
@@ -13601,6 +13625,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
       }
     } catch (_) {}
     __recordResource(win, url, "img", start);
+    if (parserGate) await parserGate;
     if (__resources.get(el) !== state) { ops.op_discard_image_asset(doc,assetToken); return; }
     const loaded = __imageLoaded(el,choice,result,url);
     ops.op_commit_image_asset(el,assetToken);
@@ -13732,7 +13757,7 @@ ops.op_set_host_capabilities({
     ops.op_dispatch_host_event(event,globalThis);
   }});
 const __frameScriptElements=Array.from(__resourceDocumentQuery.call(__document,"script"));
-ops.op_set_host_capabilities({fireFrameScript:(index,kind)=>{const element=__frameScriptElements[index];if(element)__fireScriptEvent(element,kind);},frameScriptElement:index=>__frameScriptElements[index] || null,frameScriptDocument:()=>__document});
+ops.op_set_host_capabilities({frameParserScriptDone:index=>{const element=__frameScriptElements[index];if(element)__finishParserResourceScript(element);},fireFrameScript:(index,kind)=>{const element=__frameScriptElements[index];if(element)__fireScriptEvent(element,kind);},frameScriptElement:index=>__frameScriptElements[index] || null,frameScriptDocument:()=>__document});
 const __moduleStaging = ops.op_module_staging_enabled();
 const __moduleWaiters = new Map();
 __G.cancelModuleGraphs = () => {for(const waiters of __moduleWaiters.values()){for(const waiter of waiters){if(!waiter.done){waiter.done=true;waiter.resolve();}}}__moduleWaiters.clear();};
@@ -13784,7 +13809,7 @@ function __prepareResourceScript(el) {
   }
   return ops.op_prepare_resource_script(__document, el);
 }
-__G.execScriptEl = async function (el, preparation = null, executionGate = null) {
+const __executeResourceScript = async function (el, preparation = null, executionGate = null) {
   const generation=__resourceDocumentGeneration;
   if (!el || !ops.op_document_scripts_allowed(__document)) return;
   const prepared = preparation || __prepareResourceScript(el);
@@ -13803,7 +13828,7 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
   let stylesheetGate=null;
   if(prepared.parserInserted) {
     // Claim above before awaiting styles, so load handlers cannot run this script twice.
-    // Later parser resources cannot dispatch before this script installs its listeners.
+    // Parser-visible resource effects wait until this script installs its listeners.
     const external=!!get("src"),module=parserType==="module";
     const deferred=!prepared.asynchronous&&(module||external&&get("defer")!==null);
     const resources=__G.loadDocumentResources(__document,globalThis,deferred?null:el);
@@ -13904,6 +13929,13 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     __print("script error (" + __resourceDiagnosticSource(src || "inline",e) + "): " + __resourceDiagnosticError(e) + "\n");
   }
 };
+__G.execScriptEl = (element, preparation = null, executionGate = null) => {
+  const parserState = __intrinsicApply(__intrinsicWeakGet, __parserResourceScripts, [element]);
+  if (parserState) parserState.started = true;
+  const pending = __executeResourceScript(element, preparation, executionGate);
+  __resourceThen(pending, () => __finishParserResourceScript(element), () => __finishParserResourceScript(element));
+  return pending;
+};
 function __startResourceScript(element, prepared) {
   // Replacement insertion callbacks precede the returned parser-order queue.
   // Preserve native preparation instead of starting parser work as dynamic IO.
@@ -13926,7 +13958,7 @@ function __startResourceScript(element, prepared) {
     __trackResource(next);
   } else __trackResource(__G.execScriptEl(element, prepared));
 }
-ops.op_set_host_capabilities({retireResourceDocument:()=>{__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
+ops.op_set_host_capabilities({retireResourceDocument:()=>{__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
 const __cspStyleSheetGetter=(()=>{
   for(let prototype=HTMLStyleElement.prototype;prototype;prototype=Object.getPrototypeOf(prototype)){
     const descriptor=Object.getOwnPropertyDescriptor(prototype,"sheet");
@@ -14090,6 +14122,13 @@ function __prefetchModuleEntries(elements) {
     __core.unrefOpPromise(promise);
   }
 }
+function __prefetchParserImages() {
+  const images = __intrinsicApply(__resourceDocumentQuery, __document, ["img"]);
+  const count = __intrinsicApply(__resourceListLength, images, []);
+  for (let index = 0; index < count; index++) {
+    __loadImage(__intrinsicApply(__resourceListItem, images, [index]), globalThis, true);
+  }
+}
 // Run every not-yet-run <script> in DOM order, drain timers, repeat while new
 // scripts appear or timers keep firing. Bounded by maxRounds (+ the render budget).
 __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers = true) {
@@ -14124,13 +14163,14 @@ __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers 
       if (preloadsStarted) return;
       preloadsStarted = true;
       __prefetchModuleEntries(all);
+      __prefetchParserImages();
     };
     let deferredExecution = null;
     let deferredDownloads = 0;
     for (let position = 0; position < ordered.length; position++) {
       const element = ordered[position];
       const prepared = __prepareResourceScript(element);
-      if (!prepared) continue;
+      if (!prepared) { __finishParserResourceScript(element, true); continue; }
       ranScript = true;
       if (__G.initialLoading && prepared.parserInserted && isDeferred(element)) __markDocumentInteractive();
       if (prepared.asynchronous && (prepared.src || prepared.kind === "module")) {
@@ -14155,6 +14195,7 @@ __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers 
       }
     }
     if (deferredExecution) await deferredExecution;
+    __finishParserResourcePass();
     __G.loadDocumentResources();
     if (__G.initialLoading) __markDocumentInteractive();
     const fired = fireTimers ? __G.runTimers(__intrinsicMin(timersLeft, 5000)) : 0;
@@ -14717,6 +14758,7 @@ __G.domSig = (() => {
           await runVmInRealm(cw, located, script.source, 0, script.index);
         }
       } catch (error) { if(script.src)ops.op_frame_script_event(cw,script.index,downloaded); __print("frame script error: " + (error && error.stack ? error.stack : error) + "\n"); }
+      finally { ops.op_frame_parser_script_done(cw, script.index); }
     };
     for (let index = 0; index < scripts.length; index++) {
       const script = scripts[index];
@@ -14766,6 +14808,7 @@ __G.domSig = (() => {
     fireFrameEvent(document, "readystatechange");
   };
   const frameDomReady = () => {
+    __finishParserResourcePass();
     __initialResourceScripts.length=0;
     __G.performancePhase("domContentLoadedEventStart");
     fireFrameEvent(document, "DOMContentLoaded", true);
@@ -14840,7 +14883,9 @@ __G.domSig = (() => {
       // Publish the initial realm synchronously; authored child work still waits
       // until trusted bootstrap has finished installing the owner's geometry.
       let window = frameRealm(el, attempt);
+      const parserGate = __parserElementResourceGate(el);
       await undefined;
+      if (parserGate) await parserGate;
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
       let frameUrl = record.metadata.url;

@@ -347,3 +347,7 @@ fn validate_url(url: &ModuleSpecifier) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "document_navigation_contract_tests.rs"]
+mod contract_tests;

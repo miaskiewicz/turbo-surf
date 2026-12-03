@@ -238,3 +238,145 @@ async fn rejected_frame_navigation_inputs_leave_the_live_document_usable() {
     );
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn navigation_receipt_cannot_follow_its_real_host_into_another_page() {
+    let mut page = open().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    let navigation = page
+        .begin_document_navigation(child, "about:blank")
+        .unwrap();
+    committed(&mut page, &navigation).await;
+    page.eval("globalThis.peer=window.open('', 'host-peer');peer.document.body.append(document.querySelector('iframe'));true")
+        .await
+        .unwrap();
+    assert!(page
+        .document_navigation_result(&navigation)
+        .unwrap_err()
+        .contains("Frame navigation host moved to another Page"));
+    assert_eq!(
+        page.eval_json_expression("[document.querySelectorAll('iframe').length,peer.document.querySelectorAll('iframe').length]")
+            .await
+            .unwrap(),
+        "[0,1]"
+    );
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn oversized_network_frame_reloads_its_real_request_after_history_eviction() {
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let log = requests.clone();
+    let server = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            loop {
+                let mut chunk = [0; 1024];
+                let count = socket.read(&mut chunk).await.unwrap();
+                assert_ne!(count, 0);
+                request.extend_from_slice(&chunk[..count]);
+                if request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let first = {
+                let mut log = log.lock().unwrap();
+                log.push(String::from_utf8(request).unwrap());
+                log.len() == 1
+            };
+            let body = if first {
+                format!("<p>large</p><!--{}-->", "\u{0800}".repeat(11 * 1024 * 1024))
+            } else {
+                "<p>reloaded</p>".into()
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(head.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+        }
+    });
+    let mut page = PageSession::open_with_document_response_and_options(
+        "<iframe src='/large?request=kept'></iframe>",
+        &format!("{origin}/root"),
+        "",
+        "",
+        60_000,
+        "",
+        Default::default(),
+        &[],
+        BrowserStorage::default(),
+        DocumentResponseMetadata::default(),
+        None,
+        PageSessionOptions {
+            max_resource_bytes: Some(64 * 1024 * 1024),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    assert_eq!(
+        page.read_in_document(child, "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"large\""
+    );
+    assert!(page.begin_document_history(child, 0).is_err());
+    let navigation = page.begin_document_reload(child).unwrap();
+    let reloaded = committed(&mut page, &navigation).await;
+    assert_ne!(reloaded.generation(), child.generation());
+    assert_eq!(
+        page.read_in_document(&reloaded, "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"reloaded\""
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(request.starts_with("GET /large?request=kept HTTP/1.1\r\n"));
+    }
+    page.close();
+    server.abort();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn navigation_result_skips_an_earlier_live_iframe_owned_by_another_page() {
+    let mut page = PageSession::open("<p>root</p>", "https://frame.test/root", "", "", 5000)
+        .await
+        .unwrap();
+    page.eval("globalThis.peer=window.open('', 'earlier-frame-peer');const peerFrame=peer.document.createElement('iframe');peerFrame.srcdoc='<p>peer kept</p>';peer.document.body.append(peerFrame);const rootFrame=document.createElement('iframe');rootFrame.srcdoc='<p>root child</p>';document.body.append(rootFrame);true")
+        .await
+        .unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    let navigation = page
+        .begin_document_navigation(child, "about:blank")
+        .unwrap();
+    let replacement = committed(&mut page, &navigation).await;
+    assert_eq!(replacement.page_id(), root);
+    assert_ne!(replacement.generation(), child.generation());
+    assert_eq!(
+        page.read_in_document(&replacement, "return location.href;")
+            .unwrap(),
+        "\"about:blank\""
+    );
+    assert_eq!(
+        page.eval_json_expression(
+            "peer.document.querySelector('iframe').contentDocument.querySelector('p').textContent"
+        )
+        .await
+        .unwrap(),
+        "\"peer kept\""
+    );
+    page.close();
+}

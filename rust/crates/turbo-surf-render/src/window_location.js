@@ -1041,6 +1041,8 @@
   const sameDocumentURL = (href) => withoutFragment(href) === withoutFragment(url());
   const hashChanged = (href) =>
     sameDocumentURL(href) && fragmentOf(href) !== null && fragmentOf(href) !== fragmentOf(url());
+  // A navigate listener can replace the pending destination.
+  const entryAvailable = (entry, at) => !entry || entries[at] === entry;
   navigationHooks = {
     __proto__: null,
     // Fire navigate; null when it was canceled (its promises reject with AbortError).
@@ -1083,7 +1085,8 @@
       };
       if (
         (event.defaultPrevented && !nav.uncancelable) ||
-        (nav.driverActive && !nav.driverActive())
+        (nav.driverActive && !nav.driverActive()) ||
+        !entryAvailable(entry, nav.index)
       ) {
         const error = new Exception("Navigation was aborted", "AbortError");
         controller.abort(error);

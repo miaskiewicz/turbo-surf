@@ -676,3 +676,73 @@ async fn public_abort_controller_tampering_rejects_local_traversal_and_recovers(
     );
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn reentrant_local_history_push_cannot_commit_a_removed_traversal_destination() {
+    for api in ["history", "navigation", "driver"] {
+        let mut page = open().await;
+        let root = page.auxiliary_root_id().unwrap();
+        let docs = page.documents(root).unwrap();
+        let child = docs.iter().find(|doc| !doc.is_main_frame()).unwrap();
+        page.eval_in_document(child, "history.replaceState({step:0},'');history.pushState({step:1},'');history.pushState({step:2},'');history.pushState({step:3},'');history.go(-3);true").await.unwrap();
+        for _ in 0..3 {
+            page.poll_document_work(&docs[0]).await.unwrap();
+        }
+        assert_eq!(
+            page.read_in_document(
+                child,
+                "return [history.state.step,navigation.currentEntry.index];"
+            )
+            .unwrap(),
+            "[0,0]"
+        );
+        page.eval_in_document(child, "globalThis.events=[];globalThis.once=true;addEventListener('popstate',event=>events.push(['pop',event.state.step]));navigation.addEventListener('navigateerror',event=>events.push(['error',event.error.name]));navigation.addEventListener('navigate',event=>{if(once&&event.navigationType==='traverse'){once=false;globalThis.signal=event.signal;history.pushState({step:4},'')}});true").await.unwrap();
+        let driver = if api == "driver" {
+            Some(page.begin_document_history(child, 1).unwrap())
+        } else {
+            let script = if api == "history" {
+                "history.go(3);true"
+            } else {
+                "globalThis.finished='pending';navigation.traverseTo(navigation.entries()[3].key).finished.then(()=>finished='success',error=>finished=error.name);true"
+            };
+            page.eval_in_document(child, script).await.unwrap();
+            None
+        };
+        for _ in 0..3 {
+            page.poll_document_work(&docs[0]).await.unwrap();
+        }
+        assert_eq!(page.read_in_document(child, "return [history.length,history.state.step,navigation.currentEntry.index,signal.aborted,events];").unwrap(), "[2,4,1,true,[[\"error\",\"AbortError\"]]]", "{api}");
+        if api == "navigation" {
+            assert_eq!(
+                page.read_in_document(child, "return finished;").unwrap(),
+                "\"AbortError\""
+            );
+        }
+        if let Some(driver) = driver {
+            assert!(page
+                .document_navigation_result(&driver)
+                .unwrap_err()
+                .contains("canceled"));
+        }
+        let navigation = page
+            .begin_document_navigation(child, "about:blank")
+            .unwrap();
+        let blank = committed(&mut page, &navigation).await;
+        let back = page.begin_document_history(&blank, -1).unwrap();
+        let restored = committed(&mut page, &back).await;
+        assert_eq!(
+            page.read_in_document(
+                &restored,
+                "return [history.length,history.state.step,navigation.currentEntry.index];"
+            )
+            .unwrap(),
+            "[2,4,1]"
+        );
+        assert_eq!(
+            page.read_in_document(&docs[0], "return document.querySelector('p').textContent;")
+                .unwrap(),
+            "\"root\""
+        );
+        page.close();
+    }
+}

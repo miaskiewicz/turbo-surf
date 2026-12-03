@@ -120,11 +120,16 @@ async fn read(session: &mut Session, args: &Value, wait: bool) -> Result<Value, 
     let expected = session.download_captures.owner(id)?;
     let deadline = Instant::now() + wait_duration(args)?;
     loop {
-        let actual = owner(session, args).await?;
-        if actual != expected {
-            if actual.target == expected.target && actual.frame == expected.frame {
-                session.clear_document_files(&expected);
+        let actual = match owner(session, args).await {
+            Ok(actual) => actual,
+            Err(error) => {
+                session.prune_file_owners().await?;
+                return Err(error);
             }
+        };
+        if actual != expected {
+            // The snapshot can commit navigation after the initial cleanup.
+            session.prune_file_owners().await?;
             return Err("download capture belongs to another target or document".into());
         }
         collect(session, args, &actual).await?;
@@ -273,6 +278,56 @@ fn tool(name: &str, description: &str, mut properties: Value, required: Value) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn frame_retirement_during_wait_releases_owned_state_immediately() {
+        let mut session = Session::default();
+        let upload = session
+            .artifact_create(vec![9], "caller.bin", "application/octet-stream")
+            .unwrap();
+        let page = crate::call_tool(&mut session,"create_page",&json!({"url":"https://files.test/","html":"<iframe srcdoc='<title>Child</title>'></iframe>"})).await.unwrap();
+        let target = page["target"].clone();
+        let listed = crate::call_tool(&mut session, "list_targets", &json!({}))
+            .await
+            .unwrap();
+        let frame = listed["targets"][0]["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|frame| frame["main"] == false)
+            .unwrap()["id"]
+            .clone();
+        let address = json!({"target":target,"frame":frame});
+        let first = crate::call_tool(&mut session, "download_arm", &address)
+            .await
+            .unwrap();
+        crate::call_tool(&mut session,"evaluate",&json!({"target":target,"frame":frame,"script":"(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([7])]));a.download='owned.bin';a.click();return true})()"})).await.unwrap();
+        let completed = crate::call_tool(
+            &mut session,
+            "download_wait",
+            &json!({"target":target,"frame":frame,"downloadId":first["downloadId"]}),
+        )
+        .await
+        .unwrap();
+        let id = completed["artifactId"].as_str().unwrap().to_owned();
+        assert_eq!(session.artifact_read(&id).unwrap().bytes, vec![7]);
+        let armed = crate::call_tool(&mut session, "download_arm", &address)
+            .await
+            .unwrap();
+        crate::call_tool(&mut session,"evaluate",&json!({"target":target,"script":"setTimeout(()=>document.querySelector('iframe').remove(),0);true"})).await.unwrap();
+        let result=crate::call_tool(&mut session,"download_wait",&json!({"target":target,"frame":frame,"downloadId":armed["downloadId"],"timeout_ms":1000})).await;
+        let error = result.unwrap_err();
+        assert!(
+            error.to_ascii_lowercase().contains("frame")
+                || error.to_ascii_lowercase().contains("document"),
+            "{error}"
+        );
+        // Inspect state directly: no later tool call gets a chance to clean it.
+        assert!(session.download_captures.owners().is_empty());
+        assert!(session.download_artifacts.is_empty());
+        assert!(session.artifact_read(&id).is_err());
+        assert_eq!(session.artifact_read(&upload.id).unwrap().bytes, vec![9]);
+    }
+
     #[test]
     fn wait_bounds_and_capture_namespaces_fail_closed() {
         assert_eq!(wait_duration(&json!({})).unwrap(), Duration::from_secs(5));

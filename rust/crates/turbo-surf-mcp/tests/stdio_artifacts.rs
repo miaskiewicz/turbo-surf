@@ -45,7 +45,18 @@ impl Rpc {
     }
     fn finish(mut self) {
         self.child.stdin.take();
-        assert!(self.child.wait().unwrap().success());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success());
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "MCP EOF did not release its native work"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }
 impl Drop for Rpc {
@@ -134,6 +145,7 @@ fn stdio_uploads_drive_real_inputs_and_blob_artifacts_keep_binary_bytes() {
 struct ExportServer {
     url: String,
     exports: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    held: std::sync::Arc<std::sync::atomic::AtomicBool>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -149,6 +161,8 @@ impl ExportServer {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let exports = Arc::new(AtomicUsize::new(0));
         let count = exports.clone();
+        let held = Arc::new(AtomicBool::new(false));
+        let held_received = held.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let thread = std::thread::spawn(move || {
@@ -174,7 +188,14 @@ impl ExportServer {
                     request.push(byte[0]);
                 }
                 let request = String::from_utf8_lossy(&request);
-                if request.starts_with("GET /inline ") {
+                if request.starts_with("GET /held ") {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=held.bin\r\nContent-Length: 3\r\nConnection: close\r\n\r\n").unwrap();
+                    socket.flush().unwrap();
+                    held_received.store(true, Ordering::Release);
+                    while !stopped.load(Ordering::Acquire) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                } else if request.starts_with("GET /inline ") {
                     socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-inline\r\nContent-Length: 3\r\nConnection: close\r\n\r\n").unwrap();
                     socket.write_all(&[0, 255, 1]).unwrap();
                 } else if request.starts_with("GET /redirect ") {
@@ -207,6 +228,7 @@ impl ExportServer {
         Self {
             url,
             exports,
+            held,
             stop,
             thread: Some(thread),
         }
@@ -551,6 +573,136 @@ fn stdio_named_files_stay_isolated_and_snapshot_reads_prune_retired_downloads() 
         )
         .unwrap(),
         0
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_arm_rejects_started_navigation_and_eof_releases_held_response() {
+    let server = ExportServer::start();
+    let mut rpc = Rpc::open();
+    rpc.call(
+        "create_page",
+        json!({"url":format!("{}/page",server.url),"html":"<title>Kept</title>"}),
+    )
+    .unwrap();
+    rpc.call("evaluate",json!({"script":format!("(()=>{{location.href={};return true}})()",json!(format!("{}/held",server.url)))})).unwrap();
+    let error = rpc.call("download_arm", json!({})).unwrap_err();
+    assert!(error.contains("navigation is already pending"), "{error}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !server.held.load(std::sync::atomic::Ordering::Acquire) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "native HTTP request never reached held fixture"
+        );
+        rpc.call("evaluate", json!({"script":"true"})).unwrap();
+    }
+    assert!(rpc
+        .call("download_arm", json!({}))
+        .unwrap_err()
+        .contains("navigation is already pending"));
+    rpc.finish();
+}
+
+#[test]
+fn stdio_foreign_page_cannot_consume_or_destroy_an_armed_download() {
+    let mut rpc = Rpc::open();
+    let page = rpc
+        .call(
+            "create_page",
+            json!({"url":"https://files.test/","html":"<title>Root</title>"}),
+        )
+        .unwrap();
+    let root = page["target"].clone();
+    rpc.call(
+        "evaluate",
+        json!({"target":root,"script":"(()=>{window.open('about:blank','other');return true})()"}),
+    )
+    .unwrap();
+    let targets = rpc.call("list_targets", json!({})).unwrap();
+    let other = targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["id"] != root)
+        .unwrap()["id"]
+        .clone();
+    let armed = rpc.call("download_arm", json!({"target":root})).unwrap();
+    assert!(rpc
+        .call(
+            "download_read",
+            json!({"target":"missing-page","downloadId":armed["downloadId"]})
+        )
+        .is_err());
+    let error = rpc
+        .call(
+            "download_read",
+            json!({"target":other,"downloadId":armed["downloadId"]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("another target"), "{error}");
+    assert_eq!(
+        rpc.call(
+            "download_read",
+            json!({"target":root,"downloadId":armed["downloadId"]})
+        )
+        .unwrap()["status"],
+        "pending"
+    );
+    rpc.call("evaluate",json!({"target":root,"script":"(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([8])]));a.download='real.bin';a.click();return true})()"})).unwrap();
+    let download = rpc
+        .call(
+            "download_wait",
+            json!({"target":root,"downloadId":armed["downloadId"]}),
+        )
+        .unwrap();
+    assert_eq!(
+        rpc.call("artifact_read", json!({"id":download["artifactId"]}))
+            .unwrap()["bytesBase64"],
+        "CA=="
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_navigation_during_download_wait_retires_the_original_capture() {
+    let server = ExportServer::start();
+    let mut rpc = Rpc::open();
+    let page = rpc
+        .call(
+            "create_page",
+            json!({"url":format!("{}/page",server.url),"html":"<title>Before</title>"}),
+        )
+        .unwrap();
+    let target = page["target"].clone();
+    let armed = rpc.call("download_arm", json!({"target":target})).unwrap();
+    rpc.call(
+        "evaluate",
+        json!({"target":target,"script":"(()=>{location.href='/next';return true})()"}),
+    )
+    .unwrap();
+    let error = rpc
+        .call(
+            "download_wait",
+            json!({"target":target,"downloadId":armed["downloadId"],"timeout_ms":5000}),
+        )
+        .unwrap_err();
+    assert!(error.contains("another target or document"), "{error}");
+    assert_eq!(
+        rpc.call(
+            "evaluate",
+            json!({"target":target,"script":"document.title==='Original Page'"})
+        )
+        .unwrap(),
+        true
+    );
+    assert!(rpc
+        .call("download_delete", json!({"downloadId":armed["downloadId"]}))
+        .unwrap_err()
+        .contains("unknown download"));
+    assert_eq!(
+        rpc.call("artifact_list", json!({})).unwrap()["artifacts"],
+        json!([])
     );
     rpc.finish();
 }

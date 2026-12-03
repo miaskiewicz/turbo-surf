@@ -93,6 +93,11 @@ fn open<'s>(
         auxiliary_navigation::SourceSnapshot::capture(scope, source, request.target_id).ok()?;
     snapshot.self_hyperlink =
         selected == Some(source) && matches!(request.source, binding::OpenSource::Hyperlink);
+    if let Some(download) = source.get_slot::<hyperlink_download::DownloadName>() {
+        snapshot.download_name = Some(download.0.clone());
+        snapshot.download_frame = Some(request_frame_metadata(scope, source, None));
+        snapshot.self_hyperlink = false;
+    }
     let target = if let Some(selected) = selected {
         selected
     } else {
@@ -420,10 +425,8 @@ fn dispatch_anchor_default<'s>(
         let mut current = Some(start);
         while let Some(node) = current {
             if matches!(tree.local_name(node), Some("a" | "area")) {
-                return (is_connected(tree, node)
-                    && tree.get_attribute(node, "href").is_some()
-                    && tree.get_attribute(node, "download").is_none())
-                .then_some(node);
+                return (is_connected(tree, node) && tree.get_attribute(node, "href").is_some())
+                    .then_some(node);
             }
             current = tree.parent(node);
         }
@@ -434,6 +437,9 @@ fn dispatch_anchor_default<'s>(
         return false;
     };
     let anchor = wrap(scope, anchor);
+    if let Some(handled) = hyperlink_download::activate(scope, anchor) {
+        return handled;
+    }
     binding::open_auxiliary_hyperlink(scope, anchor);
     true
 }
@@ -460,6 +466,8 @@ pub(super) fn finish_nested_navigation<'s>(
             turbo_dom_browser_env::host_internals::auxiliary_context_identity(*previous).is_some()
         }) {
             binding::install_auxiliary_window_hooks(context, hooks());
+            install_hyperlink_handler(context);
+            binding::set_auxiliary_ready_host(context, Some(ready));
             if !turbo_dom_browser_env::host_internals::commit_auxiliary_navigation(
                 scope,
                 previous,

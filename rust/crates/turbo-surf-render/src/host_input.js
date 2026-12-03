@@ -57,6 +57,27 @@
   // A file chooser's selection: genuine Files in a new FileList, like Chrome's own.
   const FileInterface = globalThis.File,
     TransferInterface = globalThis.DataTransfer;
+  const fileString = String,
+    fileNumber = Number,
+    fileBytes = Uint8Array,
+    fileArray = Array.isArray;
+  const fileIterator = Symbol.iterator;
+  function fileParts(bytes) {
+    return {
+      __proto__: null,
+      [fileIterator]() {
+        let done = false;
+        return {
+          __proto__: null,
+          next() {
+            if (done) return { __proto__: null, done: true };
+            done = true;
+            return { __proto__: null, value: bytes, done: false };
+          },
+        };
+      },
+    };
+  }
   const own = (object, name) =>
     object ? Object.getOwnPropertyDescriptor(object, name) : undefined;
   const inputFiles = own(HTMLInputElement.prototype, "files");
@@ -68,8 +89,8 @@
   const decode = globalThis.atob,
     charCode = String.prototype.charCodeAt;
   function bytesOf(base64) {
-    const text = decode(String(base64 ?? ""));
-    const bytes = new Uint8Array(text.length);
+    const text = decode(fileString(base64 ?? ""));
+    const bytes = new fileBytes(text.length);
     for (let index = 0; index < text.length; index++) bytes[index] = apply(charCode, text, [index]);
     return bytes;
   }
@@ -82,17 +103,17 @@
     } catch {}
     if (list === null || !apply(connected, target, []) || apply(inputDisabled, target, []))
       throw new Error("File selection requires a connected, enabled file input");
-    if (!Array.isArray(files) || !files.length)
-      throw new TypeError("File selection requires at least one file");
+    if (!fileArray(files)) throw new TypeError("File selection requires an array of files");
     if (files.length > 1 && !apply(inputMultiple, target, []))
       throw new Error("A file input without multiple accepts one file");
     const data = new TransferInterface(),
       items = apply(transferItems, data, []);
-    for (const file of files) {
-      const options = { __proto__: null, type: String(file.type ?? "") };
-      if (file.lastModified != null) options.lastModified = Number(file.lastModified);
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      const options = { __proto__: null, type: fileString(file.type ?? "") };
+      if (file.lastModified != null) options.lastModified = fileNumber(file.lastModified);
       apply(addItem, items, [
-        new FileInterface([bytesOf(file.base64)], String(file.name), options),
+        new FileInterface(fileParts(bytesOf(file.base64)), fileString(file.name), options),
       ]);
     }
     apply(inputFiles.set, target, [apply(transferFiles, data, [])]);

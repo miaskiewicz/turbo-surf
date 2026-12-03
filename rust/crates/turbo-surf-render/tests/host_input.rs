@@ -837,9 +837,21 @@ async fn host_file_selection_installs_genuine_files_with_trusted_events() {
         ])
     );
     assert_eq!(state["entries"], json!([["f", "a.txt"], ["f", "b.bin"]]));
+    page.input(&json!([{"files":{"selector":"#f","files":[]}}]))
+        .await
+        .unwrap();
+    let cleared: serde_json::Value = serde_json::from_str(&page.eval_json_expression(
+        "({length:document.querySelector('#f').files.length,value:document.querySelector('#f').value,events:observed.slice(-2)})"
+    ).await.unwrap()).unwrap();
+    assert_eq!(
+        cleared,
+        json!({"length":0,"value":"","events":[
+            ["input",true,true,true,false,"f"], ["change",true,true,false,false,"f"]
+        ]})
+    );
     for steps in [
         json!([{"files":{"selector":"#one","files":[{"name":"a"},{"name":"b"}]}}]),
-        json!([{"files":{"selector":"#one","files":[]}}]),
+        json!([{"files":{"selector":"#one","files":null}}]),
         json!([{"files":{"selector":"form","files":[{"name":"a"}]}}]),
     ] {
         assert!(page.input(&steps).await.is_err(), "{steps}");

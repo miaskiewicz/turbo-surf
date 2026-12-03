@@ -21,12 +21,13 @@ spec.loader.exec_module(exact)
 
 
 class ExactArchives(unittest.TestCase):
+    order = exact.ORDER
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.packages, self.archives = [], []
-        for name, version in exact.ORDER:
+        for name, version in self.order:
             directory = self.root / (name + "-" + version)
             directory.mkdir()
             manifest = f'[package]\nname="{name}"\nversion="{version}"\nlicense="MIT"\n'
@@ -59,7 +60,7 @@ class ExactArchives(unittest.TestCase):
         self.sha = exact.digest(self.plan_path.read_bytes())
 
     def test_packaged_lock_preserves_only_registry_dependencies_and_exact_root(self):
-        identity = exact.ORDER[0]
+        identity = self.order[0]
         lock = f'[[package]]\nname="{identity[0]}"\nversion="{identity[1]}"\n'
         exact.validate_lock({"Cargo.lock": lock.encode()}, identity)
         remote = '[[package]]\nname="serde"\nversion="1.0.0"\nsource="registry+https://github.com/rust-lang/crates.io-index"\n'
@@ -107,11 +108,11 @@ class ExactArchives(unittest.TestCase):
             return response
         with mock.patch("subprocess.run", side_effect=AssertionError("must not invoke cargo")):
             result = self.invoke(transport=transport, readback=lambda p, *_args: p["name"] in uploaded)
-        self.assertEqual(requests, [p[0] for p in exact.ORDER])
-        self.assertEqual(len(result), len(exact.ORDER))
+        self.assertEqual(requests, [p[0] for p in self.order])
+        self.assertEqual(len(result), len(self.order))
 
     def test_existing_exact_versions_need_no_credential(self):
-        self.assertEqual(len(self.invoke(token_provider=lambda: self.fail("credential read"))), len(exact.ORDER))
+        self.assertEqual(len(self.invoke(token_provider=lambda: self.fail("credential read"))), len(self.order))
 
     def test_wrong_plan_sha_stops_before_credentials(self):
         with self.assertRaisesRegex(ValueError, "approved SHA"):
@@ -185,6 +186,30 @@ class ExactArchives(unittest.TestCase):
         with self.assertRaises(OSError):
             self.invoke(transport=transport, readback=lambda *_args: False)
         self.assertEqual(len(calls), 1)
+
+
+class ExactTransportArchives(ExactArchives):
+    order = exact.TRANSPORT_ORDER
+
+    def test_partial_or_mixed_groups_are_rejected(self):
+        for archives in (self.archives[:-1], self.archives + self.archives[:1]):
+            with self.subTest(count=len(archives)), self.assertRaisesRegex(ValueError, "package group"):
+                exact.build_plan(archives, self.metadata, self.commit, [self.evidence])
+
+    def test_unreviewed_archive_identity_is_rejected(self):
+        files = exact.archive_files(self.archives[0])
+        files["Cargo.toml"] = files["Cargo.toml"].replace(b'turbo-surf-http2', b'foreign-http2')
+        with tarfile.open(self.archives[0], "w:gz") as output:
+            for name, payload in files.items():
+                info = tarfile.TarInfo("foreign-http2-0.5.20/" + name)
+                info.size = len(payload)
+                output.addfile(info, io.BytesIO(payload))
+        with self.assertRaisesRegex(ValueError, "outside the reviewed"):
+            exact.package_plan(self.archives[0], {"packages": self.packages})
+
+    def test_reverse_input_still_uses_dependency_order(self):
+        plan = exact.build_plan(list(reversed(self.archives)), self.metadata, self.commit, [self.evidence])
+        self.assertEqual([(p["name"], p["version"]) for p in plan["packages"]], self.order)
 
 
 if __name__ == "__main__":

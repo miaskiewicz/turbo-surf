@@ -9,16 +9,6 @@
     "owner": "transport"
   },
   {
-    "id": "author-header-position",
-    "match": {
-      "area": "request",
-      "type": "header-order",
-      "kind": "fetch-preflight"
-    },
-    "reason": "Chrome interleaves page-set (author) headers such as x-battery inside its own order. Author header names are unknowable ahead of time, so wreq appends them after the measured browser order; every browser-owned header keeps Chrome's order.",
-    "owner": "transport"
-  },
-  {
     "id": "favicon",
     "match": {
       "area": "request",

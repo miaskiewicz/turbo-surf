@@ -72,3 +72,16 @@ control. The native localhost test compares the actual wire values with
 `rust/crates/turbo-surf-render/tests/fixtures/viewport_hints_chrome156.json` and
 checks the recorder source hash. The control uses the same oracle environment
 variables as the author-header recorder.
+
+The exact frozen Chrome 156.0.8078.47 CORS control is
+`turbo-surf-render/tests/fixtures/author_preflight_chrome156.json`, recorded by
+`harness/detection/author-preflight-control.mjs`. It records complete OPTIONS and
+PUT requests for the battery header pair, 24 colliding author headers, a
+134-character token, and explicit Accept/Accept-Language/Priority. The recorder
+uses the selected profile's language feature settings and includes its source
+hash. The native V8 test checks the full order and body of both requests, the
+preflight header list, content type, priority and every authored value. The
+fixed browser order alone cannot pass this test: each arbitrary name must take
+its Blink bucket within the generated header block. This closes the stale
+`author-header-position` entry; the integrated battery must still have no new
+header-order differences.

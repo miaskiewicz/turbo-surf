@@ -64,12 +64,12 @@ class DistributionContracts(unittest.TestCase):
         self.assertEqual(result['features']['compio-rt'], ['wreq/compio-rt'])
         self.assertEqual(result['features']['emulation'], ['dep:brotli'])
         self.assertEqual(result['dependencies']['wreq'], {
-            'package': 'turbo-surf-wreq', 'version': '=0.16.5',
+            'package': 'turbo-surf-wreq', 'version': '=0.16.6',
             'path': '../turbo-surf-wreq', 'default-features': False})
         self.assertEqual(original['features']['default'], ['emulation'])
         self.assertEqual(result['package']['license'], 'Apache-2.0')
         self.assertEqual(result['lib']['name'], 'wreq_util')
-        self.assertEqual(result['package']['version'], '0.2.1')
+        self.assertEqual(result['package']['version'], '0.2.2')
         self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], '0.2.0')
         original['features']['tokio-rt'] = ['future-runtime']
         with self.assertRaisesRegex(ValueError, 'runtime policy changed'):

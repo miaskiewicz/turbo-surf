@@ -24,12 +24,12 @@ PINS = {
 }
 BORINGSSL = 'f1f2556a5dfa59e147d9d47279cc3f7f8a18b433'
 PACKAGES = {'btls-sys': '0.5.6', 'btls': '0.5.6', 'tokio-btls': '0.5.6',
-            'http2': '0.5.20', 'wreq-proto': '0.2.6', 'wreq-rt': '0.2.2-rc.5',
-            'wreq': '0.16.5', 'wreq-util': '0.2.1'}
-UPSTREAM_VERSIONS = {**PACKAGES, 'wreq-util': '0.2.0', 'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}
+            'http2': '0.5.21', 'wreq-proto': '0.2.7', 'wreq-rt': '0.2.2-rc.6',
+            'wreq': '0.16.6', 'wreq-util': '0.2.2'}
+UPSTREAM_VERSIONS = {**PACKAGES, 'wreq': '0.16.5', 'wreq-util': '0.2.0', 'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}
 PATCHES = {
     'wreq': ('wreq-0.16.5-surf.patch', '0c4c9adc38c9bc46a70c3b486c2b9aa523ee9831071bcdcb100ae7a19c9a27e7'),
-    'http2': ('http2-0.5.19-surf.patch', '24816f48e34d1b1b55c13ae41167c7141852f6161548d06724dcd22968ed4e9d'),
+    'http2': ('http2-0.5.19-surf.patch', '9e84c591ec3862013637ebbb01dae899f4ef08742529d5a173a01c815966ab50'),
 }
 
 

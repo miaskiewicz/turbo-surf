@@ -6523,9 +6523,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-http2"
-version = "0.5.20"
+version = "0.5.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7b1e7fbfb483d2955f088964ead35e7232931dc20e9551dca2cfd4337616390"
+checksum = "fbfc85b7cefd4c0253cbaee4b5e4eb12ed4230084b96fef7e20bd0dd066ed3ae"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -6704,9 +6704,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-wreq"
-version = "0.16.5"
+version = "0.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc87d843d4edbcf0ce8f63853345d27c6d98bcc6530f83a74ae5211822636f04"
+checksum = "2086f2517f885a6799c254dc306706a1373e76dccb4fc29febc5dcce0171fdfa"
 dependencies = [
  "bytes",
  "chromium-roots",
@@ -6737,9 +6737,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-wreq-proto"
-version = "0.2.6"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f66a79cc35964eea56833e880006943fdf10f4a08278dab3dce568225bf1f8f3"
+checksum = "d7cf29a8081a8dfe0edac8c7e5a62844ddb9930a82b8b17e8718de5174135756"
 dependencies = [
  "bytes",
  "futures-channel",
@@ -6757,9 +6757,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-wreq-rt"
-version = "0.2.2-rc.5"
+version = "0.2.2-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e76e05ec0bbc0e7a8b035b3937f7f1d257376b154fda394dd604b8877117fbe1"
+checksum = "1971a4841a2838da772a0900f0ddeb3e136b7c1a53659c283ae562975fd31990"
 dependencies = [
  "pin-project-lite",
  "tokio",
@@ -6768,9 +6768,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-wreq-util"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd79b3cbc4bead57f68edd92348350dbbee601fca867a8ed80493d3e4fa678ca"
+checksum = "8c64c2165980f1aba5e964e46e980d9ac29ef98968161c50dff28f54df0d006c"
 dependencies = [
  "brotli 9.0.0",
  "chromium-roots",

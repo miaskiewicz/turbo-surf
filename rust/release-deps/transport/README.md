@@ -9,11 +9,11 @@ netty. The maintained line preserves Surf's Rust 1.98 and wreq-proto interfaces.
 
 | Distribution | Version | Upstream |
 | --- | --- | --- |
-| turbo-surf-http2 | 0.5.20 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
-| turbo-surf-wreq-proto | 0.2.6 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
-| turbo-surf-wreq-rt | 0.2.2-rc.5 | wreq-rt 0.2.2-rc.4, same source revision |
-| turbo-surf-wreq | 0.16.5 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
-| turbo-surf-wreq-util | 0.2.1 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
+| turbo-surf-http2 | 0.5.21 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
+| turbo-surf-wreq-proto | 0.2.7 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
+| turbo-surf-wreq-rt | 0.2.2-rc.6 | wreq-rt 0.2.2-rc.4, same source revision |
+| turbo-surf-wreq | 0.16.6 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
+| turbo-surf-wreq-util | 0.2.2 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
 
 The native packages remain at their already published 0.5.6 versions: btls,
 btls-sys, and tokio-btls source `f5a8a483eca2e0b3f539f944604da3f8e14a910e`, with
@@ -34,8 +34,9 @@ and `TURBO_SURF_UPSTREAM.json` identify the patch separately.
 New request APIs exclude selected headers only after HTTP/1 negotiation and set
 an HTTP/2 request's actual wire weight. A retry restores the original header map,
 including repeated values. HTTP/2 retains the request's weight through extension
-cleanup and attaches an exclusive dependency on the latest active stream with
-an equal or greater weight. Closed/reset streams and requests without an
+cleanup and attaches an exclusive dependency on the newest active stream in the lowest band whose
+weight is equal to or greater than the new request. A newer stream in a higher
+band cannot displace an existing stream in the request's own band. Closed/reset streams and requests without an
 explicit weight cannot become dependencies. Requests without the new option
 keep the connection's original policy. State belongs to the connection; no
 cross-origin or process-wide stream counter is used.
@@ -61,3 +62,20 @@ or a workspace patch for proof of registry consumption.
 `prepare.py` also preserves upstream licenses and source identity, enforces
 exact package versions, and produces all eight packages in dependency order.
 Only the five new distributions require upload; do not republish native 0.5.6.
+
+## Priority-band correction
+
+Chrome 156.0.8078.80's `Http2PriorityDependencies::PriorityLowerBound` chooses the
+lowest eligible priority band, then that band's newest stream. The prior 0.5.20
+distribution incorrectly chose the newest stream across all eligible bands.
+The held-response localhost control in
+`harness/detection/h2-priority-band-control.mjs` measures medium streams 3, 7 and
+11 interleaved with high streams 5 and 9: medium 7 depends on 3, and medium 11
+depends on 7. Responses remain open, so completion timing cannot change the
+answer. The source-hashed Chrome fixture records connection-local stream IDs.
+
+The patched upstream protocol regression holds ten mixed-band streams open and
+asserts their actual HEADERS frames. It failed before the fix (stream 11 chose
+parent 9 instead of 3) and passes after. Separate cases exclude completed, reset
+and unmarked streams. The five exact distribution versions move together to
+retain protocol/runtime type identity; upstream pins and TLS packages stay fixed.

@@ -126,3 +126,35 @@ Raw control: `/tmp/turbo-surf-v088-canonical-chrome80-transport.json`.
 Labeled diagnostic: `/tmp/turbo-surf-v088-canonical-chrome80-no-reduced-language.json`.
 The wrapper adding the two disabled features is
 `/tmp/turbo-surf-v088-chrome80-no-reduced-language`.
+## Priority-band correction (0.5.21 closure)
+
+The follow-up fixes the active-stream parent selection, not stream lifetimes.
+Chrome's pinned source and a fresh held-response Chrome 156.0.8078.80 wire control
+agree: choose the lowest eligible band and its newest active stream. The ten-stream
+protocol regression failed before the change (parent 9 instead of 3), then passed.
+The Surf TLS/H2 test now also sends lower-priority requests after newer high-priority
+requests and checks their actual HEADERS dependency bytes.
+
+All five following archives passed full Cargo package verification. The exact
+archive consumer passed four HTTP/TLS/type-identity tests. Core default passed
+368 tests (one pre-existing ignored), and no-default passed 353. Strict Clippy
+passed for both feature modes, and workspace formatting is clean. The protocol
+suite passed 203 tests
+(12 pre-existing ignored). Release preparation/publication controls passed 68.
+Nightly LLVM measured both outcomes of each new policy branch, 4/4; mixed-band
+ordering and same-band ties are independently asserted on the wire.
+
+| Distribution | Version | Archive SHA-256 |
+| --- | --- | --- |
+| turbo-surf-http2-0.5.21 | exact archive | `fbfc85b7cefd4c0253cbaee4b5e4eb12ed4230084b96fef7e20bd0dd066ed3ae` |
+| turbo-surf-wreq-0.16.6 | exact archive | `2086f2517f885a6799c254dc306706a1373e76dccb4fc29febc5dcce0171fdfa` |
+| turbo-surf-wreq-proto-0.2.7 | exact archive | `d7cf29a8081a8dfe0edac8c7e5a62844ddb9930a82b8b17e8718de5174135756` |
+| turbo-surf-wreq-rt-0.2.2-rc.6 | exact archive | `1971a4841a2838da772a0900f0ddeb3e136b7c1a53659c283ae562975fd31990` |
+| turbo-surf-wreq-util-0.2.2 | exact archive | `8c64c2165980f1aba5e964e46e980d9ac29ef98968161c50dff28f54df0d006c` |
+
+Exact archives: `/tmp/turbo-surf-v088-h2-band-final-archives`.
+Archive-backed source: `/tmp/turbo-surf-v088-h2-band-final-stage/config.toml`.
+Coverage: `/tmp/turbo-surf-v088-http2-band-coverage.json`.
+Protocol red/green logs: `/tmp/turbo-surf-v088-http2-band-{red,green,all}.log`.
+Five ownership/version checks confirm owner `miaskiewicz` and unused versions;
+this is prepublication evidence, not a claim that the versions are uploaded.

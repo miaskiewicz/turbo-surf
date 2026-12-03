@@ -56,7 +56,15 @@ async fn negotiated_http2_uses_each_requests_weight_and_active_dependency() {
                 .write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])
                 .await
                 .unwrap();
-            let expected = [(255, 0u32), (fetch_weight, 1), (146, 3), (255, 1)];
+            let expected = [
+                (255, 0u32),
+                (fetch_weight, 1),
+                (146, 3),
+                (255, 1),
+                (fetch_weight, 3),
+                (255, 7),
+                (fetch_weight, 9),
+            ];
             let mut requests = Vec::new();
             while requests.len() < expected.len() {
                 let mut head = [0; 9];
@@ -101,6 +109,9 @@ async fn negotiated_http2_uses_each_requests_weight_and_active_dependency() {
             Destination::Empty,
             Destination::Image,
             Destination::Document,
+            Destination::Empty,
+            Destination::Document,
+            Destination::Empty,
         ] {
             let hints = hints.clone();
             let url = url.clone();

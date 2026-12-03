@@ -16,12 +16,14 @@ async fn page() -> PageSession {
 #[tokio::test(flavor = "current_thread")]
 async fn history_action_limit_releases_capacity_when_receipts_drop() {
     let mut page = page().await;
-    let documents = page.documents(page.auxiliary_root_id().unwrap()).unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
     let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
     let _activation = page.rt.activation_key().enter();
     let selected = input_documents::resolve(&mut page.rt, child).unwrap();
     deno_core::scope!(scope, page.rt);
     let context = v8::Local::new(scope, selected);
+    let initial_cursor = context.get_slot::<HistorySlot>().unwrap().0.borrow().cursor;
     let mut pending = Vec::new();
     for _ in 0..32 {
         pending.push(navigate(scope, context, 0).unwrap());
@@ -30,7 +32,7 @@ async fn history_action_limit_releases_capacity_when_receipts_drop() {
     assert_eq!(error, "At most 32 frame history actions may be pending");
     assert_eq!(
         context.get_slot::<HistorySlot>().unwrap().0.borrow().cursor,
-        0
+        initial_cursor
     );
     drop(pending.pop());
     let accepted = navigate(scope, context, 0).unwrap();
@@ -44,7 +46,8 @@ async fn history_action_limit_releases_capacity_when_receipts_drop() {
 #[tokio::test(flavor = "current_thread")]
 async fn history_actions_reject_another_live_document_without_advancing_either_cursor() {
     let mut page = page().await;
-    let documents = page.documents(page.auxiliary_root_id().unwrap()).unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
     let children: Vec<_> = documents
         .iter()
         .filter(|doc| !doc.is_main_frame())
@@ -56,6 +59,14 @@ async fn history_actions_reject_another_live_document_without_advancing_either_c
     deno_core::scope!(scope, page.rt);
     let first = v8::Local::new(scope, first);
     let peer = v8::Local::new(scope, peer);
+    let initial: Vec<_> = [first, peer]
+        .iter()
+        .map(|context| {
+            let history = context.get_slot::<HistorySlot>().unwrap();
+            let history = history.0.borrow();
+            (history.entries.len(), history.cursor)
+        })
+        .collect();
     let pending = navigate(scope, first, 0).unwrap();
     let key = pending.receipt.key;
     assert!(restore(scope, peer, key)
@@ -74,10 +85,10 @@ async fn history_actions_reject_another_live_document_without_advancing_either_c
         .unwrap()
         .to_string()
         .contains("Frame history action expired"));
-    for context in [first, peer] {
+    for (context, expected) in [first, peer].into_iter().zip(initial) {
         let history = context.get_slot::<HistorySlot>().unwrap();
         let history = history.0.borrow();
-        assert_eq!((history.entries.len(), history.cursor), (1, 0));
+        assert_eq!((history.entries.len(), history.cursor), expected);
     }
     drop(pending);
 }

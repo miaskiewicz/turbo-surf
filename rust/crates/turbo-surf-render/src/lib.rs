@@ -90,7 +90,7 @@ pub use runtime::{
     set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, AuxiliaryBootstrap,
     AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
     AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
-    HydrationDiagnostics, HydrationPhase, HydrationProgress, InitialDocumentImages,
+    DocumentHandle, HydrationDiagnostics, HydrationPhase, HydrationProgress, InitialDocumentImages,
     InitialHydrationGoal, InitialHydrationOutcome, NavigationActivationSnapshot, PageSession,
     PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };

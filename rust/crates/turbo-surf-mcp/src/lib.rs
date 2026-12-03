@@ -8,10 +8,13 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+pub mod checkpoints;
+mod named_sessions;
+
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use turbo_dom_parser::rtdom::serialize::serialize_inner;
 use turbo_dom_parser::rtdom::tree::Handle;
 use turbo_dom_parser::rtdom::Tree;
@@ -30,7 +33,13 @@ use view::{Field, FieldType, QueryType, TextMode};
 
 mod enid;
 mod render_policy;
+mod retained;
+mod retained_tools;
 mod root_navigation;
+mod snapshot_dom;
+mod snapshot_pixels;
+mod snapshot_tools;
+mod snapshot_views;
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -214,6 +223,11 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    live: Option<retained::LiveActor>,
+    snapshots: snapshot_views::SnapshotStore,
+    snapshot_document_generation: u64,
+    named_sessions: BTreeMap<String, Session>,
+    live_paint_html: Option<String>,
     pub url: String,
     tree: Option<Tree>,
     back: Vec<String>,
@@ -230,6 +244,10 @@ pub struct Session {
     mode: String,
     /// Hydrated-HTML trail (one entry per render/inject), newest last.
     dom_history: Vec<String>,
+    /// Flattened pixels belong to the same document as their indexes; old canvas
+    /// transform/path/paint state is never restored into a fresh JS session.
+    canvases: Arc<raster::CanvasContents>,
+    canvas_history: Vec<Arc<raster::CanvasContents>>,
     /// Session request targets and final native document-navigation destinations.
     requests: Vec<String>,
     /// Optional challenge solver (Hyper/Scrapfly), configured from env / `.env`.
@@ -373,6 +391,84 @@ pub struct RetainedTarget {
     pub created_at_secs: u64,
 }
 
+const MAX_RETAINED_CANVAS_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(serde::Deserialize)]
+struct CapturedCanvasFrame {
+    width: u32,
+    height: u32,
+    ops: String,
+}
+
+impl CapturedCanvasFrame {
+    fn has_pixels(&self) -> bool {
+        self.width != 0 && self.height != 0 && self.ops.trim() != "[]"
+    }
+
+    fn bytes(&self) -> Result<u64, String> {
+        u64::from(self.width)
+            .checked_mul(u64::from(self.height))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Canvas snapshot dimensions overflow the RGBA budget".to_owned())
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanvasSeedImage<'a> {
+    width: u32,
+    height: u32,
+    data: &'a [u8],
+    color_space: &'static str,
+    pixel_format: &'static str,
+}
+
+fn canvas_seed(content: &raster::CanvasContent) -> Result<String, String> {
+    let raster::CanvasContent::Rgba {
+        width,
+        height,
+        pixels,
+    } = content
+    else {
+        return Err("Retained canvas state must be a flattened RGBA bitmap".to_owned());
+    };
+    let image = CanvasSeedImage {
+        width: *width,
+        height: *height,
+        data: pixels,
+        color_space: "srgb",
+        pixel_format: "rgba-unorm8",
+    };
+    // Seed pixels only: an injection still starts with fresh JS globals and
+    // default transform/path/paint state, as the existing one-shot renderer does.
+    serde_json::to_string(&[("putImageData", (image, 0, 0, 0, 0, width, height))])
+        .map_err(|error| format!("Cannot encode retained canvas pixels: {error}"))
+}
+
+fn canvas_pixel_bytes(canvases: &raster::CanvasContents) -> Result<u64, String> {
+    let mut bytes = 0_u64;
+    for content in canvases.values() {
+        let raster::CanvasContent::Rgba { pixels, .. } = content else {
+            return Err("Retained canvas state must be a flattened RGBA bitmap".to_owned());
+        };
+        bytes = bytes.saturating_add(pixels.len() as u64);
+    }
+    Ok(bytes)
+}
+
+fn check_canvas_frame_budget(frames: &BTreeMap<usize, CapturedCanvasFrame>) -> Result<(), String> {
+    let mut bytes = 0_u64;
+    for frame in frames.values().filter(|frame| frame.has_pixels()) {
+        bytes = bytes.saturating_add(frame.bytes()?);
+        if bytes > MAX_RETAINED_CANVAS_BYTES {
+            return Err(
+                "Canvas snapshot exceeds the 64 MiB RGBA budget before rasterization".to_owned(),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Install process-global render hooks once: a raster-backed text measurer (system fonts on) that
 /// backs the render isolate's offsetWidth/offsetHeight, so a font-detection probe sees per-family
 /// metrics. The render crate has no font stack, so the host (this crate, which owns raster) injects it.
@@ -460,12 +556,15 @@ impl Session {
 
     /// Inject a parsed tree (test seam, bypasses the network).
     pub fn load(&mut self, url: &str, html: &str) {
+        self.live_paint_html = None;
         self.url = url.to_string();
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
         self.tree = Some(Tree::parse(html));
         self.response_headers.clear();
         self.response_metadata = turbo_surf_render::DocumentResponseMetadata::default();
         self.last_render_navigation_count = 0;
         self.indeterminate_input_indices.clear();
+        self.canvases = Arc::default();
         self.sync_root_target(url);
     }
 
@@ -787,6 +886,7 @@ impl Session {
         body: Option<String>,
     ) -> Result<Value, String> {
         self.requests.push(url.to_string());
+        self.canvases = Arc::default();
         let profile = self.profile_for(url);
         let mut context = RequestContext::navigation(
             (!self.url.is_empty() && self.url != "about:blank").then(|| self.url.clone()),
@@ -1028,8 +1128,7 @@ impl Session {
     async fn render_current(&mut self) -> Result<(), String> {
         let html = self.tree.as_ref().map(serialize_doc).unwrap_or_default();
         let hydrated = self.render_script(&html, &self.url.clone(), "").await?;
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        self.record_rendered_snapshot(&hydrated);
         Ok(())
     }
 
@@ -1043,6 +1142,118 @@ impl Session {
             .await
     }
 
+    fn record_rendered_snapshot(&mut self, html: &str) {
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
+        self.dom_history.push(html.to_string());
+        self.canvas_history.push(Arc::clone(&self.canvases));
+        self.tree = Some(Tree::parse(html));
+    }
+
+    fn previous_canvases(&self, html: &str) -> Arc<raster::CanvasContents> {
+        if self
+            .tree
+            .as_ref()
+            .is_some_and(|tree| serialize_doc(tree) == html)
+        {
+            Arc::clone(&self.canvases)
+        } else {
+            Arc::default()
+        }
+    }
+
+    fn restore_canvases(
+        page: &mut turbo_surf_render::PageSession,
+        canvases: &raster::CanvasContents,
+    ) -> Result<(), String> {
+        if canvases.is_empty() || page.navigation_snapshot().0 != 0 {
+            return Ok(());
+        }
+        let logs: HashMap<_, _> = canvases
+            .iter()
+            .map(|(index, content)| canvas_seed(content).map(|seed| (*index, seed)))
+            .collect::<Result<_, _>>()?;
+        let encoded = serde_json::to_string(&logs)
+            .map_err(|error| format!("Cannot encode retained canvas snapshot: {error}"))?;
+        drop(logs);
+        let source = format!(
+            "__tsNs.restoreScreenshotCanvases({}); return null;",
+            serde_json::to_string(&encoded).map_err(|error| error.to_string())?
+        );
+        drop(encoded);
+        let root = page.auxiliary_root_id()?;
+        page.read_target_engine(root, &source).map(|_| ())
+    }
+
+    fn retained_canvas_bytes(
+        &self,
+        candidate: &Arc<raster::CanvasContents>,
+    ) -> Result<u64, String> {
+        let mut seen = HashSet::new();
+        let mut bytes = 0_u64;
+        for canvases in self
+            .canvas_history
+            .iter()
+            .chain(std::iter::once(&self.canvases))
+            .chain(std::iter::once(candidate))
+        {
+            if seen.insert(Arc::as_ptr(canvases)) {
+                bytes = bytes.saturating_add(canvas_pixel_bytes(canvases)?);
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn retain_canvases(
+        &self,
+        canvases: raster::CanvasContents,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let mut seen = HashSet::new();
+        let existing = std::iter::once(previous)
+            .chain(self.canvas_history.iter().rev())
+            .find(|stored| seen.insert(Arc::as_ptr(stored)) && stored.as_ref() == &canvases);
+        let retained = existing.map_or_else(|| Arc::new(canvases), Arc::clone);
+        if self.retained_canvas_bytes(&retained)? > MAX_RETAINED_CANVAS_BYTES {
+            return Err("Canvas history exceeds the 64 MiB retained RGBA budget".to_owned());
+        }
+        Ok(retained)
+    }
+
+    fn snapshot_canvases(
+        &self,
+        page: &mut turbo_surf_render::PageSession,
+        root: u64,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let values = page.read_target_engine(root, "return __tsNs.screenshotCanvasFrames();")?;
+        self.capture_canvas_values(&values, previous)
+    }
+
+    fn capture_canvas_values(
+        &self,
+        values: &str,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let frames: BTreeMap<usize, CapturedCanvasFrame> = serde_json::from_str(values)
+            .map_err(|error| format!("Invalid canvas snapshot: {error}"))?;
+        // Include offscreen painted canvases and validate the complete document
+        // BEFORE allocating any raster output. Retained history has a second cap.
+        check_canvas_frame_budget(&frames)?;
+        let mut canvases = raster::CanvasContents::new();
+        for (index, frame) in frames.into_iter().filter(|(_, frame)| frame.has_pixels()) {
+            let pixels = raster::canvas_ops_rgba(frame.width, frame.height, &frame.ops)?;
+            canvases.insert(
+                index,
+                raster::CanvasContent::Rgba {
+                    width: frame.width,
+                    height: frame.height,
+                    pixels,
+                },
+            );
+        }
+        self.retain_canvases(canvases, previous)
+    }
+
     async fn render_script_with_completion(
         &mut self,
         html: &str,
@@ -1050,6 +1261,8 @@ impl Session {
         script: &str,
         await_final_program: bool,
     ) -> Result<String, String> {
+        let previous_canvases = self.previous_canvases(html);
+        self.canvases = Arc::default();
         let render_deadline = tokio::time::Instant::now()
             + std::time::Duration::from_millis(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS);
         // Keep initialization state off nested MCP dispatch frames so V8 lazy
@@ -1067,6 +1280,10 @@ impl Session {
             self.response_metadata.clone(),
         ))
         .await?;
+        if let Err(error) = Self::restore_canvases(&mut page, &previous_canvases) {
+            page.close();
+            return Err(error);
+        }
         let mut program_error = None;
         let mut programs = script
             .split(turbo_surf_render::SCRIPT_BOUNDARY)
@@ -1088,23 +1305,27 @@ impl Session {
         if let Err(error) = root_navigation::finish(&mut page, render_deadline).await {
             program_error.get_or_insert(error);
         }
+        // Collect any asynchronous IDL probe first; navigation metadata, pixel
+        // indexes and HTML below belong to one synchronous root-document turn.
+        self.indeterminate_input_indices = Self::snapshot_indeterminate_inputs(&mut page).await;
         let (count, url, metadata) = page.navigation_snapshot();
         let headers = page.response_headers_snapshot();
         let root = page.auxiliary_root_id()?;
-        let html = page.serialize_target(root)?;
+        let canvases = if program_error.is_none() {
+            self.snapshot_canvases(&mut page, root, &previous_canvases)
+        } else {
+            Ok(Arc::default())
+        };
+        let html = page.serialize_target(root);
         let cookies = page.cookies();
-        // Snapshot the live IDL `indeterminate` flag on `<input>` elements (tree-order
-        // over `document.querySelectorAll('input')`); the serialized HTML does not
-        // carry it, so a later screenshot forwards it via ScreenshotOptions.idl_states
-        // (turbo-dom#371).
-        self.indeterminate_input_indices = Self::snapshot_indeterminate_inputs(&mut page).await;
-        // #524 full-scope: pump console / pageerror / request / response events
-        // from the render's network log into the session event log before the
-        // PageSession drops. Redaction + body stripping happens inside
-        // `capture_network_events` so HttpOnly / auth header values never surface.
         let network_snapshot = page.drain_network_log();
         page.close();
         self.capture_network_events(&network_snapshot);
+        let html = html?;
+        let (canvases, capture_error) = match canvases {
+            Ok(canvases) => (canvases, None),
+            Err(error) => (Arc::default(), Some(error)),
+        };
         self.jar = CookieJar::from_storage_state(&cookies);
         self.last_render_navigation_count = count;
         if count > 0 {
@@ -1115,13 +1336,13 @@ impl Session {
             self.response_metadata = metadata;
             self.requests.push(self.url.clone());
         }
-        if let Some(error) = program_error {
+        if let Some(error) = program_error.or(capture_error) {
             if count > 0 {
-                self.dom_history.push(html.clone());
-                self.tree = Some(Tree::parse(&html));
+                self.record_rendered_snapshot(&html);
             }
             return Err(error);
         }
+        self.canvases = canvases;
         Ok(html)
     }
 
@@ -1161,6 +1382,7 @@ impl Session {
             .query_selector(selector)
             .ok_or_else(|| format!("no element matches {selector}"))?;
         f(tree, h);
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
         Ok(json!({ "ok": true }))
     }
 
@@ -1217,8 +1439,7 @@ impl Session {
         let html = serialize_doc(self.tree()?);
         let base = self.url.clone();
         let hydrated = self.render_script(&html, &base, script).await?;
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        self.record_rendered_snapshot(&hydrated);
         Ok(json!({ "ok": true }))
     }
 
@@ -1256,8 +1477,7 @@ impl Session {
             .render_script_with_completion(&html, &base, &script, true)
             .await?;
         let completed = hydrated.contains("data-hi-done=");
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        self.record_rendered_snapshot(&hydrated);
         let n_steps = steps.as_array().map(|a| a.len()).unwrap_or(0);
         // A native form commit retires the gesture realm before its completion markers
         // can run. The response is already installed; replaying it would lose POST data
@@ -1464,14 +1684,28 @@ impl Session {
     // cascaded, unless `{ external_css: false }`. PNG comes back base64 (MCP
     // transports JSON text), SVG as the document string.
     async fn screenshot(&mut self, args: &Value) -> Result<Value, String> {
-        let html = match args.get("snapshot").and_then(Value::as_u64) {
-            Some(i) => self.dom_history.get(i as usize).cloned().ok_or_else(|| {
-                format!(
-                    "screenshot: snapshot {i} out of range (have {})",
-                    self.dom_history.len()
+        let (html, canvases) = match args.get("snapshot").and_then(Value::as_u64) {
+            Some(i) => {
+                let html = self.dom_history.get(i as usize).cloned().ok_or_else(|| {
+                    format!(
+                        "screenshot: snapshot {i} out of range (have {})",
+                        self.dom_history.len()
+                    )
+                })?;
+                (
+                    html,
+                    self.canvas_history
+                        .get(i as usize)
+                        .cloned()
+                        .unwrap_or_default(),
                 )
-            })?,
-            None => serialize_doc(self.tree()?),
+            }
+            None => (
+                self.live_paint_html
+                    .clone()
+                    .unwrap_or(serialize_doc(self.tree()?)),
+                Arc::clone(&self.canvases),
+            ),
         };
         check_dimensions("screenshot", args)?;
         let vp = raster::Viewport {
@@ -1528,6 +1762,7 @@ impl Session {
         options.full_page = full_page;
         options.fonts = fonts.as_ref();
         options.idl_states = idl_states.as_ref();
+        options.canvases = (!canvases.is_empty()).then_some(canvases.as_ref());
         match arg_str(args, "format").unwrap_or("png") {
             "svg" => {
                 let svg = raster::screenshot_svg_with_options(&html, &css, vp, &images, &options)?;
@@ -3448,8 +3683,10 @@ pub fn tools() -> Value {
         ("aria_snapshot", "YAML-ish ARIA snapshot of <body>"),
         (
             "snapshot",
-            "Combined orienting view (url/title/links/elements)",
+            "Combined orienting view; view: interactive|forms selects bounded controls with scoped refs. max_controls: 1..256 (default100), max_bytes:512..65536 (default32768). Saves one of eight baselines. Ref actions reject replaced documents.",
         ),
+        ("snapshot_diff", "Compare saved semantic snapshots: baseline/current IDs, max_bytes?; reports changed, added, removed controls. Partial captures never claim missing controls were removed."),
+        ("snapshot_compare", "Compare two image/png artifacts by decoded synthetic pixels: before/after artifact IDs. Encoded limit16MiB; pixel limit16megapixels. Returns dimensions and changed_pixels."),
         (
             "hydration_state",
             "No-JS hydration state (Next/JSON-LD/globals)",
@@ -3605,6 +3842,12 @@ pub fn tools() -> Value {
         ),
         // session / network
         ("get_cookies", "Cookie jar as a storageState array"),
+        ("session_create", "Create isolated named session"),
+        ("session_delete", "Delete named session"),
+        ("session_list", "List named sessions"),
+        ("session_checkpoint", "Save encrypted checkpoint for explicit origins"),
+        ("session_restore", "Restore verified checkpoint into named session"),
+        ("checkpoint_delete", "Delete encrypted checkpoint"),
         ("set_cookie", "Add a cookie to the jar"),
         ("set_extra_headers", "Set extra request headers"),
         ("robots_check", "robots.txt allow check for a URL"),
@@ -3617,7 +3860,7 @@ pub fn tools() -> Value {
         ("crawl", "Crawl a site (BFS) → page records"),
         ("batch", "Fetch + parse a list of URLs concurrently"),
     ];
-    let list: Vec<Value> = specs
+    let mut list: Vec<Value> = specs
         .iter()
         .map(|(name, desc)| {
             json!({
@@ -3627,6 +3870,7 @@ pub fn tools() -> Value {
             })
         })
         .collect();
+    retained_tools::schemas(&mut list);
     json!({ "tools": list })
 }
 
@@ -3774,6 +4018,43 @@ fn call_sync_session_tool(
 /// Run a tool by name, returning its result value (the caller wraps it in the
 /// MCP `content` envelope).
 pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "session_checkpoint" {
+        let selected = args
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("missing name")?;
+        session
+            .named_sessions
+            .get_mut(selected)
+            .ok_or("unknown session")?
+            .refresh_live_state()
+            .await?;
+    }
+    if let Some(result) = named_sessions::command(session, name, args) {
+        return result;
+    }
+    let session = if let Some(selected) = args.get("session_name") {
+        let selected = selected.as_str().ok_or("session_name must be a string")?;
+        session
+            .named_sessions
+            .get_mut(selected)
+            .ok_or("unknown session")?
+    } else {
+        session
+    };
+    if let Some(result) = snapshot_tools::call(session, name, args).await {
+        return result;
+    }
+    let resolved;
+    let args = if args.get("ref").is_some() {
+        resolved = snapshot_tools::resolve_args(session, args).await?;
+        &resolved
+    } else {
+        args
+    };
+    if let Some(result) = retained_tools::call(session, name, args).await {
+        return result;
+    }
     if let Some(res) = call_sync_session_tool(session, name, args) {
         return res;
     }
@@ -9505,3 +9786,7 @@ mod session_tool_tests {
         FORCE_TRACE.with(|f| f.set(false));
     }
 }
+
+#[cfg(test)]
+#[path = "canvas_capture_tests.rs"]
+mod canvas_capture_tests;

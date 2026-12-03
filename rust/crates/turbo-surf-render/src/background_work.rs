@@ -128,9 +128,7 @@ impl PageSession {
     }
 
     async fn poll_background_work_active(&mut self) -> Result<String, String> {
-        if self.closed {
-            return Err("Page session is closed".into());
-        }
+        // close() consumes self; this live borrow cannot observe its teardown flag.
         self.admit_actor_form_navigations()?;
         if self.has_pending_auxiliary_work() {
             return self

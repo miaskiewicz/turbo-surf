@@ -6137,6 +6137,7 @@ dependencies = [
  "async-trait",
  "base64",
  "futures-util",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

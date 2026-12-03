@@ -1109,7 +1109,9 @@ fn request_with_transport(
                 .map(|value| ("priority".to_owned(), value.clone())),
         );
     }
-    let mut req = apply_headers(cl.request(m, url), &wire);
+    let req = apply_headers(cl.request(m, url), &wire);
+    #[cfg(feature = "impersonate")]
+    let mut req = req;
     #[cfg(feature = "impersonate")]
     {
         if !priority.authored {

@@ -541,11 +541,9 @@ fn window_post_message_delivers_to_listeners() {
     assert_eq!(out, "hi:true");
 }
 
-// Canvas 2D readback is deterministic AND content-dependent: identical draws hash to the
-// same non-empty data URL, different draws to a different one (empty/constant output is a
-// canvas-fingerprint dead tell). Backed by the turbo-dom-browser-env binding.
+// A render-only process has no PNG encoder. Never label synthetic draw hashes as PNG.
 #[test]
-fn canvas_to_data_url_is_deterministic_and_content_dependent() {
+fn canvas_png_without_host_reports_missing_capability() {
     let draw = |text: &str| {
         run_with_dom(
             "<body></body>",
@@ -561,18 +559,15 @@ fn canvas_to_data_url_is_deterministic_and_content_dependent() {
                 text = text
             ),
         )
-        .unwrap()
+        .unwrap_err()
     };
-    let a1 = draw("BotGuard-probe-A");
-    let a2 = draw("BotGuard-probe-A");
-    let b = draw("BotGuard-probe-B");
-    assert!(a1.starts_with("data:image/png;base64,"), "prefix: {a1}");
-    assert!(
-        a1.len() > "data:image/png;base64,".len() + 8,
-        "non-empty payload: {a1}"
-    );
-    assert_eq!(a1, a2, "same draws must hash identically");
-    assert_ne!(a1, b, "different text must change the hash");
+    for text in ["BotGuard-probe-A", "BotGuard-probe-A", "BotGuard-probe-B"] {
+        let error = draw(text);
+        assert!(
+            error.contains("Canvas PNG encoding is unavailable"),
+            "{error}"
+        );
+    }
 }
 
 // Page JS that profiles the browser must see a coherent real-Chrome navigator,

@@ -242,6 +242,7 @@ enum LiveJob {
     ),
     EngineCollect(String, SyncSender<std::result::Result<String, String>>),
     EngineRead(String, SyncSender<std::result::Result<String, String>>),
+    EngineReadSnapshot(String, SyncSender<std::result::Result<String, String>>),
     Expression(
         String,
         bool,
@@ -278,6 +279,7 @@ impl LiveJob {
             | Self::Interaction(_, _, reply)
             | Self::EngineCollect(_, reply)
             | Self::EngineRead(_, reply)
+            | Self::EngineReadSnapshot(_, reply)
             | Self::Expression(_, _, reply)
             | Self::ExpressionTracked(_, reply)
             | Self::Serialize(reply)
@@ -1010,6 +1012,9 @@ impl TargetWorker<'_> {
                     })
                 });
             }
+            LiveJob::EngineReadSnapshot(script, reply) => {
+                let _ = reply.send(self.read_snapshot(&script));
+            }
             LiveJob::Expression(script, engine, reply) => {
                 let result = if !self.primary {
                     self.target.with_auxiliary(|native_target| {
@@ -1060,6 +1065,19 @@ impl TargetWorker<'_> {
             _ => unreachable!("control jobs are dispatched before script jobs"),
         }
     }
+    fn read_snapshot(&mut self, script: &str) -> std::result::Result<String, String> {
+        let (value, html) = if self.primary {
+            let value = self.session.read_engine(script)?;
+            (value, self.session.serialize_checked()?)
+        } else {
+            self.target.with_auxiliary(|target| {
+                let value = self.session.read_target_engine(target, script)?;
+                Ok((value, self.session.serialize_target(target)?))
+            })?
+        };
+        driver_snapshot(&html, &value)
+    }
+
     fn close(&mut self, reply: SyncSender<std::result::Result<(), String>>) -> bool {
         if self.target == LiveTarget::LegacyRoot {
             *self.final_close = Some(reply);
@@ -1915,10 +1933,27 @@ pub fn live_read_engine(id: u32, script: String) -> Result<String> {
         .map_err(Error::from_reason)
 }
 
+/// Read the driver value and current HTML atomically without pumping the page.
+#[napi]
+pub fn live_read_snapshot(id: u32, script: String) -> Result<String> {
+    let (reply, rx) = sync_channel(1);
+    live_send(id, LiveJob::EngineReadSnapshot(script, reply)).map_err(Error::from_reason)?;
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| Error::from_reason("live session is busy or engine snapshot timed out"))?
+        .map_err(Error::from_reason)
+}
+
+fn driver_snapshot(html: &str, value: &str) -> std::result::Result<String, String> {
+    let value: Value = serde_json::from_str(value)
+        .map_err(|error| format!("Invalid engine snapshot value: {error}"))?;
+    Ok(json!({"html": html, "value": value}).to_string())
+}
+
 /// A non-pumping engine read whose actor queue wait leaves Node available for IO.
 pub struct LiveReadTask {
     id: u32,
     script: String,
+    snapshot: bool,
 }
 
 #[napi]
@@ -1928,14 +1963,23 @@ impl Task for LiveReadTask {
 
     fn compute(&mut self) -> Result<String> {
         let (reply, rx) = sync_channel(1);
-        live_send(
-            self.id,
-            LiveJob::EngineRead(std::mem::take(&mut self.script), reply),
-        )
-        .map_err(Error::from_reason)?;
-        rx.recv()
-            .map_err(|_| Error::from_reason("live session dropped engine read reply"))?
-            .map_err(Error::from_reason)
+        let script = std::mem::take(&mut self.script);
+        let job = if self.snapshot {
+            LiveJob::EngineReadSnapshot(script, reply)
+        } else {
+            LiveJob::EngineRead(script, reply)
+        };
+        live_send(self.id, job).map_err(Error::from_reason)?;
+        let result = if self.snapshot {
+            rx.recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|_| {
+                    Error::from_reason("live session is busy or engine snapshot timed out")
+                })?
+        } else {
+            rx.recv()
+                .map_err(|_| Error::from_reason("live session dropped engine read reply"))?
+        };
+        result.map_err(Error::from_reason)
     }
 
     fn resolve(&mut self, _env: Env, value: String) -> Result<String> {
@@ -1946,7 +1990,21 @@ impl Task for LiveReadTask {
 /// Read the live realm without pumping it, asynchronously waiting for the actor.
 #[napi]
 pub fn live_read_engine_async(id: u32, script: String) -> AsyncTask<LiveReadTask> {
-    AsyncTask::new(LiveReadTask { id, script })
+    AsyncTask::new(LiveReadTask {
+        id,
+        script,
+        snapshot: false,
+    })
+}
+
+/// Atomically capture HTML and a driver value while leaving Node available for IO.
+#[napi]
+pub fn live_read_snapshot_async(id: u32, script: String) -> AsyncTask<LiveReadTask> {
+    AsyncTask::new(LiveReadTask {
+        id,
+        script,
+        snapshot: true,
+    })
 }
 
 /// Serialize the live DOM to HTML (sync — no network).
@@ -2577,5 +2635,88 @@ mod intercepted_owner_tests {
         ] {
             assert!(stamp_intercepted_owner(&mut header, "actual-root").is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod driver_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_preserves_html_and_json_value_without_string_wrapping() {
+        let output = driver_snapshot(
+            "<canvas id='current'></canvas>",
+            r#"{"0":"[[\"fillRect\",[0,0,1,1]]]"}"#,
+        )
+        .unwrap();
+        let parsed: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(parsed["html"], "<canvas id='current'></canvas>");
+        assert_eq!(parsed["value"]["0"], r#"[["fillRect",[0,0,1,1]]]"#);
+        assert!(driver_snapshot("", "not json").is_err());
+    }
+
+    #[test]
+    fn legacy_snapshot_pairs_real_dom_with_values_without_pumping_timers() {
+        crate::ensure_render_init();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut session = runtime
+            .block_on(PageSession::open(
+                "<body><p id='owned'>before</p></body>",
+                "https://snapshot.test/",
+                "",
+                "",
+                15000,
+            ))
+            .unwrap();
+        let _entered = runtime.enter();
+        let (_, cancellation) = tokio::sync::watch::channel(false);
+        let mut final_close = None;
+        let mut storage_work = false;
+        let mut worker = TargetWorker {
+            rt: &runtime,
+            session: &mut session,
+            target: LiveTarget::LegacyRoot,
+            primary: true,
+            logical_root: true,
+            cancellation,
+            final_close: &mut final_close,
+            storage_work: &mut storage_work,
+        };
+        let snapshot: Value = serde_json::from_str(&worker.read_snapshot(
+            "document.getElementById('owned').textContent='captured';globalThis.snapshotTimer=false;setTimeout(()=>{snapshotTimer=true;document.getElementById('owned').textContent='timer';},0);return {text:document.getElementById('owned').textContent,timer:snapshotTimer};"
+        ).unwrap()).unwrap();
+        assert_eq!(
+            snapshot["value"],
+            serde_json::json!({"text":"captured","timer":false})
+        );
+        assert!(snapshot["html"].as_str().unwrap().contains(">captured</p>"));
+        assert_eq!(
+            worker.session.read_engine("return snapshotTimer;").unwrap(),
+            "false"
+        );
+        let error = worker
+            .read_snapshot("throw new Error('owned snapshot failure');")
+            .unwrap_err();
+        assert!(error.contains("owned snapshot failure"), "{error}");
+        runtime.block_on(worker.session.eval("0")).unwrap();
+        let after: Value = serde_json::from_str(&worker.read_snapshot(
+            "return {text:document.getElementById('owned').textContent,timer:snapshotTimer};"
+        ).unwrap()).unwrap();
+        assert_eq!(
+            after["value"],
+            serde_json::json!({"text":"timer","timer":true})
+        );
+        assert!(after["html"].as_str().unwrap().contains(">timer</p>"));
+        session.close();
+    }
+
+    #[test]
+    fn rejected_snapshot_jobs_return_the_target_error() {
+        let (reply, rx) = sync_channel(1);
+        LiveJob::EngineReadSnapshot(String::new(), reply).reject("target closed".into());
+        assert_eq!(rx.recv().unwrap(), Err("target closed".into()));
     }
 }

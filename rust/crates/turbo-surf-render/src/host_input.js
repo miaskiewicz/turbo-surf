@@ -189,16 +189,25 @@
   // boundaries, its position (null before the first event), pressed buttons, the
   // pointerdown target a click resolves against, the client position a pointer lock
   // froze, and whether a canceled pointerdown suppresses compatibility mouse events.
+  let device;
   let hovered = null,
-    mouseHovered = null,
-    cursorX = 0,
-    cursorY = 0,
-    position = null,
-    pressed = 0,
-    downTarget = null,
-    frozen = null,
-    movementBase = null,
-    suppressed = false;
+    mouseHovered = null;
+  function pointerDevice() {
+    const state = ops.op_host_pointer_device(document);
+    if (!state.initialized) {
+      state.position = state.downTarget = null;
+      state.frozen = state.movementBase = null;
+      state.cursorX = state.cursorY = state.pressed = 0;
+      state.suppressed = false;
+      if (state.seed) {
+        state.cursorX = state.seed[0];
+        state.cursorY = state.seed[1];
+        state.position = state.movementBase = state.seed;
+      }
+      state.initialized = true;
+    }
+    return state;
+  }
   function fire(target, name, type, init = {}) {
     return !canceled.call(trusted(target, name, type, init));
   }
@@ -218,8 +227,12 @@
     return event;
   }
   function element(selector) {
-    const result = query(selector);
+    const result =
+      selector && typeof selector === "object"
+        ? ops.op_remote_handle_get(selector.handle, document)
+        : query(selector);
     if (!result) throw new Error("Missing input selector " + selector);
+    if (!apply(connected, result, [])) throw new Error("Input target is detached");
     return result;
   }
   // The binding's trusted-typing entry (Blink's InsertText): the caret follows the insertion,
@@ -246,8 +259,8 @@
   // The driver installs before public geometry methods; use the captured native op.
   function targetCenter(target) {
     const box = elementGeometry(target, true).bounds;
-    cursorX = box[0] + box[2] / 2;
-    cursorY = box[1] + box[3] / 2;
+    device.cursorX = box[0] + box[2] / 2;
+    device.cursorY = box[1] + box[3] / 2;
   }
   // Shadow-including element ancestors, the target first. The driver's own arrays are
   // indexed directly: guest Array.prototype replacements never reach these steps.
@@ -327,26 +340,28 @@
   // pointer event (capture processing, lock/capture retargeting, boundaries) followed by the
   // compatibility mouse event and, for a release, implicit capture release and the click.
   function pointerAction(kind, hit, backdrop = null) {
-    const previous = position;
+    device = pointerDevice();
+    const previous = device.position;
     targetCenter(hit);
-    position = [cursorX, cursorY];
+    device.position = [device.cursorX, device.cursorY];
+    ops.op_host_pointer_position(document, device.cursorX, device.cursorY);
     const locked = pointer("locked");
     if (locked === null) {
-      if (frozen !== null) movementBase = null;
-      frozen = null;
-    } else if (frozen === null) frozen = previous || position;
-    const base = kind === "move" ? movementBase : null;
-    movementBase = position;
-    if (kind === "down") pressed = 1;
-    if (kind === "up") pressed = 0;
+      if (device.frozen !== null) device.movementBase = null;
+      device.frozen = null;
+    } else if (device.frozen === null) device.frozen = previous || device.position;
+    const base = kind === "move" ? device.movementBase : null;
+    device.movementBase = device.position;
+    if (kind === "down") device.pressed = 1;
+    if (kind === "up") device.pressed = 0;
     if (kind !== "move") pointer(kind === "down" ? "press" : "release");
-    const client = frozen || position;
+    const client = device.frozen || device.position;
     const shared = {
       clientX: client[0],
       clientY: client[1],
-      movementX: base ? position[0] - base[0] : 0,
-      movementY: base ? position[1] - base[1] : 0,
-      buttons: pressed,
+      movementX: base ? device.position[0] - base[0] : 0,
+      movementY: base ? device.position[1] - base[1] : 0,
+      buttons: device.pressed,
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -357,7 +372,7 @@
       pointerId: 1,
       pointerType: "mouse",
       isPrimary: true,
-      pressure: pressed ? 0.5 : 0,
+      pressure: device.pressed ? 0.5 : 0,
     };
     const mouseInit = { ...shared, button: 0, detail: kind === "move" ? 0 : 1 };
     const captureInit = { ...init, cancelable: false };
@@ -378,20 +393,20 @@
     if (kind === "down") {
       // A trusted pointerdown records the light-dismiss target (dialogs and popovers).
       lightDismiss(pointerEvent, backdrop !== null);
-      suppressed = !proceed;
-      downTarget = target;
+      device.suppressed = !proceed;
+      device.downTarget = target;
     }
-    const mouse = !suppressed && fire(target, "MouseEvent", mouseTypes[kind], mouseInit);
+    const mouse = !device.suppressed && fire(target, "MouseEvent", mouseTypes[kind], mouseInit);
     if (kind === "down" && mouse) apply(focus, target, []);
     if (kind !== "up") return;
     // Chrome runs light dismiss on pointerup (after the compatibility mouseup), before click.
     lightDismiss(pointerEvent, backdrop !== null);
-    suppressed = false;
+    device.suppressed = false;
     pointer("implicit");
     const released = pointer("process")[0];
     if (released) fire(released, "PointerEvent", "lostpointercapture", captureInit);
-    const click = captured || locked || clickTarget(downTarget, target);
-    downTarget = null;
+    const click = captured || locked || clickTarget(device.downTarget, target);
+    device.downTarget = null;
     // A modal dialog the release light-dismissed is gone: Chrome fires no click for it.
     if (click && (backdrop === null || apply(openDialog, backdrop, [])))
       fire(click, "PointerEvent", "click", { ...init, isPrimary: false, button: 0, detail: 1 });
@@ -399,6 +414,61 @@
       pointerBoundary(hit, init);
       mouseBoundary(hit, mouseInit);
     }
+  }
+  const checkedValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").get;
+  const selectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+  const selectDisabled = Object.getOwnPropertyDescriptor(
+    HTMLSelectElement.prototype,
+    "disabled",
+  ).get;
+  const optionValue = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, "value").get;
+  const optionLabel = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, "label").get;
+  const optionsOf = Element.prototype.querySelectorAll;
+  function checkControl(target, checked) {
+    const state = controlState(target);
+    if (!state || state.kind !== 0 || (state.type !== "checkbox" && state.type !== "radio"))
+      throw new TypeError("Check requires a checkbox or radio input");
+    if (apply(inputDisabled, target, [])) throw new Error("Check target is disabled");
+    if (apply(checkedValue, target, []) === checked) return;
+    pointerAction("down", target);
+    pointerAction("up", target);
+  }
+  function selectControl(target, value) {
+    if (apply(selectDisabled, target, [])) throw new Error("Select target is disabled");
+    const options = apply(optionsOf, target, ["option"]);
+    let chosen = null;
+    for (let at = 0; at < options.length; at++) {
+      const option = options[at];
+      if (apply(optionValue, option, []) === value || apply(optionLabel, option, []) === value) {
+        chosen = apply(optionValue, option, []);
+        break;
+      }
+    }
+    if (chosen === null) throw new Error("Select option did not match value or label");
+    apply(selectValue, target, [chosen]);
+    fire(target, "Event", "input", { bubbles: true, composed: true });
+    fire(target, "Event", "change", { bubbles: true });
+  }
+  function fillControl(target, text) {
+    const getters = editingControl(target);
+    if (!getters || apply(getters.disabled, target, []) || apply(getters.readOnly, target, []))
+      throw new Error("Fill requires a connected enabled editable text control");
+    apply(focus, target, []);
+    const previous = apply(getters.value.get, target, []);
+    const selection = apply(getters.selectionStart, target, []);
+    if (selection !== null) apply(getters.setSelectionRange, target, [0, previous.length, "none"]);
+    const init = {
+      data: text || null,
+      inputType: text ? "insertText" : "deleteContentBackward",
+      bubbles: true,
+      composed: true,
+    };
+    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+    if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+      throw new Error("Fill target changed during beforeinput");
+    if (selection === null) apply(getters.value.set, target, [text]);
+    else replaceSelection(target, getters, text);
+    fire(target, "InputEvent", "input", init);
   }
   async function edit(target, text, run) {
     const getters = editingControl(target);
@@ -520,6 +590,22 @@
         focus.call(element(step.focus));
         continue;
       }
+      if (step.check) {
+        checkControl(element(step.check.selector), step.check.checked);
+        continue;
+      }
+      if (step.select) {
+        selectControl(element(step.select.selector), step.select.value);
+        continue;
+      }
+      if (step.submit) {
+        apply(requestSubmit, element(step.submit), []);
+        continue;
+      }
+      if (step.fill) {
+        fillControl(element(step.fill.selector), String(step.fill.value));
+        continue;
+      }
       if (step.files) {
         chooseFiles(element(step.files.selector), step.files.files);
         continue;
@@ -579,5 +665,12 @@
   // capability above uses trusted dispatch. Neither callback is a page global.
   __G.implicitSubmit = (target) => submit(target, untrustedSubmitter);
   __G.keyboardClick = untrustedSubmitter;
-  ops.op_set_host_input_driver(input, cancel);
+  ops.op_set_host_input_driver(input, cancel, (x, y) => {
+    const state = pointerDevice();
+    state.cursorX = x;
+    state.cursorY = y;
+    state.position = [x, y];
+    state.movementBase = [x, y];
+    ops.op_host_pointer_position(document, x, y);
+  });
 })();

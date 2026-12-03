@@ -3,7 +3,9 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use serde::Deserialize;
 use std::collections::HashMap;
-use turbo_dom_raster::{ImageAssets, ImageMetadata, ScreenshotOptions, Viewport};
+use turbo_dom_raster::{
+    CanvasContent, CanvasContents, ImageAssets, ImageMetadata, ScreenshotOptions, Viewport,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -14,6 +16,9 @@ pub(crate) struct CaptureOptions {
     omit_background: bool,
     mask_indices: Vec<usize>,
     mask_color: String,
+    canvas_ops: HashMap<usize, String>,
+    #[serde(skip)]
+    canvases: CanvasContents,
 }
 
 impl Default for CaptureOptions {
@@ -25,24 +30,30 @@ impl Default for CaptureOptions {
             omit_background: false,
             mask_indices: Vec::new(),
             mask_color: "#ff00ff".into(),
+            canvas_ops: HashMap::new(),
+            canvases: CanvasContents::new(),
         }
     }
 }
 
 impl CaptureOptions {
     pub(crate) fn from_json(json: &str) -> Result<Self> {
-        let options: Self = serde_json::from_str(json)
+        let mut options: Self = serde_json::from_str(json)
             .map_err(|error| Error::from_reason(format!("Invalid screenshot options: {error}")))?;
         if !options.device_scale.is_finite() || options.device_scale <= 0.0 {
             return Err(Error::from_reason(
                 "screenshot device scale must be finite and positive",
             ));
         }
+        options.canvases = std::mem::take(&mut options.canvas_ops)
+            .into_iter()
+            .map(|(index, ops)| (index, CanvasContent::Ops(ops)))
+            .collect();
         Ok(options)
     }
 
     pub(crate) fn base_options<'a>(
-        &self,
+        &'a self,
         metadata: Option<&'a ImageMetadata>,
     ) -> ScreenshotOptions<'a> {
         let mut options = ScreenshotOptions::default();
@@ -51,6 +62,9 @@ impl CaptureOptions {
         options.device_scale = self.device_scale;
         options.image_metadata = metadata;
         options.omit_background = self.omit_background;
+        if !self.canvases.is_empty() {
+            options.canvases = Some(&self.canvases);
+        }
         options
     }
 
@@ -231,3 +245,7 @@ mod tests {
             .unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "screenshot_canvas_tests.rs"]
+mod canvas_tests;

@@ -1900,6 +1900,18 @@ impl PageSession {
 }
 
 impl PageSession {
+    /// Poll one owning Page's admitted navigation without parking on its IO.
+    pub(super) async fn poll_target_navigation_once(&mut self, target: u64) -> Result<(), String> {
+        self.admit_actor_form_navigations_scoped(Some(target))?;
+        let future = self.service_auxiliary_navigation_scoped(Some(target), None);
+        let mut future = std::pin::pin!(future);
+        std::future::poll_fn(|cx| match future.as_mut().poll(cx) {
+            Poll::Ready(value) => Poll::Ready(value),
+            Poll::Pending => Poll::Ready(Ok(())),
+        })
+        .await
+    }
+
     /// Advance admitted navigation belonging to this session's native root only.
     pub async fn poll_root_navigation_work(&mut self) -> Result<(), String> {
         if self.closed {

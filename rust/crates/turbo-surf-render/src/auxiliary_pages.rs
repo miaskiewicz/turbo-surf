@@ -251,6 +251,7 @@ pub enum AuxiliaryPageEvent {
 }
 
 struct Target {
+    input_cursor: Option<[f64; 2]>,
     context: v8::Global<v8::Context>,
     source: Option<AuxiliaryContextId>,
     source_page: Option<AuxiliaryContextId>,
@@ -371,6 +372,7 @@ pub(super) fn register_root<'s>(
         .insert(
             identity.id.0,
             Target {
+                input_cursor: None,
                 context: v8::Global::new(scope, context),
                 source: None,
                 source_page: None,
@@ -405,6 +407,7 @@ pub(super) fn admitted(
         pages.targets.insert(
             request.target_id.0,
             Target {
+                input_cursor: None,
                 context: v8::Global::new(scope, context),
                 source: Some(request.source_id),
                 source_page,
@@ -1590,6 +1593,27 @@ pub(super) fn queue_history_navigation(
         activity: Some(network.begin_page_navigation(&target.0.to_string())),
     });
     auxiliary_navigation::supersede(&mut state, target.0);
+    Ok(())
+}
+
+pub(super) fn input_cursor(state: &OpState, target: u64) -> Option<[f64; 2]> {
+    state
+        .borrow::<Pages>()
+        .targets
+        .get(&target)
+        .and_then(|target| target.input_cursor)
+}
+pub(super) fn set_input_cursor(
+    state: &mut OpState,
+    target: u64,
+    position: [f64; 2],
+) -> Result<(), String> {
+    let target = state
+        .borrow_mut::<Pages>()
+        .targets
+        .get_mut(&target)
+        .ok_or("Pointer Page is closed")?;
+    target.input_cursor = Some(position);
     Ok(())
 }
 

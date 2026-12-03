@@ -42,7 +42,10 @@ test("scene reuse invalidates HTML, stylesheet, viewport and output-layout optio
     await page.setContent(rows(30));
     const first = await page.screenshot(options);
     const old = page._screenshotScene.scene;
-    page._html = page._html.replace("background:red", "background:green");
+    await page.evaluate(() => {
+      const style = document.querySelector("style");
+      style.textContent = style.textContent.replace("background:red", "background:green");
+    });
     const changed = await page.screenshot(options);
     assert.equal(old.closed, true);
     assert.ok(!changed.equals(first));

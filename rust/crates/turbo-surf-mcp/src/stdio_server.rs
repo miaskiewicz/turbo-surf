@@ -1,7 +1,8 @@
 //! Keep reading cancellation notifications while one mutable session call runs.
+use crate::bounded_lines::{BoundedLines, Line, MAX_REQUEST_BYTES};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, Lines};
+use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt};
 use turbo_surf_mcp::{handle, parse_error, Session};
 
 const MAX_PENDING: usize = 32;
@@ -70,27 +71,43 @@ async fn enqueue<W: AsyncWrite + Unpin>(
 }
 
 async fn receive<W: AsyncWrite + Unpin>(
-    line: &str,
+    line: &Line,
     pending: &mut VecDeque<Pending>,
     output: &mut W,
 ) -> std::io::Result<()> {
-    if line.trim().is_empty() {
+    let Some(text) = line.text() else {
+        let error = if matches!(line, Line::TooLarge) {
+            json!({"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Request line exceeds 192 MiB"}})
+        } else {
+            parse_error()
+        };
+        return enqueue_response(error, pending, output).await;
+    };
+    if text.trim().is_empty() {
         return Ok(());
     }
-    match serde_json::from_str(line) {
+    match serde_json::from_str(text) {
         Ok(request) => enqueue(request, pending, output).await,
-        Err(_) if pending.len() < MAX_PENDING => {
-            pending.push_back(Pending::Response(parse_error()));
-            Ok(())
-        }
-        Err(_) => write(output, &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Request queue is full (32 requests)"}})).await,
+        Err(_) => enqueue_response(parse_error(), pending, output).await,
     }
+}
+
+async fn enqueue_response<W: AsyncWrite + Unpin>(
+    response: Value,
+    pending: &mut VecDeque<Pending>,
+    output: &mut W,
+) -> std::io::Result<()> {
+    if pending.len() == MAX_PENDING {
+        return write(output, &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Request queue is full (32 requests)"}})).await;
+    }
+    pending.push_back(Pending::Response(response));
+    Ok(())
 }
 
 async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     session: &mut Session,
     request: Value,
-    lines: &mut Lines<R>,
+    lines: &mut BoundedLines<R>,
     pending: &mut VecDeque<Pending>,
     output: &mut W,
 ) -> std::io::Result<()> {
@@ -99,10 +116,9 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
         tokio::pin!(operation);
         loop {
             tokio::select! {
-                biased;
                 line = lines.next_line() => {
                     let Some(line) = line? else { break operation.await; };
-                    let cancel = serde_json::from_str::<Value>(&line).ok();
+                    let cancel = line.text().and_then(|text| serde_json::from_str::<Value>(text).ok());
                     if request["method"] == "tools/call"
                         && cancel.as_ref().and_then(cancellation_id) == request.get("id")
                         && request.get("id").is_some()
@@ -124,10 +140,18 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
 
 pub async fn serve<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     input: R,
+    output: W,
+) -> std::io::Result<()> {
+    serve_with_limit(input, output, MAX_REQUEST_BYTES).await
+}
+
+async fn serve_with_limit<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    input: R,
     mut output: W,
+    limit: usize,
 ) -> std::io::Result<()> {
     let mut session = Session::new();
-    let mut lines = input.lines();
+    let mut lines = BoundedLines::new(input, limit);
     let mut pending = VecDeque::new();
     loop {
         if let Some(next) = pending.pop_front() {
@@ -255,5 +279,58 @@ mod tests {
         assert_eq!(replies[1], json!({"jsonrpc":"2.0","id":1,"result":{}}));
         assert_eq!(replies[2]["error"]["code"], -32700);
         assert_eq!(replies[3], json!({"jsonrpc":"2.0","id":2,"result":{}}));
+    }
+}
+
+#[cfg(test)]
+mod bounded_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn oversized_and_invalid_utf8_frames_recover_before_valid_request() {
+        let mut input = vec![b'x'; 129];
+        input.extend_from_slice(b"\n\xff\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}");
+        let mut output = Vec::new();
+        serve_with_limit(
+            tokio::io::BufReader::with_capacity(3, &input[..]),
+            &mut output,
+            128,
+        )
+        .await
+        .unwrap();
+        let replies = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(replies.len(), 3);
+        assert_eq!(replies[0]["error"]["code"], -32000);
+        assert_eq!(replies[1]["error"]["code"], -32700);
+        assert_eq!(replies[2], json!({"jsonrpc":"2.0","id":7,"result":{}}));
+    }
+
+    #[tokio::test]
+    async fn malformed_frames_cannot_grow_a_full_pending_queue() {
+        let mut pending = (0..MAX_PENDING)
+            .map(|id| Pending::Request(json!({"id":id,"method":"ping"})))
+            .collect::<VecDeque<_>>();
+        let mut output = Vec::new();
+        for line in [
+            Line::TooLarge,
+            Line::InvalidUtf8,
+            Line::Text("not json".into()),
+        ] {
+            receive(&line, &mut pending, &mut output).await.unwrap();
+        }
+        assert_eq!(pending.len(), MAX_PENDING);
+        let replies = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(replies.len(), 3);
+        assert!(replies
+            .iter()
+            .all(|reply| reply["error"]["message"] == "Request queue is full (32 requests)"));
     }
 }

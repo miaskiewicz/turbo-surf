@@ -321,3 +321,24 @@ async fn live_refs_cannot_cross_same_url_frames_with_lookalike_controls() {
     );
     tool(&mut session, "close_session", json!({})).await;
 }
+
+#[tokio::test]
+async fn captured_native_handle_rejects_detached_node_without_clicking_lookalike() {
+    let mut session = Session::new();
+    tool(&mut session,"create_page",json!({"html":"<button id=go onclick='window.clicks++'>Go</button><script>window.clicks=0</script>"})).await;
+    let snapshot = tool(&mut session, "snapshot", json!({"view":"interactive"})).await;
+    let reference = snapshot["controls"][0]["ref"].clone();
+    let args = resolve_args(&mut session, &json!({"ref":reference}))
+        .await
+        .unwrap();
+    assert!(args["handle"].as_u64().unwrap() > 0);
+    tool(&mut session,"evaluate",json!({"script":"document.querySelector('button').remove();document.body.insertAdjacentHTML('beforeend',`<button id=go onclick='window.clicks++'>Go</button>`);true"})).await;
+    let error = crate::call_tool(&mut session, "click", &args)
+        .await
+        .unwrap_err();
+    assert!(error.contains("detached"), "{error}");
+    assert_eq!(
+        tool(&mut session, "evaluate", json!({"script":"clicks"})).await,
+        0
+    );
+}

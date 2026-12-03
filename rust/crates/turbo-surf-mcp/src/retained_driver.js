@@ -88,6 +88,24 @@
     }
     return apply(trim, labelText || apply(text, node, []), []);
   };
+  const controlRecord = (node, name, isControl, id) => {
+    const role = nativeRole(node);
+    const record = create(null);
+    record.key = string(id);
+    record.role = role;
+    record.name = nameOf(node);
+    record.value = isControl && name !== "BUTTON" ? apply(valueProperty(node).get, node, []) : null;
+    record.checked =
+      role === "checkbox" || role === "radio"
+        ? name === "INPUT"
+          ? apply(checked, node, [])
+          : field(node, "aria-checked") === "true"
+        : null;
+    record.disabled = apply(matches, node, [":disabled"]);
+    const form = isControl ? apply(formGetters[name], node, []) : null;
+    record.form = isControl ? (form ? field(form, "id") || field(form, "name") : "") : null;
+    return record;
+  };
   const controls = (formsOnly = false) => {
     const nodes = apply(all, doc, [controlSelector]);
     const result = plain([], null);
@@ -109,23 +127,7 @@
         apply(put, retained, [id, node]);
       }
       apply(add, seen, [id]);
-      const role = nativeRole(node);
-      const record = create(null);
-      record.key = string(id);
-      record.role = role;
-      record.name = nameOf(node);
-      record.value =
-        isControl && name !== "BUTTON" ? apply(valueProperty(node).get, node, []) : null;
-      record.checked =
-        role === "checkbox" || role === "radio"
-          ? name === "INPUT"
-            ? apply(checked, node, [])
-            : field(node, "aria-checked") === "true"
-          : null;
-      record.disabled = apply(matches, node, [":disabled"]);
-      const form = isControl ? apply(formGetters[name], node, []) : null;
-      record.form = isControl ? (form ? field(form, "id") || field(form, "name") : "") : null;
-      result[result.length] = record;
+      result[result.length] = controlRecord(node, name, isControl, id);
     }
     apply(each, retained, [
       (node, id) => {

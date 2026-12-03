@@ -1,4 +1,5 @@
 //! Native newline-delimited JSON-RPC server with bounded request cancellation.
+mod bounded_lines;
 mod stdio_server;
 
 #[tokio::main(flavor = "current_thread")]

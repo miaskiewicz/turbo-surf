@@ -63,6 +63,11 @@ execution future and clears that physical document's captured input run before
 the next actor command. Already-dispatched events are not rolled back. Wait
 cancellation stops the wait without closing the Page or its surviving popups.
 The stdio backlog and each native actor queue are independently bounded to 32.
+Each stdin JSON-RPC line is capped at 192 MiB before JSON parsing, allowing the
+128 MiB bounded file payloads after base64 encoding. Oversized lines are drained
+without retaining more bytes; malformed UTF-8 also returns an error. The next
+complete valid request remains usable. Partial lines survive cancellation of
+the pending read without losing or replaying bytes.
 Native auxiliary limits allow 32 live popups and at most 128 creations per
 owner; native history and pending navigation also have finite limits. Driver
 frame-navigation receipts are capped at 32 and release their native retention

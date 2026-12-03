@@ -9701,27 +9701,26 @@ struct HostInputDriver {
 }
 
 #[op2(fast)]
-fn op_set_host_input_driver(
-    scope: &mut v8::PinScope,
-    callback: v8::Local<v8::Function>,
-    cancel: v8::Local<v8::Function>,
-    initialize_cursor: v8::Local<v8::Function>,
-    pointer: v8::Local<v8::Function>,
+fn op_set_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callback: v8::Local<'s, v8::Function>,
+    cancel: v8::Local<'s, v8::Function>,
+    initialize_cursor: v8::Local<'s, v8::Function>,
+    pointer: v8::Local<'s, v8::Function>,
 ) {
-    let context = callback
+    register_host_input_driver(scope, [callback, cancel, initialize_cursor, pointer]);
+}
+
+fn register_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callbacks: [v8::Local<'s, v8::Function>; 4],
+) {
+    let context = callbacks[0]
         .get_creation_context(scope)
         .expect("host input callback realm");
-    let Some(input) = crate::context_ownership::function(scope, callback) else {
-        return;
-    };
-    let Some(cancel) = crate::context_ownership::function(scope, cancel) else {
-        return;
-    };
-    let Some(initialize_cursor) = crate::context_ownership::function(scope, initialize_cursor)
+    let Some([input, cancel, initialize_cursor, pointer]) =
+        crate::context_ownership::functions(scope, callbacks)
     else {
-        return;
-    };
-    let Some(pointer) = crate::context_ownership::function(scope, pointer) else {
         return;
     };
     context.set_slot(Rc::new(HostInputDriver {
@@ -21261,3 +21260,7 @@ mod runtime_provisional_frame_tests;
 #[cfg(all(test, not(turbo_surf_native_proxy)))]
 #[path = "runtime_admission_cancellation_tests.rs"]
 mod admission_cancellation_tests;
+
+#[cfg(test)]
+#[path = "host_input_registration_tests.rs"]
+mod host_input_registration_tests;

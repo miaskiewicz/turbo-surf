@@ -287,11 +287,6 @@
   install("AudioContext", prototypes.BaseAudioContext, 0, function () {
     throw failure("The native renderer has no realtime audio device backend");
   });
-  define(globalThis, "webkitAudioContext", {
-    value: constructors.AudioContext,
-    writable: true,
-    configurable: true,
-  });
   install("AudioBuffer", null, 1, function (options) {
     required(1, arguments, "AudioBuffer");
     return makeBuffer(

@@ -661,12 +661,6 @@ fn op_csp_finish_parser(scope: &mut v8::PinScope, document: v8::Local<v8::Object
     configure_csp_code_generation(scope, context, policy.current());
 }
 
-/// Native compilation admission preserves direct-eval and constructor identity.
-#[op2(fast)]
-fn op_tt_eval_shim_required(_scope: &mut v8::PinScope, _document: v8::Local<v8::Object>) -> bool {
-    false
-}
-
 #[op2(fast)]
 fn op_csp_meta(
     scope: &mut v8::PinScope,
@@ -10013,7 +10007,6 @@ deno_core::extension!(
         op_document_origin_opaque,
         op_iframe_permissions_policy,
         op_csp_meta,
-        op_tt_eval_shim_required,
         op_referrer_meta,
         op_csp_finish_parser,
         op_csp_request,
@@ -13226,16 +13219,6 @@ __G.importMeta = {
   resolve(spec) { try { return new globalThis.URL(spec, globalThis.location.href).href; } catch (_e) { return String(spec); } },
 };
 
-// esbuild's `keepNames` helper: transpiled code calls `__name(fn, "fn")` to restore
-// Function.name after minification. esbuild emits a local `var __name = ...` per module,
-// but injected/eval'd snippets (e.g. a test harness's tsx-transpiled addInitScript, or a
-// bundle chunk that expects the helper hoisted) can reference it free. Provide a no-op
-// passthrough global so such code doesn't ReferenceError. A module's own local `__name`
-// shadows this; this only catches the free-reference case.
-if (typeof globalThis.__name === "undefined") {
-  globalThis.__name = function (fn) { return fn; };
-}
-
 // --- hydration pump: the browser's script-loading model -----------------------
 // Real SPAs (Next.js/webpack) don't ship their code inline — they BOOT a tiny
 // runtime that injects more <script src> chunks at runtime and waits for each
@@ -14526,7 +14509,6 @@ __G.domSig = (() => {
   };
   const frameParsingDone = () => {
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     fireFrameEvent(document, "readystatechange");
@@ -15151,7 +15133,6 @@ __G.domSig = (() => {
     if (!__G.initialLoading) return;
     __G.initialLoading = false;
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     lifecycleEvent(document, "readystatechange");
@@ -16015,7 +15996,7 @@ __G.domSig = (() => {
       "DOMRectList DOMStringList DOMStringMap DOMException DOMImplementation DOMParser Range StaticRange " +
       "AbstractRange Selection Comment Text CDATASection DocumentType DocumentFragment ShadowRoot Element " +
       "IntersectionObserver ResizeObserver ReportingObserver PerformanceObserver MutationObserver " +
-      "Worklet PaintWorkletGlobalScope AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
+      "Worklet AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
       "FileSystemDirectoryHandle FileSystemWritableFileStream StorageManager NavigatorUAData Sanitizer TrustedHTML " +
       "TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory Highlight HighlightRegistry " +
       "EyeDropper FragmentDirective NavigateEvent Navigation NavigationHistoryEntry NavigationTransition " +
@@ -16297,7 +16278,6 @@ __G.domSig = (() => {
     include_str!("user_activation.js"),
     include_str!("host_input.js"),
     include_str!("window_named_properties.js"),
-    include_str!("trusted_types_eval.js"),
     r##"
 __hostErrorEvent=globalThis.ErrorEvent;
 })"##

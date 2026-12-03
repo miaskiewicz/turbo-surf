@@ -424,3 +424,84 @@ fn selected_busy(selection: &async_owner::Selection) -> bool {
 fn keep_pending(busy: bool, document: bool, completion: bool, condition: Option<&str>) -> bool {
     busy || document || completion || condition.is_some()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn queued_module_work_belongs_to_the_document_that_started_the_graph() {
+        let mut page = PageSession::open("<body>root", "https://module-queue.test/", "", "", 10000)
+            .await
+            .unwrap();
+        let root = page.auxiliary_root_id().unwrap();
+        page.eval("window.open('about:blank','peer');")
+            .await
+            .unwrap();
+        let peer = page
+            .auxiliary_event_log()
+            .pages()
+            .into_iter()
+            .find(|row| row.target != root.to_string())
+            .unwrap()
+            .target
+            .parse::<u64>()
+            .unwrap();
+        let _activation = page.rt.activation_key().enter();
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            "globalThis.moduleReady=import('data:text/javascript,await new Promise(resolve=>globalThis.releaseModule=resolve);export const value=42').then(module=>globalThis.moduleValue=module.value);true",
+            false,
+        )
+        .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            std::future::poll_fn(|cx| {
+                if let std::task::Poll::Ready(Err(error)) =
+                    page.rt.poll_event_loop(cx, Default::default())
+                {
+                    panic!("real module graph failed: {error}");
+                }
+                if page
+                    .rt
+                    .op_state()
+                    .borrow()
+                    .borrow::<ModuleStages>()
+                    .0
+                    .borrow()
+                    .is_empty()
+                {
+                    std::task::Poll::Pending
+                } else {
+                    std::task::Poll::Ready(())
+                }
+            }),
+        )
+        .await
+        .expect("module graph must queue its native lifecycle stage");
+        let owner = async_owner::selection(&mut page.rt, root).unwrap();
+        let other = async_owner::selection(&mut page.rt, peer).unwrap();
+        assert!(queued(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &other).unwrap());
+        assert!(!run_queued_task(&mut page.rt, &other).unwrap());
+        assert!(run_queued_task(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &owner).unwrap());
+        drop(other);
+        drop(owner);
+        drop(_activation);
+        assert_eq!(
+            page.eval_expression("releaseModule();moduleReady")
+                .await
+                .unwrap(),
+            "42"
+        );
+        assert_eq!(
+            page.eval_target_expression(peer, "typeof moduleValue", false, false)
+                .await
+                .unwrap(),
+            "undefined"
+        );
+        page.close();
+    }
+}

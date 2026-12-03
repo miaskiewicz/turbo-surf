@@ -8,7 +8,7 @@ fn op_geometry_object<'s>(
     prototype: v8::Local<'s, v8::Object>,
     owner_prototype: v8::Local<'s, v8::Object>,
 ) -> Result<v8::Local<'s, v8::Object>, JsErrorBox> {
-    let context = crate::runtime::platform_object_context(scope, owner_prototype)?;
+    let context = crate::runtime::platform_value_context(scope, owner_prototype)?;
     let scope = &mut v8::ContextScope::new(scope, context);
     let template = v8::ObjectTemplate::new(scope);
     template.set_internal_field_count(1);

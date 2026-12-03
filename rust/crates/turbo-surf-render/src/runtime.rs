@@ -9433,12 +9433,30 @@ pub(crate) fn platform_object_context<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
 ) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
+    let owner = platform_value_context(scope, prototype)?;
+    if owner.get_slot::<FrameRetired>().is_some() {
+        return Err(JsErrorBox::type_error(
+            "Native platform owner is closed or invalid",
+        ));
+    }
+    Ok(owner)
+}
+
+#[cfg(test)]
+#[path = "platform_value_context_tests.rs"]
+mod platform_value_context_tests;
+
+/// Passive value allocation preserves a retained realm without admitting new work.
+pub(crate) fn platform_value_context<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    prototype: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
     let owner = prototype
         .get_creation_context(scope)
         .ok_or_else(|| JsErrorBox::type_error("Native platform owner unavailable"))?;
     let owner = v8::Global::new(scope, owner);
     let owner = v8::Local::new(scope, &owner);
-    if owner.get_slot::<FrameRetired>().is_some() || owner.get_slot::<CspHandle>().is_none() {
+    if owner.get_slot::<CspHandle>().is_none() {
         return Err(JsErrorBox::type_error(
             "Native platform owner is closed or invalid",
         ));

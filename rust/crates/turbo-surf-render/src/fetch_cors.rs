@@ -164,8 +164,10 @@ pub(crate) async fn authorize_streaming_request(
     hints: turbo_surf_core::request_context::ClientHints,
     force_preflight: bool,
     owner: Option<std::sync::Arc<crate::runtime::fetch_streams::PreflightOwner>>,
-) -> Result<(), turbo_surf_core::net::HttpError> {
-    use turbo_surf_core::net::{fetch_stream, ErrorCode, FetchOptions, HttpError};
+) -> Result<turbo_surf_core::net::BeforeRequestGuard, turbo_surf_core::net::HttpError> {
+    use turbo_surf_core::net::{
+        fetch_stream, BeforeRequestGuard, ErrorCode, FetchOptions, HttpError,
+    };
     use turbo_surf_core::request_context::{same_origin, RequestMode};
     let cross_origin = context.opaque_origin
         || context.origin_tainted
@@ -174,13 +176,13 @@ pub(crate) async fn authorize_streaming_request(
             .as_deref()
             .is_none_or(|source| !same_origin(source, &target));
     if context.mode != RequestMode::Cors || !cross_origin {
-        return Ok(());
+        return Ok(BeforeRequestGuard::default());
     }
     // The host inserts this identity after stripping forbidden guest headers.
     headers.retain(|name, _| !name.eq_ignore_ascii_case("user-agent"));
     let names = unsafe_headers(&headers);
     if !force_preflight && matches!(method.as_str(), "GET" | "HEAD" | "POST") && names.is_empty() {
-        return Ok(());
+        return Ok(BeforeRequestGuard::default());
     }
     let owner = owner.ok_or_else(|| HttpError {
         message: "Preflight document owner is unavailable".into(),
@@ -210,8 +212,11 @@ pub(crate) async fn authorize_streaming_request(
     if (200..300).contains(&response.status)
         && preflight_allowed(&context, &method, &names, &response.headers)
     {
-        owner.discard(response.body);
-        Ok(())
+        // Keep the preflight body unpolled until the actual request has queued.
+        // H2 then reads its real END_STREAM; cancellation still owns the body.
+        Ok(BeforeRequestGuard::new(move || {
+            owner.discard(response.body)
+        }))
     } else {
         Err(HttpError {
             message: "Request blocked by CORS preflight".into(),

@@ -188,3 +188,35 @@ No transport-policy change follows from these snapshots alone. A fresh battery
 after the shared final build must establish whether the new resource scheduling
 actually creates Chrome's overlap. Favicon requests remain a separate browser-UI
 gap and do not justify synthetic stream allocation in the crawler.
+
+### Response-header handoff source validation (0.5.22 closure)
+
+The native receive handoff fixes the remaining preflight scheduling gap. With
+response HEADERS and DATA/END_STREAM pre-buffered in one flush, the red protocol
+control emitted the actual request at the root; the corrected driver queues it
+against the still-open OPTIONS stream before reading that END_STREAM. The policy
+still excludes closed/reset streams and uses the existing priority bands.
+Unmarked responses, informational/EOS HEADERS and exhausted concurrency bypass
+the handoff; body demand, drop and local cancellation release native receive work.
+
+Five focused protocol cases and the full protocol suite passed (208 tests,
+12 upstream ignored). Two real TLS/ALPN tests passed through Surf's native
+request path: one coalesces the full preflight reply into one TLS write and
+checks the actual PUT's dependency bytes; the other holds both response streams
+and requires RST_STREAM on both after cancellation. Core passed 379 tests
+(one existing ignored), with 360 tests without default features. Strict Clippy
+passed for both modes. The five document-owner cancellation tests passed with
+the pinned V8 158 SDK. Rust formatting, changed-source complexity and the
+repository Rust complexity gate passed; release-control tests passed 68/68.
+
+The prepared source was byte-compared with every changed fork file. The staged
+source check verified all 107886 files. These are source-stage results, not
+archive/package, publication or registry-consumer claims. Revised package order:
+`turbo-surf-http2 0.5.22`, `turbo-surf-wreq-proto 0.2.8`,
+`turbo-surf-wreq-rt 0.2.2-rc.7`, `turbo-surf-wreq 0.16.7`,
+`turbo-surf-wreq-util 0.2.3`. The TLS packages remain 0.5.6.
+
+Handoff receipt: `/tmp/turbo-surf-h2-stream-handoff.json`.
+Source identity: `/tmp/turbo-surf-h2-stream-source-proof.json`.
+Prepared packages: `/tmp/turbo-surf-h2-stream-prepared-v2`.
+The parent release task must verify exact archives and registry consumption.

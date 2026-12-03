@@ -1115,7 +1115,7 @@ async fn do_fetch_headers(
         request_hops.lock().unwrap().push(
             json!({"url":target,"method":method,"request":{"headers":headers,"bodyBytes":body}}),
         );
-        Box::pin(async { Ok(()) })
+        Box::pin(async { Ok(Default::default()) })
     };
     let opts = FetchOptions {
         http_credentials: auth_credentials.as_ref(),

@@ -64,12 +64,12 @@ class DistributionContracts(unittest.TestCase):
         self.assertEqual(result['features']['compio-rt'], ['wreq/compio-rt'])
         self.assertEqual(result['features']['emulation'], ['dep:brotli'])
         self.assertEqual(result['dependencies']['wreq'], {
-            'package': 'turbo-surf-wreq', 'version': '=0.16.6',
+            'package': 'turbo-surf-wreq', 'version': '=0.16.7',
             'path': '../turbo-surf-wreq', 'default-features': False})
         self.assertEqual(original['features']['default'], ['emulation'])
         self.assertEqual(result['package']['license'], 'Apache-2.0')
         self.assertEqual(result['lib']['name'], 'wreq_util')
-        self.assertEqual(result['package']['version'], '0.2.2')
+        self.assertEqual(result['package']['version'], '0.2.3')
         self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], '0.2.0')
         original['features']['tokio-rt'] = ['future-runtime']
         with self.assertRaisesRegex(ValueError, 'runtime policy changed'):
@@ -131,15 +131,15 @@ version = "0.259.0"
 """
         web = next(p for p in deno.PACKAGES if p.upstream == 'deno_web')
         result = tomllib.loads(deno.manifest(source, web))
-        self.assertEqual(result['package']['version'], '0.290.6')
-        self.assertEqual(result['dependencies']['deno_core']['version'], '=0.412.6')
+        self.assertEqual(result['package']['version'], '0.290.7')
+        self.assertEqual(result['dependencies']['deno_core']['version'], '=0.412.7')
         self.assertEqual(result['lib']['name'], 'deno_web')
         self.assertEqual(result['dependencies']['deno_core']['package'], 'turbo-surf-deno-core')
         self.assertEqual(result['features'], {'default': ['v8'], 'v8': ['deno_core/v8']})
         self.assertFalse(result['dependencies']['deno_core']['default-features'])
         self.assertEqual(result['dev-dependencies']['deno_bench_util']['package'], 'turbo-surf-deno-bench-util')
         self.assertEqual(result['target']['cfg(windows)']['dev-dependencies']['deno_webidl']['package'], 'turbo-surf-deno-webidl')
-        self.assertEqual(result['dev-dependencies']['deno_bench_util']['version'], '=0.253.6')
+        self.assertEqual(result['dev-dependencies']['deno_bench_util']['version'], '=0.253.7')
 
     def test_source_acquisition_rejects_existing_paths_and_cargo_home(self):
         with tempfile.TemporaryDirectory() as temporary:

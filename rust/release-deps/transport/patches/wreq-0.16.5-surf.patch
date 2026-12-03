@@ -185,7 +185,7 @@ index 00000000..a2e7163b
 +    }
 +}
 diff --git a/src/client/request.rs b/src/client/request.rs
-index fe02a938..e54776cd 100644
+index fe02a938..3531a2c3 100644
 --- a/src/client/request.rs
 +++ b/src/client/request.rs
 @@ -25,7 +25,7 @@ use super::{
@@ -197,7 +197,7 @@ index fe02a938..e54776cd 100644
          timeout::TimeoutOptions,
      },
  };
-@@ -273,6 +273,25 @@ impl RequestBuilder {
+@@ -273,6 +273,38 @@ impl RequestBuilder {
          self
      }
  
@@ -206,6 +206,19 @@ index fe02a938..e54776cd 100644
 +    pub fn http1_skip_headers(mut self, names: Vec<HeaderName>) -> RequestBuilder {
 +        if let Ok(ref mut req) = self.request {
 +            req.config_mut::<Http1SkipHeaders>().replace(names);
++        }
++        self
++    }
++
++    /// Hand final HTTP/2 response headers to the caller before reading more frames.
++    /// Reads resume on the next queued request or when the response body is read/dropped.
++    pub fn http2_response_header_handoff(mut self, enabled: bool) -> RequestBuilder {
++        if let Ok(ref mut req) = self.request {
++            if enabled {
++                req.extensions_mut().insert(http2::ext::ResponseHeaderHandoff);
++            } else {
++                req.extensions_mut().remove::<http2::ext::ResponseHeaderHandoff>();
++            }
 +        }
 +        self
 +    }

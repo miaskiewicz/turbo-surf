@@ -194,7 +194,7 @@ async fn hooks_shared_clients_and_credentialless_cookie_admission() {
                     code: turbo_surf_core::net::ErrorCode::Network,
                 })
             } else {
-                Ok(())
+                Ok(Default::default())
             }
         })
     };

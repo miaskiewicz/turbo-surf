@@ -9,11 +9,11 @@ netty. The maintained line preserves Surf's Rust 1.98 and wreq-proto interfaces.
 
 | Distribution | Version | Upstream |
 | --- | --- | --- |
-| turbo-surf-http2 | 0.5.21 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
-| turbo-surf-wreq-proto | 0.2.7 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
-| turbo-surf-wreq-rt | 0.2.2-rc.6 | wreq-rt 0.2.2-rc.4, same source revision |
-| turbo-surf-wreq | 0.16.6 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
-| turbo-surf-wreq-util | 0.2.2 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
+| turbo-surf-http2 | 0.5.22 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
+| turbo-surf-wreq-proto | 0.2.8 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
+| turbo-surf-wreq-rt | 0.2.2-rc.7 | wreq-rt 0.2.2-rc.4, same source revision |
+| turbo-surf-wreq | 0.16.7 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
+| turbo-surf-wreq-util | 0.2.3 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
 
 The native packages remain at their already published 0.5.6 versions: btls,
 btls-sys, and tokio-btls source `f5a8a483eca2e0b3f539f944604da3f8e14a910e`, with
@@ -79,3 +79,27 @@ asserts their actual HEADERS frames. It failed before the fix (stream 11 chose
 parent 9 instead of 3) and passes after. Separate cases exclude completed, reset
 and unmarked streams. The five exact distribution versions move together to
 retain protocol/runtime type identity; upstream pins and TLS packages stay fixed.
+
+## Native preflight header handoff
+
+The HTTP/2 `ResponseHeaderHandoff` request extension and wreq's
+`http2_response_header_handoff` opt in to a header-consumer receive turn. After
+final response HEADERS without END_STREAM, the connection stops reading frames
+while continuing to flush writes. A successfully queued next request releases
+the handoff, as do body/trailer demand, body drop, local reset and final stream
+reference retirement. Informational responses, END_STREAM HEADERS and exhausted
+stream capacity do not pause reads. Unmarked requests keep the normal pipeline.
+This is explicit connection receive backpressure: callers must dispatch their
+follow-up or read/drop the response body promptly.
+
+Surf enables it only for CORS OPTIONS requests. The native authorization guard
+keeps the unused body unpolled through the actual request's header exchange;
+cache hits, errors and cancellation drop the same guard. Dispatch therefore
+chooses a dependency while OPTIONS is still a real open stream, before its
+buffered END_STREAM is read. No closed stream IDs or fixture-specific parents
+are retained. The existing document owner still cancels and bounds body draining.
+
+The protocol test pre-buffers response HEADERS plus DATA/END_STREAM in one flush;
+the actual follow-up HEADERS must depend on that live preflight. The TLS test
+repeats this through Surf's real wreq and authorization path. Its cancellation
+case holds both responses open and requires real RST_STREAM frames for both.

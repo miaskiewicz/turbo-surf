@@ -433,8 +433,32 @@ pub struct ResponseObservation {
 }
 pub type ResponseObserver<'a> = dyn Fn(ResponseObservation) + Send + Sync + 'a;
 
-pub type BeforeRequestFuture =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), HttpError>> + Send>>;
+/// Native authorization state retained through the request's header exchange.
+/// Dropping it also releases owned preflight work on cache hits and cancellation.
+#[derive(Default)]
+pub struct BeforeRequestGuard(Option<Box<dyn FnOnce() + Send>>);
+impl BeforeRequestGuard {
+    pub fn new(release: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(release)))
+    }
+}
+impl std::fmt::Debug for BeforeRequestGuard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BeforeRequestGuard")
+            .finish_non_exhaustive()
+    }
+}
+impl Drop for BeforeRequestGuard {
+    fn drop(&mut self) {
+        if let Some(release) = self.0.take() {
+            release();
+        }
+    }
+}
+pub type BeforeRequestFuture = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<BeforeRequestGuard, HttpError>> + Send>,
+>;
 pub type BeforeRequest<'a> = dyn Fn(RequestContext, String, String, BTreeMap<String, String>) -> BeforeRequestFuture
     + Send
     + Sync
@@ -1152,6 +1176,9 @@ fn request_with_transport(
     let mut req = req;
     #[cfg(feature = "impersonate")]
     {
+        req = req.http2_response_header_handoff(
+            method == "OPTIONS" && headers.contains_key("access-control-request-method"),
+        );
         if !priority.authored {
             req = req.http1_skip_headers(vec![http::header::HeaderName::from_static("priority")]);
         }
@@ -2081,15 +2108,19 @@ async fn cached_request_once(
     client: &http::Client,
     restart: bool,
 ) -> Result<http::Response, HttpError> {
-    if let Some(before) = opts.before_request {
-        before(
-            opts.context.clone().unwrap_or_default(),
-            hop.url.clone(),
-            hop.method.clone(),
-            opts.headers.clone(),
+    let _authorization = if let Some(before) = opts.before_request {
+        Some(
+            before(
+                opts.context.clone().unwrap_or_default(),
+                hop.url.clone(),
+                hop.method.clone(),
+                opts.headers.clone(),
+            )
+            .await?,
         )
-        .await?;
-    }
+    } else {
+        None
+    };
     let mut headers = build_headers(&hop.url, &hop.method, opts);
     // Fetch's HTTP-network-or-cache fetch: a Range request asks for identity
     // (Chrome 156 control `header-range-request` / `range-outside-match`).

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Dispatch authorized HTTP/2 requests from preflight response headers before reading the unused body, preserving the real live-stream dependency and document cancellation.
+
 - Add bounded interactive/form MCP snapshots, document-scoped action refs, semantic baseline diffs, and decoded PNG artifact comparisons.
 - Back WebTransport with native HTTP/3 over QUIC, including protocol negotiation, streams, datagrams, scoped retirement, and application close/reset codes. Check real loopback exchanges against Chrome 156.0.8078.47.
 - Run dedicated classic/module/blob workers in fresh V8 realms without Window, Document, or DOM interfaces. Route native structured clone, ports, transferable streams, crypto keys, fetch, CSP, timers, errors, close, and termination through the owning actor. Keep SharedWorker execution and ServiceWorker registration explicitly unsupported (#203).

@@ -214,7 +214,7 @@ impl ExportServer {
                         0,
                         "one-time export was fetched twice"
                     );
-                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-authenticated\r\nContent-Disposition: attachment; filename=\"../../secret.bin\"\r\nContent-Length: 5\r\nConnection: close\r\n\r\n").unwrap();
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-authenticated\r\nContent-Disposition: attachment; filename=wrong.bin; filename*=UTF-8''..%2F..%2Fsecret.bin\r\nContent-Length: 5\r\nConnection: close\r\n\r\n").unwrap();
                     socket.flush().unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(80));
                     socket.write_all(&[0, 255, 128, 10, 13]).unwrap();

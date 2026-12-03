@@ -211,19 +211,77 @@ fn attachment_name(event: &Value) -> Option<String> {
     }
     let forced = event["downloadName"].as_str();
     let disposition = header(event, "content-disposition").unwrap_or("");
-    let mut parts = disposition.split(';');
+    let mut parts = disposition_parts(disposition).into_iter();
     if !parts.next()?.trim().eq_ignore_ascii_case("attachment") && forced.is_none() {
         return None;
     }
-    let name = parts
-        .find_map(|part| {
+    let parameters: Vec<_> = parts
+        .filter_map(|part| {
             let (key, value) = part.trim().split_once('=')?;
-            key.eq_ignore_ascii_case("filename")
-                .then(|| value.trim().trim_matches('"'))
+            Some((key.trim(), disposition_value(value.trim())))
         })
+        .collect();
+    let extended = parameters.iter().find_map(|(key, value)| {
+        if !key.eq_ignore_ascii_case("filename*") {
+            return None;
+        }
+        let (charset, rest) = value.split_once('\'')?;
+        let (_, encoded) = rest.split_once('\'')?;
+        if !charset.eq_ignore_ascii_case("utf-8") {
+            return None;
+        }
+        percent_encoding::percent_decode_str(encoded)
+            .decode_utf8()
+            .ok()
+            .map(|name| name.into_owned())
+    });
+    let plain = parameters.iter().find_map(|(key, value)| {
+        key.eq_ignore_ascii_case("filename")
+            .then_some(value.as_str())
+    });
+    let name = extended
+        .as_deref()
+        .or(plain)
         .or(forced)
         .unwrap_or("download");
     Some(sanitize_artifact_name(name))
+}
+
+fn disposition_parts(value: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, ch) in value.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if quoted && ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            quoted = !quoted;
+        } else if ch == ';' && !quoted {
+            parts.push(&value[start..index]);
+            start = index + 1;
+        }
+    }
+    parts.push(&value[start..]);
+    parts
+}
+
+fn disposition_value(value: &str) -> String {
+    let Some(quoted) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) else {
+        return value.into();
+    };
+    let mut chars = quoted.chars();
+    let mut result = String::new();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            result.push(chars.next().unwrap_or(ch));
+        } else {
+            result.push(ch);
+        }
+    }
+    result
 }
 
 fn observe_response(state: &mut State, request: u64, event: &Value, limit: usize) {
@@ -307,6 +365,48 @@ mod tests {
     }
     fn response() -> Value {
         json!({"id":9,"event":"response","context":{"navigation":true},"headers":[["Content-Disposition","attachment; filename=\"../../export.bin\""],["Content-Type","application/x-binary"]],"bodyBytes":[0,255,128]})
+    }
+
+    #[test]
+    fn attachment_names_handle_quoted_delimiters_and_encoded_utf8() {
+        let mut event = response();
+        event["headers"][0][1] = "attachment; filename=\"quarter;one.csv\"".into();
+        assert_eq!(attachment_name(&event).as_deref(), Some("quarter;one.csv"));
+        event["headers"][0][1] =
+            "attachment; filename=plain.txt; filename*=UTF-8''%E2%82%AC%20report.txt".into();
+        assert_eq!(attachment_name(&event).as_deref(), Some("€ report.txt"));
+        event["headers"][0][1] =
+            "attachment; filename=safe.txt; filename*=UTF-8''bad%FF.txt".into();
+        assert_eq!(attachment_name(&event).as_deref(), Some("safe.txt"));
+        for (header, expected) in [
+            (
+                r#"attachment; filename="quote\";end.txt""#,
+                "quote\";end.txt",
+            ),
+            (
+                "attachment; filename=safe.txt; filename*=ISO-8859-1''bad",
+                "safe.txt",
+            ),
+            (
+                "attachment; invalid; filename=safe.txt; filename*=broken",
+                "safe.txt",
+            ),
+            (
+                "attachment; filename*=UTF-8'en'plus+name.txt",
+                "plus+name.txt",
+            ),
+            (
+                "attachment; filename*=UTF-8'en'%2F..%2Fname.txt",
+                "name.txt",
+            ),
+        ] {
+            event["headers"][0][1] = header.into();
+            assert_eq!(
+                attachment_name(&event).as_deref(),
+                Some(expected),
+                "{header}"
+            );
+        }
     }
 
     #[test]

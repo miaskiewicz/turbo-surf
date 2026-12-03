@@ -6549,6 +6549,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "mime_guess",
+ "percent-encoding",
  "ring",
  "serde",
  "serde_json",

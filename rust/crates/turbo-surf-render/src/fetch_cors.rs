@@ -156,13 +156,14 @@ pub fn preflight_allowed(
 }
 
 /// Negotiate the actual rewritten hop before any unsafe cross-origin request.
-pub async fn authorize_streaming_request(
+pub(crate) async fn authorize_streaming_request(
     context: RequestContext,
     target: String,
     method: String,
     mut headers: BTreeMap<String, String>,
     hints: turbo_surf_core::request_context::ClientHints,
     force_preflight: bool,
+    owner: Option<std::sync::Arc<crate::runtime::fetch_streams::PreflightOwner>>,
 ) -> Result<(), turbo_surf_core::net::HttpError> {
     use turbo_surf_core::net::{fetch_stream, ErrorCode, FetchOptions, HttpError};
     use turbo_surf_core::request_context::{same_origin, RequestMode};
@@ -181,6 +182,10 @@ pub async fn authorize_streaming_request(
     if !force_preflight && matches!(method.as_str(), "GET" | "HEAD" | "POST") && names.is_empty() {
         return Ok(());
     }
+    let owner = owner.ok_or_else(|| HttpError {
+        message: "Preflight document owner is unavailable".into(),
+        code: ErrorCode::Network,
+    })?;
     let mut preflight_context = context.clone();
     preflight_context.credentials = Credentials::Omit;
     let mut preflight_headers =
@@ -205,6 +210,7 @@ pub async fn authorize_streaming_request(
     if (200..300).contains(&response.status)
         && preflight_allowed(&context, &method, &names, &response.headers)
     {
+        owner.discard(response.body);
         Ok(())
     } else {
         Err(HttpError {
@@ -218,6 +224,55 @@ pub async fn authorize_streaming_request(
 mod tests {
     use super::*;
     use turbo_surf_core::request_context::{Destination, RequestMode};
+    #[tokio::test]
+    async fn preflight_admission_requires_owner_only_for_an_unsafe_cross_origin_hop() {
+        let source = "https://source.test/";
+        let cross = "https://other.test/";
+        let base = RequestContext::resource(source, Destination::Empty, RequestMode::Cors);
+        let mut no_cors = base.clone();
+        no_cors.mode = RequestMode::NoCors;
+        let mut opaque = base.clone();
+        opaque.opaque_origin = true;
+        let mut tainted = base.clone();
+        tainted.origin_tainted = true;
+        let mut no_source = base.clone();
+        no_source.source = None;
+        let unsafe_header = BTreeMap::from([("x-test".into(), "yes".into())]);
+        let host_header = BTreeMap::from([("User-Agent".into(), "host".into())]);
+        let empty = BTreeMap::new();
+        for (context, target, method, headers, force, allowed) in [
+            (base.clone(), source, "PUT", empty.clone(), false, true),
+            (no_cors, cross, "PUT", empty.clone(), false, true),
+            (base.clone(), cross, "GET", host_header, false, true),
+            (base.clone(), cross, "HEAD", empty.clone(), false, true),
+            (base.clone(), cross, "POST", empty.clone(), false, true),
+            (base.clone(), cross, "GET", empty.clone(), true, false),
+            (base.clone(), cross, "PUT", empty.clone(), false, false),
+            (base, cross, "GET", unsafe_header, false, false),
+            (opaque, source, "PUT", empty.clone(), false, false),
+            (tainted, source, "PUT", empty.clone(), false, false),
+            (no_source, cross, "PUT", empty, false, false),
+        ] {
+            let result = authorize_streaming_request(
+                context,
+                target.into(),
+                method.into(),
+                headers,
+                Default::default(),
+                force,
+                None,
+            )
+            .await;
+            if allowed {
+                assert!(result.is_ok(), "{method} {target}: {result:?}");
+            } else {
+                assert_eq!(
+                    result.unwrap_err().message,
+                    "Preflight document owner is unavailable"
+                );
+            }
+        }
+    }
     #[test]
     fn credentialed_cors_rejects_wildcards_and_duplicate_authorizations() {
         let mut context = RequestContext::resource(

@@ -4135,6 +4135,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         .get("dictionary_prefetch")
         .and_then(|value| value.as_bool())
         == Some(true);
+    let preflight_owner = fetch_streams::preflight_owner(&mut state.borrow_mut(), cancel_id);
     let before_request = |context,
                           target,
                           method,
@@ -4150,6 +4151,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
             headers,
             client_hints.clone(),
             streaming_upload,
+            preflight_owner.clone(),
         ))
     };
     // Custom User-Agent (if set) overrides the net default for page fetches.

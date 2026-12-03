@@ -172,6 +172,14 @@ impl ResponseBody {
     ) -> Self {
         self.background_observed_impl(owner, observer, None, false)
     }
+    /// Discard a bounded response without blocking its caller; its owner can cancel it.
+    pub fn discard_in_background(
+        self,
+        owner: tokio::sync::watch::Receiver<bool>,
+        completion: ResponseCompletionObserver,
+    ) {
+        drop(self.background_observed_impl(owner, None, Some(completion), true));
+    }
     /// Download and observe transport completion independently of guest body pulls.
     pub fn background_observed(
         self,

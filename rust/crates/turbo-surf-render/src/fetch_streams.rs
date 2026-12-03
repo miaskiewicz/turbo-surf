@@ -10,6 +10,49 @@ struct Jobs {
     active: HashMap<u32, Arc<Job>>,
     owners: HashMap<u32, v8::Weak<v8::Context>>,
     bodies: HashMap<u32, v8::Weak<v8::Object>>,
+    preflights: Vec<(v8::Weak<v8::Context>, Arc<PreflightOwner>)>,
+}
+pub(crate) struct PreflightOwner {
+    cancel: Arc<watch::Sender<bool>>,
+    pending: Arc<std::sync::atomic::AtomicUsize>,
+}
+impl PreflightOwner {
+    pub(crate) fn discard(&self, body: ResponseBody) {
+        self.pending
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let pending = self.pending.clone();
+        body.discard_in_background(
+            self.cancel.subscribe(),
+            Arc::new(move |_| {
+                pending.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            }),
+        );
+    }
+}
+// The separate weak registry survives consumption of the actual response body.
+pub(super) fn preflight_owner(state: &mut OpState, id: u32) -> Option<Arc<PreflightOwner>> {
+    let jobs = state.try_borrow_mut::<Jobs>()?;
+    if jobs.preflights.len() >= 256 {
+        return None;
+    }
+    let (context, job) = jobs.owners.get(&id).zip(jobs.active.get(&id))?;
+    let context = context.clone();
+    let cancel = job.cancel.clone();
+    let owner = Arc::new(PreflightOwner {
+        cancel,
+        pending: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+    });
+    jobs.preflights.push((context, owner.clone()));
+    Some(owner)
+}
+fn sweep_preflights(scope: &mut v8::PinScope, jobs: &mut Jobs) {
+    jobs.preflights.retain(|(context, owner)| {
+        if context.to_local(scope).is_none() {
+            owner.cancel.send_replace(true);
+            return false;
+        }
+        Arc::strong_count(owner) > 1 || owner.pending.load(std::sync::atomic::Ordering::Acquire) > 0
+    });
 }
 pub(super) struct Job {
     pub cancel: Arc<watch::Sender<bool>>,
@@ -322,6 +365,7 @@ fn sweep_state(scope: &mut v8::PinScope, state: &mut OpState) {
     let Some(jobs) = state.try_borrow_mut::<Jobs>() else {
         return;
     };
+    sweep_preflights(scope, jobs);
     let ids: Vec<_> = jobs.active.keys().copied().collect();
     for id in ids {
         let job = jobs.active.get(&id).unwrap().clone();
@@ -365,9 +409,16 @@ fn sweep_state(scope: &mut v8::PinScope, state: &mut OpState) {
 pub(super) fn retire_context(scope: &mut v8::PinScope, context: v8::Local<v8::Context>) {
     let state = JsRuntime::op_state_from(scope);
     let mut state = state.borrow_mut();
-    let Some(jobs) = state.try_borrow::<Jobs>() else {
+    let Some(jobs) = state.try_borrow_mut::<Jobs>() else {
         return;
     };
+    jobs.preflights.retain(|(owner, request)| {
+        if owner.to_local(scope) != Some(context) {
+            return true;
+        }
+        request.cancel.send_replace(true);
+        false
+    });
     let ids: Vec<_> = jobs
         .owners
         .iter()

@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use turbo_surf_render::PageSession;
 
-async fn contract(status: u16, allow: &'static str, success: bool) {
+async fn contract(status: u16, allow: &'static str, success: bool, close: bool) {
     let oracle: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../harness/detection/fixtures/preflight-body-chrome156.json"
     ))
@@ -27,8 +27,12 @@ async fn contract(status: u16, allow: &'static str, success: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target = format!("http://{}/resource", listener.local_addr().unwrap());
     let admitted = Arc::new(tokio::sync::Notify::new());
+    let close_ready = Arc::new(tokio::sync::Notify::new());
+    let ready = close_ready.clone();
     let observed = Arc::new(AtomicBool::new(false));
     let result = observed.clone();
+    let connection_held = Arc::new(AtomicBool::new(false));
+    let held = connection_held.clone();
     let body_released = Arc::new(AtomicBool::new(false));
     let released = body_released.clone();
     let server = tokio::spawn(async move {
@@ -41,6 +45,8 @@ async fn contract(status: u16, allow: &'static str, success: bool) {
             let admitted = admitted.clone();
             let observed = observed.clone();
             let released = released.clone();
+            let held = held.clone();
+            let ready = ready.clone();
             tasks.spawn(async move {
                 let mut request = vec![];
                 while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
@@ -53,6 +59,16 @@ async fn contract(status: u16, allow: &'static str, success: bool) {
                 if options {
                     socket.write_all(format!("HTTP/1.1 {status} Status\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: {allow}\r\nContent-Length: 4\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
                     observed.store(tokio::time::timeout(Duration::from_millis(500), admitted.notified()).await.is_ok(), Ordering::SeqCst);
+                    if success {
+                        let mut byte = [0];
+                        held.store(tokio::time::timeout(Duration::from_millis(100), socket.read(&mut byte)).await.is_err(), Ordering::SeqCst);
+                    }
+                    if close {
+                        ready.notify_one();
+                        let mut byte = [0];
+                        let count = tokio::time::timeout(Duration::from_secs(2), socket.read(&mut byte)).await.expect("page close must cancel the hidden preflight body").unwrap();
+                        assert_eq!(count, 0);
+                    }
                     released.store(true, Ordering::SeqCst);
                     let _ = socket.write_all(b"body").await;
                 } else {
@@ -92,7 +108,16 @@ async fn contract(status: u16, allow: &'static str, success: bool) {
             "rejection waited for the body"
         );
     }
+    if close {
+        close_ready.notified().await;
+        page.close();
+    }
     server.await.unwrap();
+    assert_eq!(
+        connection_held.load(Ordering::SeqCst),
+        success,
+        "preflight transport closed before its response body completed"
+    );
     assert_eq!(
         result.load(Ordering::SeqCst),
         success,
@@ -102,13 +127,18 @@ async fn contract(status: u16, allow: &'static str, success: bool) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn preflight_headers_admit_put_before_the_response_body_finishes() {
-    contract(200, "PUT", true).await;
+    contract(200, "PUT", true, false).await;
 }
 #[tokio::test(flavor = "current_thread")]
 async fn preflight_rejects_bad_status_without_waiting_for_body() {
-    contract(403, "PUT", false).await;
+    contract(403, "PUT", false, false).await;
 }
 #[tokio::test(flavor = "current_thread")]
 async fn preflight_rejects_missing_method_without_waiting_for_body() {
-    contract(200, "PATCH", false).await;
+    contract(200, "PATCH", false, false).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn closing_document_cancels_preflight_after_actual_body_was_consumed() {
+    contract(200, "PUT", true, true).await;
 }

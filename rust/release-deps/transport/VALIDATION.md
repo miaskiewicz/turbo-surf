@@ -86,3 +86,14 @@ Registry receipts:
 The exact publisher's additional package-group controls passed 31 tests; both
 changed/new branch decisions reached all four outcomes. Partial, duplicate and
 foreign groups are rejected; input order cannot change dependency upload order.
+
+## Fork synchronization
+
+The maintained upstream source and carried Surf patches were pushed to
+`greg-flux/wreq`, branch `codex/v088-transport`, at
+`0bbfb3974808b38a981f2658159f40c8a966fa82`. A Git remote readback confirmed the ref.
+The fork keeps its original package name and uses the exact published named
+transport dependency closure. Its focused real request/header restore test
+passed. Both the current remote and pushed workflow definitions were inspected:
+this branch push matches neither tag CI nor release branch workflows. No PR or
+tag was created.

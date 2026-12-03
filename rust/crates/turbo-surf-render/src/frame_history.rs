@@ -245,7 +245,7 @@ pub(super) fn navigate(
             source: v8::Weak::new(scope, context),
             history,
             position,
-            snapshot: (delta != 0).then(|| document.clone()),
+            snapshot: (delta != 0 || document.request.is_none()).then(|| document.clone()),
             direction: delta,
         },
     );

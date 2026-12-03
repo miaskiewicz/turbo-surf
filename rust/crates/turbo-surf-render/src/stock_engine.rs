@@ -171,6 +171,7 @@ mod tests {
             .contexts
             .clone();
         let children: Vec<_> = {
+            let _activation = page.rt.activation_key().enter();
             deno_core::scope!(scope, page.rt);
             contexts
                 .into_iter()
@@ -182,7 +183,10 @@ mod tests {
                 .collect()
         };
         assert_eq!(children.len(), 2);
-        let infrastructure = private_infrastructure::context(&mut page.rt).unwrap();
+        let infrastructure = {
+            let _activation = page.rt.activation_key().enter();
+            private_infrastructure::context(&mut page.rt).unwrap()
+        };
         {
             let _activation = page.rt.activation_key().enter();
             deno_core::scope!(scope, page.rt);

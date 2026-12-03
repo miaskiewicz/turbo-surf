@@ -1,6 +1,8 @@
-(function (ops, options) {
+(function (ops, options, readBlobBytes) {
   "use strict";
   const Bytes = Uint8Array;
+  const BlobType = Blob,
+    blobType = Object.getOwnPropertyDescriptor(Blob.prototype, "type").get;
   const encode = TextEncoder.prototype.encode,
     decode = TextDecoder.prototype.decode;
   const apply = Reflect.apply,
@@ -11,6 +13,8 @@
   const immutableHeaders = new WeakSet();
   const bytes = (value) => {
     if (value == null) return new Bytes();
+    const blob = readBlobBytes(value);
+    if (blob !== undefined) return blob;
     if (ArrayBuffer.isView(value))
       return new Bytes(value.buffer, value.byteOffset, value.byteLength).slice();
     if (value instanceof ArrayBuffer) return new Bytes(value).slice();
@@ -93,6 +97,11 @@
       if (status < 200 || status > 599) throw new RangeError("Invalid response status");
       if (body != null && [204, 205, 304].includes(status))
         throw new TypeError("This status cannot have a response body");
+      const headers = new Headers(init.headers);
+      if (readBlobBytes(body) !== undefined && !headers.has("content-type")) {
+        const type = apply(blobType, body, []);
+        if (type) headers.set("content-type", type);
+      }
       states.set(this, {
         nullBody: body == null,
         type: "default",
@@ -100,7 +109,7 @@
         used: false,
         status,
         statusText: String(init.statusText ?? ""),
-        headers: new Headers(init.headers),
+        headers,
         url: "",
         redirected: false,
       });
@@ -140,6 +149,9 @@
     }
     async bytes() {
       return consume(this);
+    }
+    async blob() {
+      return new BlobType([consume(this)], { type: this.headers.get("content-type") || "" });
     }
     clone() {
       const state = states.get(this);

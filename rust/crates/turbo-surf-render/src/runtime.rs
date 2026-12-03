@@ -20,6 +20,8 @@ mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
 pub use input_documents::DocumentHandle;
+#[path = "blob_clone.rs"]
+pub(crate) mod blob_clone;
 #[path = "dedicated_workers.rs"]
 mod dedicated_workers;
 use dedicated_workers::{
@@ -12178,6 +12180,8 @@ if (typeof globalThis.File === "undefined") {
   Object.defineProperty(File.prototype,Symbol.toStringTag,{value:"File",configurable:true});
 }
 const __capturedFile=globalThis.File, __capturedFilePrototype=__capturedFile.prototype;
+const __cloneBlob=globalThis.Blob;
+ops.op_set_host_capabilities({restoreBlob:(bytes,type,name,lastModified)=>name===null?new __cloneBlob([bytes],{type}):__createPrivateFile({bytes,type},name,lastModified)});
 const __createPrivateFile=(blob,name,lastModified)=>{const file=__recordCreate(__capturedFilePrototype);__blobStates.set(file,{bytes:blob.bytes,type:blob.type});__fileStates.set(file,{name,lastModified});return file;};
 const __snapshotFormValue=value=>{
   const file=__fileStates.get(value);

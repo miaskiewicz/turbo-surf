@@ -9,6 +9,7 @@
 use super::*;
 
 struct Entry {
+    worker: Option<u32>,
     key: String,
     bytes: Rc<[u8]>,
     content_type: String,
@@ -137,16 +138,28 @@ pub(super) fn op_blob_url_create(
 ) -> Result<String, JsErrorBox> {
     let (key, origin) = storage_key(scope, state, document)
         .ok_or_else(|| JsErrorBox::type_error("Illegal invocation"))?;
+    let context = document.get_creation_context(scope).unwrap();
+    let worker =
+        dedicated_workers::is_worker(context).then(|| context.get_slot::<CspHandle>().unwrap().id);
     let url = format!("blob:{origin}/{}", uuid()?);
     state.borrow::<Store>().0.borrow_mut().insert(
         url.clone(),
         Entry {
+            worker,
             key,
             bytes: bytes.into(),
             content_type,
         },
     );
     Ok(url)
+}
+
+pub(super) fn retire_worker(state: &OpState, id: u32) {
+    state
+        .borrow::<Store>()
+        .0
+        .borrow_mut()
+        .retain(|_, entry| entry.worker != Some(id));
 }
 
 /// Revocation only reaches URLs of the caller's own storage key.

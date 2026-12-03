@@ -480,7 +480,8 @@
     ...ops.op_document_cookie_site(globalThis),
   });
   core.loadExtScript("turbo-surf:worker-streams")(core, ops);
-  core.loadExtScript("turbo-surf:worker-fetch")(ops, fetchOptions);
+  const readBlobBytes = core.loadExtScript("turbo-surf:worker-blob")(ops);
+  core.loadExtScript("turbo-surf:worker-fetch")(ops, fetchOptions, readBlobBytes);
   if (facts.isSecureContext) core.loadExtScript("turbo-surf:worker-web-transport")(core, ops);
   ops.op_set_host_capabilities({
     pendingWork: () => "0",

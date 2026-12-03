@@ -110,6 +110,7 @@ enum NativeSnapshot {
     HybridKey(crate::crypto_hybrid::HybridKeySnapshot),
     Port(usize),
     Stream { kind: u32, first: usize },
+    Blob(crate::runtime::blob_clone::BlobSnapshot),
     Rectangle(crate::geometry_backend::RectData),
     PointMatrix(crate::geometry_backend::PointMatrixData),
     Exception { name: String, message: String },
@@ -122,6 +123,7 @@ impl NativeSnapshot {
             Self::HybridKey(key) => key.size_bytes(),
             Self::Exception { name, message } => name.len().saturating_add(message.len()),
             Self::Port(_) | Self::Stream { .. } => 0,
+            Self::Blob(blob) => blob.size_bytes(),
             Self::Rectangle(_) => 40,
             Self::PointMatrix(data) => data.size_bytes(),
         }
@@ -348,6 +350,9 @@ impl Delegate {
                 crate::crypto_hybrid::HybridKeySnapshot::capture(scope, object.into())?,
             ));
         }
+        if let Some(blob) = crate::runtime::blob_clone::BlobSnapshot::capture(scope, object) {
+            return Some(NativeSnapshot::Blob(blob));
+        }
         if let Some(rectangle) = crate::geometry_backend::snapshot(scope, object) {
             return Some(NativeSnapshot::Rectangle(rectangle));
         }
@@ -531,6 +536,11 @@ impl v8::ValueDeserializerImpl for Delegate {
             let (kind, first) = (*kind, *first);
             drop(objects);
             return self.restore_stream(scope, kind, first);
+        }
+        if let NativeSnapshot::Blob(blob) = snapshot {
+            let blob = blob.clone();
+            drop(objects);
+            return blob.restore(scope);
         }
         if let NativeSnapshot::Rectangle(data) = snapshot {
             let data = *data;

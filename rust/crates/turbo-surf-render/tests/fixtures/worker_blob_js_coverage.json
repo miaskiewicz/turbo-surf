@@ -1,0 +1,22 @@
+{
+  "source": "src/worker_blob.js",
+  "sourceSha256": "a11c5e6e4f28ef80210f166f08dae7c43d757a3b603e5885ddfa24f3b8fdae34",
+  "runtime": "V8 158, exact native PageSession worker context",
+  "method": "V8 precise block coverage mapped from exact embedded UTF-16 source; Node 26.11 TestCoverage; raw function identity audit",
+  "totals": {
+    "totalLineCount": 208,
+    "totalBranchCount": 97,
+    "totalFunctionCount": 31,
+    "coveredLineCount": 208,
+    "coveredBranchCount": 97,
+    "coveredFunctionCount": 31,
+    "coveredLinePercent": 100,
+    "coveredBranchPercent": 100,
+    "coveredFunctionPercent": 100
+  },
+  "rawFunctionIdentities": 32,
+  "rawUnexecutedFunctions": 0,
+  "tests": "coverage_worker_blob: six real native tests; localhost binary upload and exact Chrome control",
+  "coreArchiveSha256": "404513c45cc9109d7f0d9488eaa13f3253f910c6bc5a37ace769e5ee4ef80efd",
+  "nativeBranchCoverage": "separate combined LLVM measurement required"
+}

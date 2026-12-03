@@ -562,6 +562,9 @@ fn platform_source(specifier: &str) -> Result<String, JsErrorBox> {
             include_str!("web_transport.js")
         ));
     }
+    if specifier == "turbo-surf:worker-blob" {
+        return Ok(format!("(function(ops){{const adapter = {}; return adapter(ops,function(__blobStates,__G){{\n{}\n}});}})", include_str!("worker_blob.js"), include_str!("blob_text_stream.js")));
+    }
     if specifier == "turbo-surf:worker-streams" {
         return Ok(include_str!("worker_streams.js").into());
     }
@@ -673,6 +676,7 @@ fn retire_context<'s>(
     fetch_streams::retire_context(scope, context);
     network_transports::retire_context(scope, context);
     web_transport_native::retire_context(scope, context);
+    blob_urls::retire_worker(&JsRuntime::op_state_from(scope).borrow(), policy_id);
     crate::message_ports::retire_context(scope, context);
     retire_module_context(scope, context);
     JsRuntime::op_state_from(scope)

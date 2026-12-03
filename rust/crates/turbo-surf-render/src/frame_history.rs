@@ -652,3 +652,7 @@ mod tests {
         assert_eq!(history.entries[0].html, "recovered");
     }
 }
+
+#[cfg(test)]
+#[path = "frame_history_contract_tests.rs"]
+mod contract_tests;

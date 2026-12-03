@@ -1893,6 +1893,7 @@ fn op_module_credentials<'s>(
 #[derive(Clone, Default)]
 struct ModuleStages(Rc<RefCell<std::collections::VecDeque<ModuleStage>>>);
 struct ModuleStage {
+    owner: Option<u64>,
     context: v8::Global<v8::Context>,
     specifier: String,
     ready: bool,
@@ -2007,8 +2008,10 @@ impl ModuleLoader for NetModuleLoader {
             (v8::Global::new(scope, error), source, line, column)
         });
         let context = scope.get_current_context();
+        let owner = auxiliary_pages::top_level_identity(scope, context).map(|id| id.0);
         let context = v8::Global::new(scope, context);
         module_stages.0.borrow_mut().push_back(ModuleStage {
+            owner,
             context,
             specifier: specifier.to_string(),
             ready,
@@ -17407,7 +17410,7 @@ fn drive_pending_document_task(rt: &mut JsRuntime, owner: Option<u64>) -> Result
     if history_task {
         return Ok(true);
     }
-    drive_pending_module_stage(rt)
+    drive_pending_module_stage_for(rt, owner)
 }
 
 fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
@@ -17416,13 +17419,14 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
     {
         return true;
     }
-    if !rt
+    if rt
         .op_state()
         .borrow()
         .borrow::<ModuleStages>()
         .0
         .borrow()
-        .is_empty()
+        .iter()
+        .any(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
     {
         return true;
     }
@@ -17448,13 +17452,19 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
 /// `completeModuleGraph` helper on the staged realm, skipping retired frames.
 /// Returns `true` when a stage was handled (the loop should `continue`).
 fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
-    let stage = rt
-        .op_state()
-        .borrow()
-        .borrow::<ModuleStages>()
-        .0
-        .borrow_mut()
-        .pop_front();
+    drive_pending_module_stage_for(rt, None)
+}
+
+fn drive_pending_module_stage_for(rt: &mut JsRuntime, owner: Option<u64>) -> Result<bool, String> {
+    let stage = {
+        let state = rt.op_state();
+        let state = state.borrow();
+        let mut stages = state.borrow::<ModuleStages>().0.borrow_mut();
+        stages
+            .iter()
+            .position(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
+            .and_then(|index| stages.remove(index))
+    };
     let Some(stage) = stage else {
         return Ok(false);
     };

@@ -1199,6 +1199,11 @@ impl PageSession {
             record_commit(&mut self.rt, target, &init.job, result, terminal);
             return Ok(());
         }
+        // Graph callbacks must settle the owning document's bootstrap before
+        // the next navigation poll; otherwise ready stages cause a busy loop.
+        if drive_pending_module_stage_for(&mut self.rt, owner)? {
+            return Ok(());
+        }
         if !self.has_pending_auxiliary_work_for(owner) {
             return Ok(());
         }

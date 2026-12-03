@@ -487,6 +487,25 @@ mod tests {
         assert!(!run_queued_task(&mut page.rt, &other).unwrap());
         assert!(run_queued_task(&mut page.rt, &owner).unwrap());
         assert!(!queued(&mut page.rt, &owner).unwrap());
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            "globalThis.receivedMessage=null;onmessage=event=>globalThis.receivedMessage=event.data;true",
+            false,
+        )
+        .unwrap();
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(peer),
+            "opener.postMessage('owned-message','*');true",
+            false,
+        )
+        .unwrap();
+        assert!(queued(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &other).unwrap());
+        assert!(!run_queued_task(&mut page.rt, &other).unwrap());
+        assert!(run_queued_task(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &owner).unwrap());
         drop(other);
         drop(owner);
         drop(_activation);
@@ -495,6 +514,12 @@ mod tests {
                 .await
                 .unwrap(),
             "42"
+        );
+        assert_eq!(
+            page.eval_expression("new Promise(resolve=>{if(receivedMessage!==null)resolve(receivedMessage);else addEventListener('message',event=>resolve(event.data),{once:true})})")
+                .await
+                .unwrap(),
+            "owned-message"
         );
         assert_eq!(
             page.eval_target_expression(peer, "typeof moduleValue", false, false)

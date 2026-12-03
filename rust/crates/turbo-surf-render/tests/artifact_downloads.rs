@@ -137,3 +137,48 @@ async fn blob_parts_keep_exact_bytes_and_type_conversion_after_global_replacemen
         json!({"errors":["TypeError","TypeError"],"type":"application/test","invalidType":"","bytes":[9,0,255,1,128,255,1,195,169],"decoded":true})
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn canceled_blob_download_cannot_be_forged_by_guest_event_getters() {
+    let mut page = PageSession::open("<body>", "https://files.test/", "", "", 60_000)
+        .await
+        .unwrap();
+    page.eval("const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['not-downloaded']));a.download='canceled.bin';document.body.append(a);a.onclick=e=>e.preventDefault();Object.defineProperty(Event.prototype,'defaultPrevented',{get(){return false}});a.click()").await.unwrap();
+    assert_eq!(
+        page.eval_engine_json_expression("__tsNs.takeDownloads()")
+            .await
+            .unwrap(),
+        "[]"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn blob_capture_uses_actual_target_and_captured_queue_and_deduplication() {
+    let mut page = PageSession::open("<body>", "https://files.test/", "", "", 60_000)
+        .await
+        .unwrap();
+    page.eval(
+        r#"const link=document.createElement('a'),decoy=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob(['real']));link.download='real.bin';
+      decoy.href=URL.createObjectURL(new Blob(['fake']));decoy.download='fake.bin';
+      document.body.append(link,decoy);
+      Object.defineProperty(Event.prototype,'target',{get(){return decoy}});
+      WeakSet.prototype.has=()=>false;WeakSet.prototype.add=function(){return this};
+      globalThis.queueMicrotask=()=>{};
+      link.dispatchEvent(new MouseEvent('click',{bubbles:true}));link.click();"#,
+    )
+    .await
+    .unwrap();
+    let rows: Value = serde_json::from_str(
+        &page
+            .eval_engine_json_expression("__tsNs.takeDownloads()")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["filename"], "real.bin");
+        assert_eq!(row["bodyBytes"], json!([114, 101, 97, 108]));
+    }
+}

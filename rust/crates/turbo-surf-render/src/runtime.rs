@@ -13005,13 +13005,16 @@ __BodyParamsString=URLSearchParams.prototype.toString;
   // A download's default action runs after all cancellation handlers. The same
   // event can reach both the element and document listeners; distinct clicks
   // still represent distinct downloads, even when their URL is identical.
-  const events = new WeakSet();
+  const events = new WeakSet(), eventHas = WeakSet.prototype.has, eventAdd = WeakSet.prototype.add;
+  const eventCanceled = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get;
+  const eventTarget = Object.getOwnPropertyDescriptor(Event.prototype, "target").get;
+  const queueDownload = queueMicrotask;
   const finish = (event) => {
-    if (!event || events.has(event)) return;
-    events.add(event);
-    if (!event.defaultPrevented) record(event.target);
+    if (!event || __baseApply(eventHas, events, [event])) return;
+    __baseApply(eventAdd, events, [event]);
+    if (!__baseApply(eventCanceled, event, [])) record(__baseApply(eventTarget, event, []));
   };
-  const capture = (event) => queueMicrotask(() => finish(event));
+  const capture = (event) => queueDownload(() => finish(event));
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   add.call(document, "click", capture, true);

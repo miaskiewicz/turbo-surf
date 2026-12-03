@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Add bounded interactive/form MCP snapshots, document-scoped action refs, semantic baseline diffs, and decoded PNG artifact comparisons.
+- Back WebTransport with native HTTP/3 over QUIC, including protocol negotiation, streams, datagrams, scoped retirement, and application close/reset codes. Check real loopback exchanges against Chrome 156.0.8078.47.
 
 - Prepare the seven Deno distributions for V8 158 and turbo-dom 0.8.8, preserving exact upstream source and license pins.
 - Port scoped V8 handles, startup flags, interceptor return slots, and native code-generation admission. Source builds require the matching V8 158 SDK.

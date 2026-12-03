@@ -1,0 +1,26 @@
+{
+  "issue": 175,
+  "engine": "native V8 158 with real loopback QUIC peer",
+  "method": "V8 Profiler.startPreciseCoverage over exact compiled embedded source, merged by Node 26.11.0 TestCoverage",
+  "source": "src/web_transport.js",
+  "sourceSha256": "5c957f747cf304a06f4ab2b41dafaa417737df252a4432d6ba482987f85f9a2b",
+  "totals": {
+    "totalLineCount": 517,
+    "totalBranchCount": 169,
+    "totalFunctionCount": 83,
+    "coveredLineCount": 517,
+    "coveredBranchCount": 169,
+    "coveredFunctionCount": 83,
+    "coveredLinePercent": 100,
+    "coveredBranchPercent": 100,
+    "coveredFunctionPercent": 100
+  },
+  "assertions": "tests/web_transport.rs: real HTTP/3 handshake, certificate verification, protocol negotiation, both stream directions, datagrams, queue bounds/expiry, stop/reset, clean/abrupt close and frame retirement",
+  "chromeControl": "harness/detection/fixtures/web-transport-session-chrome156.json",
+  "rustBranchCoverage": "Requires the unified nightly LLVM branch-coverage gate before release acceptance.",
+  "rawFunctionAudit": {
+    "method": "Union raw precise-coverage functions by name and UTF-16 start/end offsets before Node range merging; require a positive entry count in at least one trace.",
+    "identitiesIncludingScriptRoot": 84,
+    "neverExecutedIdentities": []
+  }
+}

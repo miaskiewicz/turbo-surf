@@ -891,17 +891,16 @@
       pointerAction("up", backdrop, backdrop);
       return;
     }
-    const point = centerPoint(intended);
-    sendPointer("down", point);
-    sendPointer("up", point);
+    pointerAction("down", intended);
+    pointerAction("up", intended);
   }
   function pointerStep(step) {
     if (step.move) {
-      sendPointer("move", centerPoint(element(step.move.selector)));
+      pointerAction("move", element(step.move.selector));
       return true;
     }
     if (step.down != null || step.up != null) {
-      sendPointer(step.down != null ? "down" : "up", centerPoint(element(step.down ?? step.up)));
+      pointerAction(step.down != null ? "down" : "up", element(step.down ?? step.up));
       return true;
     }
     if (step.click) {

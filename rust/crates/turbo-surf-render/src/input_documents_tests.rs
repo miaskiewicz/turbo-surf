@@ -39,8 +39,7 @@ fn coordinates(
     let _activation = page.rt.activation_key().enter();
     deno_core::scope!(scope, page.rt);
     let document = v8::Local::new(scope, document);
-    op_host_pointer_coordinates(scope, document, 5.25, 5.75, to_top)
-        .map_err(|error| error.to_string())
+    host_pointer_coordinates(scope, document, 5.25, 5.75, to_top).map_err(|error| error.to_string())
 }
 
 async fn retired_coordinates() {

@@ -268,6 +268,16 @@ pub(super) fn op_host_pointer_coordinates<'s>(
     y: f64,
     to_top: bool,
 ) -> Result<Vec<f64>, JsErrorBox> {
+    host_pointer_coordinates(scope, document, x, y, to_top)
+}
+
+fn host_pointer_coordinates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    x: f64,
+    y: f64,
+    to_top: bool,
+) -> Result<Vec<f64>, JsErrorBox> {
     let mut context = document
         .get_creation_context(scope)
         .ok_or_else(|| JsErrorBox::generic("Pointer document owner is unavailable"))?;

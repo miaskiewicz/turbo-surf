@@ -977,3 +977,22 @@ async fn opaque_data_worker_keeps_agent_cluster_shared_memory_without_exposing_c
     );
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn opaque_creator_module_graph_uses_its_own_blob_storage_key() {
+    let mut page = PageSession::open(
+        "<!doctype html>",
+        "data:text/html,opaque-module-owner",
+        "",
+        "",
+        5000,
+    )
+    .await
+    .unwrap();
+    page.eval(r#"const source=URL.createObjectURL(new Blob(['export default 42'],{type:'text/javascript'}));globalThis.opaqueModuleDone=import(source).then(module=>({answer:module.default,origin}));"#).await.unwrap();
+    let result: Value =
+        serde_json::from_str(&page.eval_json_expression("opaqueModuleDone").await.unwrap())
+            .unwrap();
+    assert_eq!(result, json!({"answer":42,"origin":"null"}));
+    page.close();
+}

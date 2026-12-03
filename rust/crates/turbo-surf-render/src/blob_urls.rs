@@ -62,8 +62,16 @@ pub(super) fn storage_key(
     document: v8::Local<v8::Object>,
 ) -> Option<(String, String)> {
     let context = document.get_creation_context(scope)?;
+    Some(context_storage_key(scope, state, context))
+}
+
+fn context_storage_key(
+    scope: &mut v8::PinScope,
+    state: &OpState,
+    context: v8::Local<v8::Context>,
+) -> (String, String) {
     if let Some(key) = context.get_slot::<InheritedStorageKey>() {
-        return Some(key.0.clone());
+        return key.0.clone();
     }
     let handle = context.get_slot::<CspHandle>();
     let partition = handle
@@ -84,7 +92,7 @@ pub(super) fn storage_key(
     };
     let top = turbo_surf_core::request_context::schemeful_site(&state.borrow::<Base>().0)
         .unwrap_or_default();
-    Some((key(&origin, &top, partition, document_id), origin))
+    (key(&origin, &top, partition, document_id), origin)
 }
 
 struct InheritedStorageKey((String, String));
@@ -94,11 +102,9 @@ pub(super) fn inherit_storage_key(
     owner: v8::Local<v8::Context>,
     worker: v8::Local<v8::Context>,
 ) {
-    let global = owner.global(scope);
     let state = JsRuntime::op_state_from(scope);
-    if let Some(key) = storage_key(scope, &state.borrow(), global) {
-        worker.set_slot(Rc::new(InheritedStorageKey(key)));
-    };
+    let key = context_storage_key(scope, &state.borrow(), owner);
+    worker.set_slot(Rc::new(InheritedStorageKey(key)));
 }
 
 fn uuid() -> Result<String, JsErrorBox> {

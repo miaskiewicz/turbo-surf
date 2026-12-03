@@ -229,6 +229,9 @@ async fn native_close_preserves_queued_output_but_rejects_new_parent_delivery() 
         let context = scope.get_current_context();
         assert_eq!(owns_context(scope, context), Some(false));
         assert!(owner_context(scope, context).is_none());
+        let denied = async_owner::with_document(scope, context, |_| ())
+            .expect_err("closed worker cannot own new native work");
+        assert!(denied.contains("retired worker"), "{denied}");
         let sources = worker.borrow().sources.clone();
         let error = register_modules(scope, "https://workers.example.test/closed.js", sources)
             .expect_err("retired worker module graph must not revive");
@@ -492,5 +495,123 @@ async fn native_module_worker_rejects_classic_script_execution() {
         "[]"
     );
     assert_eq!(page.eval_json_expression("6*7").await.unwrap(), "42");
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn empty_worker_delivery_and_classic_script_failure_preserve_the_actor() {
+    let mut page = messaging_page().await;
+    with_worker(&mut page, |scope, id, worker| {
+        assert!(worker.borrow().incoming.is_empty());
+        assert!(worker.borrow().outgoing.is_empty());
+        let (ops, deliver) = native_function(scope, worker, "op_worker_deliver");
+        let identity = v8::Integer::new_from_unsigned(scope, id);
+        for outgoing in [false, true] {
+            let outgoing = v8::Boolean::new(scope, outgoing);
+            assert!(deliver
+                .call(scope, ops.into(), &[identity.into(), outgoing.into()])
+                .is_some());
+        }
+        assert_eq!(worker.borrow().bytes, 0);
+        let source = v8::String::new(scope, "throw new Error('import execution failed')").unwrap();
+        let url = v8::String::new(scope, "https://workers.example.test/import-failure.js").unwrap();
+        rejected(
+            scope,
+            worker,
+            "op_worker_classic",
+            &[identity.into(), source.into(), url.into()],
+            "import execution failed",
+        );
+        run_classic(scope, "postMessage(42)", "healthy-after-import.js").unwrap();
+        native_op(scope, worker, "op_worker_deliver", id);
+    });
+    let events: serde_json::Value =
+        serde_json::from_str(&page.eval_json_expression("nativeEvents").await.unwrap()).unwrap();
+    assert_eq!(
+        events,
+        serde_json::json!([{"type":"message","data":42,"trusted":true}])
+    );
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn failed_crypto_function_factory_preserves_existing_worker_crypto() {
+    let mut page = messaging_page().await;
+    with_worker(&mut page, |scope, id, worker| {
+        let owner = v8::Local::new(scope, &worker.borrow().owner);
+        let core = owner
+            .get_slot::<RuntimeCore>()
+            .unwrap()
+            .0
+            .to_local(scope)
+            .unwrap();
+        let factory =
+            compile_function(scope, "()=>{throw new Error('crypto factory refused')}").unwrap();
+        let error =
+            crate::crypto_backend::install_with_factory(scope, core, true, factory).unwrap_err();
+        assert!(error.contains("crypto factory refused"), "{error}");
+        run_classic(scope, "const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);postMessage({length:bytes.length,own:bytes instanceof Uint8Array,dom:typeof document})", "crypto-after-factory.js").unwrap();
+        native_op(scope, worker, "op_worker_deliver", id);
+    });
+    let events: serde_json::Value =
+        serde_json::from_str(&page.eval_json_expression("nativeEvents").await.unwrap()).unwrap();
+    assert_eq!(
+        events,
+        serde_json::json!([{"type":"message","data":{"length":8,"own":true,"dom":"undefined"},"trusted":true}])
+    );
+    page.close();
+}
+
+struct CryptoCompileBudget(std::cell::Cell<u8>);
+
+unsafe extern "C" fn interrupt_crypto_compilation(raw: v8::UnsafeRawIsolatePtr) {
+    // V8 invokes this callback while this actor owns the isolate.
+    let isolate = unsafe { v8::Isolate::ref_from_raw_isolate_ptr(&raw) };
+    if let Some(budget) = isolate.get_slot::<CryptoCompileBudget>() {
+        let completed = budget.0.get() + 1;
+        budget.0.set(completed);
+        if completed == 2 {
+            isolate.terminate_execution();
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn crypto_bootstrap_compilation_interruption_keeps_the_worker_recoverable() {
+    let mut page = messaging_page().await;
+    with_worker(&mut page, |scope, id, worker| {
+        let owner = v8::Local::new(scope, &worker.borrow().owner);
+        let core = owner
+            .get_slot::<RuntimeCore>()
+            .unwrap()
+            .0
+            .to_local(scope)
+            .unwrap();
+        let factory = compile_function(scope, "(fn)=>fn").unwrap();
+        scope.set_slot(CryptoCompileBudget(std::cell::Cell::new(0)));
+        scope.add_call_completed_callback(interrupt_crypto_compilation);
+        let result = crate::crypto_backend::install_with_factory(scope, core, true, factory);
+        scope.remove_call_completed_callback(interrupt_crypto_compilation);
+        scope.cancel_terminate_execution();
+        let completed = scope
+            .remove_slot::<CryptoCompileBudget>()
+            .unwrap()
+            .0
+            .into_inner();
+        // The interrupted evaluation also ends an outermost V8 invocation.
+        assert_eq!(completed, 3);
+        assert!(
+            result.is_err(),
+            "terminated crypto compilation was accepted"
+        );
+        run_classic(scope, "const random=new Uint8Array(4);crypto.getRandomValues(random);postMessage(random.byteLength)", "crypto-after-interruption.js").unwrap();
+        native_op(scope, worker, "op_worker_deliver", id);
+    });
+    let events: serde_json::Value =
+        serde_json::from_str(&page.eval_json_expression("nativeEvents").await.unwrap()).unwrap();
+    assert_eq!(
+        events,
+        serde_json::json!([{"type":"message","data":4,"trusted":true}])
+    );
     page.close();
 }

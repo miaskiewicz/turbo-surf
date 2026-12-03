@@ -93,6 +93,10 @@ pub(super) fn op_worker_create<'s>(
         .get_slot::<RuntimeCore>()
         .and_then(|core| core.0.to_local(scope))
         .ok_or_else(|| JsErrorBox::type_error("Worker runtime unavailable"))?;
+    // Every initialized creator owns its agent-cluster policy before guest code runs.
+    let capability = owner
+        .get_slot::<SharedMemoryCapability>()
+        .expect("initialized worker creator has an agent-cluster policy");
     let state = JsRuntime::op_state_from(scope);
     let id = reserve_identity(&mut state.borrow_mut())?;
     let context = v8::Context::new(scope, Default::default());
@@ -115,9 +119,7 @@ pub(super) fn op_worker_create<'s>(
     crate::script_inventory::register_worker(scope, context);
     let secure = secure_context_for(scope, owner);
     context.set_slot(Rc::new(SecureContext(secure)));
-    if let Some(capability) = owner.get_slot::<SharedMemoryCapability>() {
-        context.set_slot(capability);
-    }
+    context.set_slot(capability);
     context.set_slot(Rc::new(WorkerIdentity(id)));
     context.set_slot(Rc::new(FrameDocumentUrl(url.clone())));
     let owner_policy = owner
@@ -401,7 +403,8 @@ pub(super) fn op_worker_post<'s>(
     let scope = &mut v8::ContextScope::new(scope, context);
     v8::tc_scope!(let scope, scope);
     let result = enqueue_message(scope, &worker, value, transfer, outgoing);
-    if scope.has_caught() || scope.has_terminated() {
+    // V8 reports execution termination as a caught exception too.
+    if scope.has_caught() {
         scope.rethrow();
         return Ok(false);
     }

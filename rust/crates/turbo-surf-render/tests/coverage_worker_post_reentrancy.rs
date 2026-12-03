@@ -107,3 +107,31 @@ async fn worker_transfer_getter_closes_once_and_current_task_can_finish_posting(
     assert_eq!(result, json!([4,{"calls":1,"detached":0}]));
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn watchdog_stops_worker_message_getter_and_preserves_later_delivery() {
+    let mut page = PageSession::open(
+        "<!doctype html>",
+        "https://workers.example.test/",
+        "",
+        "",
+        1000,
+    )
+    .await
+    .unwrap();
+    page.eval(r#"globalThis.guardedWorker=new Worker(URL.createObjectURL(new Blob(["onmessage=({data})=>postMessage(data)"],{type:'text/javascript'})));"#).await.unwrap();
+    let error = page
+        .eval("guardedWorker.postMessage({get value(){while(true){}}})")
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("budget") || error.contains("terminated"),
+        "{error}"
+    );
+    page.eval("globalThis.guardedDone=new Promise(resolve=>{guardedWorker.onmessage=({data})=>resolve(data);guardedWorker.postMessage(42)})").await.unwrap();
+    assert_eq!(
+        page.eval_json_expression("guardedDone").await.unwrap(),
+        "42"
+    );
+    page.close();
+}

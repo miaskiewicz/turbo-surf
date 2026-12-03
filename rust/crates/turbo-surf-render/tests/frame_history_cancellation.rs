@@ -387,3 +387,74 @@ async fn navigation_result_skips_an_earlier_live_iframe_owned_by_another_page() 
     );
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn large_history_import_deadline_keeps_parent_usable_and_complete_state_on_success() {
+    async fn observe(
+        page: &mut PageSession,
+        root: &DocumentHandle,
+        receipt: &DocumentNavigation,
+    ) -> Result<DocumentHandle, String> {
+        let end = Instant::now() + Duration::from_secs(12);
+        loop {
+            if let Some(document) = page.document_navigation_result(receipt)? {
+                return Ok(document);
+            }
+            assert!(
+                Instant::now() < end,
+                "large history traversal did not settle"
+            );
+            page.poll_document_work(root).await?;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    for budget in [800, 10_000] {
+        let mut page = open().await;
+        page.set_command_budget_ms(10_000).unwrap();
+        let root_id = page.auxiliary_root_id().unwrap();
+        let documents = page.documents(root_id).unwrap();
+        let root = &documents[0];
+        let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+        page.eval_in_document(child,
+            "history.pushState({rows:Array.from({length:200000},(_,id)=>({id,payload:'abcdefghijklmnopqrstuvwx'}))},'');true"
+        ).await.unwrap();
+        let next = page
+            .begin_document_navigation(child, "about:blank")
+            .unwrap();
+        let blank = observe(&mut page, root, &next).await.unwrap();
+        drop(next);
+        let back = page.begin_document_history(&blank, -1).unwrap();
+        page.set_command_budget_ms(budget).unwrap();
+        let result = observe(&mut page, root, &back).await;
+        page.set_command_budget_ms(10_000).unwrap();
+        assert_eq!(
+            page.read_in_document(root, "return document.querySelector('p').textContent;")
+                .unwrap(),
+            "\"root\""
+        );
+        match result {
+            Ok(restored) => {
+                assert_eq!(page.read_in_document(&restored,
+                    "const rows=history.state.rows;return rows.length===200000&&rows.every((row,id)=>row.id===id&&row.payload==='abcdefghijklmnopqrstuvwx');"
+                ).unwrap(), "true");
+            }
+            Err(error) => {
+                assert_eq!(
+                    budget, 800,
+                    "generous history import budget failed: {error}"
+                );
+                assert!(error.contains("execution budget"), "{error}");
+                // A failed child import must not poison its parent's native owner.
+                page.eval_in_document(root,
+                    "document.querySelector('iframe').remove();const next=document.createElement('iframe');next.srcdoc='<p>recovered</p>';document.body.append(next);true"
+                ).await.unwrap();
+                page.poll_document_work(root).await.unwrap();
+                assert_eq!(page.read_in_document(root,
+                    "return document.querySelector('iframe').contentDocument.querySelector('p').textContent;"
+                ).unwrap(), "\"recovered\"");
+            }
+        }
+        page.close();
+    }
+}

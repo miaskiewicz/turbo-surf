@@ -458,3 +458,54 @@ async fn large_history_import_deadline_keeps_parent_usable_and_complete_state_on
         page.close();
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn error_name_getter_can_retire_its_real_frame_during_history_export() {
+    let mut page = open().await;
+    let target = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(target).unwrap();
+    let root = &documents[0];
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    page.eval_in_document(root, "globalThis.exportReentries=0;true")
+        .await
+        .unwrap();
+    page.eval_in_document(child, "history.pushState(new Error(),'');true")
+        .await
+        .unwrap();
+    // V8 re-reads Error names while serializing the private cloned history graph.
+    page.eval_in_document(child,
+        "Object.defineProperty(Error.prototype,'name',{configurable:true,get(){parent.exportReentries++;frameElement.remove();return 'retired'}});true"
+    ).await.unwrap();
+    let error = match page.begin_document_navigation(child, "about:blank") {
+        Err(error) => error,
+        Ok(receipt) => {
+            let end = Instant::now() + Duration::from_secs(3);
+            loop {
+                match page.document_navigation_result(&receipt) {
+                    Err(error) => break error,
+                    Ok(Some(_)) => panic!("a removed frame must not commit navigation"),
+                    Ok(None) => {}
+                }
+                assert!(Instant::now() < end, "removed frame receipt did not settle");
+                page.poll_document_work(root).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
+    };
+    assert!(
+        error.contains("detached") || error.contains("retired"),
+        "{error}"
+    );
+    assert_eq!(page.read_in_document(root,
+        "return [exportReentries,document.querySelectorAll('iframe').length,document.querySelector('p').textContent];"
+    ).unwrap(), "[1,0,\"root\"]");
+    assert!(page.read_in_document(child, "return true;").is_err());
+    page.eval_in_document(root,
+        "const frame=document.createElement('iframe');frame.srcdoc='<p>recovered</p>';document.body.append(frame);true"
+    ).await.unwrap();
+    page.poll_document_work(root).await.unwrap();
+    assert_eq!(page.read_in_document(root,
+        "return document.querySelector('iframe').contentDocument.querySelector('p').textContent;"
+    ).unwrap(), "\"recovered\"");
+    page.close();
+}

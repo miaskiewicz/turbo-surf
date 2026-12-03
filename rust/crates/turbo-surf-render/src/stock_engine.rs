@@ -119,3 +119,129 @@ pub(super) mod frame_modules {
         .ok_or_else(|| JsErrorBox::generic("frame module dispatch failed"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+
+    fn registered<'s>(
+        scope: &mut v8::PinScope<'s, '_>,
+        context: v8::Local<'s, v8::Context>,
+    ) -> v8::Local<'s, v8::Function> {
+        let core = context.get_slot::<RuntimeCore>().unwrap();
+        let core = crate::context_ownership::local(scope, &core.0);
+        let ops = private_boundary::frame_probe::own_value(scope, core, "ops").unwrap();
+        let ops = v8::Local::<v8::Object>::try_from(ops).unwrap();
+        let function =
+            private_boundary::frame_probe::own_value(scope, ops, "op_frame_module").unwrap();
+        v8::Local::<v8::Function>::try_from(function).unwrap()
+    }
+
+    fn rejects(
+        scope: &mut v8::PinScope,
+        function: v8::Local<v8::Function>,
+        window: v8::Local<v8::Object>,
+        index: u32,
+        expected: &str,
+    ) {
+        v8::tc_scope!(let scope, scope);
+        let receiver = v8::undefined(scope);
+        let index = v8::Integer::new_from_unsigned(scope, index);
+        assert!(function
+            .call(scope, receiver.into(), &[window.into(), index.into()])
+            .is_none());
+        assert!(!scope.has_terminated());
+        let exception = scope.exception().unwrap();
+        assert!(exception.to_rust_string_lossy(scope).contains(expected));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn native_dispatch_rejects_classic_unknown_sandboxed_and_retired_frame_scripts() {
+        let mut page = PageSession::open(
+            "<iframe id=live srcdoc=\"<script>globalThis.classicRuns=1</script><script type=module>globalThis.moduleRuns=1</script>\"></iframe><iframe sandbox srcdoc=\"<script type=module>globalThis.moduleRuns=99</script>\"></iframe>",
+            "https://frames.test/", "", "", 5000,
+        ).await.unwrap();
+        let result = page.eval("globalThis.__RESULT=JSON.stringify([document.getElementById('live').contentWindow.classicRuns,document.getElementById('live').contentWindow.moduleRuns])").await.unwrap();
+        assert_eq!(result, "[1,1]");
+        let contexts = page
+            .rt
+            .op_state()
+            .borrow()
+            .borrow::<FrameContexts>()
+            .contexts
+            .clone();
+        let children: Vec<_> = {
+            deno_core::scope!(scope, page.rt);
+            contexts
+                .into_iter()
+                .filter(|context| {
+                    v8::Local::new(scope, context)
+                        .get_slot::<FrameParent>()
+                        .is_some()
+                })
+                .collect()
+        };
+        assert_eq!(children.len(), 2);
+        let infrastructure = private_infrastructure::context(&mut page.rt).unwrap();
+        {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let infrastructure = v8::Local::new(scope, &infrastructure);
+            let scope = &mut v8::ContextScope::new(scope, infrastructure);
+            let function = registered(scope, infrastructure);
+            for child in &children {
+                let child = v8::Local::new(scope, child);
+                let window = child.global(scope);
+                let blocked = child
+                    .get_slot::<FrameSandbox>()
+                    .is_some_and(|p| p.scripts_blocked);
+                if blocked {
+                    rejects(
+                        scope,
+                        function,
+                        window,
+                        0,
+                        "frame module execution is blocked",
+                    );
+                } else {
+                    for index in [0, u32::MAX] {
+                        rejects(
+                            scope,
+                            function,
+                            window,
+                            index,
+                            "frame module is not authorized by its document",
+                        );
+                    }
+                }
+            }
+        }
+        page.eval("document.getElementById('live').remove() ")
+            .await
+            .unwrap();
+        {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let infrastructure = v8::Local::new(scope, &infrastructure);
+            let scope = &mut v8::ContextScope::new(scope, infrastructure);
+            let function = registered(scope, infrastructure);
+            let retired = children
+                .iter()
+                .find_map(|child| {
+                    let child = v8::Local::new(scope, child);
+                    child.get_slot::<FrameRetired>().map(|_| child)
+                })
+                .expect("removed frame must retire");
+            let window = retired.global(scope);
+            rejects(
+                scope,
+                function,
+                window,
+                1,
+                "frame module execution is blocked",
+            );
+            let scope = &mut v8::ContextScope::new(scope, retired);
+            super::frame_modules::register_frame_modules(scope, "https://frames.test/").unwrap();
+        }
+    }
+}

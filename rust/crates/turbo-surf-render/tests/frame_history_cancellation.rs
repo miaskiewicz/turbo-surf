@@ -509,3 +509,170 @@ async fn error_name_getter_can_retire_its_real_frame_during_history_export() {
     ).unwrap(), "\"recovered\"");
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn queued_local_traversals_recheck_the_selected_and_removed_entry() {
+    let mut page = open().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let docs = page.documents(root).unwrap();
+    let child = docs.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    page.eval_in_document(child, "globalThis.events=[];history.replaceState({step:0},'', 'about:srcdoc#zero');history.pushState({step:1},'', 'about:srcdoc#one');history.pushState({step:2},'', 'about:srcdoc#two');addEventListener('popstate',event=>events.push([event.state.step,location.hash,event.isTrusted]));history.back();history.back();true").await.unwrap();
+    for _ in 0..3 {
+        page.poll_document_work(&docs[0]).await.unwrap();
+    }
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,location.hash,events];")
+            .unwrap(),
+        "[1,\"#one\",[[1,\"#one\",true]]]"
+    );
+    page.eval_in_document(
+        child,
+        "history.forward();history.pushState({step:3},'', 'about:srcdoc#three');true",
+    )
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        page.poll_document_work(&docs[0]).await.unwrap();
+    }
+    assert_eq!(
+        page.read_in_document(
+            child,
+            "return [history.length,history.state.step,location.hash,events];"
+        )
+        .unwrap(),
+        "[3,3,\"#three\",[[1,\"#one\",true]]]"
+    );
+    let back = page.begin_document_history(child, -1).unwrap();
+    assert_eq!(
+        committed(&mut page, &back).await.generation(),
+        child.generation()
+    );
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,location.hash,events];")
+            .unwrap(),
+        "[1,\"#one\",[[1,\"#one\",true],[1,\"#one\",true]]]"
+    );
+    assert_eq!(
+        page.read_in_document(&docs[0], "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"root\""
+    );
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn canceling_during_a_local_navigate_dialog_prevents_commit_and_allows_retry() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use turbo_surf_render::DialogReply;
+    let mut page = open().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let docs = page.documents(root).unwrap();
+    let child = docs.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    page.eval_in_document(child, "history.replaceState({step:0},'', 'about:srcdoc#zero');history.pushState({step:1},'', 'about:srcdoc#one');globalThis.events=[];globalThis.pause=true;navigation.addEventListener('navigate',event=>{if(pause&&event.navigationType==='traverse'){pause=false;alert('cancel while paused')}});navigation.addEventListener('navigateerror',event=>events.push(['error',event.error.name]));addEventListener('popstate',event=>events.push(['pop',event.state.step]));true").await.unwrap();
+    let flag = Arc::new(AtomicBool::new(false));
+    page.set_command_cancel_flag(flag.clone());
+    let log = page.network_event_log();
+    log.dialogs().configure_context(true).unwrap();
+    let worker = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let events: Vec<serde_json::Value> = serde_json::from_str(&log.drain()).unwrap();
+            for event in events {
+                if event["event"] == "dialog" {
+                    flag.store(true, Ordering::Release);
+                    log.dialogs()
+                        .respond(
+                            &root.to_string(),
+                            event["id"].as_str().unwrap().parse().unwrap(),
+                            DialogReply::dismissed(),
+                        )
+                        .unwrap();
+                    return;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "navigate dialog was not published"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let canceled = page.begin_document_history(child, -1).unwrap();
+    for _ in 0..3 {
+        page.poll_document_work(&docs[0]).await.unwrap();
+    }
+    worker.join().unwrap();
+    assert!(page
+        .document_navigation_result(&canceled)
+        .unwrap_err()
+        .contains("canceled"));
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,location.hash,events];")
+            .unwrap(),
+        "[1,\"#one\",[[\"error\",\"AbortError\"]]]"
+    );
+    page.set_command_cancel_flag(Arc::new(AtomicBool::new(false)));
+    let retry = page.begin_document_history(child, -1).unwrap();
+    assert_eq!(
+        committed(&mut page, &retry).await.generation(),
+        child.generation()
+    );
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,location.hash,events];")
+            .unwrap(),
+        "[0,\"#zero\",[[\"error\",\"AbortError\"],[\"pop\",0]]]"
+    );
+    assert_eq!(
+        page.read_in_document(&docs[0], "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"root\""
+    );
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn public_abort_controller_tampering_rejects_local_traversal_and_recovers() {
+    let mut page = open().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let docs = page.documents(root).unwrap();
+    let child = docs.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    page.eval_in_document(child, "history.replaceState({step:0},'');history.pushState({step:1},'');globalThis.pops=[];addEventListener('popstate',event=>pops.push(event.state.step));globalThis.signalDescriptor=Object.getOwnPropertyDescriptor(AbortController.prototype,'signal');Object.defineProperty(AbortController.prototype,'signal',{configurable:true,get(){throw new Error('page signal getter failed')}});true").await.unwrap();
+    let failed = page.begin_document_history(child, -1).unwrap();
+    for _ in 0..3 {
+        page.poll_document_work(&docs[0]).await.unwrap();
+    }
+    assert!(page
+        .document_navigation_result(&failed)
+        .unwrap_err()
+        .contains("failed"));
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,pops];")
+            .unwrap(),
+        "[1,[]]"
+    );
+    page.eval_in_document(
+        child,
+        "Object.defineProperty(AbortController.prototype,'signal',signalDescriptor);true",
+    )
+    .await
+    .unwrap();
+    let retry = page.begin_document_history(child, -1).unwrap();
+    assert_eq!(
+        committed(&mut page, &retry).await.generation(),
+        child.generation()
+    );
+    assert_eq!(
+        page.read_in_document(child, "return [history.state.step,pops];")
+            .unwrap(),
+        "[0,[0]]"
+    );
+    assert_eq!(
+        page.read_in_document(&docs[0], "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"root\""
+    );
+    page.close();
+}

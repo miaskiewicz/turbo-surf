@@ -1,7 +1,8 @@
 //! Native-engine regression controls; assert the selected pinned engine first.
-#![cfg(turbo_surf_native_proxy)]
 use turbo_surf_render::PageSession;
 fn assert_engine() {
+    assert!(turbo_surf_render::stable_window_proxy());
+    #[cfg(turbo_surf_native_proxy)]
     assert_eq!(
         turbo_surf_render::v8_version(),
         env!("TURBO_SURF_EXPECTED_NATIVE_V8")

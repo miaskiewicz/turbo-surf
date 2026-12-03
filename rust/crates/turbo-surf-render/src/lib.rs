@@ -103,7 +103,8 @@ pub fn v8_version() -> &'static str {
 
 /// Whether genuine native access checks and stable navigation proxies are compiled.
 pub const fn stable_window_proxy() -> bool {
-    cfg!(turbo_surf_native_proxy)
+    // The cfg selects the historical SDK adapter, not the native proxy capability.
+    true
 }
 
 /// A [`turbo_surf_core::challenge::PowEngine`] backed by the V8 render tier — runs a

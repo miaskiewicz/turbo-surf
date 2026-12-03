@@ -105,9 +105,10 @@ behaviour: the navigation order for everything, and request_context's built-in t
 
 ### What the registry does not change
 
-- **The JS engine.** Stock V8 is 15.0.245.2, the native155 SDK is 15.5. Chrome 156
-  ships V8 15.6.75.19. Engine work belongs to `harness/detection/engine/`
-  (`reversion_v8.py`, owned separately). See [§6](#6-never-fake).
+- **The JS engine.** The default SDK is V8 15.8.62.31-rusty. The frozen Chrome
+  156 controls use V8 15.6. Native behavior, not the profile string, determines
+  compatibility. `default_engine_chrome` checks the frozen engine battery and
+  real WindowProxy navigation. See [§6](#6-never-fake).
 - **The TLS/H2 recipe.** That is the wreq fork pinned in `rust/Cargo.toml` and
   `rust/release-deps/transport`.
 
@@ -402,10 +403,9 @@ satisfied by changing strings:
 
 - **The V8/JS-engine version.** Error message wording, builtins (`Iterator.zip`,
   `Iterator.prototype.includes`), ICU data counts and stack shapes come from the
-  embedded V8 (stock 15.0, native155 15.5; Chrome 156 is 15.6). They are listed as
-  `js-engine-version` known gaps until the engine moves through
-  `harness/detection/engine/`. Patching messages or adding builtin shims would make
-  behaviour and identity disagree.
+  embedded V8. The default V8 158 passes the frozen Chrome 156 engine rows, so
+  the old `js-engine-version` tolerance is removed. Patching messages or adding
+  builtin shims would make behavior and identity disagree.
 - **`CSS.supports`.** It must answer from turbo-dom's real parser. If it said `true`
   for an unsupported feature, `getComputedStyle` on the same page would contradict it.
 - **Transport.** A ClientHello the fork does not really produce must never be

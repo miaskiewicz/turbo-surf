@@ -93,6 +93,65 @@ async fn history_actions_reject_another_live_document_without_advancing_either_c
     drop(pending);
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn local_history_import_rejects_a_live_root_and_keeps_both_documents_usable() {
+    let mut page = page().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let main = documents.iter().find(|doc| doc.is_main_frame()).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    page.eval_in_document(main, "history.replaceState({owner:'root'},'');true")
+        .await
+        .unwrap();
+    page.eval_in_document(child, "history.pushState({owner:'child'},'');true")
+        .await
+        .unwrap();
+    {
+        let _activation = page.rt.activation_key().enter();
+        let main_context = input_documents::resolve(&mut page.rt, main).unwrap();
+        let child_context = input_documents::resolve(&mut page.rt, child).unwrap();
+        deno_core::scope!(scope, page.rt);
+        let main_context = v8::Local::new(scope, main_context);
+        let child_context = v8::Local::new(scope, child_context);
+        capture_local(scope, child_context, false).unwrap();
+        let snapshot = {
+            let history = child_context.get_slot::<HistorySlot>().unwrap();
+            let history = history.0.borrow();
+            history.entries[history.cursor]
+                .history_state
+                .clone()
+                .unwrap()
+        };
+        {
+            // Only the private helper can receive a root here; public frame navigation cannot.
+            v8::tc_scope!(let scope, scope);
+            let error = import_local(scope, main_context, Some(&snapshot), 0).unwrap_err();
+            assert_eq!(error.to_string(), "Native frame history import failed");
+            assert!(!scope.has_terminated());
+            let exception = scope.exception().expect("real history callback rejection");
+            assert!(exception
+                .to_rust_string_lossy(scope)
+                .contains("Local frame history requires a child document"));
+        }
+        import_local(scope, child_context, Some(&snapshot), 0).unwrap();
+    }
+    for (document, owner) in [(main, "root"), (child, "child")] {
+        assert_eq!(
+            page.read_in_document(document, "return history.state.owner;")
+                .unwrap(),
+            format!("\"{owner}\"")
+        );
+        page.eval_in_document(document, "document.body.dataset.usable='yes';true")
+            .await
+            .unwrap();
+        assert_eq!(
+            page.read_in_document(document, "return document.body.dataset.usable;")
+                .unwrap(),
+            "\"yes\""
+        );
+    }
+}
+
 #[test]
 fn replay_headers_only_keep_the_entity_type_when_a_body_exists() {
     let mut response = turbo_surf_core::net::ResponseObservation {

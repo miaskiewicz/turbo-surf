@@ -186,20 +186,14 @@ pub(super) fn prepare_commit(
     })
 }
 
-pub(super) fn finish_commit(
-    context: v8::Local<v8::Context>,
-    commit: Commit,
-    document: Option<&FrameDocument>,
-) {
-    if let Some(document) = document {
-        let mut document = document.clone();
-        document.history_action = None;
-        commit
-            .history
-            .borrow_mut()
-            .commit(document, commit.position);
-        context.set_slot(Rc::new(HistorySlot(commit.history)));
-    }
+fn finish_commit(context: v8::Local<v8::Context>, commit: Commit, document: &FrameDocument) {
+    let mut document = document.clone();
+    document.history_action = None;
+    commit
+        .history
+        .borrow_mut()
+        .commit(document, commit.position);
+    context.set_slot(Rc::new(HistorySlot(commit.history)));
 }
 
 pub(super) struct Navigation {
@@ -530,7 +524,7 @@ pub(super) fn finish(installed: Installed<'_, '_>) {
     };
     let document = installed.document.unwrap_or(&local);
     committed(installed.context, Some(document));
-    finish_commit(installed.context, installed.commit, Some(document));
+    finish_commit(installed.context, installed.commit, document);
 }
 
 pub(super) fn finish_result<'s>(

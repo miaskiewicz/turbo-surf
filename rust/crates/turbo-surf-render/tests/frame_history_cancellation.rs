@@ -1,4 +1,6 @@
 //! Dropping a native receipt cannot commit a queued cached response later.
+#[path = "support/popup_contract.rs"]
+mod fixture;
 use std::time::{Duration, Instant};
 use turbo_surf_render::{
     BrowserStorage, DocumentHandle, DocumentNavigation, DocumentResponseMetadata, PageSession,
@@ -129,6 +131,109 @@ async fn canceled_local_history_task_cannot_mutate_the_current_entry_later() {
         page.read_in_document(child, "return history.state.step;")
             .unwrap(),
         "2"
+    );
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn fragment_receipts_keep_the_document_and_release_the_navigation_limit() {
+    let server = fixture::Server::start().await;
+    let mut page = fixture::open(&server.origin, Default::default()).await;
+    page.eval("const frame=document.createElement('iframe');frame.src='/child';document.body.append(frame);true")
+        .await
+        .unwrap();
+    fixture::settle(&mut page).await;
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    let mut receipts = Vec::new();
+    for index in 0..32 {
+        let receipt = page
+            .begin_document_navigation(child, &format!("#step-{index}"))
+            .unwrap();
+        let current = page.document_navigation_result(&receipt).unwrap().unwrap();
+        assert_eq!(current.generation(), child.generation());
+        receipts.push(receipt);
+    }
+    let error = page
+        .begin_document_navigation(child, "#overflow")
+        .err()
+        .unwrap();
+    assert!(error.contains("32 native frame navigation receipts"));
+    assert_eq!(
+        page.read_in_document(child, "return location.hash;")
+            .unwrap(),
+        "\"#step-31\""
+    );
+    drop(receipts.pop());
+    let accepted = page.begin_document_navigation(child, "#accepted").unwrap();
+    assert_eq!(
+        page.document_navigation_result(&accepted)
+            .unwrap()
+            .unwrap()
+            .generation(),
+        child.generation()
+    );
+    assert_eq!(
+        page.read_in_document(child, "return location.hash;")
+            .unwrap(),
+        "\"#accepted\""
+    );
+    drop(receipts);
+    page.eval("document.querySelector('iframe').remove();true")
+        .await
+        .unwrap();
+    assert!(page
+        .document_navigation_result(&accepted)
+        .unwrap_err()
+        .contains("Frame detached during navigation"));
+    drop(accepted);
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rejected_frame_navigation_inputs_leave_the_live_document_usable() {
+    let mut page = open().await;
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents.iter().find(|doc| !doc.is_main_frame()).unwrap();
+    for delta in [i32::MIN, -2, 2, i32::MAX] {
+        assert!(page
+            .begin_document_history(child, delta)
+            .err()
+            .unwrap()
+            .contains("delta must be -1, 0, or 1"));
+    }
+    let long_url = format!("https://frame.test/{}", "x".repeat(16 * 1024));
+    assert!(page
+        .begin_document_navigation(child, &long_url)
+        .err()
+        .unwrap()
+        .contains("URL exceeds 16 KiB"));
+    for url in [
+        "file:///tmp/frame",
+        "data:text/html,blocked",
+        "about:srcdoc",
+    ] {
+        assert!(page
+            .begin_document_navigation(child, url)
+            .err()
+            .unwrap()
+            .contains("supports HTTP(S) or about:blank"));
+    }
+    assert_eq!(
+        page.read_in_document(child, "return document.querySelector('p').textContent;")
+            .unwrap(),
+        "\"child\""
+    );
+    let navigation = page
+        .begin_document_navigation(child, "about:blank")
+        .unwrap();
+    let blank = committed(&mut page, &navigation).await;
+    assert_eq!(
+        page.read_in_document(&blank, "return location.href;")
+            .unwrap(),
+        "\"about:blank\""
     );
     page.close();
 }

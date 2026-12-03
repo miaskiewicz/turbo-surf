@@ -19,7 +19,15 @@ mod document_reads;
 mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
+#[path = "input_runs.rs"]
+mod input_runs;
 pub use input_documents::DocumentHandle;
+#[path = "mouse_commands.rs"]
+mod mouse_commands;
+pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+#[path = "keyboard_modifiers.rs"]
+mod keyboard_modifiers;
+pub use keyboard_modifiers::ModifierCommand;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -9686,6 +9694,7 @@ fn op_script_navigation_admitted(scope: &mut v8::PinScope, #[string] target: Str
 }
 
 struct HostInputDriver {
+    pointer: v8::Weak<v8::Function>,
     initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
@@ -9697,6 +9706,7 @@ fn op_set_host_input_driver(
     callback: v8::Local<v8::Function>,
     cancel: v8::Local<v8::Function>,
     initialize_cursor: v8::Local<v8::Function>,
+    pointer: v8::Local<v8::Function>,
 ) {
     let context = callback
         .get_creation_context(scope)
@@ -9711,7 +9721,11 @@ fn op_set_host_input_driver(
     else {
         return;
     };
+    let Some(pointer) = crate::context_ownership::function(scope, pointer) else {
+        return;
+    };
     context.set_slot(Rc::new(HostInputDriver {
+        pointer,
         input,
         cancel,
         initialize_cursor,
@@ -9803,8 +9817,13 @@ deno_core::extension!(
         op_register_rejection_realm,
         op_route_promise_rejection,
         op_set_host_input_driver,
+        input_runs::op_host_input_check,
+        input_runs::op_host_input_delay,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
+        input_documents::op_host_pointer_coordinates,
+        input_documents::op_host_page_pointer,
+        input_documents::op_host_child_pointer,
         op_host_user_activation,
         op_host_input_dispatch,
         op_host_close_request,
@@ -16264,6 +16283,7 @@ __G.domSig = (() => {
     include_str!("interface_shapes.js"),
     include_str!("canvas_media_stubs.js"),
     include_str!("user_activation.js"),
+    include_str!("host_keyboard_modifiers.js"),
     include_str!("host_input.js"),
     include_str!("window_named_properties.js"),
     include_str!("trusted_types_eval.js"),
@@ -20309,11 +20329,17 @@ impl PageSession {
         steps: &serde_json::Value,
         selected: v8::Global<v8::Context>,
     ) -> Result<(), String> {
+        keyboard_modifiers::validated_steps(steps)?;
+        let admitted_steps = mouse_commands::validated_steps(steps)?;
+        let steps = &admitted_steps;
         let owner = {
             deno_core::scope!(scope, self.rt);
             let context = v8::Local::new(scope, &selected);
-            auxiliary_pages::top_level_identity(scope, context).map(|id| id.0)
+            auxiliary_pages::top_level_identity(scope, context)
+                .map(|id| id.0)
+                .ok_or("Input document Page owner is unavailable")?
         };
+        let run = input_runs::begin(&mut self.rt, &selected, owner, self.budget_ms)?;
         let execution = AsyncEntryBudget::new(self.rt.v8_isolate(), self.budget_ms, None);
         let result = execution
             .run(
@@ -20323,16 +20349,14 @@ impl PageSession {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, &selected);
                         let scope = &mut v8::ContextScope::new(scope, context);
-                        let driver = context
-                            .get_slot::<HostInputDriver>()
-                            .ok_or("Host input driver unavailable")?;
-                        let callback = crate::context_ownership::local(scope, &driver.input);
+                        let callback = v8::Local::new(scope, &run.input);
                         let arguments = deno_core::serde_v8::to_v8(scope, steps)
                             .map_err(|error| error.to_string())?;
                         let receiver = v8::undefined(scope).into();
-                        let result = callback
-                            .call(scope, receiver, &[arguments])
-                            .ok_or("Host input dispatch failed")?;
+                        let result = async_owner::with_document(scope, context, |scope| {
+                            callback.call(scope, receiver, &[arguments])
+                        })?
+                        .ok_or("Host input dispatch failed")?;
                         v8::Global::new(scope, result)
                     };
                     if execution.interrupted() {
@@ -20350,7 +20374,7 @@ impl PageSession {
                         &mut self.rt,
                         None,
                         Some(&promise),
-                        owner,
+                        Some(owner),
                     )
                     .await?;
                     self.rt
@@ -20373,18 +20397,7 @@ impl PageSession {
             Ok(()) => result,
             Err(error) => result.and(Err(error)),
         };
-        if result.is_err() {
-            deno_core::scope!(scope, self.rt);
-            let context = v8::Local::new(scope, &selected);
-            if context.get_slot::<FrameRetired>().is_none() {
-                let scope = &mut v8::ContextScope::new(scope, context);
-                if let Some(driver) = context.get_slot::<HostInputDriver>() {
-                    let callback = crate::context_ownership::local(scope, &driver.cancel);
-                    let receiver = v8::undefined(scope).into();
-                    callback.call(scope, receiver, &[]);
-                }
-            }
-        }
+        input_runs::finish(&mut self.rt, run.key, result.is_err());
         let result = self.finish_history_command(result);
         if outcome.interrupted {
             Err(outcome.error("Host input exceeded the session execution budget".into()))

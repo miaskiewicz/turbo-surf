@@ -582,7 +582,7 @@ async fn retained_cursor_seed_is_explicit_and_preserves_fractional_motion() {
         let client_x = actual[0].as_f64().unwrap();
         assert_eq!(
             actual[1].as_f64(),
-            Some(if seeded { client_x - 1.25 } else { 0.0 })
+            Some(if seeded { client_x.floor() - 1.0 } else { 0.0 })
         );
     }
 }

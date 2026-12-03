@@ -2285,6 +2285,62 @@ pub(crate) fn op_live_media_match<'s>(
         .map_err(JsErrorBox::generic)
 }
 
+/// The admitted child viewport's affine map into its parent's viewport.
+pub(crate) fn frame_viewport_transform<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    host: v8::Local<'s, v8::Object>,
+) -> Result<[f64; 6], String> {
+    let (view, id, rect, used) =
+        rendered_box(scope, host)?.ok_or("Frame has no admitted layout box")?;
+    if view.zoom(id) != 1.0 {
+        return Err("Frame coordinate conversion with CSS zoom is unsupported".into());
+    }
+    let source = view
+        .snapshot
+        .source(id)
+        .ok_or("Frame layout source is unavailable")?;
+    let fragment = source
+        .fragment_indices
+        .iter()
+        .map(|&index| &view.snapshot.fragments()[index])
+        .find(|fragment| {
+            fragment.kind == turbo_dom_layout::layout_snapshot::GeometryKind::BorderBox
+        })
+        .ok_or("Frame border geometry is unavailable")?;
+    let mut matrix = view
+        .snapshot
+        .native_world_transform(fragment.index)
+        .ok_or("Frame transform is unsupported")?;
+    let determinant = matrix[0] * matrix[3] - matrix[1] * matrix[2];
+    if determinant == 0.0 || matrix.iter().any(|value| !value.is_finite()) {
+        return Err("Frame transform is singular or non-finite".into());
+    }
+    let context = host
+        .get_creation_context(scope)
+        .ok_or("Frame layout owner is unavailable")?;
+    let state = scroll_state(context);
+    let shift = turbo_dom_layout::cssom_view::scroll::scroll_translation(
+        &view.snapshot,
+        &view.styles,
+        id,
+        &state.values.borrow(),
+    )?;
+    let content = used.content_rect(rect);
+    matrix[4] +=
+        matrix[0] * f64::from(content.x) + matrix[2] * f64::from(content.y) - f64::from(shift[0]);
+    matrix[5] +=
+        matrix[1] * f64::from(content.x) + matrix[3] * f64::from(content.y) - f64::from(shift[1]);
+    Ok(matrix)
+}
+
+pub(crate) fn viewport_dimensions<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+) -> Result<[f64; 2], String> {
+    let viewport = viewport(scope, context)?;
+    Ok([f64::from(viewport.width), f64::from(viewport.height)])
+}
+
 #[cfg(test)]
 mod startup_tests {
     use super::*;

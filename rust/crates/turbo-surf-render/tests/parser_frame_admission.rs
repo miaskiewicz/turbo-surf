@@ -99,6 +99,8 @@ async fn check_parser_frame_admission(html: &str, before_style: bool) {
     assert_eq!(oracle["iframeBeforeStyle"], false);
     assert_eq!(oracle["imageBeforeStyle"], true);
     assert_eq!(oracle["imageAfterClassic"], true);
+    assert_eq!(oracle["secondClassicRan"], true);
+    assert_eq!(oracle["legacyClassicRan"], false);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}/", listener.local_addr().unwrap());
@@ -156,6 +158,12 @@ async fn check_parser_frame_admission(html: &str, before_style: bool) {
         "true"
     );
     assert_eq!(
+        page.eval_json_expression("!!secondClassicRan && !globalThis.legacyClassicRan")
+            .await
+            .unwrap(),
+        "true"
+    );
+    assert_eq!(
         page.eval_json_expression("results").await.unwrap(),
         "[\"rgb(12, 34, 56)\",\"after\",\"module\"]"
     );
@@ -202,4 +210,23 @@ async fn foreign_script_does_not_hold_parser_resource_completion() {
         1,
     );
     check_parser_frame_admission(&html, false).await;
+}
+
+#[test]
+fn parser_gate_coverage_receipt_pins_the_production_source() {
+    let receipt: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/parser_resource_gates_js_coverage.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        receipt["sourceSha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(include_bytes!("../src/parser_resource_gates.js"))
+        )
+    );
+    assert_eq!(
+        receipt["rawFunctionAudit"]["neverExecutedIdentities"],
+        serde_json::json!([])
+    );
 }

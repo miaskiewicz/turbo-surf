@@ -8,7 +8,7 @@ const [executable, output] = process.argv.slice(2);
 if (!executable || !output)
   throw Error("usage: parser-frame-admission-chrome.mjs <chrome> <output>");
 const html =
-  "<!doctype html><body><div id=q>target</div><link rel=stylesheet href=/style><script src=/script></script><script type=module src=/module></script><img id=pic src=/image onload=\"globalThis.imageAfterClassic=!!globalThis.classicRan\"><iframe src=/frame></iframe><script>results.push('after')</script>";
+  "<!doctype html><body><div id=q>target</div><link rel=stylesheet href=/style><script src=/script></script><script type=module src=/module></script><script nomodule>globalThis.legacyClassicRan=true</script><script>globalThis.secondClassicRan=true</script><img id=pic src=/image onload=\"globalThis.imageAfterClassic=!!(globalThis.classicRan&&globalThis.secondClassicRan)\"><iframe src=/frame></iframe><script>results.push('after')</script>";
 const imageBase64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 let sheet,
@@ -110,6 +110,8 @@ try {
   const results = await evaluate("results");
   await pause(100);
   const imageAfterClassic = await evaluate("globalThis.imageAfterClassic");
+  const secondClassicRan = await evaluate("!!globalThis.secondClassicRan");
+  const legacyClassicRan = await evaluate("!!globalThis.legacyClassicRan");
   writeFileSync(
     output,
     JSON.stringify(
@@ -124,6 +126,8 @@ try {
         iframeBeforeStyle,
         imageBeforeStyle,
         imageAfterClassic,
+        secondClassicRan,
+        legacyClassicRan,
         imageBase64,
         executedBeforeStyle,
         results,

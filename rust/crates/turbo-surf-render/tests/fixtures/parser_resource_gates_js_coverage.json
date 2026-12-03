@@ -1,0 +1,133 @@
+{
+  "issue": 113,
+  "engine": "native V8 158 with real parser, frame and image contracts",
+  "method": "V8 Profiler.startPreciseCoverage over exact compiled embedded source, merged by Node TestCoverage; UTF-16 offsets retained",
+  "source": "src/parser_resource_gates.js",
+  "sourceSha256": "83e83b839dc64d854793fd44d067897dd014c32aeea891c7d9c5aab56d05cc09",
+  "totals": {
+    "totalLineCount": 70,
+    "totalBranchCount": 41,
+    "totalFunctionCount": 9,
+    "coveredLineCount": 70,
+    "coveredBranchCount": 41,
+    "coveredFunctionCount": 9,
+    "coveredLinePercent": 100,
+    "coveredBranchPercent": 100,
+    "coveredFunctionPercent": 100
+  },
+  "assertions": "Real localhost stylesheet hold, speculative image admission, multiple classic barriers, inert nomodule/SVG, frame retirement, document replacement and existing resource contracts.",
+  "chromeControl": "harness/detection/fixtures/parser-frame-admission-chrome156.json",
+  "proof": {
+    "worktree": "/private/tmp/turbo-surf-h2-parser-proof",
+    "productionCommit": "69e7931a",
+    "instrumentationPatch": "/tmp/turbo-surf-v088-precise-instrumentation.patch",
+    "instrumentationSha256": "5a1bc52328edd6fe31609c0531e0fa805a3e836dc2d8017d9a08cae22ec6f44f",
+    "nodeVersion": "v26.11.0",
+    "manifest": {
+      "path": "/tmp/turbo-surf-h2-parser-extracted/manifest.json",
+      "sha256": "7c24787173de9d5316f5233722022cafafdabdb1976a096e2c803526e5a6b5fe",
+      "records": 124
+    },
+    "report": {
+      "path": "/tmp/turbo-surf-h2-parser-js-coverage.json",
+      "sha256": "fa2eae0ed5f5c9a5554628721dd48c805804884d78a49ebba1184514fcbe943d"
+    },
+    "logs": [
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-classic_script_fetch.log",
+        "sha256": "2e0bdc1c6725023374ed38161b44b7c285aece33d7a5b70d3b8082b9260c40cf",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-data_url_images.log",
+        "sha256": "b4f89fe924b3748de0c5dbb55398175553d15b12ef73c85b7df60141f2607b05",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-document_parser.log",
+        "sha256": "45f6146a3d4e00127694d17223ff94dd381cb72bb8bf1a2bae15a327cd5af43b",
+        "passed": 3
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-dynamic_script_preparation.log",
+        "sha256": "da9d1d7b6537cf8cd3f650cde3fa7064851a0c84af460756b1e80a4153d7ed10",
+        "passed": 5
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-final-parser_frame_admission.log",
+        "sha256": "412a6e9f05ed4ff6c457d0684c01bbf79568f92433d8080c4b58be5fad6100ae",
+        "passed": 3
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-final-parser_http2_order.log",
+        "sha256": "36d57529ec3fe8b2a66d0d1303948502f21c60f16c9244cfac46a8a1b797f19c",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-final-resource_layout.log",
+        "sha256": "a8619ebd3ccee708e4569f39e8201a25ef205202fc97733829a180425e2f7724",
+        "passed": 18
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-final-resource_scan_order.log",
+        "sha256": "8b8407c71d1f737b18dbab241b07be44eba346e39de10ca6509e90bfeb899aa6",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-frame_modules.log",
+        "sha256": "2ce951d4fc739d691d312cd5a86e65b94e8a58251cf1375caafb840968388e68",
+        "passed": 5
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-frame_resource_owner.log",
+        "sha256": "9ca21f522780f7325e7d12feb0ea9ad154c1e74e9d951837484040f00a2f2ca3",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-html_image.log",
+        "sha256": "21fd566294d4b607a271886c758f8b2bad1f730231ad097854907e4cc96445a1",
+        "passed": 6
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-html_image_srcset_selection.log",
+        "sha256": "d91c88b6f0ff2dc98fee02dfaa0ff836992d2a2fe9a32c21f128c5f4de6cd1af",
+        "passed": 4
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-lifecycle_resources.log",
+        "sha256": "5d761739f25a7ffcc2053ae0762d9f1e8645df0f6f70c0dce81487975ff46a92",
+        "passed": 4
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-module_prefetch.log",
+        "sha256": "1e5156f981ac4f05a6a62d12895e6c4e2e46094c50b565fd9783ce7cbc418859",
+        "passed": 4
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-parser_frame_admission.log",
+        "sha256": "829ef265347476afae164ab71e8d166e84b1b962aa22707517ae67f87e2afa20",
+        "passed": 3
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-parser_http2_order.log",
+        "sha256": "fd6da15470f99f894c918be6794e96df619e38f154dcbec5bd7f8c727a14e6ff",
+        "passed": 1
+      },
+      {
+        "path": "/tmp/turbo-surf-h2-parser-precise-resource_consumer_authority.log",
+        "sha256": "7bb52bb2acbb8834ea2687f82d1dfb3adddafef30f7b8b939a8457f13b6bfcb3",
+        "passed": 1
+      }
+    ]
+  },
+  "rawFunctionAudit": {
+    "method": "Union raw precise-coverage functions by name and UTF-16 start/end offsets; every function must have a positive real entry count.",
+    "identitiesIncludingScriptRoot": 10,
+    "neverExecutedIdentities": [],
+    "sha256": "fbedb5ff5bc93d0f943956a30db0858d0615b4c8e9f4be0bdcb7a1901b640ff6"
+  },
+  "limits": [
+    "Inspector retains weak targets: resource_consumer_gc fails only under instrumentation and its trace is excluded. It passed without Inspector.",
+    "Changed Rust branches still require the unified LLVM branch coverage gate; no 100% Rust claim."
+  ]
+}

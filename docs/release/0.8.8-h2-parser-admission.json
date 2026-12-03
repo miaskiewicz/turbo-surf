@@ -8,10 +8,11 @@
     "rust/crates/turbo-surf-render/src/runtime.rs": "f974e36d5b77cf60a90bc2337874e4b6539b0198a7e6e46e54dec5fbec2efd73",
     "rust/crates/turbo-surf-render/src/parser_resource_gates.js": "83e83b839dc64d854793fd44d067897dd014c32aeea891c7d9c5aab56d05cc09",
     "rust/crates/turbo-surf-render/Cargo.toml": "774752024d156b9303cbdbf75052e53c354bec4a69a360360b88d75440dc0d16",
-    "rust/crates/turbo-surf-render/tests/parser_frame_admission.rs": "ecae58a64dbbeffd4616b6579eafe3350a4a47ac98dc591625b9a384f6d164a4",
+    "rust/crates/turbo-surf-render/tests/parser_frame_admission.rs": "b1174411a8bd4eb04c0b70484dc79c94de90563eb5c7fa2098726f8f985d877d",
     "rust/crates/turbo-surf-render/tests/parser_http2_order.rs": "5815ab3f54165df16f58f85d80429872e1d37f3a7a36c7da44325543503777d5",
-    "harness/detection/parser-frame-admission-chrome.mjs": "a6e9e7f82c6fc237d966578cdd4a8acf7c1cb75919461859c1f58e34aeed00c6",
-    "harness/detection/fixtures/parser-frame-admission-chrome156.json": "cd0c944b2c2d8a86abb27c07a155ccc712207d77c7622e58c05d790f2a3c0469"
+    "harness/detection/parser-frame-admission-chrome.mjs": "a007e683860599874ec548c0a7e983e12485598e5ffd8484c40461ad2cb3260f",
+    "harness/detection/fixtures/parser-frame-admission-chrome156.json": "d4aeb2cc633e7817cfb72e053845f8eaebcd1796ddcae0a494bcc8e2b74669f6",
+    "rust/crates/turbo-surf-render/tests/fixtures/parser_resource_gates_js_coverage.json": "5566ac54836c72f6f106e4934cda47d6174d58de90a5ae65fc87692b02bc6c65"
   },
   "behavior": {
     "iframeBeforeBlockingClassicCompletes": false,
@@ -25,13 +26,15 @@
     "path": "harness/detection/fixtures/parser-frame-admission-chrome156.json",
     "browser": "Chrome/156.0.8078.80",
     "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
-    "sourceSha256": "a6e9e7f82c6fc237d966578cdd4a8acf7c1cb75919461859c1f58e34aeed00c6",
+    "sourceSha256": "a007e683860599874ec548c0a7e983e12485598e5ffd8484c40461ad2cb3260f",
     "observed": {
       "iframeBeforeStyle": false,
       "imageBeforeStyle": true,
       "imageAfterClassic": true,
       "moduleBeforeStyle": true,
-      "ranWhileStyleHeld": false
+      "ranWhileStyleHeld": false,
+      "secondClassicRan": true,
+      "legacyClassicRan": false
     },
     "requests": [
       "/",
@@ -117,12 +120,22 @@
       "passed": 36,
       "log": "/tmp/turbo-surf-h2-parser-images-contracts.log"
     },
-    "finalSourceBoundTests": "/tmp/turbo-surf-h2-parser-handoff-tests.log",
+    "finalSourceBoundTests": "/tmp/turbo-surf-h2-parser-coverage-final-tests.log",
     "strictRenderClippy": "/tmp/turbo-surf-h2-parser-handoff-clippy.log",
     "rustComplexityMaximum": 15,
     "jsComplexityMaximum": 15,
     "parserRed": "/tmp/turbo-surf-h2-parser-frame-red.log",
-    "imageDiscoveryRed": "/tmp/turbo-surf-h2-parser-images-red.log"
+    "imageDiscoveryRed": "/tmp/turbo-surf-h2-parser-images-red.log",
+    "parserJsCoverage": {
+      "receipt": "rust/crates/turbo-surf-render/tests/fixtures/parser_resource_gates_js_coverage.json",
+      "lines": "70/70",
+      "branches": "41/41",
+      "functions": "9/9",
+      "rawUnexecutedIdentities": 0
+    },
+    "rustBranchCoverage": "Pending unified LLVM changed-branch gate.",
+    "finalSourceBoundTestCount": 5,
+    "finalTestClippy": "/tmp/turbo-surf-h2-parser-coverage-final-clippy.log"
   },
   "limits": [
     "No static parent stream IDs are stored or synthesized.",

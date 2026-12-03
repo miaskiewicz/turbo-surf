@@ -1548,3 +1548,277 @@
 +      if name.starts_with("op_async_work_")
 +        || (!name.starts_with("op_async") && !name.starts_with("op_sync"))
 +      {
+--- a/modules/loaders.rs
++++ b/modules/loaders.rs
+@@ -61,0 +62,24 @@
++  /// Original source URL for inline modules with a distinct cache identity.
++  fn module_source_url(&self, specifier: &str) -> String {
++    specifier.to_owned()
++  }
++
++  /// Original UTF-16 source, including unpaired surrogates, when available.
++  fn module_source_code_units(
++    &self,
++    _specifier: &str,
++  ) -> Option<std::sync::Arc<[u16]>> {
++    None
++  }
++
++  /// A dynamic graph has entered evaluation, or failed before evaluation.
++  /// This does not wait for top-level await and does not settle import().
++  fn module_graph_ready(
++    &self,
++    _scope: &mut v8::PinScope,
++    _specifier: &str,
++    _ready: bool,
++    _exception: Option<v8::Local<v8::Value>>,
++  ) {
++  }
++
+--- a/modules/map.rs
++++ b/modules/map.rs
+@@ -852,2 +852,11 @@
+-    let name_str = name.v8_string(scope).unwrap();
+-    let source_str = source.v8_string(scope).unwrap();
++    let source_url = self.loader.borrow().module_source_url(name.as_str());
++    let name_str = v8::String::new(scope, &source_url).unwrap();
++    let source_units =
++      self.loader.borrow().module_source_code_units(name.as_str());
++    let source_str = match source_units {
++      Some(units) => {
++        v8::String::new_from_two_byte(scope, &units, v8::NewStringType::Normal)
++          .unwrap()
++      }
++      None => source.v8_string(scope).unwrap(),
++    };
+--- a/modules/map/dynamic.rs
++++ b/modules/map/dynamic.rs
+@@ -37,0 +38 @@
++  specifier: String,
+@@ -81,0 +83,6 @@
++        self.loader.borrow().module_graph_ready(
++          scope,
++          module_specifier.as_str(),
++          true,
++          None,
++        );
+@@ -163,0 +171,4 @@
++    let graph_specifier = resolve_response
++      .as_ref()
++      .map(|url| url.to_string())
++      .unwrap_or_else(|_| specifier.clone());
+@@ -175,0 +187 @@
++        specifier: graph_specifier,
+@@ -249,0 +262,6 @@
++    self.loader.borrow().module_graph_ready(
++      tc_scope,
++      &state.specifier,
++      true,
++      None,
++    );
+@@ -379 +397 @@
+-    let resolver_handle = self
++    let state = self
+@@ -383,4 +401,2 @@
+-      .expect("Invalid dynamic import id")
+-      .resolver;
+-    let resolver = v8::Local::new(scope, &resolver_handle);
+-
++      .expect("Invalid dynamic import id");
++    let resolver = v8::Local::new(scope, &state.resolver);
+@@ -387,0 +404,6 @@
++    self.loader.borrow().module_graph_ready(
++      scope,
++      &state.specifier,
++      false,
++      Some(exception),
++    );
+@@ -570,0 +593 @@
++                continue;
+@@ -675 +698,3 @@
+-                let source = data.sources.get(&key).expect("Source had to have been inserted successfully, or recursion would error.");
++                let source = data.sources.get(&key).expect(
++                  "Source had to have been inserted successfully, or recursion would error.",
++                );
+--- a/runtime/bindings.rs
++++ b/runtime/bindings.rs
+@@ -1446 +1446,2 @@
+-  let url_val = v8::String::new(scope, &name).unwrap();
++  let source_url = module_map.loader.borrow().module_source_url(&name);
++  let url_val = v8::String::new(scope, &source_url).unwrap();
+--- a/modules/tests.rs
++++ b/modules/tests.rs
+@@ -3494,0 +3495,3 @@
++
++#[path = "source_contract_tests.rs"]
++mod source_contract_tests;
+--- a/modules/source_contract_tests.rs
++++ b/modules/source_contract_tests.rs
+@@ -0,0 +1,167 @@
++// Copyright 2018-2026 the Deno authors. MIT license.
++use super::*;
++
++struct SourceLoader {
++  events: Rc<RefCell<Vec<(String, bool, bool)>>>,
++}
++
++impl ModuleLoader for SourceLoader {
++  fn resolve(
++    &self,
++    specifier: &str,
++    referrer: &str,
++    _kind: ResolutionKind,
++  ) -> Result<ModuleSpecifier, ModuleLoaderError> {
++    resolve_import(specifier, referrer)
++      .map_err(|error| JsErrorBox::generic(error.to_string()))
++  }
++
++  fn load(
++    &self,
++    url: &ModuleSpecifier,
++    _: Option<&ModuleLoadReferrer>,
++    _: ModuleLoadOptions,
++  ) -> ModuleLoadResponse {
++    let source = match url.path() {
++      "/first.js" | "/second.js" => {
++        "throw new Error('lossy fallback must not execute')"
++      }
++      "/dependency.js" => "export const value = 42;",
++      "/tla.js" => {
++        "globalThis.phase = 'started'; await Promise.resolve(); globalThis.phase = 'done'; export const value = 7;"
++      }
++      "/throw.js" => "throw new RangeError('evaluation failed');",
++      "/syntax.js" => "export const = ;",
++      _ => {
++        return ModuleLoadResponse::Sync(Err(JsErrorBox::generic(
++          "missing module",
++        )));
++      }
++    };
++    ModuleLoadResponse::Sync(Ok(ModuleSource::new(
++      ModuleType::JavaScript,
++      ModuleSourceCode::String(FastString::from_static(source)),
++      url,
++      None,
++    )))
++  }
++
++  fn module_source_url(&self, specifier: &str) -> String {
++    if specifier.ends_with("first.js") || specifier.ends_with("second.js") {
++      "https://source.test/document.html".into()
++    } else {
++      specifier.into()
++    }
++  }
++
++  fn module_source_code_units(&self, specifier: &str) -> Option<Arc<[u16]>> {
++    let unit = if specifier.ends_with("first.js") {
++      0xd800
++    } else if specifier.ends_with("second.js") {
++      0xdc00
++    } else {
++      return None;
++    };
++    let mut source: Vec<u16> = "import {value} from './dependency.js'; export {value}; export const url = import.meta.url; export function original(){return '".encode_utf16().collect();
++    source.push(unit);
++    source.extend("';}".encode_utf16());
++    Some(source.into())
++  }
++
++  fn module_graph_ready(
++    &self,
++    scope: &mut v8::PinScope,
++    specifier: &str,
++    ready: bool,
++    exception: Option<v8::Local<v8::Value>>,
++  ) {
++    self.events.borrow_mut().push((
++      specifier.into(),
++      ready,
++      exception.is_some(),
++    ));
++    if specifier.ends_with("tla.js") && ready {
++      let global = scope.get_current_context().global(scope);
++      let key = v8::String::new(scope, "phase").unwrap();
++      let phase = global.get(scope, key.into()).unwrap();
++      assert_eq!(phase.to_rust_string_lossy(scope), "started");
++    }
++  }
++}
++
++#[tokio::test]
++async fn original_utf16_source_preserves_identity_without_aliasing_module_cache()
++ {
++  let mut runtime = JsRuntime::new(RuntimeOptions {
++    module_loader: Some(Rc::new(SourceLoader {
++      events: Default::default(),
++    })),
++    ..Default::default()
++  });
++  runtime.execute_script("test.js", r#"globalThis.result = Promise.all([import('https://source.test/first.js'), import('https://source.test/second.js')]).then(([a,b]) => {
++    if(a === b || a.original().charCodeAt(0) !== 0xd800 || b.original().charCodeAt(0) !== 0xdc00) throw Error('source/cache identity lost');
++    if(a.original.toString().charCodeAt(28) !== 0xd800) throw Error('function source lost');
++    if(a.url !== 'https://source.test/document.html' || b.url !== a.url || a.value !== 42) throw Error('source URL or relative dependency lost');
++    globalThis.done = true;
++  });"#).unwrap();
++  runtime.run_event_loop(Default::default()).await.unwrap();
++  let result = runtime
++    .execute_script(
++      "check.js",
++      "if (!globalThis.done) throw Error('not done');",
++    )
++    .unwrap();
++  drop(result);
++}
++
++#[tokio::test]
++async fn graph_notifications_precede_tla_and_distinguish_load_from_evaluation_failure()
++ {
++  let events = Rc::new(RefCell::new(Vec::new()));
++  let mut runtime = JsRuntime::new(RuntimeOptions {
++    module_loader: Some(Rc::new(SourceLoader {
++      events: events.clone(),
++    })),
++    ..Default::default()
++  });
++  runtime.execute_script("test.js", r#"globalThis.result = Promise.allSettled(['tla','throw','syntax','missing'].map(name => import('https://source.test/'+name+'.js'))).then(async results => {
++    if(results[0].value.value !== 7 || results.slice(1).some(result => result.status !== 'rejected')) throw Error('wrong graph outcome');
++    const first = await import('https://source.test/dependency.js');
++    const second = await import('https://source.test/dependency.js');
++    if(first !== second || first.value !== 42) throw Error('cache identity lost');
++    globalThis.done = true;
++  });"#).unwrap();
++  runtime.run_event_loop(Default::default()).await.unwrap();
++  runtime
++    .execute_script(
++      "check.js",
++      "if (!done || phase !== 'done') throw Error('evaluation incomplete');",
++    )
++    .unwrap();
++  let events = events.borrow();
++  assert_eq!(
++    events
++      .iter()
++      .filter(|(url, ready, error)| url.ends_with("dependency.js")
++        && *ready
++        && !error)
++      .count(),
++    2
++  );
++  assert!(events.contains(&("https://source.test/tla.js".into(), true, false)));
++  assert!(events.contains(&(
++    "https://source.test/throw.js".into(),
++    true,
++    false
++  )));
++  assert!(events.contains(&(
++    "https://source.test/syntax.js".into(),
++    false,
++    true
++  )));
++  assert!(events.contains(&(
++    "https://source.test/missing.js".into(),
++    false,
++    true
++  )));
++}

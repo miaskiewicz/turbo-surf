@@ -10,6 +10,19 @@ fn run_queued_task(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Re
     if selected_document_tasks::run_selected_tasks(rt, &selection.targets)? {
         return Ok(true);
     }
+    let stage = {
+        let state = rt.op_state();
+        let state = state.borrow();
+        let mut queue = state.borrow::<ModuleStages>().0.borrow_mut();
+        queue
+            .iter()
+            .position(|stage| selected(&stage.context, &selection.contexts))
+            .and_then(|index| queue.remove(index))
+    };
+    if let Some(stage) = stage {
+        run_module_stage(rt, stage)?;
+        return Ok(true);
+    }
     let message = {
         let state = rt.op_state();
         let mut state = state.borrow_mut();
@@ -46,10 +59,16 @@ fn queued(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Result<bool
     let state = rt.op_state();
     let state = state.borrow();
     Ok(state
-        .borrow::<FrameContexts>()
-        .messages
+        .borrow::<ModuleStages>()
+        .0
+        .borrow()
         .iter()
-        .any(|job| selected(&job.target, &selection.contexts))
+        .any(|stage| selected(&stage.context, &selection.contexts))
+        || state
+            .borrow::<FrameContexts>()
+            .messages
+            .iter()
+            .any(|job| selected(&job.target, &selection.contexts))
         || state
             .borrow::<ClassicScripts>()
             .jobs

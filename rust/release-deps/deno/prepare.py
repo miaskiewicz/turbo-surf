@@ -26,11 +26,11 @@ PATCHES = ROOT / "patches"
 PACKAGES = [
     Package("deno_v8", "0.4.0", "turbo-surf-deno-v8", "0.4.2", "deno_v8.patch"),
     Package("serde_v8", "0.321.0", "turbo-surf-serde-v8", "0.321.2", None),
-    Package("deno_core", "0.412.0", "turbo-surf-deno-core", "0.412.6", "deno_core.patch"),
-    Package("deno_bench_util", "0.253.0", "turbo-surf-deno-bench-util", "0.253.6", None),
-    Package("deno_crypto", "0.273.0", "turbo-surf-deno-crypto", "0.273.6", "deno_crypto.patch"),
-    Package("deno_web", "0.290.0", "turbo-surf-deno-web", "0.290.6", None),
-    Package("deno_webidl", "0.259.0", "turbo-surf-deno-webidl", "0.259.6", None),
+    Package("deno_core", "0.412.0", "turbo-surf-deno-core", "0.412.7", "deno_core.patch"),
+    Package("deno_bench_util", "0.253.0", "turbo-surf-deno-bench-util", "0.253.7", None),
+    Package("deno_crypto", "0.273.0", "turbo-surf-deno-crypto", "0.273.7", "deno_crypto.patch"),
+    Package("deno_web", "0.290.0", "turbo-surf-deno-web", "0.290.7", None),
+    Package("deno_webidl", "0.259.0", "turbo-surf-deno-webidl", "0.259.7", None),
 ]
 NAMES = {p.upstream: (p.publish, p.name) for p in PACKAGES}
 # Upstream `v8` (rusty_v8) edges become this registry requirement, never a path.

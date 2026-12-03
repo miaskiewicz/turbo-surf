@@ -269,7 +269,6 @@ struct NetModuleLoader {
     credentials: ModuleCredentials,
     csp: CspHandle,
     blob_store: blob_urls::Store,
-    #[cfg(turbo_surf_native_proxy)]
     module_stages: ModuleStages,
 }
 
@@ -1891,10 +1890,8 @@ fn op_module_credentials<'s>(
     Ok(())
 }
 
-#[cfg(turbo_surf_native_proxy)]
 #[derive(Clone, Default)]
 struct ModuleStages(Rc<RefCell<std::collections::VecDeque<ModuleStage>>>);
-#[cfg(turbo_surf_native_proxy)]
 struct ModuleStage {
     context: v8::Global<v8::Context>,
     specifier: String,
@@ -1903,7 +1900,7 @@ struct ModuleStage {
 }
 #[op2(fast)]
 fn op_module_staging_enabled() -> bool {
-    cfg!(turbo_surf_native_proxy)
+    true
 }
 
 #[op2]
@@ -1963,7 +1960,6 @@ impl NetModuleLoader {
 }
 
 impl ModuleLoader for NetModuleLoader {
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_url(&self, specifier: &str) -> String {
         self.inline_sources
             .0
@@ -1974,7 +1970,6 @@ impl ModuleLoader for NetModuleLoader {
             .unwrap_or_else(|| specifier.to_string())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_code_units(&self, specifier: &str) -> Option<std::sync::Arc<[u16]>> {
         self.inline_sources
             .0
@@ -1984,14 +1979,20 @@ impl ModuleLoader for NetModuleLoader {
             .map(|source| source.code_units.clone())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_graph_ready(
         &self,
         scope: &mut v8::PinScope,
-        specifier: &ModuleSpecifier,
+        specifier: &str,
         ready: bool,
         exception: Option<v8::Local<v8::Value>>,
     ) {
+        if scope
+            .get_current_context()
+            .get_slot::<FrameRetired>()
+            .is_some()
+        {
+            return;
+        }
         let exception = exception.map(|error| {
             let message = v8::Exception::create_message(scope, error);
             let source = message
@@ -1999,7 +2000,7 @@ impl ModuleLoader for NetModuleLoader {
                 .map(|value| value.to_rust_string_lossy(scope))
                 .unwrap_or_default();
             let line = message.get_line_number(scope).unwrap_or(0) as u32;
-            let column = message.get_start_column() as u32 + 1;
+            let column = u32::try_from(message.get_start_column()).map_or(0, |column| column + 1);
             (v8::Global::new(scope, error), source, line, column)
         });
         let context = scope.get_current_context();
@@ -4517,6 +4518,13 @@ fn retire_module_context<'s>(
 ) {
     JsRuntime::detach_module_context(scope, context);
     context.remove_slot::<NativePageModuleContext>();
+    let state = JsRuntime::op_state_from(scope);
+    state
+        .borrow()
+        .borrow::<ModuleStages>()
+        .0
+        .borrow_mut()
+        .retain(|stage| v8::Local::new(scope, &stage.context) != context);
     if let Some(owner) = context.get_slot::<CspHandle>() {
         let state = JsRuntime::op_state_from(scope);
         state
@@ -11611,7 +11619,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   __pendingFetchCount++;
   let r;
   try {
-    const request=ops.op_fetch(__String(requestTarget), initJson);
+    const request=__boundary.invoke(() => ops.op_fetch(__String(requestTarget), initJson));
     // An event stream (#144) must not hold the page's event loop open.
     if(o.unref)__core.unrefOpPromise(request);
     r = await (abortNotice?__FetchPromiseRace([request,__FetchThen(abortNotice,reason=>{throw reason;})]):request);
@@ -13603,9 +13611,8 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     const specifier = src ? new URL(src, __baseApply(__resourceBaseURL,__document,[])).href
       : ops.op_inline_module(el, prepared.source, __baseApply(__resourceBaseURL,__document,[]), document.URL);
     ops.op_module_credentials(el,specifier);
-    // The SDK loader observes actual graph/evaluation transitions independently
-    // of import()'s promise, which waits for top-level await. The published SDK
-    // fallback still waits for that promise and has partial TLA lifecycle support.
+    // Graph admission releases script lifecycle independently of import(),
+    // whose promise still waits for top-level await.
     const waiter = {element:el, external:!!src, specifier, done:false, ready:false, error:null, reported:false};
     const gate = new Promise(resolve => {waiter.resolve = resolve;});
     if (__moduleStaging) {
@@ -16396,7 +16403,6 @@ fn make_runtime_with_storage_and_options(
     ));
     let csp = CspHandle::new(base, &[], "");
     let module_network = ModuleNetworkLog(Rc::new(RefCell::new(NetworkLog::default())));
-    #[cfg(turbo_surf_native_proxy)]
     let module_stages = ModuleStages::default();
     let mut rt = JsRuntime::new(RuntimeOptions {
         inspector: std::env::var_os("TURBO_SURF_JS_TRACE").is_some(),
@@ -16458,7 +16464,6 @@ fn make_runtime_with_storage_and_options(
             credentials: module_credentials.clone(),
             csp: csp.clone(),
             blob_store: blob_store.clone(),
-            #[cfg(turbo_surf_native_proxy)]
             module_stages: module_stages.clone(),
         })),
         ..Default::default()
@@ -16525,7 +16530,6 @@ fn make_runtime_with_storage_and_options(
         csp.id, csp,
     )])));
     state.put(inline_sources);
-    #[cfg(turbo_surf_native_proxy)]
     state.put(module_stages);
     state.put(ClassicScripts::default());
     state.put(FrameContexts::default());
@@ -17382,10 +17386,7 @@ fn drive_pending_document_task(rt: &mut JsRuntime, owner: Option<u64>) -> Result
     if history_task {
         return Ok(true);
     }
-    #[cfg(turbo_surf_native_proxy)]
-    return drive_pending_module_stage(rt);
-    #[cfg(not(turbo_surf_native_proxy))]
-    Ok(false)
+    drive_pending_module_stage(rt)
 }
 
 fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
@@ -17394,7 +17395,6 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
     {
         return true;
     }
-    #[cfg(turbo_surf_native_proxy)]
     if !rt
         .op_state()
         .borrow()
@@ -17426,7 +17426,6 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
 /// Drain one pending module-graph completion stage: call the bootstrap
 /// `completeModuleGraph` helper on the staged realm, skipping retired frames.
 /// Returns `true` when a stage was handled (the loop should `continue`).
-#[cfg(turbo_surf_native_proxy)]
 fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
     let stage = rt
         .op_state()
@@ -17438,13 +17437,18 @@ fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
     let Some(stage) = stage else {
         return Ok(false);
     };
+    run_module_stage(rt, stage)?;
+    Ok(true)
+}
+
+fn run_module_stage(rt: &mut JsRuntime, stage: ModuleStage) -> Result<(), String> {
     let context = stage.context;
     let scope = std::pin::pin!(v8::HandleScope::new(rt.v8_isolate()));
     let mut scope = scope.init();
     let context = v8::Local::new(&scope, context);
     let scope = &mut v8::ContextScope::new(&mut scope, context);
     if context.get_slot::<FrameRetired>().is_some() {
-        return Ok(true);
+        return Ok(());
     }
     let specifier = v8::String::new(scope, &stage.specifier).unwrap();
     let ready = v8::Boolean::new(scope, stage.ready);
@@ -17454,20 +17458,21 @@ fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
         }
         None => v8::null(scope).into(),
     };
-    call_frame_helper(
-        scope,
-        "completeModuleGraph",
-        &[specifier.into(), ready.into(), details],
-    )
+    async_owner::with_document(scope, context, |scope| {
+        call_frame_helper(
+            scope,
+            "completeModuleGraph",
+            &[specifier.into(), ready.into(), details],
+        )
+    })?
     .ok_or("module completion failed")?;
-    Ok(true)
+    Ok(())
 }
 
 /// Shape the `{error, filename, lineno, colno}` details object the bootstrap
 /// helper expects when a module graph entry raised a parse / eval exception.
-#[cfg(turbo_surf_native_proxy)]
 fn build_module_error_details<'s>(
-    scope: &mut v8::ContextScope<'_, 's, v8::HandleScope<'_>>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: v8::Global<v8::Value>,
     filename: &str,
     line: u32,
@@ -17734,7 +17739,6 @@ fn settle_classic_script_waiter<'s>(
 // running the document's hydration/quiescence loops while its host replies wait.
 async fn poll_driver_turn(rt: &mut JsRuntime) -> Result<(), String> {
     rt.v8_isolate().perform_microtask_checkpoint();
-    #[cfg(turbo_surf_native_proxy)]
     drive_pending_module_stage(rt)?;
     let message = rt
         .op_state()

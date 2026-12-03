@@ -1,5 +1,4 @@
 //! Genuine child-realm module maps must not execute against the main document.
-#![cfg(turbo_surf_native_proxy)]
 use turbo_surf_render::PageSession;
 
 #[tokio::test(flavor = "current_thread")]

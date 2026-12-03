@@ -105,7 +105,10 @@ fn prepare<'s>(
     document: v8::Local<'s, v8::Object>,
     host: Option<v8::Local<'s, v8::Object>>,
 ) -> Result<u32, JsErrorBox> {
-    if !crate::browser_env::is_light_document_node(scope, document) {
+    let worker = document.get_creation_context(scope).is_some_and(|context| {
+        super::dedicated_workers::is_worker(context) && document == context.global(scope)
+    });
+    if !worker && !crate::browser_env::is_light_document_node(scope, document) {
         return Err(JsErrorBox::type_error("Fetch document unavailable"));
     }
     let context = document

@@ -23,8 +23,15 @@
     set = ops.op_interface_record_set;
   // Isolate-owned metadata is captured in the main realm before any iframe.
   const backend = get(rawCrypto).cryptoBackend;
-  const domName = Object.getOwnPropertyDescriptor(NativeDOMException.prototype, "name").get;
-  const domMessage = Object.getOwnPropertyDescriptor(NativeDOMException.prototype, "message").get;
+  if (!backend.domExceptionName) {
+    const exception = Object.getOwnPropertyDescriptors(
+      Object.getPrototypeOf(core.buildCustomError("DOMExceptionDataError", "")),
+    );
+    backend.domExceptionName = exception.name.get;
+    backend.domExceptionMessage = exception.message.get;
+  }
+  const domName = backend.domExceptionName;
+  const domMessage = backend.domExceptionMessage;
   const isPrototypeOf = Object.prototype.isPrototypeOf;
   function legacyError(error) {
     if (

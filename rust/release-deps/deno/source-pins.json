@@ -26,7 +26,7 @@
     "deno_core": {
       "archiveSha256": "580cb2e0d797d75ff3dfc4a8f2b14aa7470f0fa31654a09a83d4cbb42b5eb9b4",
       "version": "0.412.0",
-      "publishVersion": "0.412.6",
+      "publishVersion": "0.412.7",
       "candidateName": "turbo-surf-deno-core",
       "sourceUrl": "https://static.crates.io/crates/deno_core/deno_core-0.412.0.crate",
       "patchedFiles": {
@@ -88,16 +88,17 @@
         "mod.js": "6850db621a5325d8737ad87d2d24cbc35b7010d5e5f36c88dc53c16610cc40e5",
         "module_specifier.rs": "64c176fd3a0b1176397cfca27c3a320c09e37aec5c963b432c97be412952c60f",
         "modules/import_graph.rs": "63909e7fc49bbc36393a70ad43ad4201ea3d46a7dc8eac4bf19f7427c93e5906",
-        "modules/loaders.rs": "aae627e134d4b74493ffc2a30191dc1a69a8e594eb88d07df466ef2c003ff560",
-        "modules/map/dynamic.rs": "da641856c316c0c1f9a4eac599144321a59f10061650007ad980e93a12e1bae6",
+        "modules/loaders.rs": "556a5420537b78616695c9036ab7dd4afe261a323b5d395765f5c68138aa1913",
+        "modules/map/dynamic.rs": "e396e1d012bdf2e85875c2c6d2c74d3a19597d484342e4687492025e2b75b85c",
         "modules/map/evaluation.rs": "604928f6ebbd3d4dcab78af39bfd5807f252d9c74de7ecdff9a25315288a651a",
         "modules/map/ext_script.rs": "c06c54cf207eb2845273a26c634193954ca46112fb86e2e693c6d7449b8b4e31",
         "modules/map/tracked.rs": "77757f8b98d4ce21d63f6d4828e40429669493fef27821e648e7e56e376c19b4",
         "modules/map/wasm.rs": "950e2fbd0ab7a14ec47c291fde30d26afe33013d2dffab3859e863169b743811",
-        "modules/map.rs": "c98796ffbe4b99e49b5191655a137683e5175b0a5cf3acff58200b08d5eef3e5",
+        "modules/map.rs": "cb1edec919fa210090bc9926893e7b619435ec7117298c27b2bfa9d38aa7d1c4",
         "modules/mod.rs": "15f886c989568c75dfc2b183be7549378ad5f3a71a6e53bc6ac5b9bd6d435217",
         "modules/module_map_data.rs": "7090f5e86b60632d1251c838b3f9d2f80cceaca699b46f25702880104c480b38",
         "modules/recursive_load.rs": "2017acdfc8c721528ff66dbc6d0683496e8b757f5711d09c0ad77b465e0c4c3d",
+        "modules/source_contract_tests.rs": "877a591c98df356d258b23929a9266d429311fb0408598d507d5f99a3ddecc94",
         "modules/testdata/fs_module_loader": "96909e1dce85ca534fd8881f6c8369a8a87e06df5a4bf81ef44a72db195b0704",
         "modules/testdata/fs_module_loader.js": "217565035d182fdbf5b1a6ba0c090e21e4b3df5cef5d79cc502fed09c5e894c1",
         "modules/testdata/fs_module_loader.json": "1de7373fbc76a139180c90b3f93ad384eb0e303fda437620e717dc7097abf341",
@@ -114,7 +115,7 @@
         "modules/testdata/lazy_loaded_shared.js": "61940f7210fd4dd088ac9bc3d2d020c63063c40cf1c9149729beb9b4f378c9bf",
         "modules/testdata/lazy_script.js": "c3ff9ce68d80dde104fc338f5352be368030965d4b9dea86e89b3c772f924122",
         "modules/testdata/lazy_script_dep.js": "06f0f6edbead049405b902fe13cd7a6ff486ff371aac82f6bc0da427a9cd57f6",
-        "modules/tests.rs": "39143b6225faba46e8f2e538f28c73c78faecf1c7105a70d9dfc07ead18552ac",
+        "modules/tests.rs": "a633c063ee97eb6448ade884578615e764f7b03cdebb720d6af8fbfda587afa3",
         "ops.rs": "a85541064411f7873c882b7e5e7e3ae69f10626ad5a34fa1be0cce53753dcb1a",
         "ops_builtin.rs": "60842a9b2653f6ae29421b2e8a9bec66fde169d60093976c1d3eb8ef2056707c",
         "ops_builtin_types.rs": "354434c989a4be4156d861f5573c5f18fc7cb628fef073f958cc845c39447f2d",
@@ -123,12 +124,13 @@
         "reactor.rs": "c53b24a3e7b9137aee682590f5a2d4ae214b9f2e9702a1d80783f3cb4ad4681f",
         "reactor_tokio.rs": "ad405c561119f89f74670290cbc5f36d61f2be141c59115c34c3ebc290e025fb",
         "rebuild_async_stubs.js": "7b60d2039cbd066ae05a7c0ef1550c02ec235e4513e638ae9d27ede45c1bcde7",
-        "runtime/bindings.rs": "f7fceadbe197c9d0efffcb1465dff570a53158a16046dbdce04d744dc42d5b16",
+        "runtime/bindings.rs": "21499ba8aa49bbe0c3e007c9d75bb961dfb2e856bdff8535058f58dc4a3f2251",
         "runtime/exception_state.rs": "54fcb734f40e3e56943518f3fadc96099db1ffeb590f2e74353b568feff22273",
         "runtime/host_defined_options.rs": "faa8815cb36f754507a18d334d21a61d7208f56f1bcd58d2f65e78ce15327ad4",
         "runtime/jsrealm.rs": "9af3cf3b1e1f88efa54c488543a7f9cc16a5a2535f48e774ce2bf82a51c794bb",
         "runtime/jsruntime.rs": "bd1a8c242ce3db3f1a767741e25d8b89cd5d5c7d1e17bc99a2ddb59ce351f3d3",
-        "runtime/mod.rs": "d05eb85d8a3c0d125fe747ba724e5bdd2cd5e965cf7df7cac0402da8d11826cc",
+        "runtime/mod.rs": "51879c79e56f808af211b9174758b66fa7bbee10db6ad7a5b31950e774155701",
+        "runtime/module_source_identity.rs": "2e929eeccab8ced31e95e63e6affd381427fbaf36d3063cb89656a2edd6f587a",
         "runtime/op_driver/erased_future.rs": "a98110e03231817935cbb12ac496d8704ecec79a31c6f407149a40747f8ef16b",
         "runtime/op_driver/future_arena.rs": "703ca62677395ede8aecfd4ea2fe3613c3b5d72c6c9842246fafef33ed6b8341",
         "runtime/op_driver/futures_unordered_driver.rs": "f78b15596e5fb1d6093cafd2e0302004dbabfda98c5f81e55717ab44a9902542",
@@ -166,7 +168,7 @@
     "deno_crypto": {
       "archiveSha256": "d9931d22328961b9a9c8d3b666a27312c1f3ddcc7ea78d8610ddfbc934ac61a0",
       "version": "0.273.0",
-      "publishVersion": "0.273.6",
+      "publishVersion": "0.273.7",
       "candidateName": "turbo-surf-deno-crypto",
       "sourceUrl": "https://static.crates.io/crates/deno_crypto/deno_crypto-0.273.0.crate",
       "embeddedSources": {
@@ -233,7 +235,7 @@
     "deno_web": {
       "archiveSha256": "7510967ba4ec695959c1a518748c3b564fd9ca7a8f3eb13bd397707a3ca232da",
       "version": "0.290.0",
-      "publishVersion": "0.290.6",
+      "publishVersion": "0.290.7",
       "candidateName": "turbo-surf-deno-web",
       "sourceUrl": "https://static.crates.io/crates/deno_web/deno_web-0.290.0.crate",
       "embeddedSources": {
@@ -403,7 +405,7 @@
     "deno_webidl": {
       "archiveSha256": "40af42313723a8d3114c4e5b007abd1cab4400a0b68929794c556b2e792409c7",
       "version": "0.259.0",
-      "publishVersion": "0.259.6",
+      "publishVersion": "0.259.7",
       "candidateName": "turbo-surf-deno-webidl",
       "sourceUrl": "https://static.crates.io/crates/deno_webidl/deno_webidl-0.259.0.crate",
       "embeddedSources": {
@@ -423,7 +425,7 @@
     "deno_bench_util": {
       "archiveSha256": "bffda5d737a78b757be8f3aa0ef3924399efe671813346174e44cf2e693570b3",
       "version": "0.253.0",
-      "publishVersion": "0.253.6",
+      "publishVersion": "0.253.7",
       "candidateName": "turbo-surf-deno-bench-util",
       "sourceUrl": "https://static.crates.io/crates/deno_bench_util/deno_bench_util-0.253.0.crate"
     }

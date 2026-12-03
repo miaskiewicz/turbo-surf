@@ -321,3 +321,100 @@ async fn completing_a_real_module_source_releases_its_descendant_budget() {
         "true"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn module_graph_stage_is_driven_only_by_its_actual_page_owner() {
+    let mut server = ModuleDeadlineServer::start().await;
+    let (mut page, target, _) = pending_module_source(&mut server).await;
+    let _activation = page.rt.activation_key().enter();
+    auxiliary_pages::execute_target(
+        &mut page.rt,
+        AuxiliaryContextId(target),
+        "window.open('about:blank','stage-peer');true",
+        false,
+    )
+    .unwrap();
+    let peer = page
+        .auxiliary_event_log()
+        .pages()
+        .into_iter()
+        .find(|row| row.target != target.to_string())
+        .expect("actual popup owner")
+        .target
+        .parse::<u64>()
+        .unwrap();
+    let stages = page.rt.op_state().borrow().borrow::<ModuleStages>().clone();
+    assert_eq!(stages.0.borrow().len(), 1);
+    assert_eq!(stages.0.borrow()[0].owner, Some(target));
+    assert!(has_pending_frame_work(&page.rt, None));
+    assert!(has_pending_frame_work(&page.rt, Some(target)));
+    assert!(!has_pending_frame_work(&page.rt, Some(peer)));
+    assert!(!drive_pending_module_stage_for(&mut page.rt, Some(peer)).unwrap());
+    assert_eq!(stages.0.borrow().len(), 1);
+    assert!(drive_pending_module_stage_for(&mut page.rt, Some(target)).unwrap());
+    assert!(stages.0.borrow().is_empty());
+    assert!(!has_pending_frame_work(&page.rt, Some(target)));
+    assert!(!drive_pending_module_stage_for(&mut page.rt, Some(target)).unwrap());
+    deno_core::scope!(scope, &mut page.rt);
+    let root = auxiliary_pages::context(scope, AuxiliaryContextId(target)).unwrap();
+    assert!(
+        !root
+            .get_slot::<SourceLease>()
+            .unwrap()
+            .settled
+            .load(Ordering::Acquire),
+        "graph readiness must not settle the still-pending top-level await"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn module_stage_captured_before_navigation_cannot_revive_its_retired_owner() {
+    let mut server = ModuleDeadlineServer::start().await;
+    let (mut page, target, _) = pending_module_source(&mut server).await;
+    let stage = page
+        .rt
+        .op_state()
+        .borrow()
+        .borrow::<ModuleStages>()
+        .0
+        .borrow_mut()
+        .pop_front()
+        .expect("actual native graph stage is waiting for its document task turn");
+    let context = stage.context.clone();
+    page.navigate_target_with_options(
+        target,
+        &format!("{}/fresh", server.origin),
+        "push",
+        r#"{"waitUntil":"load","timeoutMs":5000}"#,
+    )
+    .await
+    .unwrap();
+    {
+        let _activation = page.rt.activation_key().enter();
+        {
+            deno_core::scope!(scope, &mut page.rt);
+            let old = v8::Local::new(scope, &context);
+            assert!(old.get_slot::<FrameRetired>().is_some());
+            assert_ne!(
+                old,
+                auxiliary_pages::context(scope, AuxiliaryContextId(target)).unwrap()
+            );
+        }
+        run_module_stage(&mut page.rt, stage).unwrap();
+    }
+    assert_eq!(
+        page.eval_expression("JSON.stringify([document.body.textContent,typeof deadlineModuleStarted,typeof releaseDeadlineModule])")
+            .await
+            .unwrap(),
+        r#"["fresh source","undefined","undefined"]"#
+    );
+    assert!(page
+        .rt
+        .op_state()
+        .borrow()
+        .borrow::<ModuleStages>()
+        .0
+        .borrow()
+        .is_empty());
+    page.close();
+}

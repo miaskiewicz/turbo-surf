@@ -18,6 +18,16 @@ must be current, valid for at most 14 days, and use an ECDSA P-256 public key.
 Tests use generated short-lived certificates and their exact hashes; they do not
 disable TLS verification.
 
+## Dedicated workers
+
+Secure dedicated workers expose the same transport implementation in their own
+DOM-free realm. Native stream and datagram buffers are copied into worker-owned
+Uint8Arrays before delivery. The worker adapter captures its intrinsics so guest
+prototype or constructor changes cannot intercept a host buffer or promise.
+Worker close, termination, and creator retirement close only that worker's QUIC
+sessions. Tests verify a separate Window session continues to exchange data.
+The worker control runs the shared stream/datagram probe in Chrome 156.0.8078.47.
+
 ## Resource bounds
 
 Each engine has at most 32 live or connecting WebTransport sessions. A session

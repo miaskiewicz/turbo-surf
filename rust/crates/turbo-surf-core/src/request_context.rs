@@ -17,6 +17,7 @@ pub enum Destination {
     Document,
     Iframe,
     Script,
+    Worker,
     Style,
     Image,
     Font,
@@ -31,6 +32,7 @@ impl Destination {
             Destination::Document => "document",
             Destination::Iframe => "iframe",
             Destination::Script => "script",
+            Destination::Worker => "worker",
             Destination::Style => "style",
             Destination::Image => "image",
             Destination::Font => "font",
@@ -274,7 +276,7 @@ impl RequestContext {
                 Destination::Document | Destination::Iframe => "u=0, i",
                 // Chrome fetches web fonts at VeryHigh priority, like render-blocking CSS.
                 Destination::Style | Destination::Font => "u=0",
-                Destination::Script => "u=1",
+                Destination::Script | Destination::Worker => "u=1",
                 Destination::Image => "u=2, i",
                 Destination::Empty | Destination::Report => "u=1, i",
             })

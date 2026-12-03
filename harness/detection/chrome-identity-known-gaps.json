@@ -40,15 +40,6 @@
     "owner": "render"
   },
   {
-    "id": "js-engine-version",
-    "match": {
-      "area": "js",
-      "path": "/^(engine\\.|features\\.builtins\\.|features\\.prototypes\\.(Array|String|Object|Math|Promise|Intl|Iterator)$|intl\\.)/"
-    },
-    "reason": "Chrome 156 ships V8 15.6.75.19; turbo-surf's stock engine is V8 15.0.245.2 (native155 SDK: 15.5). Engine builtins (Iterator.zip, Iterator.prototype.includes/join), error messages and ICU data follow the embedded V8 and are never spoofed. Closed by the harness/detection/engine re-version step.",
-    "owner": "engine"
-  },
-  {
     "id": "css-feature-support",
     "match": {
       "area": "js",

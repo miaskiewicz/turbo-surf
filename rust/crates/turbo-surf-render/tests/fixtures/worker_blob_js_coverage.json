@@ -1,0 +1,63 @@
+{
+  "source": "src/worker_blob.js",
+  "sourceSha256": "a3bd099631266a1c794db55ccf5a11f4f4e49769bfde97068ba2263c09a0b8ce",
+  "runtime": "V8 158, exact native PageSession worker context",
+  "method": "V8 precise block coverage mapped from exact embedded UTF-16 source; Node 26.11 TestCoverage; raw function identity audit",
+  "totals": {
+    "totalLineCount": 232,
+    "totalBranchCount": 100,
+    "totalFunctionCount": 33,
+    "coveredLineCount": 232,
+    "coveredBranchCount": 100,
+    "coveredFunctionCount": 33,
+    "coveredLinePercent": 100,
+    "coveredBranchPercent": 100,
+    "coveredFunctionPercent": 100
+  },
+  "rawFunctionIdentities": 34,
+  "rawUnexecutedFunctions": 0,
+  "tests": "coverage_worker_blob: seven real native tests; localhost binary upload and exact Chrome control",
+  "coreArchiveSha256": "404513c45cc9109d7f0d9488eaa13f3253f910c6bc5a37ace769e5ee4ef80efd",
+  "nativeBranchCoverage": "separate combined LLVM measurement required",
+  "sharedSources": [
+    {
+      "source": "src/worker_fetch.js",
+      "sourceSha256": "6b1cb7efda04429141d4c883aa7232e86f6fc041b0ba6a0e791a20b74c77b075",
+      "totals": {
+        "totalLineCount": 241,
+        "totalBranchCount": 124,
+        "totalFunctionCount": 39,
+        "coveredLineCount": 241,
+        "coveredBranchCount": 124,
+        "coveredFunctionCount": 39,
+        "coveredLinePercent": 100,
+        "coveredBranchPercent": 100,
+        "coveredFunctionPercent": 100
+      },
+      "rawFunctionIdentities": 40,
+      "rawUnexecutedFunctions": 0
+    },
+    {
+      "source": "src/dedicated_worker_scope.js",
+      "sourceSha256": "394833e1536ea789fe90d5c7cd58dcae512fe036d3f825fc2f0dd126db8090c1",
+      "totals": {
+        "totalLineCount": 507,
+        "totalBranchCount": 143,
+        "totalFunctionCount": 76,
+        "coveredLineCount": 507,
+        "coveredBranchCount": 143,
+        "coveredFunctionCount": 76,
+        "coveredLinePercent": 100,
+        "coveredBranchPercent": 100,
+        "coveredFunctionPercent": 100
+      },
+      "rawFunctionIdentities": 76,
+      "rawUnexecutedFunctions": 0
+    }
+  ],
+  "blobTestsPassed": 7,
+  "sharedSourceTraceTestsPassed": {
+    "public": 59,
+    "nativeGuards": 9
+  }
+}

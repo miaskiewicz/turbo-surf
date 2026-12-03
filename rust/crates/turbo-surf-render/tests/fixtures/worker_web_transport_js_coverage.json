@@ -1,0 +1,25 @@
+{
+  "issues": [175, 203],
+  "engine": "native V8 158 with real worker realms and localhost QUIC peer",
+  "method": "V8 Profiler.startPreciseCoverage over exact compiled embedded source, merged by Node26.11.0 TestCoverage",
+  "source": "src/worker_web_transport.js",
+  "sourceSha256": "ad765023f59c2b92b40bb5f2bf02b2ad379beb5307ee0799562b3624a2891e03",
+  "totals": {
+    "totalLineCount": 66,
+    "totalBranchCount": 21,
+    "totalFunctionCount": 10,
+    "coveredLineCount": 66,
+    "coveredBranchCount": 21,
+    "coveredFunctionCount": 10,
+    "coveredLinePercent": 100,
+    "coveredBranchPercent": 100,
+    "coveredFunctionPercent": 100
+  },
+  "rawFunctionAudit": {
+    "identitiesIncludingScriptRoot": 11,
+    "neverExecutedIdentities": []
+  },
+  "assertions": "coverage_worker_webtransport: real streams/datagrams, exact Chrome control, secure-context exposure, CSP/error realms, worker retirement isolation and hostile byte-constructor replacement",
+  "chromeControl": "harness/detection/fixtures/worker-web-transport-chrome156.json",
+  "nativeCoverage": "The worker platform-source branch and retirement seam require the combined worker LLVM coverage gate."
+}

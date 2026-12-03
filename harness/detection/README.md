@@ -136,9 +136,10 @@ npm run harness:detection -- --live --binary "$CARGO_TARGET_DIR/release/examples
 
 Use an optimized binary for live timing conclusions: debug Rust CSS/layout work
 can exhaust the execution budget. Build information records `debugAssertions`,
-alongside the exact executable hash. The stock workspace engine remains V8150;
-the [experimental155 SDK](./engine-155/README.md) uses its separate build helper
-and `.native-builds/sdk155-8059.79/target/release/examples/detection_trace`.
+alongside the exact executable hash. The default workspace engine is the published
+V8 158 SDK (15.8.62.31-rusty), with native WindowProxy enabled. Use the verified
+SDK setup in the root README. The [experimental155 SDK](./engine-155/README.md)
+is a historical comparison build, not the release default.
 
 **Oracles (0.8.0).** There are two frozen Chrome 156 builds, both run localhost-only with
 `--use-mock-keychain --password-store=basic`; pass one through `TURBO_SURF_CHROME_PATH`

@@ -20,6 +20,17 @@ mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
 pub use input_documents::DocumentHandle;
+#[path = "blob_clone.rs"]
+pub(crate) mod blob_clone;
+#[path = "dedicated_workers.rs"]
+mod dedicated_workers;
+use dedicated_workers::{
+    op_worker_classic, op_worker_close, op_worker_create, op_worker_deliver,
+    op_worker_error_details, op_worker_facts, op_worker_foreign_error, op_worker_host,
+    op_worker_platform, op_worker_post, op_worker_request_source, op_worker_script_type,
+    op_worker_start,
+};
+
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -244,6 +255,7 @@ impl Drop for OwnedRuntime {
         resident_image_assets::clear_runtime(&self.0.op_state().borrow());
         crate::browser_env::reset_isolate(self.0.v8_isolate());
         crate::browser_env::clear_interface_records(self.0.v8_isolate());
+        dedicated_workers::clear(&mut self.0);
         crate::message_ports::clear(&mut self.0);
     }
 }
@@ -269,8 +281,8 @@ struct NetModuleLoader {
     credentials: ModuleCredentials,
     csp: CspHandle,
     blob_store: blob_urls::Store,
-    #[cfg(turbo_surf_native_proxy)]
-    module_stages: ModuleStages,
+    worker_blob_key: Option<String>,
+    module_stages: Option<ModuleStages>,
 }
 
 #[derive(Default)]
@@ -660,12 +672,6 @@ fn op_csp_finish_parser(scope: &mut v8::PinScope, document: v8::Local<v8::Object
     let mut policy = handle.policy.borrow_mut();
     policy.activate(usize::MAX);
     configure_csp_code_generation(scope, context, policy.current());
-}
-
-/// Native compilation admission preserves direct-eval and constructor identity.
-#[op2(fast)]
-fn op_tt_eval_shim_required(_scope: &mut v8::PinScope, _document: v8::Local<v8::Object>) -> bool {
-    false
 }
 
 #[op2(fast)]
@@ -1891,11 +1897,10 @@ fn op_module_credentials<'s>(
     Ok(())
 }
 
-#[cfg(turbo_surf_native_proxy)]
 #[derive(Clone, Default)]
 struct ModuleStages(Rc<RefCell<std::collections::VecDeque<ModuleStage>>>);
-#[cfg(turbo_surf_native_proxy)]
 struct ModuleStage {
+    owner: Option<u64>,
     context: v8::Global<v8::Context>,
     specifier: String,
     ready: bool,
@@ -1903,7 +1908,7 @@ struct ModuleStage {
 }
 #[op2(fast)]
 fn op_module_staging_enabled() -> bool {
-    cfg!(turbo_surf_native_proxy)
+    true
 }
 
 #[op2]
@@ -1963,7 +1968,6 @@ impl NetModuleLoader {
 }
 
 impl ModuleLoader for NetModuleLoader {
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_url(&self, specifier: &str) -> String {
         self.inline_sources
             .0
@@ -1974,7 +1978,6 @@ impl ModuleLoader for NetModuleLoader {
             .unwrap_or_else(|| specifier.to_string())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_code_units(&self, specifier: &str) -> Option<std::sync::Arc<[u16]>> {
         self.inline_sources
             .0
@@ -1984,14 +1987,23 @@ impl ModuleLoader for NetModuleLoader {
             .map(|source| source.code_units.clone())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_graph_ready(
         &self,
         scope: &mut v8::PinScope,
-        specifier: &ModuleSpecifier,
+        specifier: &str,
         ready: bool,
         exception: Option<v8::Local<v8::Value>>,
     ) {
+        let Some(module_stages) = &self.module_stages else {
+            return;
+        };
+        if scope
+            .get_current_context()
+            .get_slot::<FrameRetired>()
+            .is_some()
+        {
+            return;
+        }
         let exception = exception.map(|error| {
             let message = v8::Exception::create_message(scope, error);
             let source = message
@@ -1999,12 +2011,14 @@ impl ModuleLoader for NetModuleLoader {
                 .map(|value| value.to_rust_string_lossy(scope))
                 .unwrap_or_default();
             let line = message.get_line_number(scope).unwrap_or(0) as u32;
-            let column = message.get_start_column() as u32 + 1;
+            let column = u32::try_from(message.get_start_column()).map_or(0, |column| column + 1);
             (v8::Global::new(scope, error), source, line, column)
         });
         let context = scope.get_current_context();
+        let owner = auxiliary_pages::top_level_identity(scope, context).map(|id| id.0);
         let context = v8::Global::new(scope, context);
-        self.module_stages.0.borrow_mut().push_back(ModuleStage {
+        module_stages.0.borrow_mut().push_back(ModuleStage {
+            owner,
             context,
             specifier: specifier.to_string(),
             ready,
@@ -2095,7 +2109,14 @@ impl ModuleLoader for NetModuleLoader {
             if opaque_origin { self.csp.id } else { 0 },
         );
         let blob_store = self.blob_store.clone();
-        let blob_key = blob_urls::module_key(&self.source, opaque_origin, &self.csp);
+        let blob_key = self.worker_blob_key.clone().unwrap_or_else(|| {
+            blob_urls::module_key(
+                &self.source,
+                &self.top_level_source,
+                opaque_origin,
+                &self.csp,
+            )
+        });
         let activity = self.network.0.borrow().begin_context_request(self.csp.id);
         ModuleLoadResponse::Async(Box::pin(async move {
             let _activity = activity;
@@ -3663,6 +3684,7 @@ fn build_fetch_request_context(
 fn parse_fetch_destination(init: &serde_json::Value) -> Destination {
     match init.get("destination").and_then(|s| s.as_str()) {
         Some("script") => Destination::Script,
+        Some("worker") => Destination::Worker,
         Some("iframe") => Destination::Iframe,
         Some("style") => Destination::Style,
         Some("image") => Destination::Image,
@@ -3709,6 +3731,7 @@ fn parse_fetch_redirect_mode(init: &serde_json::Value) -> turbo_surf_core::net::
 fn fetch_csp_directive(destination: Destination) -> &'static str {
     match destination {
         Destination::Script => "script-src-elem",
+        Destination::Worker => "worker-src",
         Destination::Style => "style-src-elem",
         Destination::Image => "img-src",
         Destination::Font => "font-src",
@@ -4176,7 +4199,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
     let request_metadata = FetchRequestMetadata::from_options(&opts);
     let response = {
         let request = async {
-            if destination == Destination::Script {
+            if matches!(destination, Destination::Script | Destination::Worker) {
                 crate::script_fetch::fetch(
                     &target,
                     context.clone(),
@@ -4517,6 +4540,13 @@ fn retire_module_context<'s>(
 ) {
     JsRuntime::detach_module_context(scope, context);
     context.remove_slot::<NativePageModuleContext>();
+    let state = JsRuntime::op_state_from(scope);
+    state
+        .borrow()
+        .borrow::<ModuleStages>()
+        .0
+        .borrow_mut()
+        .retain(|stage| v8::Local::new(scope, &stage.context) != context);
     if let Some(owner) = context.get_slot::<CspHandle>() {
         let state = JsRuntime::op_state_from(scope);
         state
@@ -7690,6 +7720,8 @@ fn retire_frame_tree_impl<'s>(
                     crate::script_inventory::retire_frame(scope, context);
                 }
                 crate::shim_bindings::retire(context);
+                crate::native_timer_tasks::retire(context);
+                dedicated_workers::retire_owner(scope, context);
                 crate::remote_handles::retire_context(scope, context);
                 fetch_streams::retire_context(scope, context);
                 network_transports::retire_context(scope, context);
@@ -9425,12 +9457,30 @@ pub(crate) fn platform_object_context<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
 ) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
+    let owner = platform_value_context(scope, prototype)?;
+    if owner.get_slot::<FrameRetired>().is_some() {
+        return Err(JsErrorBox::type_error(
+            "Native platform owner is closed or invalid",
+        ));
+    }
+    Ok(owner)
+}
+
+#[cfg(test)]
+#[path = "platform_value_context_tests.rs"]
+mod platform_value_context_tests;
+
+/// Passive value allocation preserves a retained realm without admitting new work.
+pub(crate) fn platform_value_context<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    prototype: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
     let owner = prototype
         .get_creation_context(scope)
         .ok_or_else(|| JsErrorBox::type_error("Native platform owner unavailable"))?;
     let owner = v8::Global::new(scope, owner);
     let owner = v8::Local::new(scope, &owner);
-    if owner.get_slot::<FrameRetired>().is_some() || owner.get_slot::<CspHandle>().is_none() {
+    if owner.get_slot::<CspHandle>().is_none() {
         return Err(JsErrorBox::type_error(
             "Native platform owner is closed or invalid",
         ));
@@ -9782,6 +9832,7 @@ deno_core::extension!(
         op_frame_scripts,
         op_frame_resources,
         op_timer_clock,
+        crate::native_timer_tasks::op_timer_queue_pending,
         op_task_sequence,
         op_timer_offset,
         op_window_timers_realtime,
@@ -9981,11 +10032,23 @@ deno_core::extension!(
         op_document_origin_opaque,
         op_iframe_permissions_policy,
         op_csp_meta,
-        op_tt_eval_shim_required,
         op_referrer_meta,
         op_csp_finish_parser,
         op_csp_request,
         op_frame_script_allowed,
+        op_worker_create,
+        op_worker_start,
+        op_worker_post,
+        op_worker_deliver,
+        op_worker_host,
+        op_worker_close,
+        op_worker_platform,
+        op_worker_error_details,
+        op_worker_foreign_error,
+        op_worker_script_type,
+        op_worker_facts,
+        op_worker_request_source,
+        op_worker_classic,
         op_frame_script_event,
         op_csp_script,
         op_csp_nonce,
@@ -11611,7 +11674,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   __pendingFetchCount++;
   let r;
   try {
-    const request=ops.op_fetch(__String(requestTarget), initJson);
+    const request=__boundary.invoke(() => ops.op_fetch(__String(requestTarget), initJson));
     // An event stream (#144) must not hold the page's event loop open.
     if(o.unref)__core.unrefOpPromise(request);
     r = await (abortNotice?__FetchPromiseRace([request,__FetchThen(abortNotice,reason=>{throw reason;})]):request);
@@ -12119,6 +12182,8 @@ if (typeof globalThis.File === "undefined") {
   Object.defineProperty(File.prototype,Symbol.toStringTag,{value:"File",configurable:true});
 }
 const __capturedFile=globalThis.File, __capturedFilePrototype=__capturedFile.prototype;
+const __cloneBlob=globalThis.Blob;
+ops.op_set_host_capabilities({restoreBlob:(bytes,type,name,lastModified)=>name===null?new __cloneBlob([bytes],{type}):__createPrivateFile({bytes,type},name,lastModified)});
 const __createPrivateFile=(blob,name,lastModified)=>{const file=__recordCreate(__capturedFilePrototype);__blobStates.set(file,{bytes:blob.bytes,type:blob.type});__fileStates.set(file,{name,lastModified});return file;};
 const __snapshotFormValue=value=>{
   const file=__fileStates.get(value);
@@ -13194,16 +13259,6 @@ __G.importMeta = {
   resolve(spec) { try { return new globalThis.URL(spec, globalThis.location.href).href; } catch (_e) { return String(spec); } },
 };
 
-// esbuild's `keepNames` helper: transpiled code calls `__name(fn, "fn")` to restore
-// Function.name after minification. esbuild emits a local `var __name = ...` per module,
-// but injected/eval'd snippets (e.g. a test harness's tsx-transpiled addInitScript, or a
-// bundle chunk that expects the helper hoisted) can reference it free. Provide a no-op
-// passthrough global so such code doesn't ReferenceError. A module's own local `__name`
-// shadows this; this only catches the free-reference case.
-if (typeof globalThis.__name === "undefined") {
-  globalThis.__name = function (fn) { return fn; };
-}
-
 // --- hydration pump: the browser's script-loading model -----------------------
 // Real SPAs (Next.js/webpack) don't ship their code inline — they BOOT a tiny
 // runtime that injects more <script src> chunks at runtime and waits for each
@@ -13603,9 +13658,8 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     const specifier = src ? new URL(src, __baseApply(__resourceBaseURL,__document,[])).href
       : ops.op_inline_module(el, prepared.source, __baseApply(__resourceBaseURL,__document,[]), document.URL);
     ops.op_module_credentials(el,specifier);
-    // The SDK loader observes actual graph/evaluation transitions independently
-    // of import()'s promise, which waits for top-level await. The published SDK
-    // fallback still waits for that promise and has partial TLA lifecycle support.
+    // Graph admission releases script lifecycle independently of import(),
+    // whose promise still waits for top-level await.
     const waiter = {element:el, external:!!src, specifier, done:false, ready:false, error:null, reported:false};
     const gate = new Promise(resolve => {waiter.resolve = resolve;});
     if (__moduleStaging) {
@@ -14495,7 +14549,6 @@ __G.domSig = (() => {
   };
   const frameParsingDone = () => {
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     fireFrameEvent(document, "readystatechange");
@@ -14857,48 +14910,9 @@ __G.domSig = (() => {
 "##,
     include_str!("web_geometry.js"),
     r##"
-// Web Workers (#104): the dedicated worker's script never executes yet (a separate
-// V8 realm per worker is follow-up work), but a real Chrome `new Worker(url)` under
-// `worker-src 'none'` still CONSTRUCTS the Worker object and dispatches a
-// `securitypolicyviolation` whose `blockedURI` is the worker script URL. The CSP3
-// fallback chain (worker-src -> child-src -> script-src -> default-src) also
-// applies. Wrap the binding's Worker so the check (and its violation) fires on
-// construction while preserving the stub's shape. Must run BEFORE the native-shape
-// sweep below, which otherwise replaces Worker with a factory function that drops
-// its prototype and breaks `new Worker(url)`.
-(() => {
-  "use strict";
-  const BaseWorker = globalThis.Worker;
-  if (typeof BaseWorker !== "function") return;
-  const BaseProto = BaseWorker.prototype;
-  const resolveURL = globalThis.URL;
-  const baseHref = () => { try { return ops.op_document_request_url(); } catch (_e) { return ""; } };
-  const check = (url) => {
-    let resolved = String(url);
-    try { resolved = new resolveURL(resolved, baseHref()).href; } catch (_e) {}
-    try { ops.op_csp_request(__document, resolved, "worker-src", ""); } catch (_e) {}
-  };
-  const WorkerWrapper = function Worker(url) {
-    if (new.target === undefined)
-      throw new TypeError(
-        "Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
-      );
-    if (arguments.length === 0)
-      throw new TypeError(
-        "Failed to construct 'Worker': 1 argument required, but only 0 present.",
-      );
-    check(url);
-    return Reflect.construct(BaseWorker, arguments, new.target);
-  };
-  try { Object.defineProperty(WorkerWrapper, "name", { value: "Worker", configurable: true }); } catch (_e) {}
-  if (BaseProto) {
-    try { Object.defineProperty(WorkerWrapper, "prototype", { value: BaseProto, writable: false, configurable: false }); } catch (_e) {}
-    try { Object.defineProperty(BaseProto, "constructor", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-  }
-  try { Object.setPrototypeOf(WorkerWrapper, Object.getPrototypeOf(BaseWorker)); } catch (_e) {}
-  try { Object.defineProperty(globalThis, "Worker", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-})();
-
+"##,
+    include_str!("dedicated_workers.js"),
+    r##"
 // Media loads (`<audio src>` / `<video src>`) enforce media-src on the resource
 // selection step (turbo-surf#204). The engine never fetches the media body, so
 // wrap the reflected `src` setter on HTMLMediaElement.prototype and the shared
@@ -15120,7 +15134,6 @@ __G.domSig = (() => {
     if (!__G.initialLoading) return;
     __G.initialLoading = false;
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     lifecycleEvent(document, "readystatechange");
@@ -15984,7 +15997,7 @@ __G.domSig = (() => {
       "DOMRectList DOMStringList DOMStringMap DOMException DOMImplementation DOMParser Range StaticRange " +
       "AbstractRange Selection Comment Text CDATASection DocumentType DocumentFragment ShadowRoot Element " +
       "IntersectionObserver ResizeObserver ReportingObserver PerformanceObserver MutationObserver " +
-      "Worklet PaintWorkletGlobalScope AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
+      "Worklet AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
       "FileSystemDirectoryHandle FileSystemWritableFileStream StorageManager NavigatorUAData Sanitizer TrustedHTML " +
       "TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory Highlight HighlightRegistry " +
       "EyeDropper FragmentDirective NavigateEvent Navigation NavigationHistoryEntry NavigationTransition " +
@@ -16266,7 +16279,6 @@ __G.domSig = (() => {
     include_str!("user_activation.js"),
     include_str!("host_input.js"),
     include_str!("window_named_properties.js"),
-    include_str!("trusted_types_eval.js"),
     r##"
 __hostErrorEvent=globalThis.ErrorEvent;
 })"##
@@ -16396,7 +16408,6 @@ fn make_runtime_with_storage_and_options(
     ));
     let csp = CspHandle::new(base, &[], "");
     let module_network = ModuleNetworkLog(Rc::new(RefCell::new(NetworkLog::default())));
-    #[cfg(turbo_surf_native_proxy)]
     let module_stages = ModuleStages::default();
     let mut rt = JsRuntime::new(RuntimeOptions {
         inspector: std::env::var_os("TURBO_SURF_JS_TRACE").is_some(),
@@ -16457,9 +16468,9 @@ fn make_runtime_with_storage_and_options(
             inline_sources: inline_sources.clone(),
             credentials: module_credentials.clone(),
             csp: csp.clone(),
+            worker_blob_key: None,
             blob_store: blob_store.clone(),
-            #[cfg(turbo_surf_native_proxy)]
-            module_stages: module_stages.clone(),
+            module_stages: Some(module_stages.clone()),
         })),
         ..Default::default()
     });
@@ -16525,7 +16536,6 @@ fn make_runtime_with_storage_and_options(
         csp.id, csp,
     )])));
     state.put(inline_sources);
-    #[cfg(turbo_surf_native_proxy)]
     state.put(module_stages);
     state.put(ClassicScripts::default());
     state.put(FrameContexts::default());
@@ -17382,10 +17392,7 @@ fn drive_pending_document_task(rt: &mut JsRuntime, owner: Option<u64>) -> Result
     if history_task {
         return Ok(true);
     }
-    #[cfg(turbo_surf_native_proxy)]
-    return drive_pending_module_stage(rt);
-    #[cfg(not(turbo_surf_native_proxy))]
-    Ok(false)
+    drive_pending_module_stage_for(rt, owner)
 }
 
 fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
@@ -17394,14 +17401,14 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
     {
         return true;
     }
-    #[cfg(turbo_surf_native_proxy)]
-    if !rt
+    if rt
         .op_state()
         .borrow()
         .borrow::<ModuleStages>()
         .0
         .borrow()
-        .is_empty()
+        .iter()
+        .any(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
     {
         return true;
     }
@@ -17426,25 +17433,35 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
 /// Drain one pending module-graph completion stage: call the bootstrap
 /// `completeModuleGraph` helper on the staged realm, skipping retired frames.
 /// Returns `true` when a stage was handled (the loop should `continue`).
-#[cfg(turbo_surf_native_proxy)]
 fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
-    let stage = rt
-        .op_state()
-        .borrow()
-        .borrow::<ModuleStages>()
-        .0
-        .borrow_mut()
-        .pop_front();
+    drive_pending_module_stage_for(rt, None)
+}
+
+fn drive_pending_module_stage_for(rt: &mut JsRuntime, owner: Option<u64>) -> Result<bool, String> {
+    let stage = {
+        let state = rt.op_state();
+        let state = state.borrow();
+        let mut stages = state.borrow::<ModuleStages>().0.borrow_mut();
+        stages
+            .iter()
+            .position(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
+            .and_then(|index| stages.remove(index))
+    };
     let Some(stage) = stage else {
         return Ok(false);
     };
+    run_module_stage(rt, stage)?;
+    Ok(true)
+}
+
+fn run_module_stage(rt: &mut JsRuntime, stage: ModuleStage) -> Result<(), String> {
     let context = stage.context;
     let scope = std::pin::pin!(v8::HandleScope::new(rt.v8_isolate()));
     let mut scope = scope.init();
     let context = v8::Local::new(&scope, context);
     let scope = &mut v8::ContextScope::new(&mut scope, context);
     if context.get_slot::<FrameRetired>().is_some() {
-        return Ok(true);
+        return Ok(());
     }
     let specifier = v8::String::new(scope, &stage.specifier).unwrap();
     let ready = v8::Boolean::new(scope, stage.ready);
@@ -17454,20 +17471,21 @@ fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
         }
         None => v8::null(scope).into(),
     };
-    call_frame_helper(
-        scope,
-        "completeModuleGraph",
-        &[specifier.into(), ready.into(), details],
-    )
+    async_owner::with_document(scope, context, |scope| {
+        call_frame_helper(
+            scope,
+            "completeModuleGraph",
+            &[specifier.into(), ready.into(), details],
+        )
+    })?
     .ok_or("module completion failed")?;
-    Ok(true)
+    Ok(())
 }
 
 /// Shape the `{error, filename, lineno, colno}` details object the bootstrap
 /// helper expects when a module graph entry raised a parse / eval exception.
-#[cfg(turbo_surf_native_proxy)]
 fn build_module_error_details<'s>(
-    scope: &mut v8::ContextScope<'_, 's, v8::HandleScope<'_>>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: v8::Global<v8::Value>,
     filename: &str,
     line: u32,
@@ -17734,7 +17752,6 @@ fn settle_classic_script_waiter<'s>(
 // running the document's hydration/quiescence loops while its host replies wait.
 async fn poll_driver_turn(rt: &mut JsRuntime) -> Result<(), String> {
     rt.v8_isolate().perform_microtask_checkpoint();
-    #[cfg(turbo_surf_native_proxy)]
     drive_pending_module_stage(rt)?;
     let message = rt
         .op_state()
@@ -19345,6 +19362,7 @@ pub struct HydrationDiagnostics {
     pub progress: HydrationProgress,
     pub open_error: Option<String>,
     pub unsupported_csp: Vec<String>,
+    pub unsupported_capabilities: Vec<String>,
 }
 
 /// A LIVE page: a persistent [`JsRuntime`] whose hydrated DOM + running JS (React, the
@@ -19921,6 +19939,10 @@ impl PageSession {
                         ))
                     }),
                     unsupported_csp,
+                    unsupported_capabilities: vec![
+                        "SharedWorker execution".into(),
+                        "ServiceWorker registration and interception".into(),
+                    ],
                 },
                 budget_ms,
                 options,
@@ -19949,6 +19971,10 @@ impl PageSession {
                             e
                         })),
                         unsupported_csp,
+                        unsupported_capabilities: vec![
+                            "SharedWorker execution".into(),
+                            "ServiceWorker registration and interception".into(),
+                        ],
                     },
                     budget_ms,
                     options,
@@ -21248,3 +21274,10 @@ mod runtime_provisional_frame_tests;
 #[cfg(all(test, not(turbo_surf_native_proxy)))]
 #[path = "runtime_admission_cancellation_tests.rs"]
 mod admission_cancellation_tests;
+
+#[cfg(test)]
+#[path = "module_stage_tests.rs"]
+mod module_stage_tests;
+pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
+    dedicated_workers::is_worker(context)
+}

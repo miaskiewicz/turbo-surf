@@ -57,3 +57,35 @@ async fn audio_buffer_keeps_native_guest_owner_and_queue_identity() {
 async fn borrowed_audio_buffer_keeps_native_owner_and_queue_identity() {
     check_value("AudioBuffer", true).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn retired_geometry_reads_and_constructors_keep_the_retained_realm() {
+    let mut page = PageSession::open(
+        "<body><iframe id='child' srcdoc='<body><div>child</div></body>'></iframe></body>",
+        "https://platform-owner.test/",
+        "",
+        "",
+        5000,
+    )
+    .await
+    .unwrap();
+    let actual=page.eval_json_expression(r#"(()=>{
+      const frame=document.querySelector('#child'),realm=frame.contentWindow,doc=frame.contentDocument;
+      const node=doc.querySelector('div'),Rect=realm.DOMRect,ReadOnly=realm.DOMRectReadOnly;
+      const range=doc.createRange();range.selectNode(node);frame.remove();
+      const box=node.getBoundingClientRect(),rangeBox=range.getBoundingClientRect();
+      const rect=new Rect(1,2,3,4),readOnly=ReadOnly.fromRect({x:5,y:6,width:7,height:8});
+      const own=value=>value.constructor.constructor===realm.Function;
+      const numbers=value=>[value.x,value.y,value.width,value.height];
+      const fresh=doc.createElement('span');fresh.textContent='still usable';doc.body.append(fresh);
+      return {box:numbers(box),range:numbers(rangeBox),rect:numbers(rect),readOnly:numbers(readOnly),
+        prototypes:[Object.getPrototypeOf(box)===Rect.prototype,Object.getPrototypeOf(rangeBox)===Rect.prototype,Object.getPrototypeOf(rect)===Rect.prototype,Object.getPrototypeOf(readOnly)===ReadOnly.prototype],
+        owners:[own(box),own(rangeBox),own(rect),own(readOnly)],retainedDocument:node.ownerDocument===doc,
+        mutation:[fresh.textContent,...numbers(fresh.getBoundingClientRect())]};
+    })()"#).await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&actual).unwrap(),
+        json!({"box":[0,0,0,0],"range":[0,0,0,0],"rect":[1,2,3,4],"readOnly":[5,6,7,8],"prototypes":[true,true,true,true],"owners":[true,true,true,true],"retainedDocument":true,"mutation":["still usable",0,0,0,0]})
+    );
+    page.close();
+}

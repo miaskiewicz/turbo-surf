@@ -20,8 +20,9 @@ fn callback(hard: bool) -> String {
     };
     format!("globalThis.turn={{entered:0,exited:0,active:false}};globalThis.runTurn=()=>{{turn.entered++;turn.active=true;try{{{body}}}finally{{turn.active=false;turn.exited++;}}}};")
 }
+// Module top-level await does not block load. Hold a real image response instead.
 fn html(hard: bool, host: bool) -> String {
-    format!("<!doctype html><body><script type=module>{}{}await fetch('/gate').then(r=>r.text());runTurn();</script>", callback(hard), if host { "await hostWait();" } else { "" })
+    format!("<!doctype html><body><img src=/load-pending><script type=module>{}{}await fetch('/gate').then(r=>r.text());runTurn();</script>", callback(hard), if host { "await hostWait();" } else { "" })
 }
 async fn open(html: &str, host: bool, origin: &str) -> PageSession {
     open_custom(html, host, origin, BUDGET, None).await
@@ -135,7 +136,11 @@ impl Fixture {
                 connections.spawn(async move {
                     use tokio::io::{AsyncReadExt,AsyncWriteExt};
                     let mut request=[0;4096];let size=socket.read(&mut request).await.unwrap();
-                    let gate=String::from_utf8_lossy(&request[..size]).starts_with("GET /gate ");
+                    let request=String::from_utf8_lossy(&request[..size]);
+                    if request.starts_with("GET /load-pending ") {
+                        std::future::pending::<()>().await;
+                    }
+                    let gate=request.starts_with("GET /gate ");
                     let (kind,body)=if gate {
                         requested.notify_one();
                         if held { released.notified().await; }
@@ -190,7 +195,7 @@ impl Drop for Fixture {
 
 async fn contract(continuation: bool, hard: bool) {
     let document = if continuation {
-        format!("<!doctype html><body><script type=module>{}const host=hostWait();const response=fetch('/gate');await host;await response.then(r=>r.text());runTurn();</script>", callback(hard))
+        format!("<!doctype html><body><img src=/load-pending><script type=module>{}const host=hostWait();const response=fetch('/gate');await host;await response.then(r=>r.text());runTurn();</script>", callback(hard))
     } else {
         html(hard, false)
     };
@@ -245,6 +250,15 @@ async fn plain_native_fetch_fixture_finishes_without_busy_work() {
     let fixture = Fixture::with_html(document.into()).await;
     let mut page = open_custom(document, false, &fixture.origin, 1_000, None).await;
     assert!(!page.hydration_diagnostics().budget_exceeded);
+    // Load can finish before this module's fetch; its work must remain driveable.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state(&mut page, None)["entered"] != 1 {
+            page.poll_background_work().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("module fetch must finish after load");
     assert_eq!(state(&mut page, None)["entered"], 1);
     page.close();
 }

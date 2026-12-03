@@ -291,6 +291,7 @@ fn destination(context: &RequestContext) -> &'static str {
         Destination::Document => "document",
         Destination::Iframe => "iframe",
         Destination::Script => "script",
+        Destination::Worker => "worker",
         Destination::Style => "style",
         Destination::Image => "image",
         Destination::Font => "font",

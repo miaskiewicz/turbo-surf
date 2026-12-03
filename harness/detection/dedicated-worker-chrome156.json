@@ -1,0 +1,38 @@
+{
+  "browser": "Chrome/156.0.8078.47",
+  "v8": "15.6.75.19",
+  "probeSha256": "3fed56b96ac3ef6907c0fc1225833458afc10b3678b3528abf926a4bb519bd37",
+  "collectorSha256": "94069d7b43b2f94c49500e25469c7295c9d911a13efc18064206db465297d2f3",
+  "flags": [
+    "--headless=new",
+    "--disable-background-networking",
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "errors": [],
+  "result": {
+    "detached": 0,
+    "reply": {
+      "answer": 42,
+      "bytes": [0, 127, 255],
+      "name": "realm-control",
+      "self": true,
+      "brand": "[object DedicatedWorkerGlobalScope]",
+      "window": "undefined",
+      "document": "undefined",
+      "element": "undefined",
+      "htmlElement": "undefined",
+      "parent": "undefined",
+      "opener": "undefined",
+      "realm": true,
+      "hidden": "undefined"
+    }
+  }
+}

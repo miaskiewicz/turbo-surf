@@ -60,6 +60,8 @@ jobs:
       # BoringSSL builds with cmake/nasm; btls-sys always generates bindings with libclang.
       - name: Install BoringSSL and binding toolchain
         run: sudo apt-get update && sudo apt-get install -y clang libclang-dev nasm cmake
+      - name: Install pinned V8 158 SDK
+        run: python3 ../scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       # cargo reads CARGO_REGISTRY_TOKEN from the env natively; `cargo publish`
       # waits for each crate to index before the next dependent publishes.
       - run: cargo publish --locked -p turbo-surf-core

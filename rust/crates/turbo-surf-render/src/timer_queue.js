@@ -12,7 +12,9 @@ const __timerBefore = (a, b) => a.due < b.due || (a.due === b.due && a.sequence 
 const __timerPush = (timer) => {
   const last = __timers[__timers.length - 1];
   if (!__timerEligible(timer) || (last && __timerBefore(timer, last))) __timerOrdered = false;
-  return __timerRawPush(timer);
+  const length = __timerRawPush(timer);
+  ops.op_timer_queue_pending(__timerDocument, true);
+  return length;
 };
 const __timerSplice = (index, count, timer) => {
   if (timer !== undefined) {
@@ -28,10 +30,12 @@ const __timerSplice = (index, count, timer) => {
   const removed =
     timer === undefined ? __timerRawSplice(index, count) : __timerRawSplice(index, count, timer);
   if (!__timers.length) __timerOrdered = true;
+  ops.op_timer_queue_pending(__timerDocument, __timers.length !== 0);
   return removed;
 };
 const __timerClearQueue = () => {
   __timers.length = 0;
+  ops.op_timer_queue_pending(__timerDocument, false);
   __timerOrdered = true;
 };
 const __nextTimerIndex = () => {

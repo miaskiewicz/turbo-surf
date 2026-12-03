@@ -38,8 +38,8 @@ async fn explicit_modules_link_real_sources_and_async_graph_does_not_block_dcl()
     assert_eq!(
         value["inlineSources"],
         serde_json::json!([
-          {"url":cfg!(turbo_surf_native_proxy),"stack":cfg!(turbo_surf_native_proxy),"local":"independent"},
-          {"url":cfg!(turbo_surf_native_proxy),"stack":cfg!(turbo_surf_native_proxy),"local":"independent"}
+          {"url":true,"stack":true,"local":"independent"},
+          {"url":true,"stack":true,"local":"independent"}
         ]),
         "{value}"
     );

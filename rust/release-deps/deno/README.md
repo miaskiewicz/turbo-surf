@@ -205,3 +205,8 @@ edges. Core regression fixtures use enough startup heap for V8 158, resolve
 source locations relative to the packaged file, and distinguish the test ops
 from host async-work bookkeeping. The GC/import consumer verifies successful
 and rejected dynamic imports across collection.
+
+Release build jobs install the target-specific simdutf V8 158 SDK with
+`scripts/prepare-v8-sdk.py`. The installer verifies the published bundle and
+both manifest component hashes before exporting the four `RUSTY_V8_*` build
+variables. Python manylinux builds install the SDK inside their build container.

@@ -42,6 +42,8 @@ pub use artifacts::{
 mod enid;
 mod render_policy;
 mod retained;
+mod retained_cursor;
+mod retained_schemas;
 mod retained_tools;
 mod root_navigation;
 mod snapshot_dom;
@@ -4228,11 +4230,17 @@ fn tool_set_headers(session: &mut Session, args: &Value) -> Result<Value, String
         .get("headers")
         .and_then(Value::as_object)
         .ok_or("set_extra_headers: missing 'headers' object")?;
+    let mut headers = session.headers.clone();
     for (k, v) in map {
         if let Some(s) = v.as_str() {
-            session.headers.insert(k.clone(), s.to_string());
+            headers.insert(k.clone(), s.to_string());
         }
     }
+    session
+        .browsing_storage
+        .context_emulation_handle()
+        .set_extra_http_headers(headers.clone())?;
+    session.headers = headers;
     Ok(json!({ "ok": true }))
 }
 

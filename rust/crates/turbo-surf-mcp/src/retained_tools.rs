@@ -172,7 +172,8 @@ async fn call_inner(
 fn passive(name: &str) -> bool {
     matches!(
         name,
-        "artifact_create"
+        "set_extra_headers"
+            | "artifact_create"
             | "artifact_read"
             | "artifact_list"
             | "artifact_delete"
@@ -202,10 +203,20 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         );
     }
     let budget_ms = timeout(args)?;
-    let initial_cursor = initial_cursor(args, session.viewport)?;
-    let url = arg_str(args, "url").unwrap_or("about:blank");
+    let initial_cursor = crate::retained_cursor::parse(
+        args,
+        [
+            f64::from(session.viewport.width),
+            f64::from(session.viewport.height),
+        ],
+    )?;
+    let url = optional_string(args, "url", "about:blank")?;
     if let Some(html) = args.get("html") {
-        session.load(url, html.as_str().ok_or("html must be a string")?);
+        let html = html.as_str().ok_or("html must be a string")?;
+        if html.len() > crate::retained::MAX_HTML {
+            return Err("Retained Page HTML exceeds 16 MiB".into());
+        }
+        session.load(url, html);
     } else if url == "about:blank" {
         session.load(url, "<!doctype html><html><body></body></html>");
     } else {
@@ -219,6 +230,10 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         .as_ref()
         .map(serialize_doc)
         .ok_or("Page has no HTML")?;
+    session
+        .browsing_storage
+        .context_emulation_handle()
+        .set_extra_http_headers(session.headers.clone())?;
     let (actor, snapshot) = LiveActor::open(Open {
         html,
         budget_ms,
@@ -230,30 +245,12 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         storage: session.browsing_storage.clone(),
         response: session.response_metadata.clone(),
         viewport: [session.viewport.width, session.viewport.height],
-        initial_cursor: args.get("initial_cursor").map(|_| initial_cursor),
+        initial_cursor,
     })
     .await?;
     session.accept_live_snapshot(&snapshot)?;
     session.live = Some(actor);
     Ok(public_snapshot(snapshot))
-}
-
-fn initial_cursor(args: &Value, viewport: raster::Viewport) -> Result<[f64; 2], String> {
-    let Some(cursor) = args.get("initial_cursor") else {
-        return Ok([0.0, 0.0]);
-    };
-    let x = cursor["x"]
-        .as_f64()
-        .filter(|v| v.is_finite())
-        .ok_or("initial_cursor.x must be finite")?;
-    let y = cursor["y"]
-        .as_f64()
-        .filter(|v| v.is_finite())
-        .ok_or("initial_cursor.y must be finite")?;
-    if x < 0.0 || y < 0.0 || x >= f64::from(viewport.width) || y >= f64::from(viewport.height) {
-        return Err("initial_cursor must be inside the Page viewport".into());
-    }
-    Ok([x, y])
 }
 
 fn public_snapshot(mut snapshot: Value) -> Value {
@@ -312,9 +309,15 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
 
 async fn select_target(session: &mut Session, args: &Value) -> Result<Value, String> {
     let id = required(args, "id")?;
-    let snapshot = session
-        .live_command(&json!({"target":id}), LiveCommand::Snapshot)
-        .await?;
+    if args.get("frame").is_some() {
+        return Err(
+            "select_target selects a Page, not a child frame; pass frame on individual tools"
+                .into(),
+        );
+    }
+    let mut scoped = args.clone();
+    scoped["target"] = json!(id);
+    let snapshot = session.live_command(&scoped, LiveCommand::Snapshot).await?;
     session.accept_live_snapshot(&snapshot)?;
     session
         .live
@@ -375,7 +378,7 @@ async fn fill_many(session: &mut Session, args: &Value) -> Result<Value, String>
 async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     let wait = match name {
         "wait_for_selector" => {
-            let state = arg_str(args, "state").unwrap_or("visible");
+            let state = optional_string(args, "state", "visible")?;
             if !matches!(state, "attached" | "detached" | "visible" | "hidden") {
                 return Err("state must be attached, detached, visible, or hidden".into());
             }
@@ -386,7 +389,7 @@ async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, 
         }
         "wait_for_url" => Wait::Url(required(args, "url")?.into()),
         _ => {
-            let state = arg_str(args, "state").unwrap_or("load");
+            let state = optional_string(args, "state", "load")?;
             if !matches!(state, "load" | "domcontentloaded" | "networkidle") {
                 return Err("state must be load, domcontentloaded, or networkidle".into());
             }
@@ -422,6 +425,7 @@ fn live_read(name: &str, args: &Value) -> Result<Option<String>, String> {
         "is_focused" => "focused",
         "is_enabled" => "enabled",
         "is_visible" => "visible",
+        "is_empty" => "empty",
         _ => return Ok(None),
     };
     Ok(Some(format!(
@@ -429,6 +433,15 @@ fn live_read(name: &str, args: &Value) -> Result<Option<String>, String> {
         json!(required(args, "selector")?),
         json!(property)
     )))
+}
+
+fn optional_string<'a>(args: &'a Value, key: &str, default: &'a str) -> Result<&'a str, String> {
+    match args.get(key) {
+        None => Ok(default),
+        Some(value) => value
+            .as_str()
+            .ok_or_else(|| format!("Argument '{key}' must be a string")),
+    }
 }
 
 fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -441,7 +454,7 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         tool["inputSchema"]["properties"] = address.clone();
     }
     for (name,description,extra,required) in [
-        ("create_page","Open an opt-in retained native Page. Scripts bootstrap once; calls share its live document. Owner idle limit 300 seconds.",json!({"url":{"type":"string"},"html":{"type":"string","maxLength":16777216},"initial_cursor":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"]}}),json!([])),
+        ("create_page","Open an opt-in retained native Page. Scripts bootstrap once; calls share its live document. Owner idle limit 300 seconds.",json!({"url":{"type":"string"},"html":{"type":"string","maxLength":16777216},"initial_cursor":crate::retained_cursor::schema()}),json!([])),
         ("clear_dom_history","Release retained HTML and canvas history without closing the live Page.",json!({}),json!([])),
         ("close_session","Close this retained owner and all its Pages; EOF does the same.",json!({}),json!([])),
         ("select_target","Select one actual retained Page by opaque ID.",json!({"id":{"type":"string"}}),json!(["id"])),
@@ -454,6 +467,7 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
     }
+    crate::retained_schemas::extend(list);
 }
 
 fn input_target(args: &Value) -> Result<Value, String> {
@@ -512,13 +526,19 @@ mod coverage_tests {
 
     #[test]
     fn validates_cursor_bounds_and_native_handle_domain() {
-        let viewport = raster::Viewport {
-            width: 10,
-            height: 20,
-        };
-        assert_eq!(initial_cursor(&json!({}), viewport).unwrap(), [0.0, 0.0]);
         assert_eq!(
-            initial_cursor(&json!({"initial_cursor":{"x":0.5,"y":19.5}}), viewport).unwrap(),
+            crate::retained_cursor::parse(&json!({}), [10.0, 20.0]).unwrap(),
+            None
+        );
+        assert_eq!(
+            crate::retained_cursor::parse(
+                &json!({"initial_cursor":{"x":0.5,"y":19.5}}),
+                [10.0, 20.0]
+            )
+            .unwrap()
+            .unwrap()
+            .resolve([10.0, 20.0])
+            .unwrap(),
             [0.5, 19.5]
         );
         for cursor in [
@@ -529,7 +549,10 @@ mod coverage_tests {
             json!({"x":10,"y":0}),
             json!({"x":0,"y":20}),
         ] {
-            assert!(initial_cursor(&json!({"initial_cursor":cursor}), viewport).is_err());
+            assert!(
+                crate::retained_cursor::parse(&json!({"initial_cursor":cursor}), [10.0, 20.0])
+                    .is_err()
+            );
         }
         for handle in [
             json!(0),
@@ -710,5 +733,22 @@ mod coverage_tests {
                 "{name}"
             );
         }
+    }
+    #[tokio::test]
+    async fn oversized_create_html_rejects_before_replacing_static_state() {
+        let mut session = Session::new();
+        session.load("https://before.test/", "<p>before</p>");
+        let before = serialize_doc(session.tree.as_ref().unwrap());
+        let error = call_tool(
+            &mut session,
+            "create_page",
+            &json!({"url":"https://after.test/", "html":"x".repeat(crate::retained::MAX_HTML+1)}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("16 MiB"));
+        assert_eq!(session.url, "https://before.test/");
+        assert_eq!(serialize_doc(session.tree.as_ref().unwrap()), before);
+        assert!(session.live.is_none());
     }
 }

@@ -160,6 +160,14 @@
     }
     return result;
   };
+  const empty = (node) => {
+    const name = apply(tag, node, []);
+    const value =
+      name === "INPUT" || name === "TEXTAREA"
+        ? apply(valueProperty(node).get, node, [])
+        : apply(text, node, []);
+    return apply(trim, value, []).length === 0;
+  };
   __tsNs.mcp = {
     paintControls,
     url() {
@@ -168,7 +176,8 @@
     controls,
     read(selector, property) {
       const node = apply(query, doc, [selector]);
-      if (!node) return null;
+      if (!node) return property === "empty" ? false : null;
+      if (property === "empty") return empty(node);
       if (property === "textContent") return apply(text, node, []);
       if (property === "innerHTML") return apply(inner, node, []);
       if (property === "value") return apply(valueProperty(node).get, node, []);

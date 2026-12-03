@@ -1,6 +1,7 @@
 //! Bounded thread owner for a live native Page and its auxiliary Pages.
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
@@ -8,7 +9,7 @@ use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
 const MAX_QUEUE: usize = 32;
 const MAX_IDLE: Duration = Duration::from_secs(300);
-const MAX_HTML: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_HTML: usize = 16 * 1024 * 1024;
 static NEXT_ACTOR: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) enum LiveCommand {
@@ -49,7 +50,7 @@ pub(crate) struct Open {
     pub storage: turbo_surf_render::BrowserStorage,
     pub response: turbo_surf_render::DocumentResponseMetadata,
     pub viewport: [u32; 2],
-    pub initial_cursor: Option<[f64; 2]>,
+    pub initial_cursor: Option<turbo_surf_render::InitialCursorPolicy>,
 }
 
 struct Job {
@@ -57,6 +58,14 @@ struct Job {
     command: LiveCommand,
     deadline: Instant,
     reply: oneshot::Sender<Result<Value, String>>,
+    canceled: Arc<AtomicBool>,
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 pub(crate) struct LiveActor {
@@ -118,12 +127,15 @@ impl LiveActor {
         validate_command(&command)?;
         address.target.get_or_insert_with(|| self.selected.clone());
         let (reply, result) = oneshot::channel();
+        let canceled = Arc::new(AtomicBool::new(false));
+        let _cancel_on_drop = CancelOnDrop(Arc::clone(&canceled));
         self.sender
             .try_send(Job {
                 address,
                 command,
                 deadline: Instant::now() + Duration::from_millis(timeout_ms),
                 reply,
+                canceled,
             })
             .map_err(|error| {
                 match error {
@@ -223,6 +235,7 @@ impl Owner {
                 initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
                 initial_hydration_budget_ms: Some(options.budget_ms),
                 viewport: Some(options.viewport),
+                initial_cursor: options.initial_cursor,
                 ..Default::default()
             },
             include_str!("retained_driver.js"),
@@ -231,9 +244,6 @@ impl Owner {
         )
         .await?;
         let root = page.auxiliary_root_id()?;
-        if let Some([x, y]) = options.initial_cursor {
-            page.initialize_cursor(root, x, y)?;
-        }
         Ok(Self { page, prefix, root })
     }
 
@@ -343,8 +353,43 @@ impl Owner {
             if job.reply.is_closed() {
                 continue;
             }
-            let result = self.execute(job.address, job.command, job.deadline).await;
-            let _ = job.reply.send(result);
+            self.run_job(job).await;
+        }
+    }
+
+    async fn run_job(&mut self, job: Job) {
+        self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
+        let input_document = if matches!(&job.command, LiveCommand::Input(_)) {
+            match self.document(&job.address) {
+                Ok(document) => Some(document),
+                Err(error) => {
+                    let _ = job.reply.send(Err(error));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let mut reply = job.reply;
+        let result = tokio::select! {
+            biased;
+            _ = reply.closed() => None,
+            result = self.execute(job.address, job.command, job.deadline) => Some(result),
+        };
+        match result {
+            Some(result) => {
+                let _ = reply.send(result);
+            }
+            None => {
+                if let Some(document) = input_document {
+                    // The execution future is gone before native held-input cleanup.
+                    // If cleanup fails, retire only this Page instead of reusing unsafe input state.
+                    let _ = self
+                        .page
+                        .cancel_document_input(&document)
+                        .or_else(|_| self.page.close_target(document.page_id()));
+                }
+            }
         }
     }
 
@@ -358,7 +403,7 @@ impl Owner {
             return Err("Retained command timed out in queue".into());
         }
         if matches!(command, LiveCommand::List) {
-            return self.targets();
+            return self.observe_targets(deadline).await;
         }
         let document = self.document(&address)?;
         self.page.set_command_budget_ms(
@@ -371,6 +416,33 @@ impl Owner {
         self.dispatch(document, command, deadline, follow).await
     }
 
+    async fn observe_targets(&mut self, deadline: Instant) -> Result<Value, String> {
+        let pages = self.page.auxiliary_event_log().pages();
+        for page in pages.into_iter().filter(|page| !page.closed) {
+            if Instant::now() >= deadline {
+                return Err("Target observation timed out".into());
+            }
+            self.page.set_command_budget_ms(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .max(1) as u64,
+            )?;
+            let target = page
+                .target
+                .parse::<u64>()
+                .map_err(|_| "Invalid native Page identity")?;
+            let document = self
+                .page
+                .documents(target)?
+                .into_iter()
+                .next()
+                .ok_or("Native Page has no document")?;
+            self.page.poll_document_work(&document).await?;
+        }
+        self.targets()
+    }
+
     async fn dispatch(
         &mut self,
         document: turbo_surf_render::DocumentHandle,
@@ -379,6 +451,11 @@ impl Owner {
         follow: bool,
     ) -> Result<Value, String> {
         let target = document.page_id();
+        if matches!(command, LiveCommand::Close | LiveCommand::Resize(_, _))
+            && !document.is_main_frame()
+        {
+            return Err("This Page-level operation cannot address a child frame".into());
+        }
         match command {
             LiveCommand::Eval(expression) => {
                 parse(self.page.eval_in_document(&document, &expression).await?)
@@ -396,33 +473,8 @@ impl Owner {
                 self.document_snapshot(&document)
             }
             LiveCommand::Navigate { url, history } => {
-                let url = if history == "reload" {
-                    self.page
-                        .auxiliary_event_log()
-                        .info(&target.to_string())
-                        .ok_or("Native target is unavailable")?
-                        .url
-                } else {
-                    url
-                };
-                let timeout = deadline
-                    .saturating_duration_since(Instant::now())
-                    .as_millis()
-                    .max(1);
-                self.page
-                    .navigate_target_with_options(
-                        target,
-                        &url,
-                        if history == "reload" {
-                            "replace"
-                        } else {
-                            &history
-                        },
-                        &json!({"timeoutMs":timeout,"waitUntil":"load","reload":history=="reload"})
-                            .to_string(),
-                    )
-                    .await?;
-                self.snapshot(target)
+                self.navigate_document(&document, url, history, deadline)
+                    .await
             }
             LiveCommand::Close => {
                 self.page.close_target(target)?;
@@ -464,6 +516,74 @@ impl Owner {
             }
         }
         Ok(events)
+    }
+
+    async fn navigate_document(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        url: String,
+        history: String,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let target = document.page_id();
+        if !document.is_main_frame() {
+            return self
+                .navigate_frame(document, &url, &history, deadline)
+                .await;
+        }
+        let url = if history == "reload" {
+            self.page
+                .auxiliary_event_log()
+                .info(&target.to_string())
+                .ok_or("Native target is unavailable")?
+                .url
+        } else {
+            url
+        };
+        let timeout = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .max(1);
+        self.page
+            .navigate_target_with_options(
+                target,
+                &url,
+                if history == "reload" {
+                    "replace"
+                } else {
+                    &history
+                },
+                &json!({"timeoutMs":timeout,"waitUntil":"load","reload":history=="reload"})
+                    .to_string(),
+            )
+            .await?;
+        self.snapshot(target)
+    }
+
+    async fn navigate_frame(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        url: &str,
+        history: &str,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        if history != "push" {
+            return Err("Native frame navigation currently supports goto only; reload/history require preserved frame request provenance".into());
+        }
+        let navigation = self.page.begin_document_navigation(document, url)?;
+        loop {
+            let root = self.document(&Address {
+                target: Some(self.id(document.page_id())),
+                ..Default::default()
+            })?;
+            self.progress(root, false, deadline).await?;
+            if let Some(current) = self.page.document_navigation_result(&navigation)? {
+                return self
+                    .wait(current, Wait::Load("load".into()), deadline, false)
+                    .await;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     async fn wait(
@@ -667,6 +787,7 @@ mod lifecycle_tests {
                 command: LiveCommand::Eval("globalThis.shouldNotRun=1".into()),
                 deadline: Instant::now() + Duration::from_secs(5),
                 reply,
+                canceled: Arc::new(AtomicBool::new(false)),
             })
             .unwrap_or_else(|_| panic!("actor queue rejected first job"));
         let (reply, receiver) = oneshot::channel();
@@ -677,6 +798,7 @@ mod lifecycle_tests {
                 command: LiveCommand::Eval("globalThis.shouldNotRun=2".into()),
                 deadline: Instant::now() - Duration::from_millis(1),
                 reply,
+                canceled: Arc::new(AtomicBool::new(false)),
             })
             .unwrap_or_else(|_| panic!("actor queue rejected second job"));
         assert_eq!(
@@ -769,7 +891,8 @@ mod lifecycle_tests {
     #[tokio::test]
     async fn failed_native_open_releases_owner_and_next_open_succeeds() {
         let mut open = options();
-        open.initial_cursor = Some([-1.0, 0.0]);
+        open.initial_cursor =
+            Some(turbo_surf_render::InitialCursorPolicy::fixed([10000.0, 0.0]).unwrap());
         assert!(LiveActor::open(open)
             .await
             .err()

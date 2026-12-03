@@ -436,7 +436,7 @@ fn fetch_job(
         };
         let cache = storage.http_cache();
         let effects = storage.response_storage_effects();
-        let mut headers = navigation.snapshot.request.headers.clone();
+        let mut headers = storage.request_headers(navigation.snapshot.request.headers.clone());
         if !ua.is_empty() {
             headers.insert("user-agent".into(), ua);
         }

@@ -13,6 +13,9 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "document_navigation.rs"]
+mod document_navigation;
+pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
 #[path = "hyperlink_download.rs"]
@@ -14618,6 +14621,7 @@ __G.domSig = (() => {
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
+          if (response.status === 0) return false;
           html = response.body || ""; responseId = response.frame_document || 0;
           frameUrl = response.final_url || url;
         }
@@ -14637,6 +14641,7 @@ __G.domSig = (() => {
       await __framePromiseAll(work.asynchronous);
       await ops.op_frame_finish(window);
       ops.op_frame_load_complete(record.owner, el, attempt);
+      return true;
     } catch (error) {
       cancelled = true;
       if (!frameAttemptCancelled(el, record, epoch, attempt)) {
@@ -14858,7 +14863,7 @@ __G.domSig = (() => {
     record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
-    loadFrame(el);
+    return loadFrame(el);
   };
   ops.op_set_frame_navigator(navigateFrame);
   const nativeCreate = document.createElement.bind(document);

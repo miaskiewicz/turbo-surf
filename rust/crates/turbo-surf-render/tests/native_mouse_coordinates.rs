@@ -740,3 +740,62 @@ fn mouse_modifier_omission_is_distinct_from_an_explicit_empty_override() {
         assert!(serde_json::from_value::<MouseCommand>(command).is_err());
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn removing_a_frame_during_pointer_entry_cannot_click_its_retired_document() {
+    for remove_from_child in [false, true] {
+        let mut page = PageSession::open(
+            "<style>body{margin:0}#parent{position:absolute;left:0;top:0;width:50px;height:50px}iframe{position:absolute;left:100px;top:100px;width:100px;height:100px;border:0}</style><button id=parent>parent</button><iframe srcdoc='<style>body{margin:0}button{width:100px;height:100px}</style><button id=q>child</button>'></iframe>",
+            "https://input.test/",
+            "",
+            "",
+            60000,
+        )
+        .await
+        .unwrap();
+        let root = page.auxiliary_root_id().unwrap();
+        let old = page.documents(root).unwrap().remove(1);
+        page.eval(&format!(
+            r#"
+            globalThis.childClicks=0;
+            globalThis.removals=0;
+            globalThis.buttons=[];
+            const frame=document.querySelector('iframe');
+            const child=frame.contentDocument.querySelector('#q');
+            child.addEventListener('click',()=>childClicks++);
+            document.querySelector('#parent').addEventListener('pointermove',e=>buttons.push(e.buttons));
+            const entryTarget={} ? child : frame;
+            entryTarget.addEventListener('pointerover',()=>{{removals++;frame.remove()}},{{once:true}});
+            "#,
+            remove_from_child,
+        ))
+        .await
+        .unwrap();
+        // Either the root or child boundary callback retires the selected frame
+        // while the same host mouse command is still on the stack.
+        let _ = page
+            .input_in_document(&old, &json!([{"mouse":{"kind":"click","x":120.,"y":120.}}]))
+            .await;
+        assert_eq!(
+            page.eval("globalThis.__RESULT=JSON.stringify([removals,childClicks])")
+                .await
+                .unwrap(),
+            "[1,0]",
+            "remove_from_child={remove_from_child}"
+        );
+        assert_eq!(page.documents(root).unwrap().len(), 1);
+        assert!(page
+            .input_in_document(&old, &json!([{"click":"#q"}]))
+            .await
+            .is_err());
+        page.input(&json!([{"mouse":{"kind":"move","x":20.,"y":20.}}]))
+            .await
+            .unwrap();
+        assert_eq!(
+            page.eval("globalThis.__RESULT=JSON.stringify(buttons)")
+                .await
+                .unwrap(),
+            "[0]"
+        );
+    }
+}

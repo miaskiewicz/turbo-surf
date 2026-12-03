@@ -499,3 +499,49 @@ async fn document_open_keeps_the_same_physical_document_handle() {
         "live"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn reinserting_the_same_frame_node_does_not_revive_its_old_input_handle() {
+    let mut page = PageSession::open(
+        "<iframe srcdoc='<input id=q>'></iframe>",
+        "https://same.test/",
+        "",
+        "",
+        60000,
+    )
+    .await
+    .unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let old = page.documents(root).unwrap().remove(1);
+    page.input_in_document(&old, &json!([{"focus":"#q"},{"type":"old"}]))
+        .await
+        .unwrap();
+    page.eval(
+        "const frame=document.querySelector('iframe');frame.remove();document.body.append(frame)",
+    )
+    .await
+    .unwrap();
+    let documents = page.documents(root).unwrap();
+    assert_eq!(documents.len(), 2);
+    let current = &documents[1];
+    assert_eq!(old.parent_token(), current.parent_token());
+    assert_ne!(old.token(), current.token());
+    assert_ne!(old.generation(), current.generation());
+    assert!(page
+        .input_in_document(&old, &json!([{"focus":"#q"},{"type":"wrong"}]))
+        .await
+        .is_err());
+    assert_eq!(
+        page.read_in_document(current, "return document.querySelector('#q').value;")
+            .unwrap(),
+        "\"\""
+    );
+    page.input_in_document(current, &json!([{"focus":"#q"},{"type":"new"}]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.read_in_document(current, "return document.querySelector('#q').value;")
+            .unwrap(),
+        r#""new""#
+    );
+}

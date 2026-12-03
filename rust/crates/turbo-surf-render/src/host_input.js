@@ -78,14 +78,13 @@
       },
     };
   }
-  const own = (object, name) =>
-    object ? Object.getOwnPropertyDescriptor(object, name) : undefined;
-  const inputFiles = own(HTMLInputElement.prototype, "files");
-  const inputMultiple = own(HTMLInputElement.prototype, "multiple")?.get;
-  const inputDisabled = own(HTMLInputElement.prototype, "disabled")?.get;
-  const transferItems = own(TransferInterface?.prototype, "items")?.get;
-  const transferFiles = own(TransferInterface?.prototype, "files")?.get;
-  const addItem = globalThis.DataTransferItemList?.prototype.add;
+  // The driver publishes only after the complete Window environment is installed.
+  const inputFiles = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files");
+  const inputMultiple = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "multiple").get;
+  const inputDisabled = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "disabled").get;
+  const transferItems = Object.getOwnPropertyDescriptor(TransferInterface.prototype, "items").get;
+  const transferFiles = Object.getOwnPropertyDescriptor(TransferInterface.prototype, "files").get;
+  const addItem = globalThis.DataTransferItemList.prototype.add;
   const decode = globalThis.atob,
     charCode = String.prototype.charCodeAt;
   function bytesOf(base64) {
@@ -95,8 +94,6 @@
     return bytes;
   }
   function chooseFiles(target, files) {
-    if (!inputFiles || !transferItems || !addItem || typeof FileInterface !== "function")
-      throw new Error("File selection is unavailable in this realm");
     let list = null;
     try {
       list = apply(inputFiles.get, target, []);

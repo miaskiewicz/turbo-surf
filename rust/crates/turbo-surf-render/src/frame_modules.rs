@@ -49,7 +49,7 @@ pub(super) fn register_frame_modules(
             .get_slot::<CspHandle>()
             .ok_or_else(|| JsErrorBox::generic("Frame CSP context unavailable"))?)
         .clone(),
-        module_stages: state.borrow::<ModuleStages>().clone(),
+        module_stages: Some(state.borrow::<ModuleStages>().clone()),
     };
     drop(state);
     if JsRuntime::register_module_context(scope, Rc::new(loader)) {

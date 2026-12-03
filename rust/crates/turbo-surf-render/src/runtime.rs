@@ -269,7 +269,7 @@ struct NetModuleLoader {
     credentials: ModuleCredentials,
     csp: CspHandle,
     blob_store: blob_urls::Store,
-    module_stages: ModuleStages,
+    module_stages: Option<ModuleStages>,
 }
 
 #[derive(Default)]
@@ -1986,6 +1986,9 @@ impl ModuleLoader for NetModuleLoader {
         ready: bool,
         exception: Option<v8::Local<v8::Value>>,
     ) {
+        let Some(module_stages) = &self.module_stages else {
+            return;
+        };
         if scope
             .get_current_context()
             .get_slot::<FrameRetired>()
@@ -2005,7 +2008,7 @@ impl ModuleLoader for NetModuleLoader {
         });
         let context = scope.get_current_context();
         let context = v8::Global::new(scope, context);
-        self.module_stages.0.borrow_mut().push_back(ModuleStage {
+        module_stages.0.borrow_mut().push_back(ModuleStage {
             context,
             specifier: specifier.to_string(),
             ready,
@@ -16482,7 +16485,7 @@ fn make_runtime_with_storage_and_options(
             credentials: module_credentials.clone(),
             csp: csp.clone(),
             blob_store: blob_store.clone(),
-            module_stages: module_stages.clone(),
+            module_stages: Some(module_stages.clone()),
         })),
         ..Default::default()
     });
@@ -21270,3 +21273,7 @@ mod runtime_provisional_frame_tests;
 #[cfg(all(test, not(turbo_surf_native_proxy)))]
 #[path = "runtime_admission_cancellation_tests.rs"]
 mod admission_cancellation_tests;
+
+#[cfg(test)]
+#[path = "module_stage_tests.rs"]
+mod module_stage_tests;

@@ -57,7 +57,7 @@ pub(super) mod frame_modules {
         let state = state.borrow();
         let storage = state.borrow::<BrowserStorage>();
         Ok(NetModuleLoader {
-            module_stages: state.borrow::<ModuleStages>().clone(),
+            module_stages: Some(state.borrow::<ModuleStages>().clone()),
             network: state.borrow::<ModuleNetworkLog>().clone(),
             max_resource_bytes: state.borrow::<ResourceBudget>().0,
             base: base.to_owned(),

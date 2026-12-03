@@ -55,6 +55,7 @@ mod live_stylesheets;
 mod locator_dom;
 mod message_ports;
 mod native_history_log;
+mod native_timer_tasks;
 mod network_activity;
 mod network_events;
 mod raw_sheet_cache;

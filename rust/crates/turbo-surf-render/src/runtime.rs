@@ -7720,6 +7720,7 @@ fn retire_frame_tree_impl<'s>(
                     crate::script_inventory::retire_frame(scope, context);
                 }
                 crate::shim_bindings::retire(context);
+                crate::native_timer_tasks::retire(context);
                 dedicated_workers::retire_owner(scope, context);
                 crate::remote_handles::retire_context(scope, context);
                 fetch_streams::retire_context(scope, context);
@@ -9831,6 +9832,7 @@ deno_core::extension!(
         op_frame_scripts,
         op_frame_resources,
         op_timer_clock,
+        crate::native_timer_tasks::op_timer_queue_pending,
         op_task_sequence,
         op_timer_offset,
         op_window_timers_realtime,

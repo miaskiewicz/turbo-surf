@@ -763,6 +763,7 @@ pub(super) fn retire_owned_resources<'s>(
     crate::script_inventory::retire_frame(scope, context);
     retire_frame_tree(scope, context);
     crate::shim_bindings::retire(context);
+    crate::native_timer_tasks::retire(context);
     dedicated_workers::retire_owner(scope, context);
     crate::remote_handles::retire_context(scope, context);
     fetch_streams::retire_context(scope, context);

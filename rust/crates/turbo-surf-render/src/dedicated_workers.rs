@@ -358,8 +358,7 @@ fn register_modules(
         csp: (*csp).clone(),
         worker_blob_key: Some(worker_blob_key),
         blob_store: state.borrow::<blob_urls::Store>().clone(),
-        #[cfg(turbo_surf_native_proxy)]
-        module_stages: state.borrow::<ModuleStages>().clone(),
+        module_stages: None,
     };
     drop(state);
     if !JsRuntime::register_module_context(scope, Rc::new(loader)) {

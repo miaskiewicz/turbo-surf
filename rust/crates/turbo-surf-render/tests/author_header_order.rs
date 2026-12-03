@@ -4,11 +4,22 @@ use std::io::{Read, Write};
 
 #[tokio::test]
 async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
+    check_author_headers(false).await;
+}
+
+#[tokio::test]
+async fn retained_javascript_preserves_native_header_provenance() {
+    check_author_headers(true).await;
+}
+
+async fn check_author_headers(retained: bool) {
     let oracle: serde_json::Value = serde_json::from_str(include_str!(
         "../../turbo-surf-core/tests/fixtures/author_headers_profile156.json"
     ))
     .unwrap();
     let cases = [
+        ("xhr-empty", false),
+        ("xhr-empty", true),
         ("fetch-large", false),
         ("fetch-priority", false),
         ("xhr-priority", false),
@@ -28,7 +39,7 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|case| case["id"] == id)
+            .find(|case| case["id"] == if id == "xhr-empty" { "fetch-empty" } else { id })
             .unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -64,17 +75,29 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
             };
             format!("fetch('/',{{headers:{pairs},mode:'{mode}'}}).then(r=>r.text())")
         };
-        let script = format!(
-            "{expression}.then(value=>document.getElementById('result').textContent=value)"
-        );
-        let html = turbo_surf_render::render_page(
-            "<body><p id='result'>pending</p></body>",
-            &url,
-            &script,
-        )
-        .await
-        .unwrap();
-        assert!(html.contains(">ok</p>"), "{id}: {html}");
+        if retained {
+            let mut page = turbo_surf_render::PageSession::open("<body>", &url, "", "", 10000)
+                .await
+                .unwrap();
+            assert_eq!(
+                page.eval_json_expression(&expression).await.unwrap(),
+                "\"ok\"",
+                "{id}"
+            );
+            page.close();
+        } else {
+            let script = format!(
+                "{expression}.then(value=>document.getElementById('result').textContent=value)"
+            );
+            let html = turbo_surf_render::render_page(
+                "<body><p id='result'>pending</p></body>",
+                &url,
+                &script,
+            )
+            .await
+            .unwrap();
+            assert!(html.contains(">ok</p>"), "{id}: {html}");
+        }
         let mut actual = server.join().unwrap();
         let mut expected: Vec<_> = case["wire_headers"]
             .as_array()

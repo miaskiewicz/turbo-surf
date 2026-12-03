@@ -78,6 +78,15 @@ async fn native_foreign_exceptions_cannot_recover_the_creator_document() {
         probe(&mut page, foreign),
         serde_json::json!({"name":"BoundaryError","message":"foreign detail","ownException":true,"ownTypeError":false,"original":false,"realm":"undefined","node":"undefined"})
     );
+    // Trusted native injection exercises the adapter, not a public worker API.
+    let foreign_dom = creator_value(
+        &mut page,
+        "new DOMException('foreign host detail','QuotaExceededError')",
+    );
+    assert_eq!(
+        probe(&mut page, foreign_dom),
+        serde_json::json!({"name":"QuotaExceededError","message":"foreign host detail","ownException":true,"ownTypeError":false,"original":false,"realm":"undefined","node":"undefined"})
+    );
     let poisoned = creator_value(
         &mut page,
         "({name:'TypeError',get message(){throw document}})",

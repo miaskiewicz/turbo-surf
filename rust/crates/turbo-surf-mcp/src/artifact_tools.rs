@@ -115,9 +115,19 @@ fn wait_duration(args: &Value) -> Result<Duration, String> {
     Ok(Duration::from_millis(milliseconds))
 }
 
+async fn capture_owner(session: &mut Session, args: &Value, id: u64) -> Result<Owner, String> {
+    match session.download_captures.owner(id) {
+        Ok(owner) => Ok(owner),
+        Err(error) => {
+            owner(session, args).await?;
+            Err(error)
+        }
+    }
+}
+
 async fn read(session: &mut Session, args: &Value, wait: bool) -> Result<Value, String> {
     let id = capture_id(session, args)?;
-    let expected = session.download_captures.owner(id)?;
+    let expected = capture_owner(session, args, id).await?;
     let deadline = Instant::now() + wait_duration(args)?;
     loop {
         let actual = match owner(session, args).await {

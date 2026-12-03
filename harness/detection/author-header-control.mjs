@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { cdpConnection } from "./cdp-connection.mjs";
+const acceptCH = process.env.ORACLE_ACCEPT_CH;
 const rows = [];
 const server = createServer((req, res) => {
   const id = new URL(req.url, "http://localhost").searchParams.get("case");
@@ -18,6 +19,7 @@ const server = createServer((req, res) => {
   res.writeHead(200, {
     "content-type": id ? "application/json" : "text/html",
     "access-control-allow-origin": "*",
+    ...(acceptCH ? { "accept-ch": acceptCH } : {}),
   });
   res.end(id ? "{}" : "<!doctype html><title>header oracle</title>");
 });
@@ -71,6 +73,24 @@ try {
   await cdp.call("Runtime.enable", {}, sessionId);
   const cases = [
     ["fetch-empty", []],
+    [
+      "fetch-priority",
+      [
+        ["Priority", "u=0"],
+        ["Accept", "custom/a"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"],
+      ],
+    ],
+    [
+      "xhr-priority",
+      [
+        ["Priority", "u=0"],
+        ["Accept", "custom/a"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"],
+      ],
+    ],
     [
       "nocors-language",
       [
@@ -230,6 +250,7 @@ try {
   }, Promise.resolve());
   const result = {
     browser: version,
+    accept_ch: acceptCH,
     origin,
     flags: flags.map((f) => (f.startsWith("--user-data-dir=") ? "--user-data-dir=<fresh>" : f)),
     cases: cases.map(([id, headers]) => ({ id, headers })),

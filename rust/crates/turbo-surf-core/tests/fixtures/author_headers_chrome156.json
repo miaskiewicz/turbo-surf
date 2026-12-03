@@ -243,7 +243,8 @@
         "accept-language",
         "sec-ch-ua",
         "sec-ch-ua-mobile",
-        "user-agent"
+        "user-agent",
+        "accept"
       ]
     },
     {

@@ -9,6 +9,8 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
     .unwrap();
     let cases = [
         ("fetch-large", false),
+        ("fetch-priority", false),
+        ("xhr-priority", false),
         ("nocors-language", false),
         ("fetch-numeric", false),
         ("fetch-numeric-reverse", false),

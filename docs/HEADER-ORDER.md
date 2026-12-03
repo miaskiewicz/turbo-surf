@@ -6,7 +6,10 @@ order of `setRequestHeader`. The transport carries that provenance separately
 from its lookup map, hashes case-folded ASCII names as UTF-16 with rapidhash, and
 reproduces quadratic probing and table growth. This handles collisions and
 reversed insertion, rather than assigning a special slot to one probe header.
-The network template retains Accept, Origin, body length, cookies and priority.
+Explicit Accept and Priority retain their hash-table positions; their automatic
+defaults and the browser-controlled Origin, body length and cookies use the
+network template. Even a request without authored headers needs this map when
+the negotiated hint subset changes collisions.
 HTTP/1.1 Host and Connection precede the Blink block.
 
 The selected profile is the frozen branded Chrome 156 profile. Chrome for Testing
@@ -19,14 +22,16 @@ two browser distributions have identical full identities. An explicitly authored
 Accept-Language still participates in Blink map ordering.
 
 The offline fixtures in `turbo-surf-core/tests/fixtures/author_headers_*.json`
-cover sixteen cases in each feature configuration, plus four selected-profile
-fetch/XHR cases with numeric and prototype-named keys and a no-CORS safelist case: empty and single custom
-headers, reversed sets, 24-header collisions/growth, standard-header overrides,
-JSON/text POST, and XHR. Tests compare full actual HTTP/1.1 wire header names with
-the selected-profile fixture. Render integration tests send the large forward
-and reversed cases through real V8 fetch/XHR. The core hash module is also measured
-independently with LLVM branch coverage; this does not replace combined native
-coverage of the call sites.
+cover sixteen cases with the testing build's default language flags and 23 cases
+in each selected-profile hint configuration (low-entropy only, and all eight
+high-entropy UA hints). They cover empty/custom headers, reversed sets, 24-header
+collisions/growth, standard-header overrides, JSON/text POST, XHR, numeric and
+prototype-named keys, no-CORS safelisted headers, and authored Accept/Priority.
+Tests compare full actual HTTP/1.1 wire header name order with all 46 selected-
+profile controls. Render integration tests send forward/reversed, numeric,
+no-CORS and authored-priority cases through real V8 fetch/XHR, including sync XHR.
+The core hash module is also measured independently with LLVM branch coverage;
+this does not replace combined native coverage of the call sites.
 
 Regenerate a raw control with an explicitly chosen Chrome for Testing binary:
 
@@ -38,10 +43,12 @@ node harness/detection/author-header-control.mjs
 ```
 
 Unset `ORACLE_PROFILE_LANGUAGE` for the testing build's default feature settings.
+Set `ORACLE_ACCEPT_CH` to a comma-separated hint list to negotiate those hints on
+the initial document response. The hinted fixture records the exact list.
 The recorder uses a fresh profile, localhost server, and `scripts/agent/oracle.sh`.
 The fixtures retain the raw header name order; `blink_insertions` documents the
-source-derived insertion phase, and `blink_iteration` excludes the fixed Accept
-slot. The selected-profile fixture keeps the complete wire name list. Ephemeral
+source-derived insertion phase, and `blink_iteration` includes explicitly authored
+Accept while automatic Accept remains outside that block. The selected-profile fixture keeps the complete wire name list. Ephemeral
 ports and profile paths do not form part of expected identity.
 
 Primary source: Chromium revision `fb096c0011f9d50f0a264a9376420cdea9c421e3`,

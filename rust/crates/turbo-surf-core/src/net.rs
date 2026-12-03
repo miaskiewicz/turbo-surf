@@ -793,9 +793,16 @@ fn request_order(
     if restart && release.request_order(&format!("{class}-restart")).is_some() {
         class.push_str("-restart");
     }
-    let order = release.request_order(&class)?;
-    let dynamic = class.starts_with("cors") || class.starts_with("no-cors");
-    if !authored.is_empty() && dynamic {
+    let base_class = class.strip_suffix("-hinted").unwrap_or(&class);
+    let dynamic = base_class == "cors" || base_class == "no-cors";
+    let order = if dynamic {
+        // A hinted GET recording omits POST-only network fields. The complete
+        // fetch template supplies their slots; Blink computes every hint slot.
+        release.request_order("cors")?
+    } else {
+        release.request_order(&class)?
+    };
+    if dynamic {
         let mut map = http::header::OrigHeaderMap::new();
         map.insert("Host");
         map.insert("Connection");
@@ -3267,27 +3274,26 @@ mod tests {
     #[cfg(feature = "impersonate")]
     #[test]
     fn per_request_order_follows_the_measured_class() {
-        let headers = BTreeMap::from([
-            ("sec-fetch-mode".to_string(), "no-cors".to_string()),
-            ("sec-fetch-dest".to_string(), "image".to_string()),
-        ]);
-        let order = request_order("GET", &headers, false, &[]);
-        match crate::browser::default_release().request_order("no-cors") {
-            Some(expected) => {
-                let names: Vec<String> = order
-                    .unwrap()
-                    .iter()
-                    .map(|(name, _)| name.as_str().to_string())
-                    .collect();
-                let expected: Vec<String> = ["Host", "Connection"]
-                    .into_iter()
-                    .chain(expected.iter().copied())
-                    .map(|name| name.to_ascii_lowercase())
-                    .collect();
-                assert_eq!(names, expected);
-            }
-            None => assert!(order.is_none()),
-        }
+        let expected = crate::browser::default_release()
+            .request_order("no-cors")
+            .unwrap();
+        let mut headers: BTreeMap<String, String> = expected
+            .iter()
+            .map(|name| (name.to_ascii_lowercase(), String::new()))
+            .collect();
+        headers.insert("sec-fetch-mode".into(), "no-cors".into());
+        headers.insert("sec-fetch-dest".into(), "image".into());
+        let names: Vec<_> = request_order("GET", &headers, false, &[])
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.as_str().to_owned())
+            .filter(|name| headers.contains_key(name))
+            .collect();
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        assert_eq!(names, expected);
     }
 
     #[test]

@@ -6,13 +6,22 @@ use turbo_surf_core::request_context::{ClientHints, Destination, RequestContext,
 
 #[tokio::test]
 async fn authored_headers_match_chrome_wire_order_including_xhr_collisions() {
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/author_headers_profile156.json")).unwrap();
+    check_fixture(include_str!("fixtures/author_headers_profile156.json")).await;
+}
+
+#[tokio::test]
+async fn authored_headers_after_client_hint_negotiation_match_chrome_wire_order() {
+    check_fixture(include_str!("fixtures/author_headers_hinted156.json")).await;
+}
+
+async fn check_fixture(source: &str) {
+    let fixture: serde_json::Value = serde_json::from_str(source).unwrap();
     let hints = ClientHints::default();
     for case in fixture["cases"].as_array().unwrap() {
         let id = case["id"].as_str().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
+        hints.observe(&url, fixture["accept_ch"].as_str(), false);
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();

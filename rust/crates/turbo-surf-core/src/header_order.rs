@@ -197,7 +197,7 @@ const GENERATED: &[&str] = &[
 fn network_field(name: &str) -> bool {
     matches!(
         name,
-        "accept" | "origin" | "content-length" | "cookie" | "priority" | "host" | "connection"
+        "origin" | "content-length" | "cookie" | "host" | "connection"
     )
 }
 
@@ -266,10 +266,7 @@ mod tests {
                 .iter()
                 .map(|name| name.as_str().unwrap())
                 .collect();
-            let actual: Vec<_> = blink_order(input)
-                .into_iter()
-                .filter(|name| *name != "accept")
-                .collect();
+            let actual = blink_order(input);
             assert_eq!(actual, expected, "{}", case["id"]);
         }
     }
@@ -328,39 +325,41 @@ mod tests {
             "accept-language",
             "priority",
         ];
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/author_headers_profile156.json"
-        ))
-        .unwrap();
-        for case in fixture["cases"].as_array().unwrap() {
-            let id = case["id"].as_str().unwrap();
-            let expected: Vec<_> = case["wire_headers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|name| name.as_str().unwrap())
-                .collect();
-            let present = expected
-                .iter()
-                .map(|name| ((*name).to_owned(), String::new()))
-                .collect();
-            let mut authored: Vec<_> = case["author_headers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|pair| pair[0].as_str().unwrap().to_ascii_lowercase())
-                .collect();
-            if id == "post-text" {
-                authored.push("content-type".into());
+        for source in [
+            include_str!("../tests/fixtures/author_headers_profile156.json"),
+            include_str!("../tests/fixtures/author_headers_hinted156.json"),
+        ] {
+            let fixture: serde_json::Value = serde_json::from_str(source).unwrap();
+            for case in fixture["cases"].as_array().unwrap() {
+                let id = case["id"].as_str().unwrap();
+                let expected: Vec<_> = case["wire_headers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|name| name.as_str().unwrap())
+                    .collect();
+                let present = expected
+                    .iter()
+                    .map(|name| ((*name).to_owned(), String::new()))
+                    .collect();
+                let mut authored: Vec<_> = case["author_headers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|pair| pair[0].as_str().unwrap().to_ascii_lowercase())
+                    .collect();
+                if id == "post-text" {
+                    authored.push("content-type".into());
+                }
+                if !id.starts_with("xhr") {
+                    authored.sort();
+                }
+                let actual: Vec<_> = compose(&template, &authored, &present)
+                    .into_iter()
+                    .filter(|name| present.contains_key(name))
+                    .collect();
+                assert_eq!(actual, expected, "{id}");
             }
-            if !id.starts_with("xhr") {
-                authored.sort();
-            }
-            let actual: Vec<_> = compose(&template, &authored, &present)
-                .into_iter()
-                .filter(|name| present.contains_key(name))
-                .collect();
-            assert_eq!(actual, expected, "{id}");
         }
     }
 

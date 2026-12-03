@@ -28,6 +28,60 @@
       ]
     },
     {
+      "id": "fetch-priority",
+      "author_headers": [
+        ["Priority", "u=0"],
+        ["Accept", "custom/a"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"]
+      ],
+      "wire_headers": [
+        "host",
+        "connection",
+        "x-zeta",
+        "x-alpha",
+        "sec-ch-ua-platform",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "user-agent",
+        "accept",
+        "priority",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding",
+        "accept-language"
+      ]
+    },
+    {
+      "id": "xhr-priority",
+      "author_headers": [
+        ["Priority", "u=0"],
+        ["Accept", "custom/a"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"]
+      ],
+      "wire_headers": [
+        "host",
+        "connection",
+        "x-zeta",
+        "x-alpha",
+        "sec-ch-ua-platform",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "user-agent",
+        "accept",
+        "priority",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "referer",
+        "accept-encoding",
+        "accept-language"
+      ]
+    },
+    {
       "id": "nocors-language",
       "author_headers": [["Accept-Language", "fr"], ["Content-Type", "text/plain"]],
       "wire_headers": [

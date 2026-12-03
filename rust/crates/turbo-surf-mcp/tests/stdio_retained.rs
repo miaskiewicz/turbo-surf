@@ -395,3 +395,169 @@ fn stdio_cancel_during_sync_xhr_stops_next_trusted_event() {
     );
     rpc.finish();
 }
+
+#[test]
+fn stdio_pending_response_and_screenshot_share_the_live_action_document() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (release, held) = mpsc::channel();
+    let (accepted, started) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut socket = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "pending fetch never started");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut request = [0; 4096];
+        let count = socket.read(&mut request).unwrap();
+        assert!(String::from_utf8_lossy(&request[..count]).starts_with("GET /held "));
+        accepted.send(()).unwrap();
+        held.recv_timeout(Duration::from_secs(10)).unwrap();
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone").unwrap();
+    });
+    let mut rpc = Rpc::open();
+    rpc.call("create_page", json!({"url":format!("{origin}/root"),"html":"<button id=inc>add</button><output id=count>0</output><output id=status>waiting</output><script>window.boots=(window.boots||0)+1;let count=0;document.getElementById('inc').onclick=()=>document.getElementById('count').textContent=String(++count)</script>"})).unwrap();
+    rpc.call("evaluate", json!({"script":"fetch('/held').then(r=>r.text()).then(text=>{document.getElementById('status').textContent=text;document.getElementById('status').dataset.ready='yes'});true"})).unwrap();
+    rpc.call("click", json!({"selector":"#inc"})).unwrap();
+    assert_eq!(
+        rpc.call("text_content", json!({"selector":"#count"}))
+            .unwrap(),
+        json!(1)
+    );
+    assert_eq!(
+        rpc.call("text_content", json!({"selector":"#status"}))
+            .unwrap(),
+        "waiting"
+    );
+    started.recv_timeout(Duration::from_secs(3)).unwrap();
+    let shot = rpc
+        .call(
+            "screenshot",
+            json!({"width":64,"height":48,"timeout_ms":1000}),
+        )
+        .unwrap();
+    assert_eq!(shot["mimeType"], "image/png");
+    let rows = rpc.call("query", json!({"selector":"#count"})).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["text"], "1");
+    rpc.call("click", json!({"selector":"#inc"})).unwrap();
+    assert_eq!(rpc.call("evaluate", json!({"script":"({boots,count:document.getElementById('count').textContent,status:document.getElementById('status').textContent})"})).unwrap(), json!({"boots":1,"count":"2","status":"waiting"}));
+    release.send(()).unwrap();
+    rpc.call(
+        "wait_for_selector",
+        json!({"selector":"#status[data-ready=yes]","timeout_ms":2000}),
+    )
+    .unwrap();
+    assert_eq!(
+        rpc.call("text_content", json!({"selector":"#status"}))
+            .unwrap(),
+        "done"
+    );
+    assert_eq!(rpc.call("evaluate", json!({"script":"boots"})).unwrap(), 1);
+    rpc.finish();
+    server.join().unwrap();
+}
+
+#[test]
+fn stdio_same_url_post_keeps_the_original_response_without_replaying_the_request() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/submit", listener.local_addr().unwrap());
+    let (finish, finished) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut socket = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "POST never arrived");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut request = Vec::new();
+        loop {
+            let mut chunk = [0; 4096];
+            let count = socket.read(&mut chunk).unwrap();
+            assert_ne!(count, 0, "incomplete POST");
+            request.extend_from_slice(&chunk[..count]);
+            assert!(request.len() < 16 * 1024);
+            if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&request[..end]);
+                let length = head
+                    .lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .map(|(_, value)| value.trim().parse::<usize>().unwrap())
+                    .unwrap();
+                if request.len() >= end + 4 + length {
+                    break;
+                }
+            }
+        }
+        let request = String::from_utf8(request).unwrap();
+        assert!(request.starts_with("POST /submit HTTP/1.1\r\n"));
+        assert!(request.ends_with("q=owned"));
+        let body = "<output id=receipt>original POST</output><script>window.responseBoots=(window.responseBoots||0)+1</script>";
+        write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        drop(socket);
+        loop {
+            assert!(
+                listener.accept().is_err(),
+                "committed response was refetched"
+            );
+            if finished.try_recv().is_ok() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "POST observations never finished"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let mut rpc = Rpc::open();
+    let before = rpc.call("create_page", json!({"url":url,"html":"<form method=post><input name=q value=owned><button id=send>send</button></form>"})).unwrap();
+    let after = rpc.call("click", json!({"selector":"#send"})).unwrap();
+    assert_eq!(after["target"], before["target"]);
+    assert_ne!(after["document_generation"], before["document_generation"]);
+    assert_eq!(
+        rpc.call("text_content", json!({"selector":"#receipt"}))
+            .unwrap(),
+        "original POST"
+    );
+    assert_eq!(
+        rpc.call("query", json!({"selector":"#receipt"})).unwrap()[0]["text"],
+        "original POST"
+    );
+    assert_eq!(
+        rpc.call("evaluate", json!({"script":"responseBoots"}))
+            .unwrap(),
+        1
+    );
+    assert!(rpc
+        .call(
+            "evaluate",
+            json!({"document_generation":before["document_generation"],"script":"true"})
+        )
+        .is_err());
+    finish.send(()).unwrap();
+    server.join().unwrap();
+    rpc.finish();
+}

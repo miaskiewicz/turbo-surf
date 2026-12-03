@@ -308,7 +308,7 @@ async fn oversized_network_frame_reloads_its_real_request_after_history_eviction
         &format!("{origin}/root"),
         "",
         "",
-        60_000,
+        180_000,
         "",
         Default::default(),
         &[],

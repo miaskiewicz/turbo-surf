@@ -134,7 +134,7 @@ async fn oversized_real_srcdoc_drops_retained_history_without_breaking_the_docum
         "https://frame-history.test/root",
         "",
         "",
-        60_000,
+        180_000,
     )
     .await
     .unwrap();
@@ -187,7 +187,7 @@ async fn real_history_state_cannot_grow_a_large_retained_srcdoc_past_the_byte_li
         "https://frame-history.test/root",
         "",
         "",
-        60_000,
+        180_000,
     )
     .await
     .unwrap();

@@ -3903,6 +3903,7 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
     } else {
         session
     };
+    session.prepare_file_state(name).await?;
     if let Some(result) = snapshot_tools::call(session, name, args).await {
         return result;
     }

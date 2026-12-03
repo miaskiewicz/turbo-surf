@@ -490,3 +490,67 @@ fn stdio_upload_bytes_ignore_guest_file_iterators_and_report_event_constructor_f
     assert_eq!(file["bytes"], json!([0, 255, 128]));
     rpc.finish();
 }
+
+#[test]
+fn stdio_named_files_stay_isolated_and_snapshot_reads_prune_retired_downloads() {
+    let mut rpc = Rpc::open();
+    let mut first_target = Value::Null;
+    for name in ["one", "two"] {
+        rpc.call("session_create", json!({"name":name})).unwrap();
+        let page = rpc.call(
+            "create_page",
+            json!({"session_name":name,"url":"https://same.test/","html":"<input id=f type=file>"}),
+        )
+        .unwrap();
+        if name == "one" {
+            first_target = page["target"].clone();
+        }
+    }
+    let upload = rpc
+        .call(
+            "artifact_create",
+            json!({"session_name":"one","name":"owned.bin","bytesBase64":"AP8="}),
+        )
+        .unwrap();
+    assert!(rpc
+        .call(
+            "set_input_files",
+            json!({"session_name":"two","selector":"#f","files":[{"artifactId":upload["id"]}]})
+        )
+        .unwrap_err()
+        .contains("unknown artifact"));
+    rpc.call(
+        "set_input_files",
+        json!({"session_name":"one","selector":"#f","files":[{"artifactId":upload["id"]}]}),
+    )
+    .unwrap();
+    let armed = rpc
+        .call("download_arm", json!({"session_name":"one"}))
+        .unwrap();
+    let png = BASE64.encode(include_bytes!("../src/fixtures/snapshot-red.png"));
+    let script = format!("(()=>{{const bytes=Uint8Array.from(atob({}),c=>c.charCodeAt(0));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{{type:'image/png'}}));a.download='owned.png';a.click();return true}})()",json!(png));
+    rpc.call("evaluate", json!({"session_name":"one","script":script}))
+        .unwrap();
+    let download = rpc
+        .call(
+            "download_wait",
+            json!({"session_name":"one","downloadId":armed["downloadId"]}),
+        )
+        .unwrap();
+    rpc.call(
+        "close_target",
+        json!({"session_name":"one","id":first_target}),
+    )
+    .unwrap();
+    let error=rpc.call("snapshot_compare",json!({"session_name":"one","before":download["artifactId"],"after":download["artifactId"]})).unwrap_err();
+    assert!(error.contains("unknown artifact"), "{error}");
+    assert_eq!(
+        rpc.call(
+            "evaluate",
+            json!({"session_name":"two","script":"document.querySelector('#f').files.length"})
+        )
+        .unwrap(),
+        0
+    );
+    rpc.finish();
+}

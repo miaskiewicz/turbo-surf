@@ -7,13 +7,6 @@ pub(super) async fn call(
     name: &str,
     args: &Value,
 ) -> Option<Result<Value, String>> {
-    if name == "close_session" {
-        session.clear_file_state();
-        return None;
-    }
-    if let Err(error) = session.prune_file_owners().await {
-        return Some(Err(error));
-    }
     match name {
         "set_input_files" => Some(set_input_files(session, args).await),
         "download_arm" => Some(arm(session, args).await),
@@ -162,6 +155,14 @@ fn delete(session: &mut Session, args: &Value) -> Result<Value, String> {
 }
 
 impl Session {
+    pub(crate) async fn prepare_file_state(&mut self, name: &str) -> Result<(), String> {
+        if name == "close_session" {
+            self.clear_file_state();
+            return Ok(());
+        }
+        self.prune_file_owners().await
+    }
+
     async fn prune_file_owners(&mut self) -> Result<(), String> {
         let mut owners = self.download_captures.owners();
         owners.extend(self.download_artifacts.values().cloned());

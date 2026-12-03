@@ -1,0 +1,99 @@
+{
+  "sourceCommit": "8de8baacd4f455cfee5ea203c1bbdf14987a46f8",
+  "baseCandidate": "ed3bbf6e",
+  "raw": "/tmp/turbo-surf-retained523-reentrant-raw.json",
+  "rawSha256": "c5a6b8269801e8c05d795d390e5e3b8b9dd7d9636c4dd908e16c9f0da39bfb18",
+  "scope": "Supplementary exact executed test-binary branch evidence. Production source SHA-256 must match before adding exact-source-span counters. Generic instantiations with equal source spans sum counters. No production guard changes, whole-suite rerun, or coverage waiver.",
+  "test": {
+    "name": "error_name_getter_can_retire_its_real_frame_during_history_export",
+    "result": "1 passed; 0 failed; 8 filtered out",
+    "durationSeconds": 1.26,
+    "fixture": "Real child history.pushState(new Error(), empty-title), then legitimate guest Error.prototype.name getter removes its own real iframe while V8 serializes the private cloned history graph. No replaced native callback, forged snapshot, handle, or retirement slot.",
+    "assertions": [
+      "Navigation of the physically removed frame is rejected rather than committed.",
+      "The getter runs exactly once, no iframe remains, and the original parent document is intact.",
+      "The old issued child handle is rejected and the parent can create/read a fresh native child."
+    ]
+  },
+  "tools": {
+    "compilerAndProfileMerge": "Rust 1.98.0",
+    "export": "Rust 1.99.1 llvm-cov --skip-functions, exact executed frame_history_cancellation test binary"
+  },
+  "guards": [
+    {
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sourceSha256": "2017950cd7998d8c74ef4fe379d052ce2128d43f6de353ce13577dbfe478b31d",
+      "span": [
+        263,
+        9,
+        263,
+        22
+      ],
+      "function": "op_driver_navigation_active",
+      "candidateCounts": [
+        19,
+        0
+      ],
+      "focusedCounts": [
+        0,
+        0
+      ],
+      "sourceBoundCombinedCounts": [
+        19,
+        0
+      ],
+      "covered": false
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+      "sourceSha256": "7c279b9013bfe76d7d3ce33380a48a405bbd8ae93790373fa84d544e44ad6786",
+      "span": [
+        375,
+        8,
+        375,
+        52
+      ],
+      "function": "capture_local",
+      "candidateCounts": [
+        0,
+        142
+      ],
+      "focusedCounts": [
+        1,
+        2
+      ],
+      "sourceBoundCombinedCounts": [
+        1,
+        144
+      ],
+      "covered": true
+    }
+  ],
+  "sourceBoundRetained523": {
+    "inherits": "docs/release/retained-523-deferred-retirement-audit.json",
+    "beforeCovered": 186,
+    "afterCovered": 187,
+    "total": 188,
+    "remaining": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+        "line": 263,
+        "condition": "private captured native Document has no V8 creation context"
+      }
+    ]
+  },
+  "supersededAssessment": {
+    "reference": "docs/release/retained-523-import-deadline-audit.json frame_history.rs:375 assessment",
+    "correction": "Private null-prototype export records do not eliminate reentry from the cloned values themselves. V8 reads a real Error value inherited name during serialization. A guest Error.prototype.name getter can synchronously retire its real frame; the existing native post-export retirement guard rejects the result and is now covered."
+  },
+  "remainingGuardAssessment": {
+    "operation": "op_driver_navigation_active",
+    "argumentProvenance": "window_location.js historyTraverseDelta calls the private op with its closure-captured original __document, not a public guest argument.",
+    "v8Lookup": "turbo-dom-v8 get_creation_context directly calls native Object::GetCreationContext; it does not execute a property getter or await work. Native execution termination does not detach or replace the captured Document realm.",
+    "retirement": "Native retirement marks the actual context FrameRetired; physical_document_identity explicitly rejects it. It does not turn the closure-captured original Document into a contextless guest object.",
+    "finding": "No legitimate missing-creation-context route found. The fail-closed guard remains uncovered and unchanged. This is an investigated residual, not an automatic waiver.",
+    "typeStructuredProposal": "If navigation ownership is refactored for a separate behavior need, Pending could capture an authenticated weak context/document/generation witness at admission and validate it with physical_document_identity when querying the native receipt key. That would avoid rediscovering a source realm from a JS object while retaining explicit active-document, creation-context, retirement, and generation checks.",
+    "designDecision": "No demonstrated behavior or correctness improvement justifies changing navigation ownership solely for coverage; do not make that design change in this batch."
+  },
+  "noProductionGuardsChanged": true
+}

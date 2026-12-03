@@ -164,7 +164,7 @@ pub async fn authorize_streaming_request(
     hints: turbo_surf_core::request_context::ClientHints,
     force_preflight: bool,
 ) -> Result<(), turbo_surf_core::net::HttpError> {
-    use turbo_surf_core::net::{fetch_html, ErrorCode, FetchOptions, HttpError};
+    use turbo_surf_core::net::{fetch_stream, ErrorCode, FetchOptions, HttpError};
     use turbo_surf_core::request_context::{same_origin, RequestMode};
     let cross_origin = context.opaque_origin
         || context.origin_tainted
@@ -188,7 +188,8 @@ pub async fn authorize_streaming_request(
     if !names.is_empty() {
         preflight_headers.insert("access-control-request-headers".into(), names.join(","));
     }
-    let response = fetch_html(
+    // CORS authorizes from headers; an irrelevant response body cannot stall the request.
+    let response = fetch_stream(
         &target,
         FetchOptions {
             method: Some("OPTIONS".into()),

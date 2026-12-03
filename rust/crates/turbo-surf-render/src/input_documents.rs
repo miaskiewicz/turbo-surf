@@ -35,7 +35,7 @@ impl DocumentHandle {
     }
 }
 
-fn describe<'s>(
+pub(super) fn describe<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
     page: u64,
@@ -98,10 +98,16 @@ pub(super) fn resolve(
         {
             continue;
         }
+        // Defensive mismatch: issued tokens never change Page owner.
+        // Parents stay fixed; full retirement prunes the frame registry.
+        // Outcome proof: docs/coverage/input-document-guards.md.
         if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) != Some(handle.page) {
             break;
         }
         let current = describe(scope, context, handle.page)?;
+        // Defensive mismatch: a token's installed Document never changes.
+        // First stock install precedes issuance; later installs rotate realms.
+        // document.open keeps the Document. See the same outcome proof.
         if current.generation == handle.generation {
             return Ok(stored);
         }
@@ -127,7 +133,7 @@ impl PageSession {
             .clone();
         for stored in contexts {
             let context = v8::Local::new(scope, stored);
-            if context == owner || context.get_slot::<FrameRetired>().is_some() {
+            if context.get_slot::<FrameRetired>().is_some() {
                 continue;
             }
             if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target) {
@@ -221,6 +227,10 @@ impl PageSession {
             turbo_dom_browser_env::host_internals::AuxiliaryContextId(target),
         )?;
         let scope = &mut v8::ContextScope::new(scope, context);
+        let [width, height] = crate::live_layout_backend::viewport_dimensions(scope, context)?;
+        if x >= width || y >= height {
+            return Err("Initial cursor is outside the Page viewport".into());
+        }
         let driver = context
             .get_slot::<HostInputDriver>()
             .ok_or("Host input driver unavailable")?;
@@ -254,3 +264,161 @@ pub(super) fn op_host_pointer_position<'s>(
     )
     .map_err(JsErrorBox::generic)
 }
+
+#[op2(reentrant)]
+#[serde]
+pub(super) fn op_host_pointer_coordinates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    x: f64,
+    y: f64,
+    to_top: bool,
+) -> Result<Vec<f64>, JsErrorBox> {
+    host_pointer_coordinates(scope, document, x, y, to_top)
+}
+
+fn host_pointer_coordinates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    x: f64,
+    y: f64,
+    to_top: bool,
+) -> Result<Vec<f64>, JsErrorBox> {
+    let mut context = document
+        .get_creation_context(scope)
+        .ok_or_else(|| JsErrorBox::generic("Pointer document owner is unavailable"))?;
+    let mut transforms = Vec::new();
+    while let Some(parent) = context.get_slot::<FrameParent>() {
+        if context.get_slot::<FrameRetired>().is_some() {
+            return Err(JsErrorBox::generic("Pointer frame is retired"));
+        }
+        let host = context
+            .get_slot::<FrameHost>()
+            .and_then(|host| host.0.to_local(scope))
+            .ok_or_else(|| JsErrorBox::generic("Pointer frame is detached"))?;
+        transforms.push(
+            crate::live_layout_backend::frame_viewport_transform(scope, host)
+                .map_err(JsErrorBox::generic)?,
+        );
+        context = parent
+            .0
+            .to_local(scope)
+            .ok_or_else(|| JsErrorBox::generic("Pointer frame parent is unavailable"))?;
+    }
+    let mut point = [x, y];
+    if to_top {
+        for matrix in transforms {
+            point = [
+                matrix[0] * point[0] + matrix[2] * point[1] + matrix[4],
+                matrix[1] * point[0] + matrix[3] * point[1] + matrix[5],
+            ];
+        }
+    } else {
+        for matrix in transforms.into_iter().rev() {
+            let determinant = matrix[0] * matrix[3] - matrix[1] * matrix[2];
+            let x = point[0] - matrix[4];
+            let y = point[1] - matrix[5];
+            point = [
+                (matrix[3] * x - matrix[2] * y) / determinant,
+                (-matrix[1] * x + matrix[0] * y) / determinant,
+            ];
+        }
+    }
+    Ok(point.to_vec())
+}
+
+#[op2]
+pub(super) fn op_host_page_pointer<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Function>, JsErrorBox> {
+    let source = document
+        .get_creation_context(scope)
+        .ok_or_else(|| JsErrorBox::generic("Pointer document owner is unavailable"))?;
+    let owner = auxiliary_pages::top_level_identity(scope, source)
+        .ok_or_else(|| JsErrorBox::generic("Pointer Page owner is unavailable"))?;
+    let owner = auxiliary_pages::context(scope, owner).map_err(JsErrorBox::generic)?;
+    let driver = owner
+        .get_slot::<HostInputDriver>()
+        .ok_or_else(|| JsErrorBox::generic("Pointer driver is unavailable"))?;
+    driver
+        .pointer
+        .to_local(scope)
+        .ok_or_else(|| JsErrorBox::generic("Pointer driver is retired"))
+}
+
+#[op2]
+pub(super) fn op_host_child_pointer<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    hit: v8::Local<'s, v8::Value>,
+) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
+    let owner = document
+        .get_creation_context(scope)
+        .ok_or_else(|| JsErrorBox::generic("Pointer document owner is unavailable"))?;
+    let frames = JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<FrameContexts>()
+        .contexts
+        .clone();
+    for stored in frames {
+        let context = v8::Local::new(scope, stored);
+        if context.get_slot::<FrameRetired>().is_some() {
+            continue;
+        }
+        if context
+            .get_slot::<FrameParent>()
+            .and_then(|parent| parent.0.to_local(scope))
+            != Some(owner)
+        {
+            continue;
+        }
+        let host = context
+            .get_slot::<FrameHost>()
+            .and_then(|host| host.0.to_local(scope));
+        if host.is_some_and(|host| host.strict_equals(hit)) {
+            let callback = context
+                .get_slot::<HostInputDriver>()
+                .and_then(|driver| driver.pointer.to_local(scope))
+                .ok_or_else(|| JsErrorBox::generic("Child pointer driver is unavailable"))?;
+            return Ok(callback.into());
+        }
+    }
+    Ok(v8::null(scope).into())
+}
+
+pub(super) struct InitialCursor(pub Option<InitialCursorPolicy>);
+
+/// Seed native position before guest scripts without creating hover state.
+pub(super) fn initialize_root_cursor(scope: &mut v8::PinScope) -> Result<(), String> {
+    // The infrastructure realm is bootstrapped before native Pages are enabled.
+    if !JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<auxiliary_pages::Pages>()
+        .enabled
+    {
+        return Ok(());
+    }
+    let policy = JsRuntime::op_state_from(scope)
+        .borrow_mut()
+        .borrow_mut::<InitialCursor>()
+        .0
+        .take();
+    let Some(policy) = policy else {
+        return Ok(());
+    };
+    let context = scope.get_current_context();
+    let owner = auxiliary_pages::top_level_identity(scope, context)
+        .ok_or("Initial cursor requires a native Page owner")?;
+    let viewport = crate::live_layout_backend::viewport_dimensions(scope, context)?;
+    let position = policy.resolve(viewport)?;
+    auxiliary_pages::set_input_cursor(
+        &mut JsRuntime::op_state_from(scope).borrow_mut(),
+        owner.0,
+        position,
+    )
+}
+
+#[cfg(test)]
+#[path = "input_documents_tests.rs"]
+mod tests;

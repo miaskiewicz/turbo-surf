@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "policy": "Reviewed authenticated-argument unreachable outcomes only. Raw instrumentation counts/gaps remain unchanged; waived is separate from covered. Re-review every source or dependency change.",
+  "entries": [
+    {
+      "id": "DN-CONTEXT-NONE",
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sourceSha256": "8f1da73efcf8547896827215098b3bf7cbcbf536f093db218adc0f664b95efc9",
+      "function": "op_driver_navigation_active",
+      "span": [
+        266,
+        9,
+        266,
+        22
+      ],
+      "condition": "let Some(context) = document.get_creation_context(scope) else {",
+      "outcomeIndex": 1,
+      "outcome": "None: return false",
+      "proof": "docs/coverage/native-document-context.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+          "sha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/window_location.js",
+          "sha256": "9b6460688b1605f14b68fbc781eb63830295a5b8dd3a5421f99b0f8a5ccc6753"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/native_history_document.rs",
+          "sha256": "5c377079fdf331115051bfe12de3ad840f9d008e319da05bd2891503e091abcc"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/private_boundary.rs",
+          "sha256": "b84f0fe6fb0296d79952bef81c6ff4a228aaa952f66513237bc135591eed5909"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
+    }
+  ]
+}

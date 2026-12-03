@@ -1351,6 +1351,7 @@ impl Task for LiveOpenTask {
                         initial_hydration_budget_ms: initial_timeout_ms.map(u64::from),
                         viewport,
                         window_timer_mode,
+                        initial_cursor: None,
                     },
                     &engine_init_script,
                     Some(worker_network.clone()),

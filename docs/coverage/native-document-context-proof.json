@@ -1,0 +1,140 @@
+{
+  "baseCandidate": "bc28ab5b",
+  "ledger": "docs/coverage/defensive-branch-waivers.json",
+  "scope": "Exactly one false/None outcome for authenticated private original-Document arguments. No whole-function exclusion or raw counter mutation.",
+  "pinnedSources": [
+    {
+      "path": "src/objects/js-objects-inl.h",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/objects/js-objects-inl.h?format=TEXT",
+      "decodedSha256": "0bbcf1ca2718f76ba9e65d549602e40da84f74ffb5e36ac268dd8000cfba0211"
+    },
+    {
+      "path": "src/api/api.cc",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/api/api.cc?format=TEXT",
+      "decodedSha256": "5a98dd66dc0cf9363a3b47e9691ccda5b376a859216cf023cd9c7809f5c1cb47"
+    },
+    {
+      "path": "src/api/api-natives.cc",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/api/api-natives.cc?format=TEXT",
+      "decodedSha256": "faf3bca3bb28f9879adda439570d0501bbe28b03181c78eecb07fd5e2823e28b"
+    },
+    {
+      "path": "src/heap/factory.cc",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/heap/factory.cc?format=TEXT",
+      "decodedSha256": "f84be60591988b957c42871977a1f0da8590c29fadca3250c44ee90d5244ea77"
+    },
+    {
+      "path": "src/objects/map-inl.h",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/objects/map-inl.h?format=TEXT",
+      "decodedSha256": "dd07ec40f0a6b284e108a40e0983fca49ac4d53313b495c94b824a0098478ae7"
+    },
+    {
+      "path": "src/objects/map.tq",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/objects/map.tq?format=TEXT",
+      "decodedSha256": "6cd5241f9cfe1e7321bf04a6fca5369f919c53b0db4905ff27f1ea4cf4935133"
+    },
+    {
+      "path": "src/execution/isolate.cc",
+      "revision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+      "url": "https://chromium.googlesource.com/v8/v8/+/b601a2347f005e8bfadd32f285df97ffba5cf1bd/src/execution/isolate.cc?format=TEXT",
+      "decodedSha256": "8fd50e922a6b0cfcc732391b40748af16e948a3ba57100752ff29a66a7c3d58b"
+    }
+  ],
+  "sdkIdentity": {
+    "package": "turbo-dom-v8",
+    "version": "158.0.0",
+    "v8": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+    "archiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+    "patchedV8Revision": "3e75a277554f2ec4a0a045aafe8d14afe6127709"
+  },
+  "reviewedSdkPatches": [
+    {
+      "name": "deno-v8-chrome158.patch",
+      "sha256": "206f6c8ccc5f5fce252df59829b27f0dd10f47187c05fe6d1f176ae19055911b",
+      "matchesSdkManifest": true,
+      "review": "No changes to context lookup, ordinary Document instance allocation, metamap context edge, or global-proxy detachment path."
+    },
+    {
+      "name": "timezone-override-v8-158.patch",
+      "sha256": "067ff29be3dc09efb99c28643d3d156ae71d8f91f2005b006ede12ad16e7cd9c",
+      "matchesSdkManifest": true,
+      "review": "No changes to context lookup, ordinary Document instance allocation, metamap context edge, or global-proxy detachment path."
+    },
+    {
+      "name": "clt-mac-build.patch",
+      "sha256": "8573e31048485b50cbf62c2740a8d837b3e9fffd25887953f9679f89af871a44",
+      "matchesSdkManifest": true,
+      "review": "No changes to context lookup, ordinary Document instance allocation, metamap context edge, or global-proxy detachment path."
+    }
+  ],
+  "exactPublishedBindingProof": {
+    "crate": "turbo-dom-browser-env",
+    "version": "0.8.8",
+    "file": "src/browser_env.rs",
+    "fileSha256": "fde2f4456514b585a9be5a3ff5bb6fbd2f697a115d285603ff17451452286d36",
+    "entry": "wrap_inner",
+    "allocation": "realm-owned ObjectTemplate::new_instance; no NewRemoteInstance"
+  },
+  "validation": {
+    "nativeFixture": "runtime::auxiliary_navigation::navigation_deadline::input_tests::deferred_retirement_hides_actual_child_from_input_before_registry_cleanup",
+    "finalCargoRun": "1 passed;0 failed;430 filtered;2.27s",
+    "cleanStandaloneRun": "1 passed;0 failed;430 filtered;2.25s",
+    "nativeContextChecks": [
+      "genuine ordinary Document before interruption",
+      "materialized native host termination inside V8 TryCatch",
+      "deferred and full native frame retirement",
+      "real V8 Context::detach_global: global proxy context becomes None while Document context stays Some(original)",
+      "GC with original Document retained; live-peer trusted input still succeeds"
+    ],
+    "policyTests": "8 passed",
+    "raw": "/tmp/turbo-surf-retained523-defensive-raw.json",
+    "rawSha256": "9b29bd76f0ec8f020a25f5396b61996f4ad10cc75587744f79a51d319ee08352",
+    "focusedSourceBoundAudit": "/tmp/turbo-surf-retained523-defensive-focused-audit.json",
+    "focusedAuditSha256": "7ec95aba92398125a628bb41bd86704f513662413b06e2000e5b6dee9155f23a",
+    "focusedRawCovered": 4,
+    "focusedRawTotal": 8,
+    "approvedWaived": 1,
+    "focusedEligibleUncovered": 3
+  },
+  "limitations": [
+    "Passing fixture is corroboration; static pinned allocation, capture, lifetime and detachment proofs justify the exclusion.",
+    "Rust1.98 rejects coverage(off) on the return/let-else expression. No native LLVM single-outcome Rust-comment filtering is claimed.",
+    "Source-bound audit adapter only; raw instrumentation, line floors, CI and release configuration unchanged.",
+    "Final combined candidate must recheck every source/dependency pin and regenerate same-source coverage. This focused proof does not claim whole-suite coverage.",
+    "Waiver applies only to the attested stock SDK158 archive/configuration; unknown or different SDK/native-proxy configurations fail closed and need separate proof."
+  ],
+  "measurementConfiguration": {
+    "turboDomV8Version": "158.0.0",
+    "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+    "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+    "cfgTurboSurfNativeProxy": false
+  },
+  "combinedTreeReview": {
+    "head": "eaa8607ea328664b600e01463b4c8d000221c6f6",
+    "status": "Static source/dependency review only. No new combined-tree execution or coverage measurement claimed.",
+    "refreshedPins": [
+      {
+        "path": "rust/Cargo.lock",
+        "previousSha256": "6ef098deee26ea34d27749b68fbdd14363e492cd00657aa8583b1d694bb71448",
+        "combinedSha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+        "previousSha256": "5d65ea2d1530536b9f8776e8b2a000714b8660bb6bd7ee66f1c0a17d29bf5932",
+        "combinedSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e"
+      }
+    ],
+    "guardSourceUnchanged": true,
+    "windowLocationAndPhysicalIdentityAndPrivateBoundaryUnchanged": true,
+    "bootstrapDocumentCaptureBlockUnchanged": true,
+    "turboDomV8AndBrowserEnvLockEntriesUnchanged": true,
+    "review": "Cargo.lock changes four turbo-surf-deno packages from reviewed .6 to .7; V8 and browser-env versions/checksums are identical. Runtime changes add worker/module scheduling, Blob restoration, platform-value handling and related imports/ops; no new caller of op_driver_navigation_active, no change to immutable Document capture or history capability, no change to ordinary Document wrapping or native identity validation. Additional retirement cleanup does not alter ordinary V8 Document maps.",
+    "measuredSdkIdentity": "The existing measurementConfiguration and validation receipts describe the genuinely executed bc28ab5b proof build only. The ledger configuration remains an exact SDK requirement, not evidence that the combined tree was measured with it. Final combined audit must independently attest the actual archive/revision/runtime mode from its build."
+  }
+}

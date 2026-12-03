@@ -560,8 +560,18 @@ async fn retained_fetch_and_reload_create_one_document_per_response() {
 
 #[tokio::test]
 async fn retained_cursor_seed_is_explicit_and_preserves_fractional_motion() {
-    for cursor in [None, Some(json!({"x":1.25,"y":2.5}))] {
-        let seeded = cursor.is_some();
+    let random_x = turbo_surf_render::InitialCursorPolicy::seeded(42, [1.25, 2.5], [12.5, 15.75])
+        .unwrap()
+        .resolve([1280.0, 720.0])
+        .unwrap()[0];
+    for (cursor, seeded_x) in [
+        (None, None),
+        (Some(json!({"x":1.25,"y":2.5})), Some(1.25)),
+        (
+            Some(json!({"seed":"42","min":{"x":1.25,"y":2.5},"max":{"x":12.5,"y":15.75}})),
+            Some(random_x),
+        ),
+    ] {
         let mut session = Session::new();
         let mut args = json!({"html":"<button id=b>Move</button><script>window.moves=[];document.addEventListener('mousemove',e=>moves.push([e.clientX,e.movementX]))</script>"});
         if let Some(cursor) = cursor {
@@ -582,7 +592,7 @@ async fn retained_cursor_seed_is_explicit_and_preserves_fractional_motion() {
         let client_x = actual[0].as_f64().unwrap();
         assert_eq!(
             actual[1].as_f64(),
-            Some(if seeded { client_x - 1.25 } else { 0.0 })
+            Some(seeded_x.map_or(0.0, |x| client_x.floor() - x.floor()))
         );
     }
 }
@@ -630,4 +640,421 @@ async fn retained_url_wait_uses_the_addressed_frame_document() {
     .await
     .is_err());
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn frame_navigation_never_silently_changes_the_owning_page() {
+    let mut session = Session::new();
+    let opened = call(&mut session,"create_page",json!({"url":"https://root.test/","html":"<p>root</p><iframe srcdoc='<p>child</p>'></iframe>"})).await;
+    let frames = call(&mut session, "list_targets", json!({})).await;
+    let frame = frames["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["main"] == false)
+        .unwrap()["id"]
+        .clone();
+    call(
+        &mut session,
+        "evaluate",
+        json!({"frame":frame,"script":"document.querySelector('p').textContent='mutated';true"}),
+    )
+    .await;
+    let source = call(&mut session, "reload", json!({"frame":frame})).await;
+    assert_ne!(source["frame"], frame);
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":source["frame"],"selector":"p"})
+        )
+        .await,
+        "child"
+    );
+    let snapshot = call(
+        &mut session,
+        "goto",
+        json!({"frame":source["frame"],"url":"about:blank"}),
+    )
+    .await;
+    assert_ne!(snapshot["frame"], frame);
+    assert_eq!(snapshot["url"], "about:blank");
+    assert_eq!(
+        call(
+            &mut session,
+            "eval_js",
+            json!({"target":opened["target"],"script":"document.URL"})
+        )
+        .await,
+        "https://root.test/"
+    );
+    assert!(call_tool(
+        &mut session,
+        "click",
+        &json!({"frame":frame,"selector":"p"})
+    )
+    .await
+    .is_err());
+    let reloaded = call(&mut session, "reload", json!({"frame":snapshot["frame"]})).await;
+    assert_ne!(reloaded["frame"], snapshot["frame"]);
+    assert_eq!(reloaded["url"], "about:blank");
+    let back = call(&mut session, "go_back", json!({"frame":reloaded["frame"]})).await;
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":back["frame"],"selector":"p"})
+        )
+        .await,
+        "child"
+    );
+    let forward = call(&mut session, "go_forward", json!({"frame":back["frame"]})).await;
+    assert_eq!(forward["url"], "about:blank");
+    assert_eq!(
+        call(
+            &mut session,
+            "evaluate",
+            json!({"target":opened["target"],"script":"document.URL"})
+        )
+        .await,
+        "https://root.test/"
+    );
+}
+
+#[test]
+fn retained_tool_schemas_describe_existing_inputs_and_results() {
+    let listing = turbo_surf_mcp::tools();
+    for (name, field) in [
+        ("close_target", "id"),
+        ("fill", "value"),
+        ("click", "selector"),
+        ("evaluate", "script"),
+        ("goto", "url"),
+        ("query", "selector"),
+        ("get_attribute", "name"),
+        ("human_interact", "steps"),
+    ] {
+        let tool = listing["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap();
+        assert!(
+            tool["inputSchema"]["properties"][field].is_object(),
+            "{name}.{field}"
+        );
+        assert!(
+            tool["description"].as_str().unwrap().contains("Returns"),
+            "{name} result contract"
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_live_arguments_and_page_operations_never_escape_frame_scope() {
+    let mut session = Session::new();
+    assert!(call_tool(&mut session, "create_page", &json!({"url":7}))
+        .await
+        .unwrap_err()
+        .contains("must be a string"));
+    let root = call(
+        &mut session,
+        "create_page",
+        json!({"html":"<iframe srcdoc='<p>child</p>'></iframe>"}),
+    )
+    .await;
+    let listing = call(&mut session, "list_targets", json!({})).await;
+    let frame = listing["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["main"] == false)
+        .unwrap()["id"]
+        .clone();
+    for (name, args) in [
+        ("close_target", json!({"id":root["target"],"frame":frame})),
+        (
+            "set_viewport",
+            json!({"width":400,"height":300,"frame":frame}),
+        ),
+        ("select_target", json!({"id":root["target"],"frame":frame})),
+        ("select_target", json!({"id":root["target"],"timeout_ms":0})),
+        ("wait_for_selector", json!({"selector":"body","state":1})),
+        ("wait_for_load_state", json!({"state":false})),
+    ] {
+        assert!(
+            call_tool(&mut session, name, &args).await.is_err(),
+            "{name} accepted {args}"
+        );
+    }
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":frame,"selector":"p"})
+        )
+        .await,
+        "child"
+    );
+    assert_eq!(
+        call(
+            &mut session,
+            "eval_js",
+            json!({"script":"window.innerWidth"})
+        )
+        .await,
+        1280
+    );
+}
+
+#[tokio::test]
+async fn retained_empty_reads_use_current_control_values_without_changing_markup() {
+    let mut session = Session::new();
+    call(
+        &mut session,
+        "create_page",
+        json!({"html":"<input id=i value=old><textarea id=t>old</textarea><div id=d> </div>"}),
+    )
+    .await;
+    for selector in ["#i", "#t"] {
+        assert_eq!(
+            call(&mut session, "is_empty", json!({"selector":selector})).await,
+            false
+        );
+        call(
+            &mut session,
+            "fill",
+            json!({"selector":selector,"value":""}),
+        )
+        .await;
+        assert_eq!(
+            call(&mut session, "is_empty", json!({"selector":selector})).await,
+            true
+        );
+    }
+    assert_eq!(
+        call(
+            &mut session,
+            "get_attribute",
+            json!({"selector":"#i","name":"value"})
+        )
+        .await,
+        "old"
+    );
+    assert_eq!(
+        call(&mut session, "is_empty", json!({"selector":"#d"})).await,
+        true
+    );
+    assert_eq!(
+        call(&mut session, "is_empty", json!({"selector":"#missing"})).await,
+        false
+    );
+}
+
+#[tokio::test]
+async fn child_same_url_post_commits_once_without_touching_sibling_or_root() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/same", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            loop {
+                let mut bytes = [0; 4096];
+                let count = socket.read(&mut bytes).await.unwrap();
+                assert!(count > 0, "incomplete request");
+                request.extend_from_slice(&bytes[..count]);
+                if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&request[..end]);
+                    let length = headers
+                        .lines()
+                        .filter_map(|line| line.split_once(':'))
+                        .find(|(key, _)| key.eq_ignore_ascii_case("content-length"))
+                        .map_or(0, |(_, value)| value.trim().parse::<usize>().unwrap());
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            let request = String::from_utf8(request).unwrap();
+            let posted = request.starts_with("POST ");
+            let body = if posted {
+                "<p>posted</p><script>window.boots=(window.boots||0)+1</script>"
+            } else {
+                "<p>initial</p><form method=post action=/same><input name=k value=chosen><button id=send>send</button></form><script>window.boots=(window.boots||0)+1</script>"
+            };
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            requests.push(request);
+        }
+        requests
+    });
+    let mut session = Session::new();
+    let opened=call(&mut session,"create_page",json!({"url":url,"html":format!("<p>root</p><iframe src='{url}'></iframe><iframe src='{url}'></iframe>")})).await;
+    let frames = opened["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["main"] == false)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(frames.len(), 2);
+    call(&mut session,"eval_js",json!({"script":"document.querySelector('iframe').addEventListener('load',()=>document.body.dataset.childLoaded='yes');true"})).await;
+    call(
+        &mut session,
+        "click",
+        json!({"frame":frames[0]["id"],"selector":"#send"}),
+    )
+    .await;
+    call(
+        &mut session,
+        "wait_for_selector",
+        json!({"selector":"body[data-child-loaded=yes]","state":"attached","timeout_ms":2000}),
+    )
+    .await;
+    let listed = call(&mut session, "list_targets", json!({})).await;
+    let current = listed["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["main"] == false && row["id"] != frames[1]["id"])
+        .unwrap();
+    assert_ne!(current["id"], frames[0]["id"]);
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":current["id"],"selector":"p"})
+        )
+        .await,
+        "posted"
+    );
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"frame":frames[1]["id"],"selector":"p"})
+        )
+        .await,
+        "initial"
+    );
+    assert_eq!(
+        call(&mut session, "text_content", json!({"selector":"p"})).await,
+        "root"
+    );
+    assert_eq!(
+        call(
+            &mut session,
+            "eval_js",
+            json!({"frame":current["id"],"script":"boots"})
+        )
+        .await,
+        1
+    );
+    let requests = tokio::time::timeout(std::time::Duration::from_secs(2), server)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.starts_with("POST "))
+            .count(),
+        1
+    );
+    assert!(requests
+        .iter()
+        .find(|request| request.starts_with("POST "))
+        .unwrap()
+        .ends_with("k=chosen"));
+}
+
+#[tokio::test]
+async fn retained_extra_headers_reach_native_fetch_and_navigation() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = vec![0; 8192];
+            let count = socket.read(&mut bytes).await.unwrap();
+            requests.push(String::from_utf8_lossy(&bytes[..count]).to_ascii_lowercase());
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9\r\nConnection: close\r\n\r\n<p>ok</p>").await.unwrap();
+        }
+        requests
+    });
+    let mut session = Session::new();
+    call(
+        &mut session,
+        "set_extra_headers",
+        json!({"headers":{"X-Owner":"first"}}),
+    )
+    .await;
+    call(
+        &mut session,
+        "create_page",
+        json!({"url":url,"html":"<p>live</p>"}),
+    )
+    .await;
+    call(
+        &mut session,
+        "evaluate",
+        json!({"script":"fetch('/one').then(r=>r.text())"}),
+    )
+    .await;
+    call(
+        &mut session,
+        "set_extra_headers",
+        json!({"headers":{"X-Owner":"second"}}),
+    )
+    .await;
+    call(
+        &mut session,
+        "evaluate",
+        json!({"script":"fetch('/two').then(r=>r.text())"}),
+    )
+    .await;
+    call(&mut session, "goto", json!({"url":format!("{url}next")})).await;
+    let requests = server.await.unwrap();
+    assert!(
+        requests[0].contains("x-owner: first\r\n"),
+        "{}",
+        requests[0]
+    );
+    for request in &requests[1..] {
+        assert!(request.contains("x-owner: second\r\n"), "{request}");
+    }
+}
+
+#[tokio::test]
+async fn retained_cookie_tool_updates_native_context_without_rebootstrapping() {
+    let mut session = Session::new();
+    call(&mut session,"create_page",json!({"url":"https://cookie.test/","html":"<script>window.boots=(window.boots||0)+1;document.cookie='guest=one; Path=/';window.saved=()=>42</script>"})).await;
+    call(
+        &mut session,
+        "set_cookie",
+        json!({"name":"host","value":"two","domain":"cookie.test","path":"/"}),
+    )
+    .await;
+    assert_eq!(call(&mut session,"evaluate",json!({"script":"({boot:boots,closure:saved(),guest:document.cookie.includes('guest=one'),host:document.cookie.includes('host=two')})"})).await,json!({"boot":1,"closure":42,"guest":true,"host":true}));
+    let cookies = call(&mut session, "get_cookies", json!({})).await;
+    assert!(cookies
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|cookie| cookie["name"] == "host" && cookie["value"] == "two"));
+    assert!(
+        call_tool(&mut session, "set_cookie", &json!({"value":"bad"}))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        call(&mut session, "evaluate", json!({"script":"saved()"})).await,
+        42
+    );
+    call(&mut session, "close_session", json!({})).await;
 }

@@ -362,6 +362,10 @@ pub(super) fn frame(
     referrer_policy: turbo_surf_core::referrer_policy::ReferrerPolicy,
 ) -> FrameDocument {
     FrameDocument {
+        history_state: None,
+        local: None,
+        history_action: None,
+        request: None,
         response_metadata: crate::DocumentResponseMetadata {
             status: 200,
             referrer: crate::document_response::local_navigation_referrer(source, referrer_policy),

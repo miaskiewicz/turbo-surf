@@ -1,0 +1,204 @@
+{
+  "kind": "selective-input-release-integration-audit",
+  "status": "prepared-unvalidated-candidate",
+  "releaseBase": "1e6ad7dd65422efd5e9794e292c0ebd6db78512d",
+  "candidateHeadBeforeAudit": "a3c89243fedeaaae17a87f91d40510ff18affe08",
+  "auditedSourceHead": "5010988838c7070431ecfce349cd4f8ec8fcb5e7",
+  "issues": [534, 537],
+  "scope": "Native render input, native document routing, bounded held modifiers prerequisite, seeded initial cursor, NAPI options compatibility. No MCP actor/session expansion, no worker, transport, or module-loader import.",
+  "sourceCommits": [
+    "4b38564b",
+    "4e4b9957",
+    "6b87cb05",
+    "291b39f2",
+    "d05a576f",
+    "9303051d",
+    "8472583d",
+    "7dbc6604",
+    "2f043a9a"
+  ],
+  "candidateCommits": [
+    "7562ddfce41bf1b870f120b4ba1eb9a4ca920474",
+    "1010cbf8a578a4a4f50abe4c4815cc49501140ef",
+    "5c2028f7aa2ed10bd8c4ee387f18f33c5afae872",
+    "0f76fc402e5f9ab2cdd21fd7d3cfba0b772f6a67",
+    "ba725b8ede554c2700145fe9e10d781382434a7a",
+    "d8b0b78fb1847da97eb7d408750ba14fe6703d35",
+    "bc588750b88ee34cf8612046583d13c4db54e94a",
+    "def65f93e193ae2bef37c184c9c0aa55bef3120d",
+    "a3c89243fedeaaae17a87f91d40510ff18affe08"
+  ],
+  "integrationNotes": [
+    "Release already contains the same 256-line input_documents.rs as ea942f76; do not cherry-pick ea942f76 again.",
+    "4b38564b applied on release, reusing native ownership and async_owner seams already present.",
+    "4e4b9957 tail conflict resolved by retaining host_input_registration_tests registration only; unrelated worker context and module_stage_tests imports excluded.",
+    "input_runs.rs intentionally retains baseline inline CommandCancelFlag clone. Later extraction in 6e1892b3 supports document-navigation cancellation work outside this selective native input slice.",
+    "No dependency, lockfile, release version, CI, or turbo-dom edits."
+  ],
+  "dependencies": {
+    "523": {
+      "url": "https://github.com/miaskiewicz/turbo-surf/issues/523",
+      "stateObserved": "open",
+      "relationship": "MCP retained actor/IDs/lifecycle exposure is separate. Native input uses pre-existing actual Page registry. This candidate does not complete #523 or expose the full MCP input contract.",
+      "excludedCommits": ["bccd8139", "cf78cd06", "c6f27029", "6e1892b3"],
+      "requiredBeforeMcpRelease": "Validate retained actor state/observation coherence, frame generations, per-target cancellation, popup independence, stdio teardown and exactly-once response ownership in separately integrated #523 candidate."
+    },
+    "112": {
+      "url": "https://github.com/miaskiewicz/turbo-surf/issues/112",
+      "stateObserved": "open",
+      "relationship": "Input controls depend on native runtime identity and published binding capabilities. Baseline already pins turbo-dom/browser-env 0.8.8, turbo-dom-v8 158.0.0, Deno core 0.412.6 and facade 0.4.2. No new dependency bump imported.",
+      "caveat": "Version pins alone do not prove distributable default native engine behavior or reversion battery. Release lacks later a1b698d4 prepare-v8-sdk workflow work and 1629919b default proxy verification. Coordinate with #112 candidate; do not close #112 from input tests."
+    }
+  },
+  "acceptanceSourceMap": [
+    {
+      "issue": 534,
+      "requirements": "fractional hits, overlays, interpolation, buttons/chords, count/detail, modifiers, frame transforms, canceled/unsupported geometry and hostile prototypes",
+      "tests": [
+        "tests/native_mouse_coordinates.rs",
+        "tests/host_input.rs",
+        "tests/pointer_capture.rs",
+        "tests/input_private_behavior.rs",
+        "tests/keyboard_modifiers.rs"
+      ],
+      "evidence": "Source present, not executed on selective candidate"
+    },
+    {
+      "issue": 534,
+      "requirements": "silent default/fixed/seeded cursor, CSS coordinates, retained starts/navigation and resize policy",
+      "tests": ["tests/initial_cursor.rs", "tests/input_document_handles.rs", "INITIAL-CURSOR.md"],
+      "evidence": "Source present, not executed on selective candidate"
+    },
+    {
+      "issue": 534,
+      "requirements": "atomic admission, dropped futures, deadline/cross-thread cancel, no late release/click, captured-device modifier rollback",
+      "tests": [
+        "tests/input_cancellation.rs",
+        "tests/keyboard_modifiers.rs",
+        "src/host_input_registration_tests.rs",
+        "harness/detection/held-modifiers-state.test.mjs"
+      ],
+      "evidence": "Only held-modifiers-state node tests run here: 2 passed"
+    },
+    {
+      "issue": 537,
+      "requirements": "foreign sessions, same-URL owner distinction, popup after opener close, frame coordinates/capture, popup POST response once, activation and failed navigation ownership",
+      "tests": ["tests/input_document_handles.rs", "tests/native_mouse_coordinates.rs"],
+      "evidence": "Source present, not executed on selective candidate"
+    },
+    {
+      "issue": 537,
+      "requirements": "real retirement during entry, same-node reinsertion stale handle, retained actual document coordinates reject after removal",
+      "tests": [
+        "tests/input_document_handles.rs",
+        "tests/native_mouse_coordinates.rs",
+        "src/input_documents_tests.rs"
+      ],
+      "evidence": "Source present; unit test uses child-process V8 isolation and real retained document, no forged handles"
+    }
+  ],
+  "coverage": {
+    "candidateGate": "Not measured. No branch or line completion claim.",
+    "sourceHashes": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "candidateSha256": "93d36347ed6381a21fa9211a790e99f919e5a7fd3feb63aa220a40ee59142e23",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/host_input.js",
+        "candidateSha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_runs.rs",
+        "candidateSha256": "900e0afe4c14e651b76704cfb54c6bd5afb11efff86c37a6b9591b4bc8b48900",
+        "matchesAuditedSourceHead": false
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/mouse_commands.rs",
+        "candidateSha256": "ef8a54b083495336fa42d5cb6e560622dbd3829da49ae4f0b3869b6cf3d3072f",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/keyboard_modifiers.rs",
+        "candidateSha256": "6d969300600e712ba08ddde8c81bd3c0f46569585bc699016758d729eff0a46c",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/host_keyboard_modifiers.js",
+        "candidateSha256": "cfec3ebc954c409e10d7e59f51580acba5919e6e454e9359e644b4f2d1f9ec2c",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/initial_cursor.rs",
+        "candidateSha256": "615e7ae70625fec8f7d17c34314b5de918b25b78753e32f2ef3f4e5b01262e51",
+        "matchesAuditedSourceHead": true
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/context_emulation_handle.rs",
+        "candidateSha256": "4b7d35a3a1ee29ff83755d88f0e9f069e5307f5c3e9750e66038cbae83b42043",
+        "matchesAuditedSourceHead": true
+      }
+    ],
+    "historicalReceipts": [
+      {
+        "path": "/tmp/turbo-surf-v088-final-updated-branch-gaps.json",
+        "head": "456c2f7b51406e5ef31d61045583a2adeece93fd",
+        "inputDocumentsProductionBranches": {
+          "total": 44,
+          "covered": 39
+        },
+        "applicability": "Historical before coordinate helper test. Source hash da49f959... differs from candidate; cannot certify candidate."
+      },
+      {
+        "path": "/tmp/turbo-surf-v088-final-input-branch-gaps.json",
+        "declaredHead": "7dbc6604055c20a7aeb5124370cb8c5f907ec27b",
+        "inputDocumentsProductionBranches": {
+          "total": 60,
+          "covered": 48
+        },
+        "applicability": "Invalid as exact head-bound receipt: input_documents sha is 93d36347... (later 2f043a9a bytes), but git show 7dbc6604 file sha is d6fb598c.... Report line 276 identifies a parameter, line 350 identifies let owner. Remeasure exact final source; do not interpret these as candidate branch gaps."
+      },
+      {
+        "path": "/tmp/turbo-surf-v088-input-coverage-summary.json",
+        "hostInputSourceSha256": "8af26e50edd68514ceef26aae0121245fc1f3a991443247364aae925a918a954",
+        "reportedLines": "906/908",
+        "reportedBranches": "368/371",
+        "applicability": "Historical JS receipt hash differs from candidate a8c194a3...; cannot certify candidate."
+      }
+    ],
+    "exactDefensiveGaps": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 130,
+        "function": "documents",
+        "condition": "context.get_slot::<FrameRetired>().is_some()",
+        "uncoveredOutcome": "true/continue",
+        "policy": "Retain guard. Normal retirement synchronously removes retired FrameContexts; no forged registry membership to hit branch."
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 360,
+        "function": "op_host_child_pointer",
+        "condition": "context.get_slot::<FrameRetired>().is_some()",
+        "uncoveredOutcome": "true/continue",
+        "policy": "Retain guard. Same live-registry invariant; no waiver, floor decrease or guard removal."
+      }
+    ],
+    "otherOutstanding": "Latest coordinate guard test uses shared host_pointer_coordinates and real retirement; candidate needs focused execution and fresh instrumentation before claiming closure. Pure mouse_commands, initial_cursor, keyboard_modifiers and input_runs historical receipts do not substitute for candidate-wide gate."
+  },
+  "checksRun": [
+    "git diff --check 1e6ad7dd HEAD: passed",
+    "node --test harness/detection/held-modifiers-state.test.mjs: 2 passed",
+    "cargo fmt --all --check: passed"
+  ],
+  "checksPending": [
+    "Focused native mouse, documents, cursor, keyboard modifier, input cancellation, host input and pointer capture tests on exact candidate",
+    "Isolated lib input_documents::tests and host_input_registration_tests",
+    "Source-bound Rust LLVM branch plus embedded-JS coverage from exact candidate; retain uncovered safety branches honestly",
+    "Full workspace tests/clippy/fmt, JS lint, applicable shim/detection and complexity <=15; preserve coverage floors",
+    "Default release SDK/distributable validation through #112 and actual MCP retained integration through #523"
+  ],
+  "releaseDecision": "Do not ship or close #534/#537 from this plan. Both issues remain open; native candidate is selective and reviewable but not gate-certified. No release ref changed, no tag, no push, no CI/PR."
+}

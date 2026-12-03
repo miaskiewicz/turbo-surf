@@ -13,12 +13,21 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "document_navigation.rs"]
+mod document_navigation;
+#[path = "frame_history.rs"]
+mod frame_history;
+#[path = "frame_history_same_document.rs"]
+mod frame_history_same_document;
+pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
 #[path = "hyperlink_download.rs"]
 mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
+#[path = "input_runs.rs"]
+mod input_runs;
 pub use input_documents::DocumentHandle;
 #[path = "blob_clone.rs"]
 pub(crate) mod blob_clone;
@@ -31,6 +40,15 @@ use dedicated_workers::{
     op_worker_start,
 };
 
+#[path = "mouse_commands.rs"]
+mod mouse_commands;
+pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+#[path = "initial_cursor.rs"]
+mod initial_cursor;
+pub use initial_cursor::InitialCursorPolicy;
+#[path = "keyboard_modifiers.rs"]
+mod keyboard_modifiers;
+pub use keyboard_modifiers::ModifierCommand;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -3759,6 +3777,10 @@ fn handle_data_iframe_fetch(
     frames.documents.insert(
         id,
         FrameDocument {
+            history_state: None,
+            local: None,
+            history_action: None,
+            request: None,
             response_metadata: crate::DocumentResponseMetadata {
                 status: 200,
                 referrer: crate::document_response::local_navigation_referrer(
@@ -3798,6 +3820,7 @@ struct FetchResponseOut<'a> {
     response_location: &'a std::sync::Mutex<String>,
     crossed_origin: &'a std::sync::atomic::AtomicBool,
     script_errors_muted: bool,
+    frame_request: Option<frame_history::Request>,
 }
 
 /// Convert a successful [`fetch_html::Response`] into the [`FetchOut`] wire
@@ -3816,6 +3839,7 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         response_location,
         crossed_origin,
         script_errors_muted,
+        frame_request,
     } = args;
     let frame_document = if destination == Destination::Iframe {
         let mut state = state.borrow_mut();
@@ -3825,6 +3849,12 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         frames.documents.insert(
             id,
             FrameDocument {
+                history_state: None,
+                local: None,
+                history_action: init
+                    .get("frame_history_action")
+                    .and_then(serde_json::Value::as_u64),
+                request: frame_request,
                 response_metadata: crate::DocumentResponseMetadata {
                     status: r.status,
                     referrer: response_referrer.lock().unwrap().clone(),
@@ -4142,7 +4172,13 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         log: &event_log,
         trace: Some(&response_trace),
     };
-    let observer = |hop| response_trace.observe(&event_log, &event_context, hop);
+    let frame_request = std::sync::Mutex::new(None);
+    let observer = |hop| {
+        if destination == Destination::Iframe {
+            *frame_request.lock().unwrap() = Some(frame_history::Request::from_response(&hop));
+        }
+        response_trace.observe(&event_log, &event_context, hop);
+    };
     let mut opts = FetchOptions {
         response_observer: Some(&observer),
         http_credentials: auth_credentials.as_ref(),
@@ -4272,6 +4308,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
             response_location: &response_location,
             crossed_origin: &crossed_origin,
             script_errors_muted,
+            frame_request: frame_request.lock().unwrap().take(),
         }),
         Err(error) => fetch_error_to_out(FetchErrorOut {
             error,
@@ -4824,6 +4861,8 @@ pub struct PageSessionOptions {
     pub animation_policy: Option<crate::AnimationPolicy>,
     /// Initial host-owned layout viewport, installed before page scripts.
     pub viewport: Option<[u32; 2]>,
+    /// Resolve once before the new Page's scripts; later navigation retains position.
+    pub initial_cursor: Option<InitialCursorPolicy>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
     pub window_timer_mode: WindowTimerMode,
@@ -5373,7 +5412,12 @@ struct FrameContexts {
     next_script: u32,
     scripts: std::collections::HashMap<u32, FrameScriptResponse>,
 }
+#[derive(Clone)]
 struct FrameDocument {
+    history_state: Option<Rc<crate::crypto_clone::CloneSnapshot>>,
+    local: Option<frame_history::LocalDocument>,
+    history_action: Option<u64>,
+    request: Option<frame_history::Request>,
     response_metadata: crate::DocumentResponseMetadata,
     partition: Option<Rc<CredentiallessPartition>>,
     url: String,
@@ -6434,6 +6478,8 @@ struct FrameDocumentInstall<'s, 'a> {
     parent_window: v8::Local<'s, v8::Object>,
     host: v8::Local<'s, v8::Object>,
     document: Option<&'a FrameDocument>,
+    history_state: Option<&'a crate::crypto_clone::CloneSnapshot>,
+    history_direction: i32,
     html_units: &'a [u16],
     url: &'a str,
     metadata: &'a mut serde_json::Value,
@@ -6498,6 +6544,8 @@ fn finish_frame_document_install<'s>(
         parent_window,
         host,
         document,
+        history_state,
+        history_direction,
         html_units,
         url,
         metadata,
@@ -6557,6 +6605,7 @@ fn finish_frame_document_install<'s>(
         host,
         &metadata_location,
     )?;
+    frame_history::import_local(scope, context, history_state, history_direction)?;
     run_frame_init_script(scope)?;
     Ok(global)
 }
@@ -6996,18 +7045,12 @@ fn set_frame_document_active<'s>(
         serde_json::from_str(metadata).map_err(|e| JsErrorBox::generic(e.to_string()))?;
     // Origin assignment is authorized by a native network result, never by the
     // guest's JSON or URL getters. srcdoc/blank documents inherit their owner.
-    let document = if response_id != 0 {
-        Some(
-            JsRuntime::op_state_from(scope)
-                .borrow_mut()
-                .borrow_mut::<FrameContexts>()
-                .documents
-                .remove(&response_id)
-                .ok_or_else(|| JsErrorBox::generic("frame response unavailable"))?,
-        )
-    } else {
-        None
-    };
+    let frame_history::Prepared {
+        document,
+        state: history_state,
+        commit: history_commit,
+        units: supplied_units,
+    } = frame_history::prepare(scope, context, &mut metadata, response_id, supplied_units)?;
     let mut replaced = None;
     if cfg!(turbo_surf_native_proxy)
         || context.get_slot::<FrameConfigured>().is_some()
@@ -7163,7 +7206,7 @@ fn set_frame_document_active<'s>(
         }
         let document_base = policy.base.clone();
         context.set_slot(Rc::new(policy));
-        finish_frame_document_install(
+        let installed = finish_frame_document_install(
             scope,
             FrameDocumentInstall {
                 attempt,
@@ -7173,10 +7216,25 @@ fn set_frame_document_active<'s>(
                 parent_window,
                 host,
                 document: document.as_ref(),
+                history_state: history_state.as_deref(),
+                history_direction: history_commit.direction,
                 html_units: &html_units,
                 url,
                 metadata: &mut metadata,
                 document_base,
+            },
+        );
+        frame_history::finish_result(
+            installed,
+            frame_history::Installed {
+                context,
+                commit: history_commit,
+                document: document.as_ref(),
+                state: history_state,
+                metadata: &metadata,
+                units: html_units,
+                response_metadata,
+                url: url_owned,
             },
         )
     };
@@ -7734,6 +7792,7 @@ fn retire_frame_tree_impl<'s>(
                 indexeddb_store::retire_context(scope, context);
                 resident_image_assets::retire(context);
                 initial_document_images::retire(scope, context);
+                frame_history::retire(context);
                 context.set_slot(Rc::new(FrameRetired));
                 crate::context_ownership::release_parent(scope, context);
                 retire_module_context(scope, context);
@@ -9736,32 +9795,37 @@ fn op_script_navigation_admitted(scope: &mut v8::PinScope, #[string] target: Str
 }
 
 struct HostInputDriver {
+    pointer: v8::Weak<v8::Function>,
     initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
 }
 
 #[op2(fast)]
-fn op_set_host_input_driver(
-    scope: &mut v8::PinScope,
-    callback: v8::Local<v8::Function>,
-    cancel: v8::Local<v8::Function>,
-    initialize_cursor: v8::Local<v8::Function>,
+fn op_set_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callback: v8::Local<'s, v8::Function>,
+    cancel: v8::Local<'s, v8::Function>,
+    initialize_cursor: v8::Local<'s, v8::Function>,
+    pointer: v8::Local<'s, v8::Function>,
 ) {
-    let context = callback
+    register_host_input_driver(scope, [callback, cancel, initialize_cursor, pointer]);
+}
+
+fn register_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callbacks: [v8::Local<'s, v8::Function>; 4],
+) {
+    let context = callbacks[0]
         .get_creation_context(scope)
         .expect("host input callback realm");
-    let Some(input) = crate::context_ownership::function(scope, callback) else {
-        return;
-    };
-    let Some(cancel) = crate::context_ownership::function(scope, cancel) else {
-        return;
-    };
-    let Some(initialize_cursor) = crate::context_ownership::function(scope, initialize_cursor)
+    let Some([input, cancel, initialize_cursor, pointer]) =
+        crate::context_ownership::functions(scope, callbacks)
     else {
         return;
     };
     context.set_slot(Rc::new(HostInputDriver {
+        pointer,
         input,
         cancel,
         initialize_cursor,
@@ -9854,8 +9918,14 @@ deno_core::extension!(
         op_register_rejection_realm,
         op_route_promise_rejection,
         op_set_host_input_driver,
+        input_runs::op_host_input_check,
+        document_navigation::op_driver_navigation_active,
+        input_runs::op_host_input_delay,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
+        input_documents::op_host_pointer_coordinates,
+        input_documents::op_host_page_pointer,
+        input_documents::op_host_child_pointer,
         op_host_user_activation,
         op_host_input_dispatch,
         op_host_close_request,
@@ -14615,6 +14685,7 @@ __G.domSig = (() => {
     refreshFrameTree();
     return window;
   };
+  const frameParseResponse = JSON.parse;
   const loadFrameImpl = async (el) => {
     const record = recordFor(el);
     if (!record || record.owner !== globalThis || record.started || !frameConnected(el) || !ops.op_window_active(__document)) return;
@@ -14631,7 +14702,7 @@ __G.domSig = (() => {
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
       let frameUrl = record.metadata.url;
-      let html = "", responseId = 0;
+      let html = "", responseId = 0, historyAction = 0;
       const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
       const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
       if (srcdoc !== null) html = srcdoc;
@@ -14644,11 +14715,12 @@ __G.domSig = (() => {
           let response;
           // The iframe request belongs to this captured parent document, not the
           // private realm that owns the native op wrapper.
-          try { response = await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); }
+          try { response = record.navigationResponse ? frameParseResponse(record.navigationResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); record.navigationResponse = ""; }
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
-          html = response.body || ""; responseId = response.frame_document || 0;
+          if (response.status === 0 && !response.frame_history_action) return false;
+          html = response.body || ""; responseId = response.frame_document || 0; historyAction = response.frame_history_action || 0;
           frameUrl = response.final_url || url;
         }
       }
@@ -14657,7 +14729,7 @@ __G.domSig = (() => {
       if (!blank || record.navigation) {
         window = ops.op_frame_set_document(window, record.owner, el,
           html || "<!DOCTYPE html><html><head></head><body></body></html>",
-          __stringify({__proto__:null,...record.metadata, url: frameUrl}), responseId, attempt);
+          __stringify({__proto__:null,...record.metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
         record.realm = window; record.navigation = false;
         refreshFrameTree();
       }
@@ -14667,6 +14739,7 @@ __G.domSig = (() => {
       await __framePromiseAll(work.asynchronous);
       await ops.op_frame_finish(window);
       ops.op_frame_load_complete(record.owner, el, attempt);
+      return true;
     } catch (error) {
       cancelled = true;
       if (!frameAttemptCancelled(el, record, epoch, attempt)) {
@@ -14882,13 +14955,13 @@ __G.domSig = (() => {
     Object.defineProperty(Element.prototype, name, {...descriptor, value: __documentFunction(delegate, name, original.length)});
   }
   // `request` is a form navigation's native JSON (method, headers, body bytes).
-  const navigateFrame = (el,url,source,request) => {
+  const navigateFrame = (el,url,source,request,response) => {
     const record = recordFor(el);
     if (!record || !frameConnected(el) || !record.realm) return;
-    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || "";
+    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || ""; record.navigationResponse = response || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
-    loadFrame(el);
+    return loadFrame(el);
   };
   ops.op_set_frame_navigator(navigateFrame);
   const nativeCreate = document.createElement.bind(document);
@@ -16277,6 +16350,7 @@ __G.domSig = (() => {
     include_str!("interface_shapes.js"),
     include_str!("canvas_media_stubs.js"),
     include_str!("user_activation.js"),
+    include_str!("host_keyboard_modifiers.js"),
     include_str!("host_input.js"),
     include_str!("window_named_properties.js"),
     r##"
@@ -16540,6 +16614,7 @@ fn make_runtime_with_storage_and_options(
     state.put(ClassicScripts::default());
     state.put(FrameContexts::default());
     state.put(auxiliary_pages::Pages::default());
+    state.put(input_documents::InitialCursor(options.initial_cursor));
     state.put(auxiliary_navigation::State::default());
     state.put(crate::document_facts::AgentClusters::default());
     state.put(crate::live_layout_backend::InitialViewport(
@@ -16778,6 +16853,7 @@ fn finish_dom_window(rt: &mut JsRuntime, base: &str) -> Result<(), String> {
         let scope = &mut v8::ContextScope::new(scope, context);
         crate::browser_env::finish_key_order(scope);
         auxiliary_host::install_root(scope, base)?;
+        input_documents::initialize_root_cursor(scope)?;
         let context = scope.get_current_context();
         if turbo_dom_browser_env::host_internals::auxiliary_context_identity(context).is_some() {
             turbo_dom_browser_env::host_internals::run_auxiliary_init_scripts(scope, context);
@@ -19886,6 +19962,7 @@ impl PageSession {
         )?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
+            initial_cursor: None,
             initial_hydration_goal: InitialHydrationGoal::Quiescent,
             initial_hydration_deadline: None,
             ..options
@@ -20335,11 +20412,17 @@ impl PageSession {
         steps: &serde_json::Value,
         selected: v8::Global<v8::Context>,
     ) -> Result<(), String> {
+        keyboard_modifiers::validated_steps(steps)?;
+        let admitted_steps = mouse_commands::validated_steps(steps)?;
+        let steps = &admitted_steps;
         let owner = {
             deno_core::scope!(scope, self.rt);
             let context = v8::Local::new(scope, &selected);
-            auxiliary_pages::top_level_identity(scope, context).map(|id| id.0)
+            auxiliary_pages::top_level_identity(scope, context)
+                .map(|id| id.0)
+                .ok_or("Input document Page owner is unavailable")?
         };
+        let run = input_runs::begin(&mut self.rt, &selected, owner, self.budget_ms)?;
         let execution = AsyncEntryBudget::new(self.rt.v8_isolate(), self.budget_ms, None);
         let result = execution
             .run(
@@ -20349,16 +20432,14 @@ impl PageSession {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, &selected);
                         let scope = &mut v8::ContextScope::new(scope, context);
-                        let driver = context
-                            .get_slot::<HostInputDriver>()
-                            .ok_or("Host input driver unavailable")?;
-                        let callback = crate::context_ownership::local(scope, &driver.input);
+                        let callback = v8::Local::new(scope, &run.input);
                         let arguments = deno_core::serde_v8::to_v8(scope, steps)
                             .map_err(|error| error.to_string())?;
                         let receiver = v8::undefined(scope).into();
-                        let result = callback
-                            .call(scope, receiver, &[arguments])
-                            .ok_or("Host input dispatch failed")?;
+                        let result = async_owner::with_document(scope, context, |scope| {
+                            callback.call(scope, receiver, &[arguments])
+                        })?
+                        .ok_or("Host input dispatch failed")?;
                         v8::Global::new(scope, result)
                     };
                     if execution.interrupted() {
@@ -20376,7 +20457,7 @@ impl PageSession {
                         &mut self.rt,
                         None,
                         Some(&promise),
-                        owner,
+                        Some(owner),
                     )
                     .await?;
                     self.rt
@@ -20399,18 +20480,7 @@ impl PageSession {
             Ok(()) => result,
             Err(error) => result.and(Err(error)),
         };
-        if result.is_err() {
-            deno_core::scope!(scope, self.rt);
-            let context = v8::Local::new(scope, &selected);
-            if context.get_slot::<FrameRetired>().is_none() {
-                let scope = &mut v8::ContextScope::new(scope, context);
-                if let Some(driver) = context.get_slot::<HostInputDriver>() {
-                    let callback = crate::context_ownership::local(scope, &driver.cancel);
-                    let receiver = v8::undefined(scope).into();
-                    callback.call(scope, receiver, &[]);
-                }
-            }
-        }
+        input_runs::finish(&mut self.rt, run.key, result.is_err());
         let result = self.finish_history_command(result);
         if outcome.interrupted {
             Err(outcome.error("Host input exceeded the session execution budget".into()))
@@ -21281,3 +21351,5 @@ mod module_stage_tests;
 pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
     dedicated_workers::is_worker(context)
 }
+#[path = "host_input_registration_tests.rs"]
+mod host_input_registration_tests;

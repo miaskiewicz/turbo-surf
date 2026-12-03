@@ -25,6 +25,65 @@ committed. Native DOM state is isolate-owned;
 PageSessions enter their V8 isolate and native world for each future poll, then
 restore the caller before yielding.
 
+## Native document input
+
+`PageSession::documents(page_id)` returns opaque references to live physical
+Documents, including cross-origin child frames. Input, reads and evaluation use
+these references; equal URLs do not identify a Document. Navigation, detachment
+or closure invalidates old references. Input-triggered navigation and POST
+responses commit to the actual owning Page, including popups whose opener closed.
+
+`mouse_input` and `mouse_input_in_document` accept typed `MouseCommand` values;
+`input` also accepts `{"mouse":{"kind":"move","x":120.5,"y":80.25,"steps":3}}`.
+Coordinates are fractional CSS pixels in the owning Page's top-level viewport.
+Position, hit testing and primary pointer coordinates retain fractions. Chrome's
+legacy mouse/click/contextmenu/auxclick coordinates floor to integer CSS pixels;
+movement deltas use differences between floored Page positions, including negatives.
+The native hit test chooses the target, including child frames, overlays and
+pointer capture. Frame conversion supports admitted affine transforms and scroll;
+CSS zoom or unavailable/singular frame geometry returns an explicit error.
+Moves use bounded linear interpolation with an exact final point. Down/up/click
+support left, middle and right buttons, click counts 1–3 and per-command
+Alt/Control/Meta/Shift modifiers. Omitted modifiers inherit the Page's held keys;
+an explicit array overrides one command, and `[]` clears its flags.
+`modifier_input` and `modifier_input_in_document` accept typed modifier down/up
+commands. They share held state across Page frames, grant no user activation,
+and reset on main-document navigation. Failed operations restore earlier holds
+without fabricated keyup events. See [KEYBOARD-MODIFIERS.md](crates/turbo-surf-render/KEYBOARD-MODIFIERS.md)
+for the bounded contract; full keyboard editing remains
+[#542](https://github.com/miaskiewicz/turbo-surf/issues/542).
+Seeded human gesture planning belongs to
+[#541](https://github.com/miaskiewicz/turbo-surf/issues/541); the native primitives
+here use deterministic explicit cursor positions and linear steps.
+Click delay uses cancellable host time, including with accelerated Window timers.
+It is bounded to 10 seconds, and a
+move has 1–1000 steps. Admission validates the complete mouse batch before events.
+Repeated downs and unmatched ups are no-ops in this physical-device protocol;
+raw Chrome CDP can inject duplicate events and even an unmatched auxiliary click.
+For valid chords, the first release consumes the shared click candidate. Later
+releases emit up events with zero detail and do not manufacture another click.
+
+New Page creation accepts `PageSessionOptions::initial_cursor` with a validated
+fixed or bounded seeded `InitialCursorPolicy`. It resolves once before page
+scripts and never reads system entropy. See [INITIAL-CURSOR.md](crates/turbo-surf-render/INITIAL-CURSOR.md)
+for bounds, deterministic seeding and first-motion behavior.
+
+One Page owns its pointer position, held buttons and frame routing. Explicit
+`initialize_cursor` sets a finite in-viewport position without dispatching events;
+the default planning origin is (0, 0), with zero movement on the first event.
+Resize does not clamp the pointer or synthesize motion. Position survives
+navigation; old document references do not. Failed or canceled input clears held
+state and capture without inventing pointer-up events. Guest conversion that
+renames a constructed event is rejected before granting trust or activation.
+
+After dropping an input future, call `cancel_document_input` with its original
+Document reference; cancellation remains valid after that document navigates or
+closes. The next input also cancels an abandoned run before dispatch. Already
+delivered events and admitted navigation are not rolled back. Drivers can install
+a fresh `Arc<AtomicBool>` with `set_command_cancel_flag` for each command; another
+thread can then stop subsequent trusted events while a synchronous guest handler
+is still running. Existing execution budgets bound that active handler.
+
 ## Crates
 
 | Crate | Scope |

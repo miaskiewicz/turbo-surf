@@ -2,12 +2,41 @@
 // Constructors, DOM methods and host dispatch are captured before page execution.
 (() => {
   const document = globalThis.document;
+  const inputWindow = globalThis;
   const query = document.querySelector.bind(document);
   const focus = HTMLElement.prototype.focus;
   const elementGeometry = ops.op_live_element_geometry;
   const slice = String.prototype.slice;
   const apply = Reflect.apply;
+  const defineProperty = Object.defineProperty;
+  const objectKeys = Object.keys;
+  const hostString = String,
+    hostNumber = Number,
+    max = Math.max,
+    floor = Math.floor;
+  const codePointAt = String.prototype.codePointAt,
+    fromCodePoint = String.fromCodePoint;
+  const upperCase = String.prototype.toUpperCase;
+  const eventAccessors = Object.create(null);
+  function capturedEventAccessors(Constructor) {
+    const result = Object.create(null);
+    for (
+      let prototype = Constructor.prototype;
+      prototype;
+      prototype = Object.getPrototypeOf(prototype)
+    ) {
+      for (const key of Object.getOwnPropertyNames(prototype)) {
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+        if (descriptor.get && !result[key]) result[key] = descriptor.get;
+      }
+    }
+    return result;
+  }
   const activeElement = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get;
+  const documentElement = Object.getOwnPropertyDescriptor(
+    Document.prototype,
+    "documentElement",
+  ).get;
   const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
   const requestSubmit = HTMLFormElement.prototype.requestSubmit;
   const click = HTMLElement.prototype.click;
@@ -26,7 +55,14 @@
       (name) => [name, globalThis[name]],
     ),
   );
-  const dispatch = (event, target) => ops.op_host_input_dispatch(document, event, target);
+  for (const name of Object.keys(events))
+    eventAccessors[name] = capturedEventAccessors(events[name]);
+  const checkInput = ops.op_host_input_check;
+  const dispatch = (event, target) => {
+    checkInput();
+    ops.op_host_input_dispatch(document, event, target);
+    checkInput();
+  };
   const pointer = (command) => ops.op_host_pointer(document, command);
   const parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
   const nodeTypeOf = Object.getOwnPropertyDescriptor(Node.prototype, "nodeType").get;
@@ -38,6 +74,7 @@
     backdropOf = ops.op_host_modal_backdrop,
     openDialog = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "open").get;
   const canceled = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get;
+  const eventType = Object.getOwnPropertyDescriptor(Event.prototype, "type").get;
   const controlTag = Object.getOwnPropertyDescriptor(Element.prototype, "tagName").get;
   const controlValues = Object.create(null);
   for (const [tag, Constructor] of [
@@ -194,6 +231,7 @@
   const cancel = () => {
     activeRun++;
     guardedInput = null;
+    keyboard.cancel();
     // Cleanup cannot enter guest replacements after the execution watchdog stops.
     apply(waitEach, waits, [
       (resolve, timer) => {
@@ -202,6 +240,9 @@
       },
     ]);
     apply(waitClear, waits, []);
+    // Release continuations first; the native caller contains cleanup exceptions.
+    const state = pointerDevice();
+    sendPointer("cancel", [state.cursorX, state.cursorY]);
   };
   // The mouse pointer: the elements under it for pointer and for compatibility mouse
   // boundaries, its position (null before the first event), pressed buttons, the
@@ -213,8 +254,10 @@
   function pointerDevice() {
     const state = ops.op_host_pointer_device(document);
     if (!state.initialized) {
-      state.position = state.downTarget = null;
-      state.frozen = state.movementBase = null;
+      state.downTarget = null;
+      state.frozen = null;
+      state.position = [0, 0];
+      state.movementBase = null;
       state.cursorX = state.cursorY = state.pressed = 0;
       state.suppressed = false;
       if (state.seed) {
@@ -226,19 +269,44 @@
     }
     return state;
   }
+  const keyboard = _createHostKeyboardModifiers(pointerDevice, fire, () =>
+    apply(activeElement, document, []),
+  );
   function fire(target, name, type, init = {}) {
-    return !canceled.call(trusted(target, name, type, init));
+    return !apply(canceled, trusted(target, name, type, init), []);
   }
   // Dispatch the trusted event and return it, so the close-watcher / light-dismiss ops can
   // inspect the actual pointer/key event.
+  function eventFieldMatches(getter, event, expected) {
+    try {
+      return apply(getter, event, []) === expected;
+    } catch {
+      return false;
+    }
+  }
+  function validateEvent(event, name, type, init) {
+    if (apply(eventType, event, []) !== type)
+      throw new Error("Host input event was changed by guest conversion");
+    const getters = eventAccessors[name],
+      keys = objectKeys(init);
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index],
+        getter = getters[key];
+      if (getter && !eventFieldMatches(getter, event, init[key]))
+        throw new Error("Host input event was changed by guest conversion");
+    }
+  }
   function trusted(target, name, type, init = {}) {
-    const event = new events[name](type, init);
+    checkInput();
+    const event = new events[name](type, { __proto__: null, ...init });
+    // Published constructors can observe guest conversions. Never trust a renamed event.
+    validateEvent(event, name, type, init);
     // Only this captured embedder driver can notify activation. Dispatching an
     // identically named guest event never reaches this capability.
     if (
       (type === "pointerdown" && init.pointerType === "mouse") ||
       type === "mousedown" ||
-      (type === "keydown" && init.key !== "Escape")
+      (type === "keydown" && init.key !== "Escape" && !keyboard.isModifier(init.key))
     )
       activate();
     dispatch(event, target);
@@ -253,39 +321,39 @@
     if (!apply(connected, result, [])) throw new Error("Input target is detached");
     return result;
   }
-  // The binding's trusted-typing entry (Blink's InsertText): the caret follows the insertion,
-  // live value ranges follow the edit and selectionchange fires, but never a select event.
-  // The API value setter + setSelectionRange below would collapse value ranges and fire
-  // select per character; they remain only for controls without a selection API.
+  // Native editing owns caret, live value ranges and selectionchange bookkeeping.
   const replaceControlSelection = __G.replaceControlSelection;
-  function replaceSelection(target, getters, text) {
-    if (typeof replaceControlSelection === "function" && replaceControlSelection(target, text))
-      return;
-    const value = apply(getters.value.get, target, []);
-    const start = apply(getters.selectionStart, target, []);
-    const end = apply(getters.selectionEnd, target, []);
-    if (start === null || end === null) {
-      apply(getters.value.set, target, [value + text]);
-      return;
-    }
-    apply(getters.value.set, target, [
-      apply(slice, value, [0, start]) + text + apply(slice, value, [end]),
-    ]);
-    const caret = start + text.length;
-    apply(getters.setSelectionRange, target, [caret, caret, "none"]);
+  function replaceSelection(target, _getters, text) {
+    if (!replaceControlSelection(target, text))
+      throw new Error("Trusted typing requires native text control editing");
   }
   // The driver installs before public geometry methods; use the captured native op.
-  function targetCenter(target) {
+  function centerPoint(target) {
     const box = elementGeometry(target, true).bounds;
-    device.cursorX = box[0] + box[2] / 2;
-    device.cursorY = box[1] + box[3] / 2;
+    return ops.op_host_pointer_coordinates(
+      document,
+      box[0] + box[2] / 2,
+      box[1] + box[3] / 2,
+      true,
+    );
+  }
+  function targetCenter(target) {
+    const point = centerPoint(target);
+    device.cursorX = point[0];
+    device.cursorY = point[1];
   }
   // Shadow-including element ancestors, the target first. The driver's own arrays are
   // indexed directly: guest Array.prototype replacements never reach these steps.
   function ancestors(node) {
     const chain = [];
     while (node) {
-      chain[chain.length] = node;
+      defineProperty(chain, chain.length, {
+        __proto__: null,
+        value: node,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
       const parent = apply(parentOf, node, []);
       if (!parent) break;
       const type = apply(nodeTypeOf, parent, []);
@@ -344,7 +412,6 @@
   // The click target: the capture or lock target a released pointerup went to, else the
   // nearest common inclusive ancestor of the pointerdown and pointerup targets.
   function clickTarget(down, up) {
-    if (!down) return null;
     const chain = ancestors(down),
       candidates = ancestors(up);
     for (let index = 0; index < candidates.length; index++)
@@ -357,81 +424,188 @@
   // One trusted mouse event at the hit element: Chrome's PointerEventManager steps for the
   // pointer event (capture processing, lock/capture retargeting, boundaries) followed by the
   // compatibility mouse event and, for a release, implicit capture release and the click.
-  function pointerAction(kind, hit, backdrop = null) {
-    device = pointerDevice();
+  function mouseButtonNumber(kind, command) {
+    if (kind === "move" || !command) return 0;
+    return { left: 0, middle: 1, right: 2 }[command.button];
+  }
+  function mouseDetail(kind, command) {
+    if (kind === "move" || (kind === "up" && !device.downTarget)) return 0;
+    return command?.click_count ?? 1;
+  }
+  function mouseButtonPlan(kind, command) {
+    const button = mouseButtonNumber(kind, command);
+    const mask = [1, 4, 2][button];
+    const before = device.pressed;
+    const matched = (before & mask) !== 0;
+    if ((kind === "down" && matched) || (kind === "up" && !matched)) return null;
+    const after = kind === "down" ? before | mask : kind === "up" ? before & ~mask : before;
+    const pointerKind = kind === "down" && before ? "move" : kind === "up" && after ? "move" : kind;
+    return {
+      button,
+      after,
+      pointerKind,
+      detail: mouseDetail(kind, command),
+    };
+  }
+  function updatePointerPosition(kind, hit, position) {
     const previous = device.position;
-    targetCenter(hit);
+    if (position) {
+      device.cursorX = position[0];
+      device.cursorY = position[1];
+    } else targetCenter(hit);
     device.position = [device.cursorX, device.cursorY];
     ops.op_host_pointer_position(document, device.cursorX, device.cursorY);
     const locked = pointer("locked");
     if (locked === null) {
       if (device.frozen !== null) device.movementBase = null;
       device.frozen = null;
-    } else if (device.frozen === null) device.frozen = previous || device.position;
+    } else if (device.frozen === null) device.frozen = previous;
     const base = kind === "move" ? device.movementBase : null;
     device.movementBase = device.position;
-    if (kind === "down") device.pressed = 1;
-    if (kind === "up") device.pressed = 0;
-    if (kind !== "move") pointer(kind === "down" ? "press" : "release");
-    const client = device.frozen || device.position;
+    return { locked, base };
+  }
+  function eventModifiers(command) {
+    return keyboard.flags(command?.modifiers);
+  }
+  function pointerEventInit(kind, plan, base, command) {
+    const globalClient = device.frozen || device.position;
+    const client = ops.op_host_pointer_coordinates(
+      document,
+      globalClient[0],
+      globalClient[1],
+      false,
+    );
     const shared = {
+      ...eventModifiers(command),
       clientX: client[0],
       clientY: client[1],
-      movementX: base ? device.position[0] - base[0] : 0,
-      movementY: base ? device.position[1] - base[1] : 0,
+      movementX: base ? floor(device.position[0]) - floor(base[0]) : 0,
+      movementY: base ? floor(device.position[1]) - floor(base[1]) : 0,
       buttons: device.pressed,
       bubbles: true,
       cancelable: true,
       composed: true,
     };
-    const init = {
-      ...shared,
-      button: kind === "move" ? -1 : 0,
-      pointerId: 1,
-      pointerType: "mouse",
-      isPrimary: true,
-      pressure: device.pressed ? 0.5 : 0,
+    return {
+      init: {
+        ...shared,
+        button: kind === "move" ? -1 : plan.button,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        pressure: device.pressed ? 0.5 : 0,
+      },
+      mouseInit: {
+        ...shared,
+        clientX: floor(client[0]),
+        clientY: floor(client[1]),
+        button: kind === "move" ? 0 : plan.button,
+        detail: kind === "move" ? 0 : plan.detail,
+      },
     };
-    const mouseInit = { ...shared, button: 0, detail: kind === "move" ? 0 : 1 };
+  }
+  let pendingCapture = null;
+  function captureHere() {
+    const changes = pointer("process");
+    if (changes[0] || changes[1]) pendingCapture = changes;
+    return pointer("capture") || pointer("locked");
+  }
+  function processPointerCapture(init) {
+    const processed = pendingCapture || pointer("process");
+    pendingCapture = null;
     const captureInit = { ...init, cancelable: false };
-    const processed = pointer("process"),
-      lost = processed[0],
-      got = processed[1];
-    if (lost) fire(lost, "PointerEvent", "lostpointercapture", captureInit);
-    if (got) {
-      pointerBoundary(got, init);
-      fire(got, "PointerEvent", "gotpointercapture", captureInit);
+    if (processed[0]) fire(processed[0], "PointerEvent", "lostpointercapture", captureInit);
+    if (processed[1]) {
+      pointerBoundary(processed[1], init);
+      fire(processed[1], "PointerEvent", "gotpointercapture", captureInit);
     }
+  }
+  function compatibilityInput(kind, target, plan, pointerEvent, init, mouseInit, backdrop) {
+    if (kind === "down") {
+      lightDismiss(pointerEvent, backdrop !== null);
+      if (plan.pointerKind === "down") device.suppressed = apply(canceled, pointerEvent, []);
+      device.downTarget = target;
+    }
+    const mouse = !device.suppressed && fire(target, "MouseEvent", mouseTypes[kind], mouseInit);
+    if (kind === "down" && mouse && plan.button === 0) apply(focus, target, []);
+    if (kind === "down" && plan.button === 2)
+      fire(target, "PointerEvent", "contextmenu", {
+        ...legacyPointerInit(init, mouseInit),
+        detail: 0,
+      });
+  }
+  function legacyPointerInit(init, mouseInit) {
+    return { ...init, clientX: mouseInit.clientX, clientY: mouseInit.clientY };
+  }
+  function releaseClick(target, captured, locked, plan, init, mouseInit, backdrop) {
+    const down = device.downTarget;
+    device.downTarget = null;
+    const click = down && (captured || locked || clickTarget(down, target));
+    if (!click || (backdrop !== null && !apply(openDialog, backdrop, []))) return;
+    fire(click, "PointerEvent", plan.button === 0 ? "click" : "auxclick", {
+      ...legacyPointerInit(init, mouseInit),
+      isPrimary: false,
+      button: plan.button,
+      detail: plan.detail,
+    });
+    if (plan.button === 0 && plan.detail === 2)
+      fire(click, "MouseEvent", "dblclick", { ...mouseInit, detail: plan.detail });
+  }
+  function finishPointerRelease(
+    target,
+    hit,
+    captured,
+    locked,
+    plan,
+    pointerEvent,
+    init,
+    mouseInit,
+    backdrop,
+  ) {
+    lightDismiss(pointerEvent, backdrop !== null);
+    if (!device.pressed) {
+      device.suppressed = false;
+      pointer("implicit");
+    }
+    const released = pointer("process")[0];
+    if (released)
+      fire(released, "PointerEvent", "lostpointercapture", { ...init, cancelable: false });
+    releaseClick(target, captured, locked, plan, init, mouseInit, backdrop);
+    if (released && locked === null) {
+      // Chrome reconciles an off-viewport capture release against this document's root.
+      const releasedHit = hit || apply(documentElement, document, []);
+      pointerBoundary(releasedHit, init);
+      mouseBoundary(releasedHit, mouseInit);
+    }
+  }
+  function pointerAction(kind, hit, backdrop = null, position = null, command = null) {
+    device = pointerDevice();
+    const plan = mouseButtonPlan(kind, command);
+    if (!plan) return;
+    const { locked, base } = updatePointerPosition(kind, hit, position);
+    device.pressed = plan.after;
+    pointer(device.pressed ? "press" : "release");
+    const { init, mouseInit } = pointerEventInit(kind, plan, base, command);
+    processPointerCapture(init);
     const captured = locked === null ? pointer("capture") : null;
     const target = locked || captured || hit;
     pointerBoundary(target, init);
     mouseBoundary(target, mouseInit);
-    const pointerEvent = trusted(target, "PointerEvent", pointerTypes[kind], init);
-    const proceed = !canceled.call(pointerEvent);
-    if (kind === "down") {
-      // A trusted pointerdown records the light-dismiss target (dialogs and popovers).
-      lightDismiss(pointerEvent, backdrop !== null);
-      device.suppressed = !proceed;
-      device.downTarget = target;
-    }
-    const mouse = !device.suppressed && fire(target, "MouseEvent", mouseTypes[kind], mouseInit);
-    if (kind === "down" && mouse) apply(focus, target, []);
-    if (kind !== "up") return;
-    // Chrome runs light dismiss on pointerup (after the compatibility mouseup), before click.
-    lightDismiss(pointerEvent, backdrop !== null);
-    device.suppressed = false;
-    pointer("implicit");
-    const released = pointer("process")[0];
-    if (released) fire(released, "PointerEvent", "lostpointercapture", captureInit);
-    const click = captured || locked || clickTarget(device.downTarget, target);
-    device.downTarget = null;
-    // A modal dialog the release light-dismissed is gone: Chrome fires no click for it.
-    if (click && (backdrop === null || apply(openDialog, backdrop, [])))
-      fire(click, "PointerEvent", "click", { ...init, isPrimary: false, button: 0, detail: 1 });
-    if (released && locked === null) {
-      pointerBoundary(hit, init);
-      mouseBoundary(hit, mouseInit);
-    }
+    if (!target) return;
+    const pointerEvent = trusted(target, "PointerEvent", pointerTypes[plan.pointerKind], init);
+    compatibilityInput(kind, target, plan, pointerEvent, init, mouseInit, backdrop);
+    if (kind === "up")
+      finishPointerRelease(
+        target,
+        hit,
+        captured,
+        locked,
+        plan,
+        pointerEvent,
+        init,
+        mouseInit,
+        backdrop,
+      );
   }
   const checkedValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").get;
   const selectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
@@ -488,23 +662,25 @@
     else replaceSelection(target, getters, text);
     fire(target, "InputEvent", "input", init);
   }
+  function physicalKey(char, ascii, upper) {
+    if ((ascii >= 65 && ascii <= 90) || (ascii >= 97 && ascii <= 122)) return "Key" + upper;
+    if (ascii >= 48 && ascii <= 57) return "Digit" + char;
+    return char === " " ? "Space" : "";
+  }
   async function edit(target, text, run) {
     const getters = editingControl(target);
     if (!getters || apply(getters.disabled, target, []) || apply(getters.readOnly, target, []))
       return;
-    for (const char of text) {
-      if (run !== activeRun) return;
-      const code = /^[a-z]$/i.test(char)
-        ? "Key" + char.toUpperCase()
-        : /^[0-9]$/.test(char)
-          ? "Digit" + char
-          : char === " "
-            ? "Space"
-            : "";
+    for (let index = 0; index < text.length; ) {
+      const char = fromCodePoint(apply(codePointAt, text, [index]));
+      index += char.length;
+      const ascii = apply(charCode, char, [0]);
+      const upper = apply(upperCase, char, []);
       const key = {
+        ...keyboard.flags(),
         key: char,
-        code,
-        keyCode: char.toUpperCase().charCodeAt(0),
+        code: physicalKey(char, ascii, upper),
+        keyCode: apply(charCode, upper, [0]),
         bubbles: true,
         cancelable: true,
         composed: true,
@@ -514,8 +690,8 @@
         down &&
         fire(target, "KeyboardEvent", "keypress", {
           ...key,
-          charCode: char.charCodeAt(0),
-          keyCode: char.charCodeAt(0),
+          charCode: ascii,
+          keyCode: ascii,
         })
       ) {
         const init = { data: char, inputType: "insertText", bubbles: true, composed: true };
@@ -574,9 +750,12 @@
   function untrustedSubmitter(candidate) {
     apply(click, candidate, []);
   }
+  function acceptsImplicitSubmission(state) {
+    return state && state.kind === 0 && state.form && implicitSubmissionStates[state.type];
+  }
   function submit(target, activateSubmitter = trustedSubmitter) {
     const state = controlState(target);
-    if (!state || state.kind !== 0 || !state.form || !implicitSubmissionStates[state.type]) return;
+    if (!acceptsImplicitSubmission(state)) return;
     let fields = 0;
     const candidates = controls("input,button");
     for (let index = 0; index < candidates.length; index++) {
@@ -591,89 +770,235 @@
     }
     if (fields <= 1) apply(requestSubmit, state.form, []);
   }
-  async function input(steps) {
-    if (!Array.isArray(steps)) throw new TypeError("Input steps must be an array");
-    const run = ++activeRun;
-    for (const step of steps) {
+  let activeChild = null;
+  let activeFrame = null;
+  function localHit(point) {
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    const hits = ops.op_live_elements_at_point(document, local[0], local[1]);
+    return hits.length ? hits[0] : null;
+  }
+  function boundaryAt(target, point, command) {
+    device = pointerDevice();
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    const init = {
+      ...eventModifiers(command),
+      clientX: local[0],
+      clientY: local[1],
+      buttons: device.pressed,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      pressure: device.pressed ? 0.5 : 0,
+      button: -1,
+    };
+    pointerBoundary(target, init);
+    mouseBoundary(target, {
+      ...init,
+      clientX: floor(init.clientX),
+      clientY: floor(init.clientY),
+      button: 0,
+    });
+  }
+  function cancelPointerState(point) {
+    if (activeChild) activeChild("cancel", point);
+    device = pointerDevice();
+    device.pressed = 0;
+    device.downTarget = null;
+    device.suppressed = false;
+    pendingCapture = null;
+    pointer("release");
+    pointer("implicit");
+    pointer("process");
+  }
+  function pagePointer(kind, point, command) {
+    if (!ops.op_window_active(inputWindow)) return false;
+    if (kind === "cancel") {
+      cancelPointerState(point);
+      return;
+    }
+    if (kind === "capture") return !!(captureHere() || (activeChild && activeChild("capture")));
+    if (kind === "leave") {
+      if (activeChild) activeChild("leave", point, command);
+      activeChild = activeFrame = null;
+      boundaryAt(null, point, command);
+      return;
+    }
+    const hit = localHit(point);
+    const childCaptured = activeChild && activeChild("capture");
+    const capturedHere = captureHere();
+    const child = capturedHere
+      ? null
+      : childCaptured
+        ? activeChild
+        : ops.op_host_child_pointer(document, hit);
+    if (activeChild && activeChild !== child) activeChild("leave", point, command);
+    activeChild = child;
+    if (child) {
+      if (!childCaptured) activeFrame = hit;
+      boundaryAt(activeFrame, point, command);
+      child(kind, point, command);
+      return;
+    }
+    activeFrame = null;
+    pointerAction(kind, hit, null, point, command);
+  }
+  function sendPointer(kind, point, command = null) {
+    const root = ops.op_host_page_pointer(document);
+    apply(root, undefined, [kind, point, command]);
+  }
+  function coordinateMove(command) {
+    const state = pointerDevice();
+    const start = state.position;
+    for (let index = 1; index <= command.steps; index++) {
+      const x =
+        index === command.steps
+          ? command.x
+          : start[0] + ((command.x - start[0]) * index) / command.steps;
+      const y =
+        index === command.steps
+          ? command.y
+          : start[1] + ((command.y - start[1]) * index) / command.steps;
+      sendPointer("move", [x, y], command);
+    }
+  }
+  async function mouseCommand(command, run) {
+    if (command.kind === "move") {
+      coordinateMove(command);
+      return;
+    }
+    if (command.kind !== "click") {
+      const state = pointerDevice();
+      sendPointer(command.kind, [state.cursorX, state.cursorY], command);
+      return;
+    }
+    coordinateMove(command);
+    for (let detail = 1; detail <= command.click_count; detail++) {
+      const step = { ...command, click_count: detail };
+      sendPointer("down", [command.x, command.y], step);
+      if (command.delay_ms) await ops.op_host_input_delay(command.delay_ms);
       if (run !== activeRun) return;
+      sendPointer("up", [command.x, command.y], step);
+    }
+  }
+  function selectorClick(selector) {
+    const intended = element(selector);
+    const backdrop = backdropOf(intended);
+    if (backdrop) {
+      pointerAction("down", backdrop, backdrop);
+      pointerAction("up", backdrop, backdrop);
+      return;
+    }
+    pointerAction("down", intended);
+    pointerAction("up", intended);
+  }
+  function pointerStep(step) {
+    if (step.move) {
+      pointerAction("move", element(step.move.selector));
+      return true;
+    }
+    if (step.down != null || step.up != null) {
+      pointerAction(step.down != null ? "down" : "up", element(step.down ?? step.up));
+      return true;
+    }
+    if (step.click) {
+      selectorClick(step.click);
+      return true;
+    }
+    return false;
+  }
+  function retainedControlStep(step) {
+    if (step.check) {
+      checkControl(element(step.check.selector), step.check.checked);
+      return true;
+    }
+    if (step.select) {
+      selectControl(element(step.select.selector), step.select.value);
+      return true;
+    }
+    if (step.submit) {
+      apply(requestSubmit, element(step.submit), []);
+      return true;
+    }
+    if (step.fill) {
+      fillControl(element(step.fill.selector), hostString(step.fill.value));
+      return true;
+    }
+    return false;
+  }
+  function immediateStep(step) {
+    if (step.focus) {
+      apply(focus, element(step.focus), []);
+      return true;
+    }
+    if (step.files) {
+      chooseFiles(element(step.files.selector), step.files.files);
+      return true;
+    }
+    return retainedControlStep(step) || pointerStep(step);
+  }
+  async function escapeKeyup(init, run) {
+    closeRequest(document);
+    await wait(0);
+    if (run !== activeRun) return;
+    fire(apply(activeElement, document, []), "KeyboardEvent", "keyup", init);
+  }
+  function pressKey(target, key, run) {
+    const keyCode = key === "Enter" ? 13 : key === "Tab" ? 9 : key === "Escape" ? 27 : 0;
+    const init = {
+      ...keyboard.flags(),
+      key,
+      code: key,
+      keyCode,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+    const down = fire(target, "KeyboardEvent", "keydown", init);
+    if (down && key === "Escape") return escapeKeyup(init, run);
+    if (
+      down &&
+      key === "Enter" &&
+      fire(target, "KeyboardEvent", "keypress", { ...init, charCode: 13 })
+    )
+      submit(target);
+    fire(target, "KeyboardEvent", "keyup", init);
+  }
+  async function input(steps) {
+    // Rust admits the complete request before entering this private callback.
+    const run = ++activeRun;
+    keyboard.begin();
+    for (let stepIndex = 0; stepIndex < steps.length; stepIndex++) {
+      const step = steps[stepIndex];
+      if (run !== activeRun) return;
+      checkInput();
+      if (step.modifier) {
+        keyboard.transition(step.modifier);
+        continue;
+      }
+      if (step.mouse) {
+        await mouseCommand(step.mouse, run);
+        continue;
+      }
       if (step.inputGuard != null) {
         inputGuard(step.inputGuard);
         continue;
       }
       if (step.wait != null) {
-        await wait(Math.max(0, Number(step.wait)));
+        await wait(max(0, hostNumber(step.wait)));
         continue;
       }
-      if (step.focus) {
-        focus.call(element(step.focus));
-        continue;
-      }
-      if (step.check) {
-        checkControl(element(step.check.selector), step.check.checked);
-        continue;
-      }
-      if (step.select) {
-        selectControl(element(step.select.selector), step.select.value);
-        continue;
-      }
-      if (step.submit) {
-        apply(requestSubmit, element(step.submit), []);
-        continue;
-      }
-      if (step.fill) {
-        fillControl(element(step.fill.selector), String(step.fill.value));
-        continue;
-      }
-      if (step.files) {
-        chooseFiles(element(step.files.selector), step.files.files);
-        continue;
-      }
-      if (step.move) {
-        pointerAction("move", element(step.move.selector));
-        continue;
-      }
-      if (step.down != null || step.up != null) {
-        pointerAction(step.down != null ? "down" : "up", element(step.down ?? step.up));
-        continue;
-      }
-      if (step.click) {
-        const intended = element(step.click);
-        // A topmost modal dialog makes the rest of the page inert: the hit lands on its
-        // ::backdrop, so pointer input targets that dialog, outside its border box.
-        const backdrop = backdropOf(intended);
-        const target = backdrop ?? intended;
-        pointerAction("down", target, backdrop);
-        pointerAction("up", target, backdrop);
-        continue;
-      }
+      if (immediateStep(step)) continue;
       const target = apply(activeElement, document, []);
       if (step.type != null) {
-        await edit(target, String(step.type), run);
+        await edit(target, hostString(step.type), run);
         continue;
       }
       if (step.press != null) {
-        const key = String(step.press),
-          keyCode = key === "Enter" ? 13 : key === "Tab" ? 9 : key === "Escape" ? 27 : 0;
-        const init = { key, code: key, keyCode, bubbles: true, cancelable: true, composed: true };
-        const down = fire(target, "KeyboardEvent", "keydown", init);
-        // An uncanceled Esc keydown is a close request for the window's close watchers.
-        // The close watcher's cancel/close and the dialog's focus fixup run synchronously;
-        // its close event is a queued task, which (like a real keyboard's inter-event gap)
-        // drains before keyup. keyup then targets whatever now holds focus.
-        if (down && key === "Escape") {
-          closeRequest(document);
-          await wait(0);
-          if (run !== activeRun) return;
-          fire(apply(activeElement, document, []), "KeyboardEvent", "keyup", init);
-          continue;
-        }
-        if (
-          down &&
-          key === "Enter" &&
-          fire(target, "KeyboardEvent", "keypress", { ...init, charCode: 13 })
-        )
-          submit(target);
-        fire(target, "KeyboardEvent", "keyup", init);
+        const pending = pressKey(target, hostString(step.press), run);
+        if (pending) await pending;
         continue;
       }
       throw new TypeError("Unsupported input step");
@@ -683,12 +1008,17 @@
   // capability above uses trusted dispatch. Neither callback is a page global.
   __G.implicitSubmit = (target) => submit(target, untrustedSubmitter);
   __G.keyboardClick = untrustedSubmitter;
-  ops.op_set_host_input_driver(input, cancel, (x, y) => {
-    const state = pointerDevice();
-    state.cursorX = x;
-    state.cursorY = y;
-    state.position = [x, y];
-    state.movementBase = [x, y];
-    ops.op_host_pointer_position(document, x, y);
-  });
+  ops.op_set_host_input_driver(
+    input,
+    cancel,
+    (x, y) => {
+      const state = pointerDevice();
+      state.cursorX = x;
+      state.cursorY = y;
+      state.position = [x, y];
+      state.movementBase = [x, y];
+      ops.op_host_pointer_position(document, x, y);
+    },
+    pagePointer,
+  );
 })();

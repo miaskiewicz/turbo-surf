@@ -1,0 +1,23 @@
+{
+  "version": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.47",
+    "revision": "@1d17a2e2ee147bb7d6ae2ab6abdb3a2510c17775",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.19"
+  },
+  "trace": [
+    ["parent", "pointerover", "frame", null, 45.25, 65.25, 0, true, 0, 0],
+    ["parent", "pointerenter", "frame", null, 45.25, 65.25, 0, true, 0, 0],
+    ["parent", "mouseover", "frame", null, 45, 65, 0, true, 0, 0],
+    ["parent", "mouseenter", "frame", null, 45, 65, 0, true, 0, 0],
+    ["child", "pointerover", "child", null, 4.75, 4.75, 0, true, 0, 0],
+    ["child", "pointerenter", "child", null, 4.75, 4.75, 0, true, 0, 0],
+    ["child", "mouseover", "child", null, 4, 4, 0, true, 0, 0],
+    ["child", "mouseenter", "child", null, 4, 4, 0, true, 0, 0],
+    ["child", "pointermove", "child", null, 4.75, 4.75, 0, true, 0, 0],
+    ["child", "mousemove", "child", null, 4, 4, 0, true, 0, 0],
+    ["child", "pointermove", "child", null, 5.25, 5.25, 0, true, 0, 0],
+    ["child", "mousemove", "child", null, 5, 5, 0, true, 0, 0]
+  ]
+}

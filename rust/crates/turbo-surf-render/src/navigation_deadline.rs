@@ -1875,3 +1875,7 @@ mod module_tests;
 #[cfg(test)]
 #[path = "navigation_deadline_coverage_contracts.rs"]
 mod coverage_contracts;
+
+#[cfg(test)]
+#[path = "navigation_deadline_input_tests.rs"]
+mod input_tests;

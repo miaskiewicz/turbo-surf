@@ -96,7 +96,7 @@ impl Session {
                 |value| value.checked_add(1),
             )
             .map_err(|_| "artifact ID space exhausted")?;
-        let id = format!("artifact-{}-{serial:x}", self.file_namespace()?);
+        let id = format!("artifact-{}-{serial:016x}", self.file_namespace()?);
         let created_at_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -170,6 +170,39 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_listing_keeps_registration_order() {
+        const CHILD: &str = "TURBO_SURF_ARTIFACT_ORDER_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "artifacts::tests::artifact_listing_keeps_registration_order",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        // A fresh test process crosses the first serial-width boundary deterministically.
+        let mut session = Session::default();
+        let expected = (0..32)
+            .map(|index| {
+                session
+                    .artifact_create(vec![], &format!("file-{index}.txt"), "text/plain")
+                    .unwrap()
+                    .id
+            })
+            .collect::<Vec<_>>();
+        let listed = session
+            .artifact_list()
+            .into_iter()
+            .map(|record| record["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(listed, expected);
+    }
 
     #[test]
     fn deleting_download_artifact_releases_owner_metadata() {

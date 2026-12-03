@@ -84,13 +84,21 @@ retain protocol/runtime type identity; upstream pins and TLS packages stay fixed
 
 The HTTP/2 `ResponseHeaderHandoff` request extension and wreq's
 `http2_response_header_handoff` opt in to a header-consumer receive turn. After
-final response HEADERS without END_STREAM, the connection stops reading frames
-while continuing to flush writes. A successfully queued next request releases
-the handoff, as do body/trailer demand, body drop, local reset and final stream
-reference retirement. Informational responses, END_STREAM HEADERS and exhausted
+final response HEADERS without END_STREAM, the connection gives its consumer a
+receive turn while continuing to flush writes. Wreq caps this turn at 10 ms via
+its existing runtime timer. HTTP/2 polls the supplied deadline and registers the
+connection waker, so held bodies cannot indefinitely block unrelated responses,
+RST_STREAM, PING or GOAWAY. A successfully queued next request releases the
+handoff sooner, as do body/trailer demand, body drop, local reset and final
+stream reference retirement. Informational responses, END_STREAM HEADERS and exhausted
 stream capacity do not pause reads. Unmarked requests keep the normal pipeline.
-This is explicit connection receive backpressure: callers must dispatch their
-follow-up or read/drop the response body promptly.
+The runtime-neutral HTTP/2 option requires a finite timer factory. It starts
+only when the final response headers arrive, on the connection driver's runtime.
+The low-level timer factory and its future's poll/drop run under the HTTP/2
+connection mutex and must not synchronously re-enter the same connection. Wreq's
+runtime sleep uses only the runtime's timer reactor.
+The deadline preserves liveness even when the actual request uses another pool
+and its upload producer awaits a response already pending on the preflight pool.
 
 Surf enables it only for CORS OPTIONS requests. The native authorization guard
 keeps the unused body unpolled through the actual request's header exchange;
@@ -103,3 +111,9 @@ The protocol test pre-buffers response HEADERS plus DATA/END_STREAM in one flush
 the actual follow-up HEADERS must depend on that live preflight. The TLS test
 repeats this through Surf's real wreq and authorization path. Its cancellation
 case holds both responses open and requires real RST_STREAM frames for both.
+
+The retained-body protocol cases require another response, PING, GOAWAY and
+RST_STREAM to progress without dropping the marked response. A real two-pool
+Surf regression starts GET on the manual pool, holds OPTIONS there, then sends
+an upload on its separate pool whose producer awaits that GET. The old unbounded
+gate times out; the bounded native timer breaks the cycle without canceling GET.

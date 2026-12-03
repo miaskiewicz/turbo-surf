@@ -28,8 +28,8 @@ PACKAGES = {'btls-sys': '0.5.6', 'btls': '0.5.6', 'tokio-btls': '0.5.6',
             'wreq': '0.16.7', 'wreq-util': '0.2.3'}
 UPSTREAM_VERSIONS = {**PACKAGES, 'wreq': '0.16.5', 'wreq-util': '0.2.0', 'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}
 PATCHES = {
-    'wreq': ('wreq-0.16.5-surf.patch', '4edd5809debd449e1fc60b9b11195d678df79ab42df69bf04ed2fe093985934b'),
-    'http2': ('http2-0.5.19-surf.patch', '7ddde369e645fd0f58badb7debb5d01712f07792482496b234f2cc04b2d7a7d5'),
+    'wreq': ('wreq-0.16.5-surf.patch', 'cff678edf255660cf9b69e9a06759eb5d07345d1978fb0a212d84318acaea304'),
+    'http2': ('http2-0.5.19-surf.patch', '431a951fd9ba9043d18da62d77d6a958d5d3663e64c6c1a94b5b3e1ec0eda408'),
 }
 
 

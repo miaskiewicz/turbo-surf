@@ -185,7 +185,7 @@ index 00000000..a2e7163b
 +    }
 +}
 diff --git a/src/client/request.rs b/src/client/request.rs
-index fe02a938..3531a2c3 100644
+index fe02a938..52749d02 100644
 --- a/src/client/request.rs
 +++ b/src/client/request.rs
 @@ -25,7 +25,7 @@ use super::{
@@ -197,7 +197,7 @@ index fe02a938..3531a2c3 100644
          timeout::TimeoutOptions,
      },
  };
-@@ -273,6 +273,38 @@ impl RequestBuilder {
+@@ -273,6 +273,45 @@ impl RequestBuilder {
          self
      }
  
@@ -210,14 +210,21 @@ index fe02a938..3531a2c3 100644
 +        self
 +    }
 +
-+    /// Hand final HTTP/2 response headers to the caller before reading more frames.
-+    /// Reads resume on the next queued request or when the response body is read/dropped.
++    /// Give final HTTP/2 response headers a receive turn capped at 10 milliseconds.
++    /// Dispatch or body demand/drop resumes reads sooner; the deadline preserves
++    /// multiplexed responses and control frames when the caller holds this body.
 +    pub fn http2_response_header_handoff(mut self, enabled: bool) -> RequestBuilder {
 +        if let Ok(ref mut req) = self.request {
 +            if enabled {
-+                req.extensions_mut().insert(http2::ext::ResponseHeaderHandoff);
++                let timer = crate::rt::Timer::default();
++                req.extensions_mut()
++                    .insert(http2::ext::ResponseHeaderHandoff::new(move || {
++                        use wreq_proto::rt::Timer;
++                        timer.sleep(Duration::from_millis(10))
++                    }));
 +            } else {
-+                req.extensions_mut().remove::<http2::ext::ResponseHeaderHandoff>();
++                req.extensions_mut()
++                    .remove::<http2::ext::ResponseHeaderHandoff>();
 +            }
 +        }
 +        self

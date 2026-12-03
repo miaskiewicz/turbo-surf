@@ -43,32 +43,10 @@ struct Server {
 async fn local_h2(held: bool) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("https://{}/", listener.local_addr().unwrap());
-    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![rustls::pki_types::CertificateDer::from(CERT.to_vec())],
-        rustls::pki_types::PrivatePkcs8KeyDer::from(KEY.to_vec()).into(),
-    )
-    .unwrap();
-    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let acceptor = acceptor();
     let (sent, actual) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
-        let mut socket = tokio_rustls::TlsAcceptor::from(Arc::new(tls))
-            .accept(socket)
-            .await
-            .unwrap();
-        let mut preface = [0; 24];
-        socket.read_exact(&mut preface).await.unwrap();
-        assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
-        socket
-            .write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])
-            .await
-            .unwrap();
+        let mut socket = accept(&listener, &acceptor).await;
         assert_eq!(request(&mut socket).await, (1, 0x8000_0000));
         let mut reply = vec![0, 0, 1, 1, 4, 0, 0, 0, 1, 0x88];
         if !held {
@@ -168,7 +146,7 @@ fn authorize(
             response.body.discard_in_background(
                 owner,
                 Arc::new(move |result| {
-                    finished.send(result).unwrap();
+                    let _ = finished.send(result);
                 }),
             )
         }))
@@ -221,4 +199,154 @@ async fn cancelling_actual_request_releases_held_preflight_and_actual_streams() 
     })
     .await
     .unwrap();
+}
+
+fn acceptor() -> tokio_rustls::TlsAcceptor {
+    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![rustls::pki_types::CertificateDer::from(CERT.to_vec())],
+        rustls::pki_types::PrivatePkcs8KeyDer::from(KEY.to_vec()).into(),
+    )
+    .unwrap();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    tokio_rustls::TlsAcceptor::from(Arc::new(tls))
+}
+async fn accept(
+    listener: &tokio::net::TcpListener,
+    acceptor: &tokio_rustls::TlsAcceptor,
+) -> Socket {
+    let (socket, _) = listener.accept().await.unwrap();
+    let mut socket = acceptor.accept(socket).await.unwrap();
+    let mut preface = [0; 24];
+    socket.read_exact(&mut preface).await.unwrap();
+    assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+    socket
+        .write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])
+        .await
+        .unwrap();
+    socket
+}
+
+async fn upload_waiting_on_manual_pool() -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let acceptor = acceptor();
+    let (sent, first) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let mut manual = accept(&listener, &acceptor).await;
+        assert_eq!(request(&mut manual).await, (1, 0x8000_0000));
+        sent.send(()).unwrap();
+        assert_eq!(request(&mut manual).await, (3, 0x8000_0001));
+        manual
+            .write_all(&[0, 0, 1, 1, 4, 0, 0, 0, 3, 0x88])
+            .await
+            .unwrap();
+        let mut upload = accept(&listener, &acceptor).await;
+        assert_eq!(request(&mut upload).await, (1, 0x8000_0000));
+        // The already-issued GET unblocks the upload producer. Its reply must
+        // progress while OPTIONS remains held on this separate manual pool.
+        manual
+            .write_all(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x88])
+            .await
+            .unwrap();
+        let mut bytes = Vec::new();
+        while bytes.len() < 8 {
+            let (kind, id, payload) = frame(&mut upload).await;
+            if kind == 0 {
+                assert_eq!(id, 1);
+                bytes.extend(payload);
+            }
+        }
+        assert_eq!(bytes, b"released");
+        upload
+            .write_all(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x88])
+            .await
+            .unwrap();
+        loop {
+            let (kind, id, _) = frame(&mut manual).await;
+            if kind == 3 {
+                assert_eq!(id, 3);
+                break;
+            }
+        }
+    });
+    (url, first, task)
+}
+
+#[tokio::test]
+async fn upload_on_separate_pool_can_await_an_existing_manual_pool_response() {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let (url, first, server) = upload_waiting_on_manual_pool().await;
+        let hints = ClientHints::with_client_builder(|| net::client_builder_with_trust(CERT));
+        let context = RequestContext::resource(
+            "https://source.test/",
+            Destination::Empty,
+            RequestMode::Cors,
+        );
+        let get_hints = hints.clone();
+        let get_url = url.clone();
+        let get_context = context.clone();
+        let get = tokio::spawn(async move {
+            net::fetch_stream(
+                &get_url,
+                FetchOptions {
+                    context: Some(get_context),
+                    client_hints: Some(&get_hints),
+                    allow_non_html: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()
+        });
+        first.await.unwrap();
+        let (sender, upload) = turbo_surf_core::upload::upload_channel(16);
+        let producer = tokio::spawn(async move {
+            assert_eq!(get.await.unwrap().status, 200);
+            sender.write(b"released".to_vec()).await.unwrap();
+            sender.finish();
+        });
+        let (cancel, owner) = tokio::sync::watch::channel(false);
+        let (finished, mut drained) = tokio::sync::mpsc::unbounded_channel();
+        let before = |context, target, method, _| {
+            authorize(
+                context,
+                target,
+                method,
+                hints.clone(),
+                owner.clone(),
+                finished.clone(),
+            )
+        };
+        let response = net::fetch_stream(
+            &url,
+            FetchOptions {
+                method: Some("PUT".into()),
+                context: Some(context),
+                before_request: Some(&before),
+                client_hints: Some(&hints),
+                upload_body: Some(upload),
+                allow_non_html: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status, 200);
+        producer.await.unwrap();
+        cancel.send_replace(true);
+        assert!(drained.recv().await.unwrap().is_err());
+        server.await.unwrap();
+    })
+    .await
+    .expect("streaming uploads must not deadlock behind their manual-pool preflight");
 }

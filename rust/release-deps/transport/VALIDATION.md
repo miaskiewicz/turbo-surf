@@ -199,24 +199,42 @@ still excludes closed/reset streams and uses the existing priority bands.
 Unmarked responses, informational/EOS HEADERS and exhausted concurrency bypass
 the handoff; body demand, drop and local cancellation release native receive work.
 
-Five focused protocol cases and the full protocol suite passed (208 tests,
-12 upstream ignored). Two real TLS/ALPN tests passed through Surf's native
+Seven focused protocol cases and the full protocol suite passed (210 tests,
+12 upstream ignored). Three real TLS/ALPN tests exercise Surf's native
 request path: one coalesces the full preflight reply into one TLS write and
 checks the actual PUT's dependency bytes; the other holds both response streams
-and requires RST_STREAM on both after cancellation. Core passed 379 tests
+and requires RST_STREAM on both after cancellation. Core passed 380 tests
 (one existing ignored), with 360 tests without default features. Strict Clippy
 passed for both modes. The five document-owner cancellation tests passed with
 the pinned V8 158 SDK. Rust formatting, changed-source complexity and the
 repository Rust complexity gate passed; release-control tests passed 68/68.
 
 The prepared source was byte-compared with every changed fork file. The staged
-source check verified all 107886 files. These are source-stage results, not
+source check verified all 107876 files. These are source-stage results, not
 archive/package, publication or registry-consumer claims. Revised package order:
 `turbo-surf-http2 0.5.22`, `turbo-surf-wreq-proto 0.2.8`,
 `turbo-surf-wreq-rt 0.2.2-rc.7`, `turbo-surf-wreq 0.16.7`,
 `turbo-surf-wreq-util 0.2.3`. The TLS packages remain 0.5.6.
 
-Handoff receipt: `/tmp/turbo-surf-h2-stream-handoff.json`.
-Source identity: `/tmp/turbo-surf-h2-stream-source-proof.json`.
-Prepared packages: `/tmp/turbo-surf-h2-stream-prepared-v2`.
+Handoff receipt: `/tmp/turbo-surf-h2-stream-bounded-handoff.json`.
+Source identity: `/tmp/turbo-surf-h2-stream-bounded-source-proof.json`.
+Prepared packages: `/tmp/turbo-surf-h2-stream-prepared-final`.
 The parent release task must verify exact archives and registry consumption.
+
+#### Bounded receive turn review follow-up
+
+Independent review found that the first unbounded handoff could block an
+already-issued unrelated stream while its marked body remained held. The v2
+prepared source is superseded and must not be published. Wreq now supplies its
+existing runtime timer with a 10 ms cap. The HTTP/2 layer starts and polls this
+finite deadline at the final response HEADERS, waking its connection driver
+without requiring another request, body consumption or cancellation.
+
+New protocol cases retain the marked response while another response plus PING
+and GOAWAY progress, and while another stream's reset is received. The actual
+Surf two-pool regression starts GET on the manual pool before OPTIONS; its
+streaming upload uses the upload pool and awaits that GET before sending bytes.
+The v2 source fails with a three-second timeout. The replacement is prepared at
+`/tmp/turbo-surf-h2-stream-prepared-final`; updated proof and logs are recorded in
+`/tmp/turbo-surf-h2-stream-bounded-handoff.json`. Publication remains a separate
+parent-task step after exact-archive checks and independent review.

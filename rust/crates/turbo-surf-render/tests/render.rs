@@ -4690,28 +4690,21 @@ async fn cross_origin_frames_enforce_native_global_boundaries_and_clone_messages
 
 #[tokio::test]
 async fn child_imports_preserve_realm_authority_through_eval_function_and_source_url() {
-    #[cfg(not(turbo_surf_native_proxy))]
-    let child = r#"<script>
-      const code='import("data:text/javascript,export const leaked=globalThis")';
-      Promise.all([
-        import('data:text/javascript,export const leaked=globalThis'),
-        eval(code+'\n//# sourceURL=http://127.0.0.1:1/parent'),
-        Function('return '+code+';\n//# sourceURL=http://127.0.0.1:1/parent')(),
-      ].map(p=>p.then(()=>false,error=>/child frames are not supported/.test(error.message))))
-       .then(results=>parent.postMessage({importsSafe:results.every(Boolean)},'*'));
-    </script>"#;
-    #[cfg(turbo_surf_native_proxy)]
     let child = r#"<script>
       const url=new URL('/owned.mjs',location.href).href;
       const code='import('+JSON.stringify(url)+')';
       const spoof='\n//# sourceURL=http://127.0.0.1:1/parent';
       const attempts=[import(url),eval(code+spoof),Function('return '+code+';'+spoof)()];
-      const data='import("data:text/javascript,export const leaked=globalThis")';
-      const denied=[import('data:text/javascript,export const leaked=globalThis'),eval(data+spoof),Function('return '+data+';'+spoof)()];
+      const dataUrl='data:text/javascript,'+encodeURIComponent('export const owner=globalThis,doc=document,array=Array;let denied=false;try{parent.document.body;}catch(error){denied=error.name==="SecurityError";}export const blocked=denied;');
+      const data='import('+JSON.stringify(dataUrl)+')';
+      const dataImports=[import(dataUrl),eval(data+spoof),Function('return '+data+';'+spoof)()];
+      const forbidden='import("ftp://invalid.test/owned.mjs")';
+      const denied=[import('ftp://invalid.test/owned.mjs'),eval(forbidden+spoof),Function('return '+forbidden+';'+spoof)()];
       Promise.all([
         Promise.all(attempts).then(modules=>modules.every(module=>module.owner===globalThis && module.doc===document && module.array===Array && module.blocked && module.source===url) && modules.every(module=>module===modules[0]) && globalThis.moduleRuns===1),
+        Promise.all(dataImports).then(modules=>modules.every(module=>module.owner===globalThis && module.doc===document && module.array===Array && module.blocked) && modules.every(module=>module===modules[0])),
         Promise.all(denied.map(p=>p.then(()=>false,error=>error instanceof TypeError && /not an allowed HTTP URL/.test(error.message)))).then(results=>results.every(Boolean)),
-      ]).then(results=>parent.postMessage({importsSafe:results.every(Boolean)},'*'));
+      ]).then(results=>parent.postMessage({importsSafe:results.every(Boolean),details:results},'*'));
     </script>"#;
     let port = spawn_paths_js_server(&[
         ("/child", child),
@@ -4720,7 +4713,7 @@ async fn child_imports_preserve_realm_authority_through_eval_function_and_source
           let denied=false;try{parent.document.body;}catch(error){denied=error.name==='SecurityError';}
           export const blocked=denied;"#),
     ]).await;
-    let html=render_page("<body></body>","http://127.0.0.1:1/parent",&format!("globalThis.parentOnly='parent';onmessage=e=>document.body.setAttribute('data-imports',String(e.data.importsSafe && globalThis.moduleRuns===undefined && globalThis.parentOnly==='parent'));const f=document.createElement('iframe');document.body.appendChild(f);f.src='http://127.0.0.1:{port}/child';")).await.unwrap();
+    let html=render_page("<body></body>","http://127.0.0.1:1/parent",&format!("globalThis.parentOnly='parent';onmessage=e=>{{document.body.setAttribute('data-details',JSON.stringify(e.data.details));document.body.setAttribute('data-imports',String(e.data.importsSafe && globalThis.moduleRuns===undefined && globalThis.parentOnly==='parent'));}};const f=document.createElement('iframe');document.body.appendChild(f);f.src='http://127.0.0.1:{port}/child';")).await.unwrap();
     assert!(html.contains("data-imports=\"true\""), "{html}");
 }
 

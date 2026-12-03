@@ -26,10 +26,8 @@ async fn retired_and_sandboxed_frames_never_run_inserted_scripts() {
 }
 
 /// Chrome 156 runs the classic script, then the deferred module: `["classic","module"]`.
-/// The stock SDK has no per-frame module loader, so only the native engine runs the
-/// module; the stock build reports that limit and still runs the classic script.
 #[tokio::test(flavor = "current_thread")]
-async fn child_frame_module_scripts_need_the_native_engine() {
+async fn child_frame_module_scripts_follow_chrome_deferred_order() {
     let html = r#"<!doctype html><body><script>
 globalThis.ran=[];const f=document.createElement('iframe');
 f.srcdoc='<script type=module>parent.ran.push("module")<\/script><script>parent.ran.push("classic")<\/script>';
@@ -38,10 +36,6 @@ document.body.append(f);
     let mut page = PageSession::open(html, "https://frames.test/", "", "", 5000)
         .await
         .unwrap();
-    let expected = if cfg!(turbo_surf_native_proxy) {
-        r#"["classic","module"]"#
-    } else {
-        r#"["classic"]"#
-    };
+    let expected = r#"["classic","module"]"#;
     assert_eq!(page.eval_json_expression("ran").await.unwrap(), expected);
 }

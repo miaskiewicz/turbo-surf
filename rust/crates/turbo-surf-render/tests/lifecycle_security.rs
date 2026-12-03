@@ -76,14 +76,7 @@ async fn resources_use_captured_event_constructors_after_guest_replacement() {
         .unwrap();
     page.close();
     task.abort();
-    // The published 150 fallback logs module exceptions without the 154 native
-    // module-stage ErrorEvent bridge. Both paths must preserve event type/trust.
-    let expected = if cfg!(turbo_surf_native_proxy) {
-        "0:1:1"
-    } else {
-        "0:1:0"
-    };
-    assert_eq!(result, expected);
+    assert_eq!(result, "0:1:1");
 }
 
 #[tokio::test]

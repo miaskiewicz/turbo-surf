@@ -25,6 +25,9 @@ pub use input_documents::DocumentHandle;
 #[path = "mouse_commands.rs"]
 mod mouse_commands;
 pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+#[path = "initial_cursor.rs"]
+mod initial_cursor;
+pub use initial_cursor::InitialCursorPolicy;
 #[path = "keyboard_modifiers.rs"]
 mod keyboard_modifiers;
 pub use keyboard_modifiers::ModifierCommand;
@@ -4802,6 +4805,8 @@ pub struct PageSessionOptions {
     pub animation_policy: Option<crate::AnimationPolicy>,
     /// Initial host-owned layout viewport, installed before page scripts.
     pub viewport: Option<[u32; 2]>,
+    /// Resolve once before the new Page's scripts; later navigation retains position.
+    pub initial_cursor: Option<InitialCursorPolicy>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
     pub window_timer_mode: WindowTimerMode,
@@ -16549,6 +16554,7 @@ fn make_runtime_with_storage_and_options(
     state.put(ClassicScripts::default());
     state.put(FrameContexts::default());
     state.put(auxiliary_pages::Pages::default());
+    state.put(input_documents::InitialCursor(options.initial_cursor));
     state.put(auxiliary_navigation::State::default());
     state.put(crate::document_facts::AgentClusters::default());
     state.put(crate::live_layout_backend::InitialViewport(
@@ -16787,6 +16793,7 @@ fn finish_dom_window(rt: &mut JsRuntime, base: &str) -> Result<(), String> {
         let scope = &mut v8::ContextScope::new(scope, context);
         crate::browser_env::finish_key_order(scope);
         auxiliary_host::install_root(scope, base)?;
+        input_documents::initialize_root_cursor(scope)?;
         let context = scope.get_current_context();
         if turbo_dom_browser_env::host_internals::auxiliary_context_identity(context).is_some() {
             turbo_dom_browser_env::host_internals::run_auxiliary_init_scripts(scope, context);
@@ -19887,6 +19894,7 @@ impl PageSession {
         )?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
+            initial_cursor: None,
             initial_hydration_goal: InitialHydrationGoal::Quiescent,
             initial_hydration_deadline: None,
             ..options

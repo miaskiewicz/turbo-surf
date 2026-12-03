@@ -63,6 +63,11 @@ raw Chrome CDP can inject duplicate events and even an unmatched auxiliary click
 For valid chords, the first release consumes the shared click candidate. Later
 releases emit up events with zero detail and do not manufacture another click.
 
+New Page creation accepts `PageSessionOptions::initial_cursor` with a validated
+fixed or bounded seeded `InitialCursorPolicy`. It resolves once before page
+scripts and never reads system entropy. See [INITIAL-CURSOR.md](crates/turbo-surf-render/INITIAL-CURSOR.md)
+for bounds, deterministic seeding and first-motion behavior.
+
 One Page owns its pointer position, held buttons and frame routing. Explicit
 `initialize_cursor` sets a finite in-viewport position without dispatching events;
 the default planning origin is (0, 0), with zero movement on the first event.

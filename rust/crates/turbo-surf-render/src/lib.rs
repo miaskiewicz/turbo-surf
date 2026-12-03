@@ -91,7 +91,7 @@ pub use runtime::{
     AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
     AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
     DocumentHandle, HydrationDiagnostics, HydrationPhase, HydrationProgress, InitialDocumentImages,
-    InitialHydrationGoal, InitialHydrationOutcome, ModifierCommand, MouseButton, MouseCommand,
+    InitialCursorPolicy, InitialHydrationGoal, InitialHydrationOutcome, ModifierCommand, MouseButton, MouseCommand,
     MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
     DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };

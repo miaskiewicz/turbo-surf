@@ -370,3 +370,35 @@ pub(super) fn op_host_child_pointer<'s>(
     }
     Ok(v8::null(scope).into())
 }
+
+pub(super) struct InitialCursor(pub Option<InitialCursorPolicy>);
+
+/// Seed native position before guest scripts without creating hover state.
+pub(super) fn initialize_root_cursor(scope: &mut v8::PinScope) -> Result<(), String> {
+    // The infrastructure realm is bootstrapped before native Pages are enabled.
+    if !JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<auxiliary_pages::Pages>()
+        .enabled
+    {
+        return Ok(());
+    }
+    let policy = JsRuntime::op_state_from(scope)
+        .borrow_mut()
+        .borrow_mut::<InitialCursor>()
+        .0
+        .take();
+    let Some(policy) = policy else {
+        return Ok(());
+    };
+    let context = scope.get_current_context();
+    let owner = auxiliary_pages::top_level_identity(scope, context)
+        .ok_or("Initial cursor requires a native Page owner")?;
+    let viewport = crate::live_layout_backend::viewport_dimensions(scope, context)?;
+    let position = policy.resolve(viewport)?;
+    auxiliary_pages::set_input_cursor(
+        &mut JsRuntime::op_state_from(scope).borrow_mut(),
+        owner.0,
+        position,
+    )
+}

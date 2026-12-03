@@ -78,6 +78,7 @@ pub(super) mod frame_modules {
             inline_sources: state.borrow::<InlineModules>().clone(),
             credentials,
             csp: (*csp).clone(),
+            worker_blob_key: None,
             blob_store: state.borrow::<blob_urls::Store>().clone(),
         })
     }

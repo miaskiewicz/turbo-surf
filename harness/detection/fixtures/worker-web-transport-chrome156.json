@@ -1,0 +1,53 @@
+{
+  "browser": "Chrome/156.0.8078.47",
+  "v8": "15.6.75.19",
+  "probeSha256": "658a1aeb1a07cbec181c0c900a31f3bcb78ea45815af83f4625e557d3c6e5141",
+  "sessionProbeSha256": "8e35e0a39e4c5161dcc1d89b95b42de1435f4b478b90eed81aa83ba6a63ef99f",
+  "collectorSha256": "60e7e8eca25bacc06346962b733812ac51c4b5831e47529223e8b2e3baa045b3",
+  "serverSha256": "df937e511f8bcb511468ba11de6586457d121b7ef337dba992cbc0fe74c011a0",
+  "result": {
+    "result": {
+      "protocol": "echo",
+      "bidi": [
+        1,
+        2,
+        3
+      ],
+      "uni": [
+        4,
+        5
+      ],
+      "offered": [
+        8,
+        9
+      ],
+      "datagram": [
+        6,
+        7
+      ],
+      "done": [
+        100,
+        111,
+        110,
+        101
+      ],
+      "closed": {
+        "closeCode": 17,
+        "reason": "done"
+      }
+    },
+    "globals": [
+      "undefined",
+      "undefined",
+      "undefined"
+    ],
+    "ownConstructor": true
+  },
+  "server": {
+    "origin": "http://127.0.0.1:<port>",
+    "path": "/echo",
+    "protocol": "\"echo\"",
+    "close_code": 17,
+    "reason": "done"
+  }
+}

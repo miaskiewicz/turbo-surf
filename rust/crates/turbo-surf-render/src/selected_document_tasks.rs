@@ -5,6 +5,11 @@ pub(super) fn context_target<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
 ) -> Result<u64, String> {
+    if dedicated_workers::is_worker(context) {
+        let owner =
+            dedicated_workers::owner_context(scope, context).ok_or("Selected worker is closed")?;
+        return context_target(scope, owner);
+    }
     if context.get_slot::<FrameRetired>().is_some()
         || context
             .get_slot::<private_boundary::Infrastructure>()

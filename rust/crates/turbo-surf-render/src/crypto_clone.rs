@@ -422,6 +422,11 @@ impl v8::ValueSerializerImpl for Delegate {
         {
             return Some(true);
         }
+        if crate::runtime::is_worker_context(scope.get_current_context())
+            && crate::stream_transfers::kind(scope, object).is_ok_and(|kind| kind != 0)
+        {
+            return Some(true);
+        }
         // The canonical Event brand lives in a private WeakMap. Its captured
         // accessor never reads page properties or constructor prototypes.
         let scope = std::pin::pin!(v8::AllowJavascriptExecutionScope::new(scope));

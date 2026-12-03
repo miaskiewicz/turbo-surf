@@ -20,6 +20,15 @@ mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
 pub use input_documents::DocumentHandle;
+#[path = "dedicated_workers.rs"]
+mod dedicated_workers;
+use dedicated_workers::{
+    op_worker_classic, op_worker_close, op_worker_create, op_worker_deliver,
+    op_worker_error_details, op_worker_facts, op_worker_foreign_error, op_worker_host,
+    op_worker_platform, op_worker_post, op_worker_request_source, op_worker_script_type,
+    op_worker_start,
+};
+
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -244,6 +253,7 @@ impl Drop for OwnedRuntime {
         resident_image_assets::clear_runtime(&self.0.op_state().borrow());
         crate::browser_env::reset_isolate(self.0.v8_isolate());
         crate::browser_env::clear_interface_records(self.0.v8_isolate());
+        dedicated_workers::clear(&mut self.0);
         crate::message_ports::clear(&mut self.0);
     }
 }
@@ -269,6 +279,7 @@ struct NetModuleLoader {
     credentials: ModuleCredentials,
     csp: CspHandle,
     blob_store: blob_urls::Store,
+    worker_blob_key: Option<String>,
     module_stages: Option<ModuleStages>,
 }
 
@@ -2096,7 +2107,14 @@ impl ModuleLoader for NetModuleLoader {
             if opaque_origin { self.csp.id } else { 0 },
         );
         let blob_store = self.blob_store.clone();
-        let blob_key = blob_urls::module_key(&self.source, opaque_origin, &self.csp);
+        let blob_key = self.worker_blob_key.clone().unwrap_or_else(|| {
+            blob_urls::module_key(
+                &self.source,
+                &self.top_level_source,
+                opaque_origin,
+                &self.csp,
+            )
+        });
         let activity = self.network.0.borrow().begin_context_request(self.csp.id);
         ModuleLoadResponse::Async(Box::pin(async move {
             let _activity = activity;
@@ -3664,6 +3682,7 @@ fn build_fetch_request_context(
 fn parse_fetch_destination(init: &serde_json::Value) -> Destination {
     match init.get("destination").and_then(|s| s.as_str()) {
         Some("script") => Destination::Script,
+        Some("worker") => Destination::Worker,
         Some("iframe") => Destination::Iframe,
         Some("style") => Destination::Style,
         Some("image") => Destination::Image,
@@ -3710,6 +3729,7 @@ fn parse_fetch_redirect_mode(init: &serde_json::Value) -> turbo_surf_core::net::
 fn fetch_csp_directive(destination: Destination) -> &'static str {
     match destination {
         Destination::Script => "script-src-elem",
+        Destination::Worker => "worker-src",
         Destination::Style => "style-src-elem",
         Destination::Image => "img-src",
         Destination::Font => "font-src",
@@ -4177,7 +4197,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
     let request_metadata = FetchRequestMetadata::from_options(&opts);
     let response = {
         let request = async {
-            if destination == Destination::Script {
+            if matches!(destination, Destination::Script | Destination::Worker) {
                 crate::script_fetch::fetch(
                     &target,
                     context.clone(),
@@ -7698,6 +7718,7 @@ fn retire_frame_tree_impl<'s>(
                     crate::script_inventory::retire_frame(scope, context);
                 }
                 crate::shim_bindings::retire(context);
+                dedicated_workers::retire_owner(scope, context);
                 crate::remote_handles::retire_context(scope, context);
                 fetch_streams::retire_context(scope, context);
                 network_transports::retire_context(scope, context);
@@ -10011,6 +10032,19 @@ deno_core::extension!(
         op_csp_finish_parser,
         op_csp_request,
         op_frame_script_allowed,
+        op_worker_create,
+        op_worker_start,
+        op_worker_post,
+        op_worker_deliver,
+        op_worker_host,
+        op_worker_close,
+        op_worker_platform,
+        op_worker_error_details,
+        op_worker_foreign_error,
+        op_worker_script_type,
+        op_worker_facts,
+        op_worker_request_source,
+        op_worker_classic,
         op_frame_script_event,
         op_csp_script,
         op_csp_nonce,
@@ -14870,48 +14904,9 @@ __G.domSig = (() => {
 "##,
     include_str!("web_geometry.js"),
     r##"
-// Web Workers (#104): the dedicated worker's script never executes yet (a separate
-// V8 realm per worker is follow-up work), but a real Chrome `new Worker(url)` under
-// `worker-src 'none'` still CONSTRUCTS the Worker object and dispatches a
-// `securitypolicyviolation` whose `blockedURI` is the worker script URL. The CSP3
-// fallback chain (worker-src -> child-src -> script-src -> default-src) also
-// applies. Wrap the binding's Worker so the check (and its violation) fires on
-// construction while preserving the stub's shape. Must run BEFORE the native-shape
-// sweep below, which otherwise replaces Worker with a factory function that drops
-// its prototype and breaks `new Worker(url)`.
-(() => {
-  "use strict";
-  const BaseWorker = globalThis.Worker;
-  if (typeof BaseWorker !== "function") return;
-  const BaseProto = BaseWorker.prototype;
-  const resolveURL = globalThis.URL;
-  const baseHref = () => { try { return ops.op_document_request_url(); } catch (_e) { return ""; } };
-  const check = (url) => {
-    let resolved = String(url);
-    try { resolved = new resolveURL(resolved, baseHref()).href; } catch (_e) {}
-    try { ops.op_csp_request(__document, resolved, "worker-src", ""); } catch (_e) {}
-  };
-  const WorkerWrapper = function Worker(url) {
-    if (new.target === undefined)
-      throw new TypeError(
-        "Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
-      );
-    if (arguments.length === 0)
-      throw new TypeError(
-        "Failed to construct 'Worker': 1 argument required, but only 0 present.",
-      );
-    check(url);
-    return Reflect.construct(BaseWorker, arguments, new.target);
-  };
-  try { Object.defineProperty(WorkerWrapper, "name", { value: "Worker", configurable: true }); } catch (_e) {}
-  if (BaseProto) {
-    try { Object.defineProperty(WorkerWrapper, "prototype", { value: BaseProto, writable: false, configurable: false }); } catch (_e) {}
-    try { Object.defineProperty(BaseProto, "constructor", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-  }
-  try { Object.setPrototypeOf(WorkerWrapper, Object.getPrototypeOf(BaseWorker)); } catch (_e) {}
-  try { Object.defineProperty(globalThis, "Worker", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-})();
-
+"##,
+    include_str!("dedicated_workers.js"),
+    r##"
 // Media loads (`<audio src>` / `<video src>`) enforce media-src on the resource
 // selection step (turbo-surf#204). The engine never fetches the media body, so
 // wrap the reflected `src` setter on HTMLMediaElement.prototype and the shared
@@ -16467,6 +16462,7 @@ fn make_runtime_with_storage_and_options(
             inline_sources: inline_sources.clone(),
             credentials: module_credentials.clone(),
             csp: csp.clone(),
+            worker_blob_key: None,
             blob_store: blob_store.clone(),
             module_stages: Some(module_stages.clone()),
         })),
@@ -19360,6 +19356,7 @@ pub struct HydrationDiagnostics {
     pub progress: HydrationProgress,
     pub open_error: Option<String>,
     pub unsupported_csp: Vec<String>,
+    pub unsupported_capabilities: Vec<String>,
 }
 
 /// A LIVE page: a persistent [`JsRuntime`] whose hydrated DOM + running JS (React, the
@@ -19936,6 +19933,10 @@ impl PageSession {
                         ))
                     }),
                     unsupported_csp,
+                    unsupported_capabilities: vec![
+                        "SharedWorker execution".into(),
+                        "ServiceWorker registration and interception".into(),
+                    ],
                 },
                 budget_ms,
                 options,
@@ -19964,6 +19965,10 @@ impl PageSession {
                             e
                         })),
                         unsupported_csp,
+                        unsupported_capabilities: vec![
+                            "SharedWorker execution".into(),
+                            "ServiceWorker registration and interception".into(),
+                        ],
                     },
                     budget_ms,
                     options,
@@ -21267,3 +21272,6 @@ mod admission_cancellation_tests;
 #[cfg(test)]
 #[path = "module_stage_tests.rs"]
 mod module_stage_tests;
+pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
+    dedicated_workers::is_worker(context)
+}

@@ -38,6 +38,15 @@ pub(crate) fn install<'s>(
         .get(scope, key.into())
         .and_then(|value| v8::Local::<v8::Function>::try_from(value).ok())
         .ok_or("native DOM function factory missing")?;
+    install_with_factory(scope, core, secure, factory)
+}
+
+pub(crate) fn install_with_factory<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    core: v8::Local<'s, v8::Object>,
+    secure: bool,
+    factory: v8::Local<'s, v8::Function>,
+) -> Result<(), String> {
     v8::tc_scope!(let scope, scope);
     let algorithm_source = v8::String::new(scope, ALGORITHMS).unwrap();
     let algorithm_factory = v8::Script::compile(scope, algorithm_source, None)

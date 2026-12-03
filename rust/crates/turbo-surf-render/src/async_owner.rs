@@ -45,6 +45,9 @@ fn document_error(
     scope: &mut v8::PinScope,
     context: v8::Local<v8::Context>,
 ) -> Option<&'static str> {
+    if let Some(live) = dedicated_workers::owns_context(scope, context) {
+        return if live { None } else { Some("retired worker") };
+    }
     if context.get_slot::<FrameRetired>().is_some() {
         return Some("retired document");
     }
@@ -289,6 +292,9 @@ fn valid_retained_stream_document(
     scope: &mut v8::PinScope,
     context: v8::Local<v8::Context>,
 ) -> bool {
+    if let Some(live) = dedicated_workers::owns_context(scope, context) {
+        return live;
+    }
     if context
         .get_slot::<private_boundary::Infrastructure>()
         .is_some()

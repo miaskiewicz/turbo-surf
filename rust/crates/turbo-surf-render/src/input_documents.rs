@@ -402,3 +402,7 @@ pub(super) fn initialize_root_cursor(scope: &mut v8::PinScope) -> Result<(), Str
         position,
     )
 }
+
+#[cfg(test)]
+#[path = "input_documents_tests.rs"]
+mod tests;

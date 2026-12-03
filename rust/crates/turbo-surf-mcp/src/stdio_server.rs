@@ -31,8 +31,8 @@ fn cancellation_id(request: &Value) -> Option<&Value> {
         .filter(|id| id.is_string() || id.is_number())
 }
 
-fn canceled(request: &Value) -> Value {
-    json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":-32800,"message":"Request cancelled"}})
+fn canceled(id: &Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32800,"message":"Request cancelled"}})
 }
 
 async fn write<W: AsyncWrite + Unpin>(output: &mut W, value: &Value) -> std::io::Result<()> {
@@ -52,10 +52,9 @@ async fn enqueue<W: AsyncWrite + Unpin>(
             .iter()
             .position(|queued| queued.cancel_id() == Some(id))
         {
-            let removed = pending.remove(index).expect("located queued request");
-            if let Pending::Request(request) = removed {
-                write(output, &canceled(&request)).await?;
-            }
+            // Only a tools/call request exposes a cancellation ID.
+            pending.remove(index).expect("located queued request");
+            write(output, &canceled(id)).await?;
         }
         return Ok(());
     }
@@ -123,7 +122,7 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                         && cancel.as_ref().and_then(cancellation_id) == request.get("id")
                         && request.get("id").is_some()
                     {
-                        break Some(canceled(&request));
+                        break Some(canceled(&request["id"]));
                     }
                     receive(&line, pending, output).await?;
                 }
@@ -304,6 +303,16 @@ mod tests {
             .unwrap();
         assert_eq!(pending.len(), 1);
         assert!(matches!(&pending[0], Pending::Request(request) if request == &json!({})));
+    }
+
+    #[tokio::test]
+    async fn requests_without_reply_do_not_stop_the_stdio_loop() {
+        let input =
+            b"{}\n{\"method\":\"notifications/initialized\"}\n{\"id\":7,\"method\":\"ping\"}\n";
+        let mut output = Vec::new();
+        serve(&input[..], &mut output).await.unwrap();
+        let reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(reply, json!({"jsonrpc":"2.0","id":7,"result":{}}));
     }
 
     #[tokio::test]

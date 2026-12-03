@@ -3876,9 +3876,7 @@ fn call_sync_session_tool(
     Some(Ok(out))
 }
 
-/// Run a tool by name, returning its result value (the caller wraps it in the
-/// MCP `content` envelope).
-pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+async fn refresh_checkpoint(session: &mut Session, name: &str, args: &Value) -> Result<(), String> {
     if name == "session_checkpoint" {
         let selected = args
             .get("name")
@@ -3891,6 +3889,13 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
             .refresh_live_state()
             .await?;
     }
+    Ok(())
+}
+
+/// Run a tool by name, returning its result value (the caller wraps it in the
+/// MCP `content` envelope).
+pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    refresh_checkpoint(session, name, args).await?;
     if let Some(result) = named_sessions::command(session, name, args) {
         return result;
     }

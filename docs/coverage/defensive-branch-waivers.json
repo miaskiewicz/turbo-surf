@@ -28,7 +28,7 @@
         },
         {
           "path": "rust/crates/turbo-surf-render/src/window_location.js",
-          "sha256": "9b6460688b1605f14b68fbc781eb63830295a5b8dd3a5421f99b0f8a5ccc6753"
+          "sha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471"
         },
         {
           "path": "rust/crates/turbo-surf-render/src/native_history_document.rs",
@@ -86,5 +86,16 @@
     "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
     "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
     "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed."
+  },
+  "postMeasurementHistoryReentryReview": {
+    "reviewedHead": "403a7a57",
+    "historyFixCommit": "4efb97ff",
+    "path": "rust/crates/turbo-surf-render/src/window_location.js",
+    "previousSha256": "9b6460688b1605f14b68fbc781eb63830295a5b8dd3a5421f99b0f8a5ccc6753",
+    "sha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+    "change": "A private entryAvailable helper rejects a traversal whose original destination was replaced or removed during navigate dispatch, using the existing AbortError path before the local index is written.",
+    "documentContextInvariant": "historyTraverseDelta still captures the same immutable bootstrap Document and native receipt key. Its op_driver_navigation_active call and arguments are unchanged. No Document allocation/wrapper/context map, physical identity check, or SDK configuration change.",
+    "inputHandleInvariants": "No new DocumentHandle constructor, token transfer, mutable Page ID, FrameParent writer, ActiveDocument writer, generation producer, context replacement or retirement ordering. The new helper only reads closure-owned history entries and index.",
+    "coverageProvenance": "Static proof-pin review only. Existing measured heads, SDK attestations, raw receipt hashes, counters, spans and reporting remain historical and unchanged. This refresh makes no new Rust or combined workspace execution/coverage claim."
   }
 }

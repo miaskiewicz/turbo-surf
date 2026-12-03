@@ -92,3 +92,23 @@ native Rust-comment switch for this individual branch side. This ledger is
 explicit source-bound **audit support**, not a compiler instrumentation exclusion,
 a line-floor change, or a claim that the waived side executed. No CI or release
 configuration is changed.
+
+## History reentry fix review
+
+The combined candidate at `403a7a57` includes `4efb97ff`'s destination-identity
+check after `navigate` dispatch. A guest listener can remove or replace the
+pending history entry; the fix aborts that traversal before writing its index.
+The private `entryAvailable` helper reads only closure-owned history metadata.
+It neither creates a Document nor changes its wrapper, context or ownership.
+
+`historyTraverseDelta` still captures the original bootstrap `__document` and
+native receipt key. Its sole `op_driver_navigation_active` call and both
+arguments are unchanged. The ordinary Document creation/context/lifetime proof,
+physical-document authentication, retirement guards and exact stock SDK
+requirement therefore remain valid. The ledger's `window_location.js` dependency
+pin now binds the fixed source, SHA-256
+`38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471`.
+
+This is a static pin review. The earlier measured heads, SDK attestations, raw
+counts, gaps and denominators retain their original identities. No new Rust or
+combined workspace coverage measurement is claimed by this update.

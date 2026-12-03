@@ -38,7 +38,7 @@
     },
     {
       "path": "rust/crates/turbo-surf-render/src/runtime.rs",
-      "sha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e"
+      "sha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688"
     },
     {
       "path": "rust/crates/turbo-surf-render/src/private_boundary.rs",
@@ -331,5 +331,14 @@
         "src/window_location.js::nativeCall"
       ]
     }
-  ]
+  ],
+  "postMeasurementTestModuleGuardReview": {
+    "reviewedHead": "403a7a57",
+    "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+    "measuredRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "activeRuntimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests. Normal library builds omit an unused test assertion helper; test builds keep the same fixture.",
+    "invariants": "No changed production history caller or capability registration, bootstrap Document capture, closure state producer, FrameParent/FrameHost/HistorySlot/ActiveDocument writer, handle/token/generation producer, clone snapshot path, native selection or SDK configuration.",
+    "coverageProvenance": "The measured candidate/fixed-source identities, measurement.sourceSha256, raw totals, zero-count ranges, artifact hashes and original failure proof remain unchanged. This active dependency-pin refresh is a static review of the cfg(test)-only delta, not a new native Inspector, Rust or combined workspace measurement."
+  }
 }

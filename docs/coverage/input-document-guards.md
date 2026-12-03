@@ -147,3 +147,23 @@ current production handle constructors and lifecycle. A new reparenting path,
 same-context physical Document replacement, mutable Page ID, copied input token,
 new handle constructor, or change in retirement ordering invalidates the proof.
 Re-audit then; do not carry the waiver forward by line number alone.
+
+## History reentry fix review
+
+The final combined source review at `403a7a57` includes `4efb97ff`'s local
+history destination check. A guest `navigate` listener may replace or truncate
+the pending entry. The fix reads the private history array and aborts when the
+original entry is no longer present at its selected index, before writing that
+index. It adds no native call or Document/handle producer.
+
+No `DocumentHandle` constructor, context token, Page ID, `FrameParent` writer,
+`ActiveDocument` writer, physical generation producer, context replacement or
+retirement ordering changes. The owner and generation proofs above remain
+valid. The active full-render-tree pin is refreshed for this JavaScript-only
+source change; the preceding pin and the exact fixed JavaScript hash are saved
+in `postMeasurementHistoryReentryReview`.
+
+This refresh leaves the historical 90/92 receipt, raw hashes, measured source
+spans and original measured head untouched. It does not transfer that coverage
+to the final combined source. A fresh final combined measurement is still
+required; covered and waived outcomes remain separate.

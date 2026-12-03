@@ -13,6 +13,11 @@ description = "turbo-surf JS-execution tier (tier 3): deno_core isolate + rtdomâ
 native-sdk-frame-read = ["turbo-dom-browser-env/native-sdk-frame-read"]
 
 [dependencies]
+# Native HTTP/3 WebTransport sessions.
+web-transport-quinn = { version = "=0.13.2", default-features = false, features = ["ring"] }
+# Browser certificate-hash verification enforces the two-week P-256 certificate rule.
+wtransport = { version = "=0.7.2", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 deno_core = { package = "turbo-surf-deno-core", version = "=0.412.6" }
 # Official native WebCrypto and its lazy Web IDL/console dependencies share the
 # existing deno_core/V8 facade; they do not replace the rtdom DOM globals.
@@ -80,6 +85,7 @@ wuff = "=0.2.9"
 cc = "1"
 
 [dev-dependencies]
+wtransport = { version = "=0.7.2", default-features = false, features = ["ring", "self-signed", "quinn"] }
 # Probe/control data of the binding's Chrome-parity files for the integration tests.
 turbo-dom-browser-env = { version = "0.8.8", features = ["host-internals", "test-support"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util"] }

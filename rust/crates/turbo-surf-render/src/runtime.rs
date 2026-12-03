@@ -135,6 +135,8 @@ use turbo_surf_core::cookies::CookieJar;
 pub(crate) mod fetch_streams;
 #[path = "network_transports.rs"]
 mod network_transports;
+#[path = "web_transport_native.rs"]
+mod web_transport_native;
 use turbo_surf_core::net::{fetch_html, fetch_typed_bytes, FetchOptions, FetchedBytes};
 use turbo_surf_core::request_context::{
     ClientHints, Credentials, Destination, RequestContext, RequestMode,
@@ -7675,6 +7677,7 @@ fn retire_frame_tree_impl<'s>(
                 crate::remote_handles::retire_context(scope, context);
                 fetch_streams::retire_context(scope, context);
                 network_transports::retire_context(scope, context);
+                web_transport_native::retire_context(scope, context);
                 crate::message_ports::retire_context(scope, context);
                 blob_urls::retire_context(scope, context);
                 storage_events::retire(context);
@@ -9915,6 +9918,17 @@ deno_core::extension!(
         network_transports::op_ws_drop,
         network_transports::op_ws_next,
         network_transports::op_net_transport_hold,
+        web_transport_native::op_wt_start,
+        web_transport_native::op_wt_ready,
+        web_transport_native::op_wt_closed,
+        web_transport_native::op_wt_close,
+        web_transport_native::op_wt_stream,
+        web_transport_native::op_wt_read,
+        web_transport_native::op_wt_write,
+        web_transport_native::op_wt_finish,
+        web_transport_native::op_wt_stop,
+        web_transport_native::op_wt_datagram_read,
+        web_transport_native::op_wt_datagram_write,
         blob_urls::op_blob_url_create,
         blob_urls::op_blob_url_revoke,
         blob_urls::op_blob_url_key,

@@ -236,5 +236,52 @@ Surf two-pool regression starts GET on the manual pool before OPTIONS; its
 streaming upload uses the upload pool and awaits that GET before sending bytes.
 The v2 source fails with a three-second timeout. The replacement is prepared at
 `/tmp/turbo-surf-h2-stream-prepared-final`; updated proof and logs are recorded in
-`/tmp/turbo-surf-h2-stream-bounded-handoff.json`. Publication remains a separate
-parent-task step after exact-archive checks and independent review.
+`/tmp/turbo-surf-h2-stream-bounded-handoff.json`. The five prepared archives
+were published and read back byte-for-byte; the clean registry consumer passed
+four tests. The upload receipt SHA-256 is
+`46d347a08cba6b97532a45cba4cf0fd311f54b7cfb06b306785380d5971b651c`;
+the registry consumer log SHA-256 is
+`27ca8a52955e9b9511c852a1325c4e34e5dc01f0a5a97ab0185511577d459290`.
+The final Chrome identity battery matched the preflight dependency and reported
+zero unclassified tells, but four other HTTP/2 stream-order differences remain.
+
+## H1 Priority gap retired — 2026-12-03
+
+The `h1-priority-header` gap entry was stale. The existing per-request
+`http1_skip_headers` policy in the published wreq 0.16.7 transport already removes
+browser-owned Priority after HTTP/1 is selected. Author-supplied Priority remains
+on HTTP/1; browser-owned and authored Priority remain on HTTP/2.
+
+Fresh Chrome for Testing 156.0.8078.47 (V8 15.6.75.19, executable SHA-256
+`34fbfdb52aacee492bbada9972bf323eba663f8d8a069f86e2652e5158d6c580`) confirms
+that protocol policy. The committed `priority_negotiation_chrome156.json` keeps
+its raw H1/H2 navigation headers, collector hashes and browser provenance. This
+control proves the protocol policy, not Google Chrome brand or header-order
+parity. The canonical frozen branded 156 fixture remains unchanged.
+
+The focused offline suite passes ten tests, including real TLS with no ALPN,
+explicit `http/1.1` ALPN and `h2` ALPN; cold and pooled H2 requests; and authored
+Priority on cold/known H1 and H2. Two mutation controls prove that these assertions
+observe real transport behavior: removing the HTTP/1 exclusion makes the cold
+H1 test fail with `Priority: u=0, i`; removing Priority before protocol selection
+makes the H2 retention test fail. Both mutations were restored. This change adds
+no production branches; the existing transport branch proof above still applies.
+The rustls feature path passes its five transport tests. The 26 identity and
+reversion harness tests, focused clippy with warnings denied, Rust format and
+changed JSON format checks also pass.
+
+A fresh integrated native battery used
+`/tmp/turbo-surf-h2-body-final-identity-battery`, SHA-256
+`caa086c6dfbb604f3b9e20cf54f039343d649deac20b51be56b3f97d7e16ce23`, built from
+the H2 handoff integration at `e315c1ee` and its exact transport archives. This is
+an integration control, not a final release build. It captured 25 requests with
+no missing entries or errors. Its HTTP/1 navigation omits Priority and both H2
+navigation tiers send `u=0, i`. Against the canonical branded Chrome156 fixture,
+with the H1 Priority gap removed, the full battery has no unexplained tells and
+no H1 navigation differences: 15 environment, 10 remaining known-gap and one
+collector delta.
+
+Scratch evidence: `/tmp/turbo-surf-h1-113-chrome156-47-battery.json`,
+`/tmp/turbo-surf-h1-113-native-battery.json` and
+`/tmp/turbo-surf-h1-113-native-diff.json`. The remaining #113 gaps retain their own
+acceptance checks.

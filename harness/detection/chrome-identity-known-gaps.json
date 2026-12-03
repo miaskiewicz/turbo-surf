@@ -1,16 +1,5 @@
 [
   {
-    "id": "h1-priority-header",
-    "match": {
-      "area": "request",
-      "type": "header-extra",
-      "header": "priority",
-      "kind": "h1-nav"
-    },
-    "reason": "Chrome sends the RFC 9218 Priority header only on HTTP/2 and HTTP/3. turbo-surf builds request headers before ALPN chooses the protocol and the transport (turbo-surf-wreq) has no per-connection header hook, so it drops Priority only for cleartext origins and for HTTPS origins already known to speak HTTP/1.1. The battery's h1-nav is the cold first request to an HTTP/1.1-only HTTPS origin.",
-    "owner": "transport"
-  },
-  {
     "id": "h2-stream-priority",
     "match": {
       "area": "request",

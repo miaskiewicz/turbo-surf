@@ -6364,6 +6364,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "futures-util",
+ "h2",
  "http",
  "http-body-util",
  "httpdate",

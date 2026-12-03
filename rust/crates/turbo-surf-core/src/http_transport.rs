@@ -16,6 +16,12 @@ fn runtime() -> Result<&'static Runtime, String> {
         .map_err(|error| format!("HTTP transport runtime: {error}"))
 }
 
+pub(crate) fn enter() -> Result<tokio::runtime::EnterGuard<'static>, String> {
+    tokio::runtime::Handle::try_current()
+        .map_err(|_| "HTTP transport requires an entered Tokio runtime".to_owned())?;
+    Ok(runtime()?.enter())
+}
+
 pub(crate) fn spawn_background(
     future: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), String> {
@@ -35,7 +41,13 @@ where
     F: Future<Output = T> + Send + 'static,
     T: Send + 'static,
 {
-    let mut operation = Operation(runtime()?.spawn(future));
+    let runtime = runtime()?;
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|current| current.id() == runtime.handle().id())
+    {
+        return Ok(future.await);
+    }
+    let mut operation = Operation(runtime.spawn(future));
     (&mut operation.0)
         .await
         .map_err(|error| format!("HTTP transport task: {error}"))
@@ -54,6 +66,17 @@ mod tests {
             self.0.store(true, Ordering::Release);
         }
     }
+    #[tokio::test]
+    async fn nested_transport_work_keeps_its_authorizing_task() {
+        run(async {
+            let authorization = tokio::task::id();
+            let dispatch = run(async { tokio::task::id() }).await.unwrap();
+            assert_eq!(dispatch, authorization);
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn dropping_the_caller_aborts_its_transport_operation() {
         let dropped = Arc::new(AtomicBool::new(false));

@@ -409,8 +409,7 @@ type ClientBuilderFactory =
 #[derive(Default)]
 struct HintState {
     origins: Mutex<BTreeMap<String, BTreeSet<String>>>,
-    // A pooled connection is driven by the Tokio runtime that created it.
-    // Keep one pool, replacing it when an embedder changes runtime.
+    // Pools belong to the HTTP runtime, shared by actor and native preflight work.
     client: Mutex<Option<(tokio::runtime::Id, crate::http_backend::Client)>>,
     builder: Option<Arc<ClientBuilderFactory>>,
     upload_client: Mutex<Option<(tokio::runtime::Id, crate::http_backend::Client)>>,
@@ -434,7 +433,7 @@ impl ClientHints {
     pub fn set_offline(&self, offline: bool) -> bool {
         self.1.set_offline(offline)
     }
-    /// Configure a trusted host transport while preserving per-runtime pools and hints.
+    /// Configure a trusted host transport while preserving native transport pools and hints.
     /// Manual redirect admission is enforced after this builder factory returns.
     pub fn with_client_builder(
         builder: impl Fn() -> Result<crate::http_backend::ClientBuilder, crate::net::HttpError>
@@ -473,12 +472,12 @@ impl ClientHints {
     pub(crate) fn manual_client(
         &self,
     ) -> Result<crate::http_backend::Client, crate::net::HttpError> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| crate::net::HttpError {
-                message: "HTTP transport requires an entered Tokio runtime".into(),
+        let _transport =
+            crate::http_transport::enter().map_err(|message| crate::net::HttpError {
+                message,
                 code: crate::net::ErrorCode::Network,
-            })?
-            .id();
+            })?;
+        let runtime = tokio::runtime::Handle::current().id();
         let mut client = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
         if client.as_ref().is_none_or(|(owner, _)| *owner != runtime) {
             let created = if let Some(builder) = &self.0.builder {
@@ -499,12 +498,12 @@ impl ClientHints {
     pub(crate) fn upload_client(
         &self,
     ) -> Result<crate::http_backend::Client, crate::net::HttpError> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| crate::net::HttpError {
-                message: "HTTP transport requires an entered Tokio runtime".into(),
+        let _transport =
+            crate::http_transport::enter().map_err(|message| crate::net::HttpError {
+                message,
                 code: crate::net::ErrorCode::Network,
-            })?
-            .id();
+            })?;
+        let runtime = tokio::runtime::Handle::current().id();
         let mut client = self
             .0
             .upload_client
@@ -676,38 +675,28 @@ mod tests {
     fn browser_pool_does_not_depend_on_a_parked_previous_runtime() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
-        let (stop, stopped) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut sockets = Vec::new();
-            while stopped.try_recv().is_err() && Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut socket, _)) => {
-                        socket.set_nonblocking(false).unwrap();
-                        socket
-                            .set_read_timeout(Some(Duration::from_secs(1)))
-                            .unwrap();
-                        let mut request = Vec::new();
-                        let mut byte = [0];
-                        while !request.ends_with(b"\r\n\r\n") {
-                            socket.read_exact(&mut byte).unwrap();
-                            request.push(byte[0]);
-                        }
-                        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: keep-alive\r\n\r\nx").unwrap();
-                        sockets.push(socket);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
-                    Err(error) => panic!("fixture accept: {error}"),
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            for _ in 0..2 {
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") {
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
                 }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: keep-alive\r\n\r\nx",
+                    )
+                    .unwrap();
             }
-            sockets.len()
         });
         let hints = ClientHints::default();
         let runtime = || {
@@ -735,11 +724,9 @@ mod tests {
         let initial = first.block_on(fetch());
         // `first` stays alive but no longer drives its pooled connection.
         let subsequent = second.block_on(fetch());
-        stop.send(()).unwrap();
-        let connections = server.join().unwrap();
+        server.join().unwrap();
         assert_eq!(initial.unwrap().unwrap().html, "x");
         assert_eq!(subsequent.unwrap().unwrap().html, "x");
-        assert_eq!(connections, 2);
     }
 
     #[test]
@@ -1153,7 +1140,7 @@ mod configured_transport_tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn configured_transport_factory_reuses_only_the_current_runtime_pool() {
+    async fn configured_transport_factory_shares_the_http_runtime_pool() {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
         let hints = ClientHints::with_client_builder(move || {
@@ -1173,10 +1160,10 @@ mod configured_transport_tests {
         })
         .join()
         .unwrap();
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
         hints.manual_client().unwrap();
         hints.manual_client().unwrap();
-        assert_eq!(calls.load(Ordering::Relaxed), 3);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]

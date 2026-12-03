@@ -350,3 +350,88 @@ async fn upload_on_separate_pool_can_await_an_existing_manual_pool_response() {
     .await
     .expect("streaming uploads must not deadlock behind their manual-pool preflight");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn preflight_dispatch_progresses_while_page_actor_is_blocked() {
+    let (ready, listening) = tokio::sync::oneshot::channel();
+    let (preflight, seen) = tokio::sync::oneshot::channel();
+    let (release, released) = tokio::sync::oneshot::channel();
+    let (actual, received) = std::sync::mpsc::sync_channel(1);
+    let server = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async move {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                ready
+                    .send(format!("https://{}/", listener.local_addr().unwrap()))
+                    .unwrap();
+                let mut socket = accept(&listener, &acceptor()).await;
+                let (options, _) = request(&mut socket).await;
+                preflight.send(()).unwrap();
+                released.await.unwrap();
+                let mut reply = vec![0, 0, 1, 1, 4];
+                reply.extend(options.to_be_bytes());
+                reply.push(0x88);
+                reply.extend([0, 0, 2, 0, 1]);
+                reply.extend(options.to_be_bytes());
+                reply.extend(b"ok");
+                socket.write_all(&reply).await.unwrap();
+                let observed =
+                    tokio::time::timeout(Duration::from_millis(500), request(&mut socket)).await;
+                let dispatched = observed.is_ok();
+                if let Ok((id, parent)) = observed {
+                    assert_eq!(parent, 0x8000_0000 | options);
+                    let mut reply = vec![0, 0, 1, 1, 5];
+                    reply.extend(id.to_be_bytes());
+                    reply.push(0x88);
+                    socket.write_all(&reply).await.unwrap();
+                }
+                actual.send(dispatched).unwrap();
+            });
+    });
+    let url = listening.await.unwrap();
+    let hints = ClientHints::with_client_builder(|| net::client_builder_with_trust(CERT));
+    let (_cancel, owner) = tokio::sync::watch::channel(false);
+    let (finished, _drained) = tokio::sync::mpsc::unbounded_channel();
+    let caller = tokio::spawn(async move {
+        let before = |context, target, method, _| {
+            authorize(
+                context,
+                target,
+                method,
+                hints.clone(),
+                owner.clone(),
+                finished.clone(),
+            )
+        };
+        net::fetch_stream(
+            &url,
+            FetchOptions {
+                method: Some("PUT".into()),
+                context: Some(RequestContext::resource(
+                    "https://source.test/",
+                    Destination::Empty,
+                    RequestMode::Cors,
+                )),
+                before_request: Some(&before),
+                client_hints: Some(&hints),
+                allow_non_html: true,
+                ..Default::default()
+            },
+        )
+        .await
+    });
+    seen.await.unwrap();
+    release.send(()).unwrap();
+    // A synchronous guest task holds this single-thread actor after OPTIONS
+    // arrived. The HTTP task must authorize and dispatch without polling it.
+    let dispatched = received.recv_timeout(Duration::from_secs(2)).unwrap();
+    server.join().unwrap();
+    assert!(
+        dispatched,
+        "actual HTTP/2 request waited for the blocked page actor"
+    );
+    assert_eq!(caller.await.unwrap().unwrap().status, 200);
+}

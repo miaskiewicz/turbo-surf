@@ -238,6 +238,15 @@ async fn detached_auxiliary_anchor_does_not_navigate_its_page() {
             .unwrap(),
         "about:blank"
     );
+    let result = page.eval_target_expression(child_id, r#"(()=>{let calls=0;for(const remove of [true,false]){const link=document.createElement('a');link.href='https://files.test/other';link.target='_blank';document.body.append(link);link.addEventListener('click',()=>{calls++;if(remove)link.remove();else link.removeAttribute('href')},{once:true});link.click()}return calls})()"#, false, false).await.unwrap();
+    assert_eq!(result, "2");
+    assert_eq!(page.auxiliary_event_log().pages().len(), 2);
+    assert_eq!(
+        page.eval_target_expression(child_id, "location.href", false, false)
+            .await
+            .unwrap(),
+        "about:blank"
+    );
     assert!(
         !page
             .auxiliary_event_log()

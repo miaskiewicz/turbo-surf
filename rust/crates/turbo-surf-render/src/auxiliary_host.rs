@@ -408,9 +408,7 @@ fn dispatch_anchor_default<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     node: v8::Local<'s, v8::Object>,
 ) -> bool {
-    use turbo_dom_browser_env::host_internals::{
-        enter_document_of, handle_of, is_connected, with_tree, wrap,
-    };
+    use turbo_dom_browser_env::host_internals::enter_document_of;
     let context = scope.get_current_context();
     if binding::auxiliary_context_identity(context).is_none()
         || context.get_slot::<FrameRetired>().is_some()
@@ -418,29 +416,12 @@ fn dispatch_anchor_default<'s>(
         return false;
     }
     let _document = enter_document_of(scope, node);
-    let Some(start) = handle_of(scope, node) else {
-        return false;
-    };
-    let anchor = with_tree(|tree| {
-        let mut current = Some(start);
-        while let Some(node) = current {
-            if matches!(tree.local_name(node), Some("a" | "area")) {
-                return (is_connected(tree, node) && tree.get_attribute(node, "href").is_some())
-                    .then_some(node);
-            }
-            current = tree.parent(node);
-        }
-        None
-    })
-    .flatten();
-    let Some(anchor) = anchor else {
-        return false;
-    };
-    let anchor = wrap(scope, anchor);
-    if let Some(handled) = hyperlink_download::activate(scope, anchor) {
+    // The binding rechecks connection and href after listeners, and passes
+    // the anchor itself as the callback argument.
+    if let Some(handled) = hyperlink_download::activate(scope, node) {
         return handled;
     }
-    binding::open_auxiliary_hyperlink(scope, anchor);
+    binding::open_auxiliary_hyperlink(scope, node);
     true
 }
 

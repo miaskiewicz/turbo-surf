@@ -1,0 +1,321 @@
+{
+  "candidateHead": "50497e30d05eb42d6ea50885d632b23fd16900ec",
+  "raw": "/tmp/turbo-surf-v088-retained523-coverage-raw.json",
+  "rawSha256": "33b936b294b415f40d5a12ee0c6492839419ac14340687e1fc8d8e599fde9267",
+  "scope": "All production function spans in selected native input modules; syn AST cfg(test) excluded; exact combined candidate source. No guards waived.",
+  "results": [
+    {
+      "path": "rust/crates/turbo-surf-render/src/context_emulation_handle.rs",
+      "sha256": "4b7d35a3a1ee29ff83755d88f0e9f069e5307f5c3e9750e66038cbae83b42043",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 96,
+          "covered": 13,
+          "percent": 13.541666666666666
+        },
+        "functions": {
+          "count": 14,
+          "covered": 2,
+          "percent": 14.285714285714285
+        },
+        "instantiations": {
+          "count": 22,
+          "covered": 2,
+          "percent": 9.090909090909092
+        },
+        "regions": {
+          "count": 180,
+          "covered": 9,
+          "notcovered": 171,
+          "percent": 5
+        },
+        "branches": {
+          "count": 2,
+          "covered": 0,
+          "notcovered": 2,
+          "percent": 0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 0,
+        "covered": 0
+      },
+      "productionGaps": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/initial_cursor.rs",
+      "sha256": "615e7ae70625fec8f7d17c34314b5de918b25b78753e32f2ef3f4e5b01262e51",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 85,
+          "covered": 85,
+          "percent": 100
+        },
+        "functions": {
+          "count": 9,
+          "covered": 9,
+          "percent": 100
+        },
+        "instantiations": {
+          "count": 21,
+          "covered": 21,
+          "percent": 100
+        },
+        "regions": {
+          "count": 143,
+          "covered": 143,
+          "notcovered": 0,
+          "percent": 100
+        },
+        "branches": {
+          "count": 24,
+          "covered": 20,
+          "notcovered": 4,
+          "percent": 83.33333333333334
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 16,
+        "covered": 16
+      },
+      "productionGaps": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+      "sha256": "93d36347ed6381a21fa9211a790e99f919e5a7fd3feb63aa220a40ee59142e23",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 373,
+          "covered": 352,
+          "percent": 94.36997319034852
+        },
+        "functions": {
+          "count": 47,
+          "covered": 32,
+          "percent": 68.08510638297872
+        },
+        "instantiations": {
+          "count": 155,
+          "covered": 84,
+          "percent": 54.19354838709678
+        },
+        "regions": {
+          "count": 572,
+          "covered": 520,
+          "notcovered": 52,
+          "percent": 90.9090909090909
+        },
+        "branches": {
+          "count": 44,
+          "covered": 40,
+          "notcovered": 4,
+          "percent": 90.9090909090909
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 44,
+        "covered": 40
+      },
+      "productionGaps": [
+        {
+          "line": 101,
+          "column": 12,
+          "endLine": 101,
+          "endColumn": 99,
+          "counts": [
+            0,
+            3186
+          ],
+          "function": "resolve",
+          "source": "if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) != Some(handle.page) {"
+        },
+        {
+          "line": 105,
+          "column": 12,
+          "endLine": 105,
+          "endColumn": 51,
+          "counts": [
+            3186,
+            0
+          ],
+          "function": "resolve",
+          "source": "if current.generation == handle.generation {"
+        },
+        {
+          "line": 130,
+          "column": 16,
+          "endLine": 130,
+          "endColumn": 60,
+          "counts": [
+            0,
+            600
+          ],
+          "function": "documents",
+          "source": "if context.get_slot::<FrameRetired>().is_some() {"
+        },
+        {
+          "line": 360,
+          "column": 12,
+          "endLine": 360,
+          "endColumn": 56,
+          "counts": [
+            0,
+            39
+          ],
+          "function": "op_host_child_pointer",
+          "source": "if context.get_slot::<FrameRetired>().is_some() {"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/input_runs.rs",
+      "sha256": "4a6be08744198820d4f099c3a8fcbd791ea43f173f5816ca7cb909321bbdf6fd",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 127,
+          "covered": 127,
+          "percent": 100
+        },
+        "functions": {
+          "count": 12,
+          "covered": 12,
+          "percent": 100
+        },
+        "instantiations": {
+          "count": 36,
+          "covered": 25,
+          "percent": 69.44444444444444
+        },
+        "regions": {
+          "count": 179,
+          "covered": 177,
+          "notcovered": 2,
+          "percent": 98.88268156424581
+        },
+        "branches": {
+          "count": 12,
+          "covered": 12,
+          "notcovered": 0,
+          "percent": 100
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 12,
+        "covered": 12
+      },
+      "productionGaps": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/keyboard_modifiers.rs",
+      "sha256": "6d969300600e712ba08ddde8c81bd3c0f46569585bc699016758d729eff0a46c",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 78,
+          "covered": 78,
+          "percent": 100
+        },
+        "functions": {
+          "count": 10,
+          "covered": 10,
+          "percent": 100
+        },
+        "instantiations": {
+          "count": 30,
+          "covered": 17,
+          "percent": 56.666666666666664
+        },
+        "regions": {
+          "count": 107,
+          "covered": 107,
+          "notcovered": 0,
+          "percent": 100
+        },
+        "branches": {
+          "count": 6,
+          "covered": 6,
+          "notcovered": 0,
+          "percent": 100
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 6,
+        "covered": 6
+      },
+      "productionGaps": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/mouse_commands.rs",
+      "sha256": "ef8a54b083495336fa42d5cb6e560622dbd3829da49ae4f0b3869b6cf3d3072f",
+      "wholeFileSummary": {
+        "lines": {
+          "count": 94,
+          "covered": 91,
+          "percent": 96.80851063829788
+        },
+        "functions": {
+          "count": 15,
+          "covered": 14,
+          "percent": 93.33333333333333
+        },
+        "instantiations": {
+          "count": 47,
+          "covered": 15,
+          "percent": 31.914893617021278
+        },
+        "regions": {
+          "count": 154,
+          "covered": 141,
+          "notcovered": 13,
+          "percent": 91.55844155844156
+        },
+        "branches": {
+          "count": 14,
+          "covered": 14,
+          "notcovered": 0,
+          "percent": 100
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      },
+      "productionBranches": {
+        "total": 14,
+        "covered": 14
+      },
+      "productionGaps": []
+    }
+  ]
+}

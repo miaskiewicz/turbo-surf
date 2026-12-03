@@ -1,0 +1,302 @@
+{
+  "issue": "https://github.com/miaskiewicz/turbo-surf/issues/523",
+  "issueUpdatedAt": "2026-12-02T23:10:01Z",
+  "releaseBase": "1e6ad7dd65422efd5e9794e292c0ebd6db78512d",
+  "candidateBranch": "codex/v088-retained523-release",
+  "validatedCodeHead": "50497e30d05eb42d6ea50885d632b23fd16900ec",
+  "worktree": "/private/tmp/turbo-surf-v088-retained523-release",
+  "prerequisite": {
+    "branch": "codex/input-release-plan",
+    "head": "84d6784187f2c3f6a0a9e829b90b1b0a7a9c24e5",
+    "reason": "InitialCursorPolicy plus native mouse/keyboard exports are required by the retained MCP contract.",
+    "engine112Required": false,
+    "dependencyResult": "Compiled and passed the batch on release-pinned Deno core0.412.6/web0.290.6/webidl0.259.6/crypto0.273.6; no dependency or lockfile change."
+  },
+  "commits": [
+    {
+      "commit": "d074ec161580fa334c4f9f08feb6521d68f48bcd",
+      "subject": "feat(mcp): enforce retained page ownership and cancellable stdio calls"
+    },
+    {
+      "commit": "baa3433b7b319745067566693db0ab3b737852af",
+      "subject": "fix(mcp): bound cancellable stdin framing and retained control reads"
+    },
+    {
+      "commit": "e2a255f7139113036b5ca7d30c83b102647d8059",
+      "subject": "fix(mcp): preserve live frame history and session mutation"
+    },
+    {
+      "commit": "91eff052560e587d803761458bd542821d858a00",
+      "subject": "fix: preserve frame retirement and local reload behavior"
+    },
+    {
+      "commit": "be521d902201d2b88ec5a99dd6cd3fd75d8abbc1",
+      "subject": "refactor: keep frame and download checks within gates"
+    },
+    {
+      "commit": "15fc8bb13e94f50ba8bd4c5469392194e964effa",
+      "subject": "test(mcp): cover stream framing and retained state limits"
+    },
+    {
+      "commit": "b31b1951d4ac48875f1829cf947e4933caf4d41c",
+      "subject": "test: cover frame history action ownership and retention limits"
+    },
+    {
+      "commit": "58addcc5404074b0e3187da7f3f2f139ede5f708",
+      "subject": "test: compare real initial frame history state"
+    },
+    {
+      "commit": "4eff3b6b105541c027d59fb916be603e8de01c8f",
+      "subject": "test(mcp): cover silent stdio requests and simplify cancellation reply"
+    },
+    {
+      "commit": "9f197cd5419b734d9efcbe4b86b99d074ae47928",
+      "subject": "test: cover native frame fragment receipts and navigation bounds"
+    },
+    {
+      "commit": "253e3a78035e73e9828b64214764070b6b44007b",
+      "subject": "test: keep shared frame fixture warning free"
+    },
+    {
+      "commit": "45ef43d2030df3299bd7cf63fda867b00ae70a58",
+      "subject": "test: cover real frame history eviction and document authority"
+    },
+    {
+      "commit": "8b15e0db58cc22c188f321c1cb5857eeb92bac1a",
+      "subject": "refactor(mcp): fix cancellation identity before reading frames"
+    },
+    {
+      "commit": "474d10b4da130722de85b69db82809e9eb343322",
+      "subject": "test(mcp): prove stdio state and original request coherence"
+    },
+    {
+      "commit": "50497e30d05eb42d6ea50885d632b23fd16900ec",
+      "subject": "test: bound large frame reload settling under coverage"
+    }
+  ],
+  "conflictResolution": "Kept release capture_owner helper because it already contains the equivalent missing-owner cleanup guard; frame-local fixes applied normally.",
+  "state": "Focused combined acceptance passed; coverage below remains incomplete. No release ref, tag, push, CI or PR changed.",
+  "acceptance": {
+    "passed": 193,
+    "failed": 0,
+    "suitesAndFilters": {
+      "frameHistoryHost": 5,
+      "driverDocumentHost": 1,
+      "documentNavigation": 5,
+      "frameHistoryIntegration": 7,
+      "frameHistoryBounds": 2,
+      "mcpRetainedPages": 22,
+      "mcpFrameHistoryProvenance": 5,
+      "stdioRetained": 8,
+      "mcpStdioUnit": 12,
+      "mcpRetainedUnit": 25,
+      "hostInput": 26,
+      "nativeMouseCoordinates": 27,
+      "keyboardModifiers": 7,
+      "initialCursor": 3,
+      "inputCancellation": 7,
+      "inputDocumentHandles": 12,
+      "inputPrivateBehavior": 7,
+      "retainedInputControls": 4,
+      "pointerCapture": 2,
+      "inputHostRegistration": 1,
+      "inputDocumentsHost": 1,
+      "initialCursorUnit": 3,
+      "keyboardModifierUnit": 1
+    },
+    "newTransportEvidence": [
+      "A held localhost GET survives separate click/read/query/screenshot/click/evaluate calls in one retained document; bootstrap remains1; releasing it completes the real wait.",
+      "A same-URL POST carries the original body once, installs the original response, remains coherent across query/read/evaluate, and rejects the previous document generation; server watches for replay through observations."
+    ],
+    "additionalEvidence": [
+      "Native frame response/request provenance, redirects, local structured-clone history, cancellation receipts and parent CSP admission.",
+      "Real >32MiB source eviction, request fallback reload, aggregate source/state budget rejection and recovery.",
+      "Real iframe adoption across Pages and registered driver liveness checks on actual Documents."
+    ],
+    "testTiming": "Only large-document fixtures use a180s execution budget and the oversized network response gets a30s settle window under instrumentation; ordinary frame settle deadlines remain2s. Production budgets and guards are unchanged.",
+    "log": {
+      "path": "/tmp/turbo-surf-v088-retained523-acceptance.log",
+      "sha256": "5186187bf6c685ff7d914d3c98d98a8ad9b498480312e1836e55412c56e7aca2"
+    }
+  },
+  "coverage": {
+    "kind": "Fresh focused Rust branch coverage on exact combined candidate; no workspace floor claim.",
+    "compiler": "rustc1.98.0 / LLVM22.1.8",
+    "exporter": "Rust1.99.1 LLVM23.1.1 exporter; LLVM22 exporter crashed even on one fresh binary.",
+    "raw": {
+      "path": "/tmp/turbo-surf-v088-retained523-coverage-raw.json",
+      "sha256": "33b936b294b415f40d5a12ee0c6492839419ac14340687e1fc8d8e599fde9267"
+    },
+    "executedObjects": {
+      "path": "/tmp/turbo-surf-v088-retained523-executed-objects.json",
+      "sha256": "f48e16efb5c775aef6114b171942724ee33fecb0b288b58ddb170b29a27d9aaf"
+    },
+    "failedProfileHandling": "The2 failed fixture-timing runs were quarantined outside the target; final raw export uses passing-run/build profiles only.",
+    "changedConditionOrSignatureBranches": {
+      "covered": 184,
+      "total": 188
+    },
+    "allBranchesInChangedFunctions": {
+      "covered": 272,
+      "total": 308
+    },
+    "scopeDetails": "retained-523-branch-gaps.json includes every remaining changed-branch and full changed-function gap with exact source SHA-256, line, column and outcome counts, against input84d6784.",
+    "nativeInputProductionBranches": {
+      "covered": 88,
+      "total": 92
+    },
+    "nativeInputDetails": "retained-523-input-branch-gaps.json excludes cfg(test) via syn AST and lists every native input gap.",
+    "hostInputJs": {
+      "reuse": "Separate authorized native Inspector traces from input84d6784, same exact host_input.js source SHA-256; partial focused coverage only, not promoted to full batch JS coverage.",
+      "sourceSha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+      "lines": {
+        "covered": 832,
+        "total": 1024
+      },
+      "branches": {
+        "covered": 198,
+        "total": 270
+      },
+      "functions": {
+        "covered": 61,
+        "total": 73
+      },
+      "manifest": {
+        "path": "/tmp/turbo-surf-input-candidate-proof/host-input-extracted/manifest.json",
+        "sha256": "5e758540f14d8f52cfd5adfa1b2c38a811b411cd2e4d164a743f1d98a4e5cdf7"
+      },
+      "summary": {
+        "path": "/tmp/turbo-surf-input-candidate-proof/host-input-extracted/summary.json",
+        "sha256": "81d6c5a16cdb0ed50b652f1aa5bafad0c38a498f4fbef47e0b7060cef1b9c5a1"
+      }
+    }
+  },
+  "remaining": {
+    "changedGuardBranches": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+        "line": 236,
+        "column": 16,
+        "endLine": 236,
+        "endColumn": 60,
+        "counts": [
+          0,
+          106
+        ],
+        "function": "document_navigation_result",
+        "conditionChanged": true,
+        "signatureChanged": true,
+        "functionChanged": true,
+        "source": "if context.get_slot::<FrameRetired>().is_some() {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+        "line": 263,
+        "column": 9,
+        "endLine": 263,
+        "endColumn": 22,
+        "counts": [
+          19,
+          0
+        ],
+        "function": "op_driver_navigation_active",
+        "conditionChanged": true,
+        "signatureChanged": true,
+        "functionChanged": true,
+        "source": "let Some(context) = document.get_creation_context(scope) else {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+        "line": 375,
+        "column": 8,
+        "endLine": 375,
+        "endColumn": 52,
+        "counts": [
+          0,
+          142
+        ],
+        "function": "capture_local",
+        "conditionChanged": true,
+        "signatureChanged": true,
+        "functionChanged": true,
+        "source": "if context.get_slot::<FrameRetired>().is_some() {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+        "line": 410,
+        "column": 8,
+        "endLine": 412,
+        "endColumn": 48,
+        "counts": [
+          0,
+          17
+        ],
+        "function": "import_local",
+        "conditionChanged": true,
+        "signatureChanged": true,
+        "functionChanged": true,
+        "source": "if !callback"
+      }
+    ],
+    "nativeInputBranches": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 101,
+        "column": 12,
+        "endLine": 101,
+        "endColumn": 99,
+        "counts": [
+          0,
+          3186
+        ],
+        "function": "resolve",
+        "source": "if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) != Some(handle.page) {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 105,
+        "column": 12,
+        "endLine": 105,
+        "endColumn": 51,
+        "counts": [
+          3186,
+          0
+        ],
+        "function": "resolve",
+        "source": "if current.generation == handle.generation {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 130,
+        "column": 16,
+        "endLine": 130,
+        "endColumn": 60,
+        "counts": [
+          0,
+          600
+        ],
+        "function": "documents",
+        "source": "if context.get_slot::<FrameRetired>().is_some() {"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "line": 360,
+        "column": 12,
+        "endLine": 360,
+        "endColumn": 56,
+        "counts": [
+          0,
+          39
+        ],
+        "function": "op_host_child_pointer",
+        "source": "if context.get_slot::<FrameRetired>().is_some() {"
+      }
+    ],
+    "interpretation": "Document creation-context absence, retired-context iteration, retirement during native export and native import failure remain unexecuted defensive outcomes. No guard was deleted or waived. Native input token/Page identity, generation and retired-context guards likewise remain unexecuted. Wider existing branches in changed runtime functions remain in the full gap artifact and are not classified as automatically unreachable.",
+    "otherLimits": [
+      "This is addressed-frame history, not complete HTML joint session history.",
+      "run_playwright stays a separate limited contract and is rejected in retained mode.",
+      "No broader workspace/release gates or final composed multi-feature candidate gates were run here; user requested one focused combined validation batch."
+    ]
+  }
+}

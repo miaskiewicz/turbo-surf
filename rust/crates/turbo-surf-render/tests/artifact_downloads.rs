@@ -91,12 +91,21 @@ async fn native_file_selection_preserves_empty_file_defaults_and_authored_timest
     )
     .await
     .unwrap();
+    page.eval("globalThis.fileEvents=[];for(const name of ['input','change'])document.querySelector('#f').addEventListener(name,e=>fileEvents.push([e.type,e.isTrusted]));")
+        .await
+        .unwrap();
     page.input(
         &json!([{"files":{"selector":"#f","files":[{"name":"empty.txt","lastModified":7}]}}]),
     )
     .await
     .unwrap();
     assert_eq!(page.eval_json_expression("(()=>{const f=document.querySelector('#f').files[0];return {name:f.name,size:f.size,type:f.type,lastModified:f.lastModified}})()").await.unwrap(),"{\"name\":\"empty.txt\",\"size\":0,\"type\":\"\",\"lastModified\":7}");
+    assert_eq!(
+        page.eval_json_expression("(async()=>({bytes:[...new Uint8Array(await document.querySelector('#f').files[0].arrayBuffer())],events:fileEvents}))()")
+            .await
+            .unwrap(),
+        "{\"bytes\":[],\"events\":[[\"input\",true],[\"change\",true]]}"
+    );
     for selector in ["#disabled", "#div"] {
         let error = page
             .input(&json!([{"files":{"selector":selector,"files":[]}}]))

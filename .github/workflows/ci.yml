@@ -91,6 +91,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       - uses: Swatinem/rust-cache@v2
@@ -128,6 +130,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       - uses: Swatinem/rust-cache@v2
@@ -168,6 +172,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       # Separate cache for the napi release build (different profile than the
@@ -274,6 +280,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-tarpaulin@0.37.5

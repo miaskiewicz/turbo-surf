@@ -67,10 +67,10 @@ jobs:
       # / OOM. darwin-x64 (Intel) is dropped, matching the npm release matrix.
       matrix:
         include:
-          - { os: macos-latest, target: aarch64 }
-          - { os: ubuntu-24.04, target: x86_64, manylinux: '2_28' }
-          - { os: ubuntu-24.04-arm, target: aarch64, manylinux: '2_28' }
-          - { os: windows-latest, target: x64 }
+          - { os: macos-latest, target: aarch64, rust_target: aarch64-apple-darwin }
+          - { os: ubuntu-24.04, target: x86_64, rust_target: x86_64-unknown-linux-gnu, manylinux: '2_28' }
+          - { os: ubuntu-24.04-arm, target: aarch64, rust_target: aarch64-unknown-linux-gnu, manylinux: '2_28' }
+          - { os: windows-latest, target: x64, rust_target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
 
@@ -83,6 +83,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.98.0
 
+      - name: Install pinned V8 158 SDK on host
+        if: runner.os != 'Linux'
+        shell: bash
+        run: python scripts/prepare-v8-sdk.py --target "${{ matrix.rust_target }}" --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
+
       # maturin-action builds the wheel from the crate's pyproject.toml. abi3
       # means ONE wheel per platform serves every CPython >= 3.8.
       - name: Build wheels
@@ -91,6 +96,11 @@ jobs:
           maturin-version: 'v1.15.0'
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
+          before-script-linux: |
+            GITHUB_ENV=/tmp/turbo-surf-v8.env /opt/python/cp312-cp312/bin/python scripts/prepare-v8-sdk.py --target '${{ matrix.rust_target }}' --directory /tmp/turbo-surf-v8-sdk
+            set -a
+            . /tmp/turbo-surf-v8.env
+            set +a
           args: --release --out dist --manifest-path ${{ env.MANIFEST }}
 
       - name: Record actual Linux wheel ELF requirements
@@ -275,6 +285,8 @@ jobs:
         with:
           go-version: '1.26.4'
           cache: false
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Rebuild a wheel from the actual sdist using the registry
         shell: bash
         run: |

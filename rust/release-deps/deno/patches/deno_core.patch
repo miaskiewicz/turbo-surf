@@ -1550,7 +1550,7 @@
 +      {
 --- a/modules/loaders.rs
 +++ b/modules/loaders.rs
-@@ -61,0 +62,24 @@
+@@ -61,0 +62,28 @@
 +  /// Original source URL for inline modules with a distinct cache identity.
 +  fn module_source_url(&self, specifier: &str) -> String {
 +    specifier.to_owned()
@@ -1564,8 +1564,12 @@
 +    None
 +  }
 +
-+  /// A dynamic graph has entered evaluation, or failed before evaluation.
-+  /// This does not wait for top-level await and does not settle import().
++  /// Observe regular dynamic graph evaluation, evaluated-module cache hits,
++  /// and tracked graph-load failures. Readiness does not wait for top-level
++  /// await and does not settle import(). The default is a no-op.
++  ///
++  /// Internal lazy/synthetic extension fast paths do not emit this callback.
++  /// Successful source/defer imports do not emit evaluation readiness.
 +  fn module_graph_ready(
 +    &self,
 +    _scope: &mut v8::PinScope,

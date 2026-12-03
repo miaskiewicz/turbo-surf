@@ -88,7 +88,7 @@
         "mod.js": "6850db621a5325d8737ad87d2d24cbc35b7010d5e5f36c88dc53c16610cc40e5",
         "module_specifier.rs": "64c176fd3a0b1176397cfca27c3a320c09e37aec5c963b432c97be412952c60f",
         "modules/import_graph.rs": "63909e7fc49bbc36393a70ad43ad4201ea3d46a7dc8eac4bf19f7427c93e5906",
-        "modules/loaders.rs": "6013d51242efa394fb5cf3365be91b10fa8e82b9e9496e80669353bc97887d2e",
+        "modules/loaders.rs": "556a5420537b78616695c9036ab7dd4afe261a323b5d395765f5c68138aa1913",
         "modules/map/dynamic.rs": "e396e1d012bdf2e85875c2c6d2c74d3a19597d484342e4687492025e2b75b85c",
         "modules/map/evaluation.rs": "604928f6ebbd3d4dcab78af39bfd5807f252d9c74de7ecdff9a25315288a651a",
         "modules/map/ext_script.rs": "c06c54cf207eb2845273a26c634193954ca46112fb86e2e693c6d7449b8b4e31",

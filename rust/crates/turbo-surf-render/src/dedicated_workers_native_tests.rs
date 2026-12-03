@@ -229,6 +229,10 @@ async fn native_close_preserves_queued_output_but_rejects_new_parent_delivery() 
         let context = scope.get_current_context();
         assert_eq!(owns_context(scope, context), Some(false));
         assert!(owner_context(scope, context).is_none());
+        let sources = worker.borrow().sources.clone();
+        let error = register_modules(scope, "https://workers.example.test/closed.js", sources)
+            .expect_err("retired worker module graph must not revive");
+        assert_eq!(error.to_string(), "Worker module graph unavailable");
         let id_value = v8::Integer::new_from_unsigned(scope, id);
         let source = v8::String::new(scope, "postMessage('must not run')").unwrap();
         let url = v8::String::new(scope, "https://workers.example.test/closed.js").unwrap();

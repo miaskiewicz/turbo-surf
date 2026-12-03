@@ -1,8 +1,17 @@
 (function (ops, options, readBlobBytes) {
   "use strict";
-  const Bytes = Uint8Array;
+  const Bytes = Uint8Array,
+    Stream = ReadableStream;
   const BlobType = Blob,
     blobType = Object.getOwnPropertyDescriptor(Blob.prototype, "type").get;
+  const viewCheck = ArrayBuffer.isView,
+    typedPrototype = Object.getPrototypeOf(Uint8Array.prototype),
+    typedBuffer = Object.getOwnPropertyDescriptor(typedPrototype, "buffer").get,
+    typedOffset = Object.getOwnPropertyDescriptor(typedPrototype, "byteOffset").get,
+    typedLength = Object.getOwnPropertyDescriptor(typedPrototype, "byteLength").get,
+    viewBuffer = Object.getOwnPropertyDescriptor(DataView.prototype, "buffer").get,
+    viewOffset = Object.getOwnPropertyDescriptor(DataView.prototype, "byteOffset").get,
+    viewLength = Object.getOwnPropertyDescriptor(DataView.prototype, "byteLength").get;
   const encode = TextEncoder.prototype.encode,
     decode = TextDecoder.prototype.decode;
   const apply = Reflect.apply,
@@ -15,8 +24,19 @@
     if (value == null) return new Bytes();
     const blob = readBlobBytes(value);
     if (blob !== undefined) return blob;
-    if (ArrayBuffer.isView(value))
-      return new Bytes(value.buffer, value.byteOffset, value.byteLength).slice();
+    if (viewCheck(value)) {
+      let buffer, offset, length;
+      try {
+        buffer = apply(typedBuffer, value, []);
+        offset = apply(typedOffset, value, []);
+        length = apply(typedLength, value, []);
+      } catch {
+        buffer = apply(viewBuffer, value, []);
+        offset = apply(viewOffset, value, []);
+        length = apply(viewLength, value, []);
+      }
+      return new Bytes(buffer, offset, length).slice();
+    }
     if (value instanceof ArrayBuffer) return new Bytes(value).slice();
     return apply(encode, new TextEncoder(), [String(value)]);
   };
@@ -166,25 +186,231 @@
       return result;
     }
   }
+  const requestStates = new WeakMap();
+  const requestState = (request) => {
+    const state = requestStates.get(request);
+    if (!state) throw new TypeError("Illegal invocation");
+    return state;
+  };
+  const requestMethods = new Set(["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"]);
+  const methodOf = (value) => {
+    const method = String(value);
+    if (
+      !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(method) ||
+      ["CONNECT", "TRACE", "TRACK"].includes(method.toUpperCase())
+    )
+      throw new TypeError("Invalid request method");
+    const upper = method.toUpperCase();
+    return requestMethods.has(upper) ? upper : method;
+  };
+  const option = (value, valid) => {
+    value = String(value);
+    if (!valid.includes(value)) throw new TypeError("Invalid request option");
+    return value;
+  };
+  const requestSignal = (source) => {
+    const controller = new AbortController();
+    if (source != null) {
+      if (!(source instanceof AbortSignal)) throw new TypeError("Invalid request signal");
+      if (source.aborted) controller.abort(source.reason);
+      else source.addEventListener("abort", () => controller.abort(source.reason), { once: true });
+    }
+    return controller.signal;
+  };
+  class Request {
+    constructor(input, init = {}) {
+      if (!arguments.length) throw new TypeError("A URL is required");
+      if (init == null) init = {};
+      const original = requestStates.get(input);
+      const config = options();
+      const url = original ? original.url : new URL(String(input), config.baseURL).href;
+      const method = methodOf(init.method ?? original?.method ?? "GET");
+      const mode = option(init.mode ?? original?.mode ?? "cors", [
+        "cors",
+        "no-cors",
+        "same-origin",
+      ]);
+      const credentials = option(init.credentials ?? original?.credentials ?? "same-origin", [
+        "omit",
+        "same-origin",
+        "include",
+      ]);
+      const redirect = option(init.redirect ?? original?.redirect ?? "follow", [
+        "follow",
+        "error",
+        "manual",
+      ]);
+      const headers = new Headers(init.headers ?? original?.headers);
+      const supplied = init.body != null;
+      const inherited = !supplied && original && !original.nullBody;
+      if (inherited && (original.used || original.stream?.locked))
+        throw new TypeError("Body has already been consumed");
+      if ((method === "GET" || method === "HEAD") && (supplied || inherited))
+        throw new TypeError("GET/HEAD requests cannot have a body");
+      if (supplied && init.body instanceof Stream)
+        throw new TypeError("Streaming request bodies are unsupported");
+      if (
+        supplied &&
+        (init.body instanceof URLSearchParams ||
+          (typeof FormData !== "undefined" && init.body instanceof FormData))
+      )
+        throw new TypeError("FormData and URLSearchParams request bodies are unsupported");
+      const body = supplied ? bytes(init.body) : inherited ? original.bytes.slice() : new Bytes();
+      if (supplied && !headers.has("content-type")) {
+        if (typeof init.body === "string") headers.set("content-type", "text/plain;charset=UTF-8");
+        else if (readBlobBytes(init.body) !== undefined) {
+          const type = apply(blobType, init.body, []);
+          if (type) headers.set("content-type", type);
+        }
+      }
+      const signal = requestSignal(init.signal ?? original?.signal);
+      requestStates.set(this, {
+        url,
+        method,
+        mode,
+        credentials,
+        redirect,
+        headers,
+        signal,
+        bytes: body,
+        nullBody: !supplied && !inherited,
+        used: false,
+        stream: null,
+        referrer: init.referrer ?? original?.referrer ?? "about:client",
+        referrerPolicy: init.referrerPolicy ?? original?.referrerPolicy ?? "",
+        cache: init.cache ?? original?.cache ?? "default",
+        integrity: init.integrity ?? original?.integrity ?? "",
+        keepalive: Boolean(init.keepalive ?? original?.keepalive ?? false),
+      });
+      if (inherited) original.used = true;
+    }
+    get url() {
+      return requestState(this).url;
+    }
+    get method() {
+      return requestState(this).method;
+    }
+    get headers() {
+      return requestState(this).headers;
+    }
+    get signal() {
+      return requestState(this).signal;
+    }
+    get mode() {
+      return requestState(this).mode;
+    }
+    get credentials() {
+      return requestState(this).credentials;
+    }
+    get redirect() {
+      return requestState(this).redirect;
+    }
+    get referrer() {
+      return requestState(this).referrer;
+    }
+    get referrerPolicy() {
+      return requestState(this).referrerPolicy;
+    }
+    get cache() {
+      return requestState(this).cache;
+    }
+    get integrity() {
+      return requestState(this).integrity;
+    }
+    get keepalive() {
+      return requestState(this).keepalive;
+    }
+    get destination() {
+      requestState(this);
+      return "";
+    }
+    get duplex() {
+      requestState(this);
+      return "half";
+    }
+    get bodyUsed() {
+      return requestState(this).used;
+    }
+    get body() {
+      const state = requestState(this);
+      if (state.nullBody) return null;
+      if (!state.stream) {
+        state.stream = new Stream(
+          {
+            pull(controller) {
+              if (state.used) {
+                controller.error(new TypeError("Body has already been consumed"));
+                return;
+              }
+              state.used = true;
+              controller.enqueue(state.bytes.slice());
+              controller.close();
+            },
+            cancel() {
+              state.used = true;
+            },
+          },
+          { highWaterMark: 0 },
+        );
+      }
+      return state.stream;
+    }
+    async text() {
+      return apply(decode, new TextDecoder(), [consumeRequest(this)]);
+    }
+    async json() {
+      return parse(await this.text());
+    }
+    async arrayBuffer() {
+      return consumeRequest(this).buffer;
+    }
+    async bytes() {
+      return consumeRequest(this);
+    }
+    async blob() {
+      return new BlobType([consumeRequest(this)], { type: this.headers.get("content-type") || "" });
+    }
+    clone() {
+      const state = requestState(this);
+      if (state.used || state.stream?.locked) throw new TypeError("Body has already been consumed");
+      const result = Object.create(Request.prototype);
+      requestStates.set(result, {
+        ...state,
+        headers: new Headers(state.headers),
+        bytes: state.bytes.slice(),
+        signal: requestSignal(state.signal),
+        stream: null,
+      });
+      return result;
+    }
+  }
+  const consumeRequest = (request) => {
+    const state = requestState(request);
+    if (state.used || state.stream?.locked) throw new TypeError("Body has already been consumed");
+    if (state.nullBody) return new Bytes();
+    state.used = true;
+    return state.bytes.slice();
+  };
+  Object.defineProperty(Request.prototype, Symbol.toStringTag, {
+    value: "Request",
+    configurable: true,
+  });
   globalThis.Headers = Headers;
   globalThis.Response = Response;
+  globalThis.Request = Request;
   const prepareRequest = (input, init) => {
-    const config = options();
-    const url = new URL(String(input), config.baseURL).href;
-    const method = String(init.method ?? "GET").toUpperCase();
-    if ((method === "GET" || method === "HEAD") && init.body != null)
-      throw new TypeError("GET/HEAD requests cannot have a body");
-    const headers = new Headers(init.headers);
+    const instance = new Request(input, init);
+    const state = requestState(instance);
     const request = {
-      ...config,
-      method,
-      mode: init.mode ?? "cors",
-      credentials: init.credentials ?? "same-origin",
-      redirect: init.redirect ?? "follow",
-      headers: Object.fromEntries(headers),
+      ...options(),
+      method: state.method,
+      mode: state.mode,
+      credentials: state.credentials,
+      redirect: state.redirect,
+      headers: Object.fromEntries(state.headers),
     };
-    if (init.body != null) request.body_bytes = Array.from(bytes(init.body));
-    return { url, request };
+    if (!state.nullBody) request.body_bytes = Array.from(consumeRequest(instance));
+    return { url: state.url, request, signal: state.signal };
   };
   const sendRequest = async (url, request, init) => {
     const cancel = ops.op_fetch_prepare(globalThis);
@@ -235,7 +461,8 @@
   globalThis.fetch = async function fetch(input, init = {}) {
     if (!arguments.length) throw new TypeError("A URL is required");
     if (init.signal?.aborted) throw init.signal.reason;
-    const { url, request } = prepareRequest(input, init);
-    return networkResponse(await sendRequest(url, request, init), request);
+    const { url, request, signal } = prepareRequest(input, init);
+    if (signal.aborted) throw signal.reason;
+    return networkResponse(await sendRequest(url, request, { signal }), request);
   };
 });

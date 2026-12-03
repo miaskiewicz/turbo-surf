@@ -1817,8 +1817,7 @@ The registry admits at most 256 live workers, with a 16 MiB / 4,096-message
 queue budget per worker.
 
 This is the dedicated-worker core, not the complete Chrome worker API inventory.
-Nested Worker creation, worker Blob/File and Request interfaces, streaming fetch
-response bodies, and worker-specific navigator/performance interfaces remain
+Nested Worker creation, streaming fetch request/response bodies, and worker-specific navigator/performance interfaces remain
 unimplemented. Worker geometry interfaces and geometry snapshot restoration are
 also unsupported: a page DOMRect sent to a worker dispatches a trusted
 `messageerror` with null data and no ports; later supported messages still arrive.

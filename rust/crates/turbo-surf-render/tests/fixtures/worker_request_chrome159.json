@@ -1,0 +1,25 @@
+{
+  "base": [
+    "https://example.test/x",
+    "POST",
+    true,
+    false,
+    false,
+    "cors",
+    "same-origin",
+    "follow",
+    "about:client",
+    "",
+    "default",
+    "",
+    false,
+    "",
+    "half",
+    "text/plain;charset=UTF-8",
+    "v",
+    true
+  ],
+  "p": "abc",
+  "clone": "abc",
+  "errors": ["TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError"]
+}

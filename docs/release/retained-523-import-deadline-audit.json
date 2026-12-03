@@ -1,0 +1,141 @@
+{
+  "sourceCommit": "d6f9fdebc94e82023fa2f4c074b1b83c7f692a5a",
+  "candidateHead": "4b469c980b77eacf07e000dd4930d7927c927c48",
+  "candidateMeasuredCode": "50497e30d05eb42d6ea50885d632b23fd16900ec",
+  "candidateAudit": "docs/release/retained-523-branch-gaps.json",
+  "raw": "/tmp/turbo-surf-retained523-import-final.json",
+  "rawSha256": "6c380a856c71b87609c95296aa952c27e98f685b0e0729bef3003ffad677424b",
+  "scope": "Supplement to the candidate audit. Production file SHA-256 values must match before adding counters by exact source span. Generic instantiations with equal source spans sum counters. This is a source-bound counter join, not a new whole-suite run or a coverage waiver.",
+  "focusedValidation": {
+    "test": "large_history_import_deadline_keeps_parent_usable_and_complete_state_on_success",
+    "result": "1 passed; 0 failed; 7 filtered out",
+    "fixture": "200000 distinct {id,payload} objects seeded through public history.pushState, committed native child navigation and host history traversal; no mocked callbacks or forged handles",
+    "shortBudgetMs": 800,
+    "controlBudgetMs": 10000,
+    "shortBudgetContract": "Either complete restoration with every row verified, or host execution-budget rejection with parent read and fresh iframe recovery. No assertion that a particular CPU speed must interrupt at the exact import instruction.",
+    "controlContract": "Complete restoration with every row verified.",
+    "observedImportFailureBranchCounts": [
+      1,
+      1
+    ],
+    "earlierDiagnosticRepeatCounts": [
+      5,
+      1
+    ],
+    "timingIndependentCoverageGuarantee": false
+  },
+  "tools": {
+    "compilerAndProfileMerge": "Rust 1.98.0; llvm-profdata from that toolchain",
+    "export": "Rust 1.99.1 llvm-cov --skip-functions, exact executed test binary only",
+    "exportLimitation": "Rust 1.98 LLVM exporter SIGSEGV reproduced; newer exporter succeeds on the same indexed profile."
+  },
+  "sourceBoundChangedBranches": {
+    "candidateCovered": 184,
+    "supplementCovered": 185,
+    "total": 188,
+    "residualSides": 3
+  },
+  "guards": [
+    {
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sourceSha256": "2017950cd7998d8c74ef4fe379d052ce2128d43f6de353ce13577dbfe478b31d",
+      "span": [
+        236,
+        16,
+        236,
+        60
+      ],
+      "function": "document_navigation_result",
+      "candidateCounts": [
+        0,
+        106
+      ],
+      "focusedCounts": [
+        0,
+        3
+      ],
+      "sourceBoundCombinedCounts": [
+        0,
+        109
+      ],
+      "covered": false,
+      "assessment": "Retirement synchronously removes retired contexts from FrameContexts.contexts before returning. The receipt scan reads native slots without guest callbacks; the guard remains fail-closed for future registry changes."
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sourceSha256": "2017950cd7998d8c74ef4fe379d052ce2128d43f6de353ce13577dbfe478b31d",
+      "span": [
+        263,
+        9,
+        263,
+        22
+      ],
+      "function": "op_driver_navigation_active",
+      "candidateCounts": [
+        19,
+        0
+      ],
+      "focusedCounts": [
+        0,
+        0
+      ],
+      "sourceBoundCombinedCounts": [
+        19,
+        0
+      ],
+      "covered": false,
+      "assessment": "The private native op is called by historyTraverseDelta with its closure-captured real __document. No public object argument can replace it. Missing-creation-context rejection remains intact."
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+      "sourceSha256": "7c279b9013bfe76d7d3ce33380a48a405bbd8ae93790373fa84d544e44ad6786",
+      "span": [
+        375,
+        8,
+        375,
+        52
+      ],
+      "function": "capture_local",
+      "candidateCounts": [
+        0,
+        142
+      ],
+      "focusedCounts": [
+        0,
+        7
+      ],
+      "sourceBoundCombinedCounts": [
+        0,
+        149
+      ],
+      "covered": false,
+      "assessment": "historyExportLocal produces private null-prototype own-property records holding private cloned history graphs. No guest getter or callback was found between export and the retirement check. The guard remains for reentrancy or future changes."
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+      "sourceSha256": "7c279b9013bfe76d7d3ce33380a48a405bbd8ae93790373fa84d544e44ad6786",
+      "span": [
+        410,
+        8,
+        412,
+        48
+      ],
+      "function": "import_local",
+      "candidateCounts": [
+        0,
+        17
+      ],
+      "focusedCounts": [
+        1,
+        1
+      ],
+      "sourceBoundCombinedCounts": [
+        1,
+        18
+      ],
+      "covered": true,
+      "assessment": "Actual native history import can be interrupted by the host execution watchdog while cloning genuinely large stored state. The private callback then fails to return true; this failure is now covered."
+    }
+  ],
+  "noProductionGuardsChanged": true
+}

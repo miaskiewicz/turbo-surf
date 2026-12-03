@@ -346,10 +346,14 @@ async fn module_graph_stage_is_driven_only_by_its_actual_page_owner() {
     let stages = page.rt.op_state().borrow().borrow::<ModuleStages>().clone();
     assert_eq!(stages.0.borrow().len(), 1);
     assert_eq!(stages.0.borrow()[0].owner, Some(target));
+    assert!(has_pending_frame_work(&page.rt, None));
+    assert!(has_pending_frame_work(&page.rt, Some(target)));
+    assert!(!has_pending_frame_work(&page.rt, Some(peer)));
     assert!(!drive_pending_module_stage_for(&mut page.rt, Some(peer)).unwrap());
     assert_eq!(stages.0.borrow().len(), 1);
     assert!(drive_pending_module_stage_for(&mut page.rt, Some(target)).unwrap());
     assert!(stages.0.borrow().is_empty());
+    assert!(!has_pending_frame_work(&page.rt, Some(target)));
     assert!(!drive_pending_module_stage_for(&mut page.rt, Some(target)).unwrap());
     deno_core::scope!(scope, &mut page.rt);
     let root = auxiliary_pages::context(scope, AuxiliaryContextId(target)).unwrap();

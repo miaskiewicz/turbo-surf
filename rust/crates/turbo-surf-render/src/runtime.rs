@@ -7543,8 +7543,11 @@ fn op_frame_resources<'s>(
     let global = context.global(scope);
     let key = v8::String::new(scope, "document").unwrap();
     let document = global.get(scope, key.into()).unwrap();
-    call_frame_helper(scope, "loadDocumentResources", &[document, global.into()])
-        .ok_or_else(|| JsErrorBox::generic("frame resource loading unavailable"))
+    async_owner::with_document(scope, context, |scope| {
+        call_frame_helper(scope, "loadDocumentResources", &[document, global.into()])
+    })
+    .map_err(JsErrorBox::generic)?
+    .ok_or_else(|| JsErrorBox::generic("frame resource loading unavailable"))
 }
 
 fn is_frame_attempt_owner<'s>(

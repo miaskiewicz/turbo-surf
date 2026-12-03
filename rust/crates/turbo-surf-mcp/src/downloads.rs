@@ -319,6 +319,53 @@ mod tests {
     }
 
     #[test]
+    fn redirects_and_empty_statuses_wait_for_the_final_forced_download() {
+        let mut captures = Captures::default();
+        let id = captures.arm(owner()).unwrap();
+        for status in [301, 302, 307, 399, 204, 205] {
+            let mut event = response();
+            event["status"] = status.into();
+            captures.observe_http(&owner(), &event);
+            assert!(captures.take(id, &owner()).unwrap().is_none(), "{status}");
+        }
+        let final_response = json!({"id":9,"event":"response","status":200,
+            "context":{"navigation":true},"downloadName":"../../forced.bin",
+            "headers":[["Content-Disposition","inline"],["Content-Type","application/x-exact"]],
+            "bodyBytes":[0,255]});
+        captures.observe_http(&owner(), &final_response);
+        assert_eq!(captures.bytes(), 2);
+        captures.observe_http(&owner(), &response());
+        assert_eq!(
+            captures.take(id, &owner()).unwrap().unwrap(),
+            Download {
+                name: "forced.bin".into(),
+                mime: "application/x-exact".into(),
+                bytes: vec![0, 255],
+            }
+        );
+    }
+
+    #[test]
+    fn pending_native_body_ignores_other_request_ids_and_wrong_event_phases() {
+        let mut captures = Captures::default();
+        let id = captures.arm(owner()).unwrap();
+        let mut headers = response();
+        headers["target"] = owner().target.into();
+        headers["context"]["frame"] = json!({"contextId":1});
+        headers["bodyPending"] = true.into();
+        captures.observe_network(&headers);
+        captures.observe_network(&json!({"id":10,"event":"responsebody","bodyBytes":[42]}));
+        captures.observe_network(&json!({"id":9,"event":"request","bodyBytes":[42]}));
+        assert_eq!(captures.bytes(), 0);
+        assert!(captures.take(id, &owner()).unwrap().is_none());
+        captures.observe_network(&json!({"id":9,"event":"responsebody","bodyBytes":[0,255,1]}));
+        assert_eq!(
+            captures.take(id, &owner()).unwrap().unwrap().bytes,
+            vec![0, 255, 1]
+        );
+    }
+
+    #[test]
     fn held_body_waits_for_matching_native_request_and_reports_failure() {
         let mut captures = Captures::default();
         let id = captures.arm(owner()).unwrap();

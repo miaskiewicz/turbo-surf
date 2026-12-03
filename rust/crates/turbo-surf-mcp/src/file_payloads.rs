@@ -153,6 +153,31 @@ mod tests {
     }
 
     #[test]
+    fn repeated_artifact_references_cannot_bypass_upload_aggregate_budget() {
+        let mut session = Session::default();
+        let id = session
+            .artifact_create(
+                vec![255; MAX_ARTIFACT_BYTES],
+                "full.bin",
+                "application/octet-stream",
+            )
+            .unwrap()
+            .id;
+        let error = input_steps(
+            &session,
+            &json!({"selector":"#f","files":vec![json!({"artifactId":id});5]}),
+        )
+        .unwrap_err();
+        assert!(error.contains("aggregate byte cap"), "{error}");
+        assert_eq!(
+            session.artifact_read(&id).unwrap().bytes.len(),
+            MAX_ARTIFACT_BYTES
+        );
+        assert_eq!(session.artifact_read(&id).unwrap().bytes[0], 255);
+        assert_eq!(session.artifact_list().len(), 1);
+    }
+
+    #[test]
     fn malformed_uploads_never_produce_input_steps() {
         let session = Session::default();
         for args in [

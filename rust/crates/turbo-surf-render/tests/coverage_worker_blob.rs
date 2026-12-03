@@ -220,3 +220,33 @@ async fn worker_blob_upload_and_response_blob_use_real_bytes_and_mime() {
     page.close();
     peer.await.unwrap();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn worker_blob_ignores_shadowed_view_properties_and_keeps_private_bytes_hidden() {
+    let mut page = PageSession::open(
+        "<!doctype html>",
+        "https://workers.example.test/",
+        "",
+        "",
+        10000,
+    )
+    .await
+    .unwrap();
+    let source = r#"(async()=>{
+ const Bytes=Uint8Array,original=new Blob([new Bytes([3,4])]),part=new Bytes([1,2,3]);let shadows=0,leaked;
+ Object.defineProperty(part,'buffer',{get(){shadows++;return new Bytes([9,9,9]).buffer}});
+ const supplied=new Blob([part]);
+ const length=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Bytes.prototype),'length').get;
+ Object.defineProperty(Bytes.prototype,'length',{configurable:true,get(){leaked=this;return Reflect.apply(length,this,[])}});
+ let size;try{size=original.size;if(leaked)leaked[0]=77}finally{delete Bytes.prototype.length}
+ postMessage({shadows,leaked:!!leaked,size,original:Array.from(await original.bytes()),supplied:Array.from(await supplied.bytes())});
+ })().catch(error=>postMessage({error:String(error)}));"#;
+    let expression=format!("new Promise(resolve=>{{const worker=new Worker(URL.createObjectURL(new Blob([{}],{{type:'text/javascript'}})));worker.onmessage=({{data}})=>{{worker.terminate();resolve(data)}};}})",json!(source));
+    let actual: Value =
+        serde_json::from_str(&page.eval_json_expression(&expression).await.unwrap()).unwrap();
+    assert_eq!(
+        actual,
+        json!({"shadows":0,"leaked":false,"size":2,"original":[3,4],"supplied":[1,2,3]})
+    );
+    page.close();
+}

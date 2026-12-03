@@ -28,6 +28,30 @@
   const BigIntType = BigInt,
     int64 = BigInt.asIntN,
     DateType = Date;
+  const typed = Object.getPrototypeOf(Bytes.prototype);
+  const getter = (target, key) => descriptor(target, key).get;
+  const lengthOf = getter(typed, "length"),
+    bufferOf = getter(typed, "buffer");
+  const offsetOf = getter(typed, "byteOffset"),
+    sizeOf = getter(typed, "byteLength");
+  const dataBuffer = getter(DataView.prototype, "buffer"),
+    dataOffset = getter(DataView.prototype, "byteOffset"),
+    dataSize = getter(DataView.prototype, "byteLength");
+  const viewBytes = (part) => {
+    try {
+      return new Bytes(
+        apply(bufferOf, part, []),
+        apply(offsetOf, part, []),
+        apply(sizeOf, part, []),
+      );
+    } catch {
+      return new Bytes(
+        apply(dataBuffer, part, []),
+        apply(dataOffset, part, []),
+        apply(dataSize, part, []),
+      );
+    }
+  };
   const iterator = Symbol.iterator,
     tag = Symbol.toStringTag;
   const usv = (value) => {
@@ -72,7 +96,7 @@
     const blob = blobs.get(part);
     if (blob) return blob.bytes;
     if (part instanceof BufferType) return new Bytes(part);
-    if (view(part)) return new Bytes(part.buffer, part.byteOffset, part.byteLength);
+    if (view(part)) return viewBytes(part);
     let text = usv(part);
     if (native) text = apply(replace, text, [/\r\n|\r/g, "\n"]);
     return apply(encode, new Encoder(), [text]);
@@ -91,14 +115,14 @@
     for (const part of iterable) {
       const chunk = partBytes(part, endings === "native");
       chunks[chunks.length] = chunk;
-      size += chunk.length;
+      size += apply(lengthOf, chunk, []);
     }
     const bytes = new Bytes(size);
     let offset = 0;
     for (let index = 0; index < chunks.length; index++) {
       const chunk = chunks[index];
       apply(set, bytes, [chunk, offset]);
-      offset += chunk.length;
+      offset += apply(lengthOf, chunk, []);
     }
     return { bytes, type: mediaType(options.type) };
   };
@@ -111,13 +135,13 @@
       blobs.set(this, collect(parts, options));
     }
     get size() {
-      return read(this).bytes.length;
+      return apply(lengthOf, read(this).bytes, []);
     }
     get type() {
       return read(this).type;
     }
     async arrayBuffer() {
-      return apply(slice, read(this).bytes, []).buffer;
+      return apply(bufferOf, apply(slice, read(this).bytes, []), []);
     }
     async bytes() {
       return apply(slice, read(this).bytes, []);
@@ -127,7 +151,7 @@
     }
     slice(start = 0, end = undefined, type = "") {
       const state = read(this),
-        size = state.bytes.length;
+        size = apply(lengthOf, state.bytes, []);
       start = index(start, size);
       end = end === undefined ? size : index(end, size);
       return new Blob([apply(slice, state.bytes, [start, max(start, end)])], { type });
@@ -137,7 +161,7 @@
       return new Stream({
         type: "bytes",
         start(controller) {
-          if (bytes.length) controller.enqueue(bytes);
+          if (apply(lengthOf, bytes, [])) controller.enqueue(bytes);
           controller.close();
         },
       });

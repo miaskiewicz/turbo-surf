@@ -97,3 +97,32 @@ transport dependency closure. Its focused real request/header restore test
 passed. Both the current remote and pushed workflow definitions were inspected:
 this branch push matches neither tag CI nor release branch workflows. No PR or
 tag was created.
+
+## Chrome distribution and language-order diagnostic
+
+The canonical battery was rerun on Chrome for Testing 156.0.8078.80 with the
+unchanged collector hashes and flags. All 27 requests were captured, with no
+missing entries. Its V8 and source revision match the frozen branded Chrome
+fixture, but the executable SHA does not: CFT is
+`c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292`, whereas the frozen
+Chrome is `3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93`.
+CFT also omits the Google Chrome UA-CH brand. Equal version strings alone do not
+establish equal browser profiles.
+
+CFT's language header appeared inside the Blink hash order. The
+[pinned frame fetch source](https://chromium.googlesource.com/chromium/src/+/156.0.8078.80/third_party/blink/renderer/core/loader/frame_fetch_context.cc)
+inserts Accept-Language after client hints when either ReduceAcceptLanguage or
+ReduceAcceptLanguageHTTP is enabled. Both have disabled source defaults, but the
+[pinned testing field trials](https://chromium.googlesource.com/chromium/src/+/156.0.8078.80/testing/variations/fieldtrial_testing_config.json)
+enable both on macOS.
+
+A separately labeled diagnostic reran the canonical battery with only those two
+features disabled. Fetch GET, XHR GET and the authored x-battery PUT then matched
+the frozen header-name order exactly, including Accept-Language at the tail.
+Again all 27 requests were captured. This establishes the relevant profile
+boundary; it does not replace the frozen fixture or silently change its flags.
+
+Raw control: `/tmp/turbo-surf-v088-canonical-chrome80-transport.json`.
+Labeled diagnostic: `/tmp/turbo-surf-v088-canonical-chrome80-no-reduced-language.json`.
+The wrapper adding the two disabled features is
+`/tmp/turbo-surf-v088-chrome80-no-reduced-language`.

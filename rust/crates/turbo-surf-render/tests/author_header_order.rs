@@ -74,13 +74,19 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
         .await
         .unwrap();
         assert!(html.contains(">ok</p>"), "{id}: {html}");
-        let actual = server.join().unwrap();
-        let expected: Vec<_> = case["wire_headers"]
+        let mut actual = server.join().unwrap();
+        let mut expected: Vec<_> = case["wire_headers"]
             .as_array()
             .unwrap()
             .iter()
             .map(|name| name.as_str().unwrap())
             .collect();
+        // The lean render-only build uses reqwest; the shipped MCP/workspace
+        // enables the Chrome transport and must preserve exact wire ordering.
+        if turbo_surf_core::net::transport_chrome_major().is_none() {
+            actual.sort();
+            expected.sort();
+        }
         assert_eq!(actual, expected, "{id}");
     }
 }

@@ -15,6 +15,8 @@
 
 #[path = "document_reads.rs"]
 mod document_reads;
+#[path = "hyperlink_download.rs"]
+mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
 pub use input_documents::DocumentHandle;
@@ -3163,6 +3165,16 @@ impl FetchResponseTrace {
         context: &FetchEventContext,
         hop: turbo_surf_core::net::ResponseObservation,
     ) {
+        self.observe_download(log, context, hop, None);
+    }
+
+    fn observe_download(
+        &self,
+        log: &NetworkLog,
+        context: &FetchEventContext,
+        hop: turbo_surf_core::net::ResponseObservation,
+        download: Option<&str>,
+    ) {
         if self.suppressed {
             return;
         }
@@ -3172,10 +3184,14 @@ impl FetchResponseTrace {
             .as_ref()
             .filter(|(_, status)| (300..400).contains(status))
             .map(|(id, _)| *id);
-        log.push(serde_json::json!({"event":"response", "id":id,"redirectFrom":prior,
+        let mut entry = serde_json::json!({"event":"response", "id":id,"redirectFrom":prior,
             "url":hop.url,"method":hop.method,"status":hop.status,"ok":(200..300).contains(&hop.status),
             "statusText":hop.status_text,"headers":hop.headers,"context":context,
-            "request":{"headers":hop.request_headers,"bodyBytes":hop.request_body},"bodyPending":true,"bodyIncomplete":true,"body":"","bodyBytes":[]}));
+            "request":{"headers":hop.request_headers,"bodyBytes":hop.request_body},"bodyPending":true,"bodyIncomplete":true,"body":"","bodyBytes":[]});
+        if let Some(name) = download {
+            entry["downloadName"] = name.into();
+        }
+        log.push(entry);
         if let Some((previous, _)) = hops.as_ref() {
             log.push(
                 serde_json::json!({"event":"responsebody","id":previous,"bodyUnavailable":true,"bodyIncomplete":false}),
@@ -9933,6 +9949,7 @@ deno_core::extension!(
         blob_urls::op_blob_url_revoke,
         blob_urls::op_blob_url_key,
         blob_urls::op_blob_url_read,
+        blob_urls::op_blob_url_download,
         sync_xhr::op_fetch_sync,
         op_load_image,
         resident_image_assets::op_begin_image_asset,
@@ -12049,15 +12066,19 @@ const __formBody = (() => {
 let __readBlobBytes = null;
 if (typeof globalThis.Blob === "undefined") {
   const blobs = __blobStates;
+  const blobBuffer = ArrayBuffer, blobView = ArrayBuffer.isView, blobBytes = Uint8Array;
+  const blobEncode = ops.op_text_encode;
+  const blobString = String, blobApply = Reflect.apply, blobSet = Uint8Array.prototype.set;
+  const blobLower = String.prototype.toLowerCase, blobIterator = Symbol.iterator;
   const read = receiver => {const value=blobs.get(receiver);if(!value)throw new TypeError("Illegal invocation");return value;};
   __readBlobBytes = receiver => read(receiver).bytes;
   globalThis.Blob = class Blob {
     constructor(parts = [], options = {}) {
-      if(parts==null || typeof parts[Symbol.iterator]!=="function")throw new TypeError("Blob parts must be iterable");
+      if(parts==null || typeof parts[blobIterator]!=="function")throw new TypeError("Blob parts must be iterable");
       const chunks=[];let size=0;
-      for(const part of parts){let bytes;if(blobs.has(part))bytes=read(part).bytes;else if(part instanceof ArrayBuffer)bytes=new Uint8Array(part);else if(ArrayBuffer.isView(part))bytes=new Uint8Array(part.buffer,part.byteOffset,part.byteLength);else bytes=new TextEncoder().encode(String(part));chunks.push(bytes);size+=bytes.length;}
-      const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
-      const type=String(options.type||"");blobs.set(this,{bytes,type:/[^\x20-\x7E]/.test(type)?"":type.toLowerCase()});
+      for(const part of parts){let bytes;if(blobs.has(part))bytes=read(part).bytes;else if(part instanceof blobBuffer)bytes=new blobBytes(part);else if(blobView(part))bytes=new blobBytes(part.buffer,part.byteOffset,part.byteLength);else bytes=blobEncode(blobString(part));chunks[chunks.length]=bytes;size+=bytes.length;}
+      const bytes=new blobBytes(size);let at=0;for(let i=0;i<chunks.length;i++){const chunk=chunks[i];blobApply(blobSet,bytes,[chunk,at]);at+=chunk.length;}
+      const type=blobString(options.type||"");blobs.set(this,{bytes,type:/[^\x20-\x7E]/.test(type)?"":blobApply(blobLower,type,[])});
     }
     get size(){return read(this).bytes.length;}
     get type(){return read(this).type;}
@@ -12744,11 +12765,13 @@ if (typeof globalThis.btoa === "undefined") {
     }
     return out;
   };
+  const atobString = String, atobReplace = String.prototype.replace, atobIndex = String.prototype.indexOf;
+  const atobApply = Reflect.apply, atobChar = String.fromCharCode;
   globalThis.atob = (s) => {
-    s = String(s).replace(/=+$/, ""); let out = "";
+    s = atobApply(atobReplace, atobString(s), [/=+$/, ""]); let out = "";
     for (let i = 0, bits = 0, val = 0; i < s.length; i++) {
-      val = (val << 6) | __B64.indexOf(s[i]); bits += 6;
-      if (bits >= 8) { bits -= 8; out += String.fromCharCode((val >> bits) & 0xff); }
+      val = (val << 6) | atobApply(atobIndex, __B64, [s[i]]); bits += 6;
+      if (bits >= 8) { bits -= 8; out += atobChar((val >> bits) & 0xff); }
     }
     return out;
   };
@@ -12926,6 +12949,8 @@ __BodyParamsString=URLSearchParams.prototype.toString;
 // installed the anchor prototype (ENV_BOOTSTRAP runs last).
 (() => {
   const blobByteArray = Array.from;
+  const downloadSplice = Array.prototype.splice, downloadPush = Array.prototype.push;
+  const downloadSetPrototype = Object.setPrototypeOf;
   // The native store keys each URL by the creating document's storage key
   // (blob_urls.rs); revocation and reads stay within that key.
   const overload = "Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.";
@@ -12944,6 +12969,23 @@ __BodyParamsString=URLSearchParams.prototype.toString;
     return bytes == null ? null : blobByteArray(bytes);
   };
   __G.downloads = __G.downloads || [];
+  let downloadQueuedBytes = 0;
+  __G.takeDownloads = () => {
+    downloadQueuedBytes = 0;
+    return downloadSetPrototype(__baseApply(downloadSplice, __G.downloads, [0]), null);
+  };
+  const captureAnchor = (n, dl) => {
+    const href = (n.getAttribute("href") || n.href || "");
+    if (__G.downloadByteLimit !== undefined && __G.downloads.length >= 64) return false;
+    const available = __G.downloadByteBudget === undefined ? 0xFFFFFFFF : __G.downloadByteBudget - downloadQueuedBytes;
+    const remaining = available > 0 ? available : 0;
+    const limit = __G.downloadByteLimit ?? 0xFFFFFFFF;
+    const download = ops.op_blob_url_download(__document, __String(href), limit < remaining ? limit : remaining);
+    if (!download) return false;
+    downloadQueuedBytes += download.bytes.length;
+    __baseApply(downloadPush, __G.downloads, [{ __proto__: null, filename: dl || "download", url: __String(href), bodyBytes: downloadSetPrototype(download.bytes, null), mime: download.mime, error: download.error }]);
+    return true;
+  };
   const record = (el) => {
     try {
       let n = el;
@@ -12952,10 +12994,7 @@ __BodyParamsString=URLSearchParams.prototype.toString;
           let dl = n.getAttribute("download");
           if (dl == null && n.download) dl = n.download;
           if (dl != null) {
-            const href = (n.getAttribute("href") || n.href || "");
-            const bodyBytes = __G.readBlobUrl(String(href));
-            __G.downloads.push({ filename: dl || "download", url: String(href), bodyBytes: bodyBytes || [] });
-            return true;
+            return captureAnchor(n, dl);
           }
         }
         n = n.parentElement;
@@ -12966,13 +13005,16 @@ __BodyParamsString=URLSearchParams.prototype.toString;
   // A download's default action runs after all cancellation handlers. The same
   // event can reach both the element and document listeners; distinct clicks
   // still represent distinct downloads, even when their URL is identical.
-  const events = new WeakSet();
+  const events = new WeakSet(), eventHas = WeakSet.prototype.has, eventAdd = WeakSet.prototype.add;
+  const eventCanceled = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get;
+  const eventTarget = Object.getOwnPropertyDescriptor(Event.prototype, "target").get;
+  const queueDownload = queueMicrotask;
   const finish = (event) => {
-    if (!event || events.has(event)) return;
-    events.add(event);
-    if (!event.defaultPrevented) record(event.target);
+    if (!event || __baseApply(eventHas, events, [event])) return;
+    __baseApply(eventAdd, events, [event]);
+    if (!__baseApply(eventCanceled, event, [])) record(__baseApply(eventTarget, event, []));
   };
-  const capture = (event) => queueMicrotask(() => finish(event));
+  const capture = (event) => queueDownload(() => finish(event));
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   add.call(document, "click", capture, true);

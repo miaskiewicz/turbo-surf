@@ -21,6 +21,8 @@ pub(crate) enum LiveCommand {
     Close,
     Wait(Wait),
     Resize(u32, u32),
+    NetworkEvents,
+    DownloadEvents,
 }
 
 pub(crate) enum Wait {
@@ -431,8 +433,37 @@ impl Owner {
                 self.page.resize_target(target, width, height).await?;
                 Ok(json!({"width":width,"height":height}))
             }
+            LiveCommand::DownloadEvents => {
+                let source = "__tsNs.downloadByteLimit=33554432; __tsNs.downloadByteBudget=134217728; return __tsNs.takeDownloads();";
+                parse_transfer(
+                    self.page.read_in_document(&document, source)?,
+                    crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+                )
+            }
+            LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
         }
+    }
+
+    fn network_events(&mut self) -> Result<Value, String> {
+        let mut events = parse_transfer(
+            self.page.drain_network_log(),
+            crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+        )?;
+        // drain_snapshot serializes a native Vec<Value>, including its [] fallback.
+        let rows = events
+            .as_array_mut()
+            .expect("native network log is an array");
+        for event in rows {
+            if let Some(native) = event
+                .pointer("/context/frame/pageId")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse().ok())
+            {
+                event["target"] = self.id(native).into();
+            }
+        }
+        Ok(events)
     }
 
     async fn wait(
@@ -845,5 +876,28 @@ mod lifecycle_tests {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         owner.page.close();
+    }
+}
+
+fn parse_transfer(value: String, limit: usize) -> Result<Value, String> {
+    if value.len() > limit {
+        return Err("Native transfer records exceed the bounded wire budget".into());
+    }
+    serde_json::from_str(&value)
+        .map_err(|error| format!("Native transfer records are not JSON: {error}"))
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    #[test]
+    fn transfer_wire_budget_is_checked_before_decode() {
+        assert_eq!(parse_transfer("null".into(), 4).unwrap(), Value::Null);
+        assert!(parse_transfer("null".into(), 3)
+            .unwrap_err()
+            .contains("budget"));
+        assert!(parse_transfer("?".into(), 4)
+            .unwrap_err()
+            .contains("not JSON"));
     }
 }

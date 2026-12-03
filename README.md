@@ -158,8 +158,8 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server (88 tools), e
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
 # targets:     list_targets, close_target            # #523 opaque Page IDs
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
-# artifacts:   artifact_create, artifact_list,       # #525 bounded byte store
-#              artifact_read, artifact_delete        #       (base64 wire, sanitized names)
+# artifacts:   artifact_create, artifact_list, artifact_read, artifact_delete
+# files:       set_input_files, download_arm, download_read, download_wait, download_delete
 # stealth:     stealth_status, set_fingerprint, analyze_akamai, probe_mint
 # session:     get_cookies, set_cookie, set_extra_headers, robots_check
 ```
@@ -185,11 +185,28 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server (88 tools), e
   an opaque id and returns `{id, name, mime, size, createdAtSecs}`. Suggested
   names are sanitized to a bare basename (a value like `../../etc/passwd`
   can never choose a host write path). Per-artifact 32 MiB; aggregate
-  session 128 MiB; oversized / empty payloads are explicit errors.
-  `artifact_list`, `artifact_read` (round-trips base64 bytes), and
-  `artifact_delete` complete the lifecycle. The target-coupled
-  `set_input_files` and real download capture depend on the fuller #523
-  retained PageSession and are deferred follow-up on #525.
+  session 128 MiB and 256 retained artifacts; empty files are supported.
+  `artifact_list`, `artifact_read` (exact base64 bytes), and `artifact_delete`
+  complete the lifecycle. IDs are isolated by a random session namespace.
+- `set_input_files` targets a retained Page/frame's real input. Pass `selector`
+  and `files: [{name, bytesBase64, mime?}]` or `files: [{artifactId}]`;
+  `files: []` clears selection. MIME is inferred when an inline file omits it.
+  Native validation rejects non-file, disabled, and invalid multiple selection;
+  trusted input/change events run the application's handlers. At most 64 files,
+  32 MiB each and 128 MiB combined, are admitted per operation.
+- `download_arm` must precede the action that creates a blob, HTTP attachment, or same-origin download link.
+  Pass its `downloadId` to `download_read` (poll) or `download_wait` (bounded wait).
+  Completion consumes the capture and returns `artifactId`, sanitized name, MIME,
+  and byte length; `artifact_read` retrieves the original bytes without refetching.
+  Waiting on a held body remains pending; failures and unavailable bytes are errors.
+  A timeout retains the capture. `download_delete` releases it without claiming to
+  cancel the application's HTTP request. Captures are bound to physical documents;
+  retired Page/frame artifacts are removed on the next host operation, and session
+  close/EOF releases all state. Upload artifacts remain session-owned. No file tool
+  grants page JS or suggested filenames access to host paths.
+  Limitation: replacing the realm's `String` constructor can make the dependency's
+  trusted Event constructor fail; the tool reports that error. File selection may
+  already have changed before input/change event construction fails.
 
 The server speaks newline-delimited JSON-RPC 2.0 (MCP `2024-11-05`, `ping`
 included). A tool that runs and fails answers a normal result with `isError: true`

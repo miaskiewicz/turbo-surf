@@ -31,6 +31,14 @@ use turbo_surf_page::{batch as batch_urls, TurboNavigator};
 use turbo_surf_view as view;
 use view::{Field, FieldType, QueryType, TextMode};
 
+mod artifact_tools;
+mod artifacts;
+mod downloads;
+mod file_payloads;
+pub use artifacts::{
+    sanitize_artifact_name, ArtifactDescriptor, SessionArtifact, MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACT_TOTAL_BYTES,
+};
 mod enid;
 mod render_policy;
 mod retained;
@@ -223,6 +231,9 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    file_namespace: Option<String>,
+    download_captures: downloads::Captures,
+    download_artifacts: BTreeMap<String, downloads::Owner>,
     live: Option<retained::LiveActor>,
     snapshots: snapshot_views::SnapshotStore,
     snapshot_document_generation: u64,
@@ -299,63 +310,9 @@ pub struct Session {
     /// Capped at [`MAX_EVENTS`] with oldest-first eviction.
     event_log: std::collections::VecDeque<SessionEvent>,
     event_cursor: u64,
-    /// Bounded session artifact store (#525, minimum deliverable). Holds
-    /// opaque IDs → byte payloads with name + MIME metadata, used as the
-    /// upload source for a future `set_input_files` tool and the storage for
-    /// captured downloads. The target-coupled upload/download lifecycle
-    /// (triggering a real application input / download) depends on the fuller
-    /// retained PageSession in #523 and is deferred follow-up.
+    /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
-    artifact_generation: u64,
     artifact_total_bytes: u64,
-}
-
-/// A bounded session artifact (#525). Byte payload is kept in memory; agents
-/// read it back via `artifact_read`. Opaque IDs never recycle inside a session.
-#[derive(Clone, Debug)]
-pub struct SessionArtifact {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub bytes: Vec<u8>,
-    /// Seconds-since-epoch of registration.
-    pub created_at_secs: u64,
-}
-
-/// A byte-less view of a `SessionArtifact` for `artifact_create` + listings.
-/// Lets the store keep the one copy of the payload the caller handed over
-/// without round-tripping the whole Vec<u8> back through the result.
-#[derive(Clone, Debug)]
-pub struct ArtifactDescriptor {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub size: usize,
-    pub created_at_secs: u64,
-}
-
-/// Per-artifact and aggregate caps for the session's artifact store. A caller
-/// that supplies more is rejected explicitly instead of silently truncating.
-pub const MAX_ARTIFACT_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_ARTIFACT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
-
-/// Sanitize a caller-supplied filename down to a bare basename with no path
-/// components, matching the issue's hard constraint that a download's suggested
-/// `../../name` cannot choose a host write path. Also drops embedded control
-/// bytes (NUL, newline, `\r`, DEL, …) so a downstream consumer that saves the
-/// name verbatim cannot be fooled by POSIX NUL truncation. Collapses empty
-/// results to a safe placeholder.
-pub fn sanitize_artifact_name(name: &str) -> String {
-    let basename = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let stripped: String = basename.chars().filter(|c| !c.is_control()).collect();
-    let trimmed = stripped
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_string();
-    if trimmed.is_empty() {
-        "artifact".to_string()
-    } else {
-        trimmed
-    }
 }
 
 /// Oldest-first eviction cap on the session event buffer. Keeps a bounded
@@ -727,102 +684,6 @@ impl Session {
             let target = self.root_target.clone();
             self.record_event(&kind, target, Some(entry));
         }
-    }
-
-    /// Register bytes as a bounded artifact (#525). Rejects empty inputs and
-    /// anything that would push the per-artifact or aggregate cap past its
-    /// limit. Opaque IDs never recycle inside a session. Returns a lightweight
-    /// descriptor (bytes stay owned by the store — no double-buffering of
-    /// the payload past the one copy the caller already made).
-    pub fn artifact_create(
-        &mut self,
-        bytes: Vec<u8>,
-        name: &str,
-        mime: &str,
-    ) -> Result<ArtifactDescriptor, String> {
-        if bytes.is_empty() {
-            return Err("artifact_create: bytes cannot be empty".into());
-        }
-        if bytes.len() > MAX_ARTIFACT_BYTES {
-            return Err(format!(
-                "artifact_create: {} bytes exceeds the per-artifact cap ({MAX_ARTIFACT_BYTES})",
-                bytes.len()
-            ));
-        }
-        let new_total = self.artifact_total_bytes.saturating_add(bytes.len() as u64);
-        if new_total > MAX_ARTIFACT_TOTAL_BYTES {
-            return Err(format!(
-                "artifact_create: would exceed the session aggregate cap ({MAX_ARTIFACT_TOTAL_BYTES})"
-            ));
-        }
-        self.artifact_generation = self.artifact_generation.wrapping_add(1);
-        let id = format!("artifact-{}", self.artifact_generation);
-        let created_at_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let safe_name = sanitize_artifact_name(name);
-        let safe_mime = if mime.trim().is_empty() {
-            "application/octet-stream".to_string()
-        } else {
-            mime.to_string()
-        };
-        self.artifact_total_bytes = new_total;
-        let descriptor = ArtifactDescriptor {
-            id: id.clone(),
-            name: safe_name.clone(),
-            mime: safe_mime.clone(),
-            size: bytes.len(),
-            created_at_secs,
-        };
-        self.artifacts.insert(
-            id,
-            SessionArtifact {
-                id: descriptor.id.clone(),
-                name: safe_name,
-                mime: safe_mime,
-                bytes,
-                created_at_secs,
-            },
-        );
-        Ok(descriptor)
-    }
-
-    /// Return every retained artifact's metadata in registration order (byte
-    /// payload omitted; agents fetch with `artifact_read`).
-    pub fn artifact_list(&self) -> Vec<Value> {
-        self.artifacts
-            .values()
-            .map(|a| {
-                json!({
-                    "id": a.id,
-                    "name": a.name,
-                    "mime": a.mime,
-                    "size": a.bytes.len(),
-                    "createdAtSecs": a.created_at_secs,
-                })
-            })
-            .collect()
-    }
-
-    /// Fetch a retained artifact by opaque ID.
-    pub fn artifact_read(&self, id: &str) -> Result<&SessionArtifact, String> {
-        self.artifacts
-            .get(id)
-            .ok_or_else(|| format!("unknown artifact: {id}"))
-    }
-
-    /// Drop a retained artifact by opaque ID, releasing its bytes toward the
-    /// aggregate cap. Returns the dropped metadata so callers can confirm.
-    pub fn artifact_delete(&mut self, id: &str) -> Result<SessionArtifact, String> {
-        let removed = self
-            .artifacts
-            .remove(id)
-            .ok_or_else(|| format!("unknown artifact: {id}"))?;
-        self.artifact_total_bytes = self
-            .artifact_total_bytes
-            .saturating_sub(removed.bytes.len() as u64);
-        Ok(removed)
     }
 
     // Collect the tree-order indices (over `document.querySelectorAll('input')`) of
@@ -3564,7 +3425,7 @@ pub fn tools() -> Value {
              it as `after` to a later events_read and receive only post-clear \
              events",
         ),
-        // artifact store (#525, minimum deliverable)
+        // Bounded artifacts and retained-Page file transfer.
         (
             "artifact_create",
             "Register bounded caller-supplied bytes as a retained session \
@@ -3573,9 +3434,8 @@ pub fn tools() -> Value {
              'application/octet-stream'). The suggested name is sanitized to \
              a bare basename — a value like '../../etc/passwd' can never \
              choose a host write path. Per-artifact cap 32 MiB; aggregate \
-             session cap 128 MiB. The target-coupled set_input_files / real \
-             download capture lifecycle depends on the fuller #523 retained \
-             PageSession and is deferred follow-up",
+             session cap 128 MiB and 256 artifacts. Empty files are valid. \
+             Use set_input_files with an artifactId to attach it to a live input",
         ),
         (
             "artifact_list",
@@ -3871,6 +3731,7 @@ pub fn tools() -> Value {
         })
         .collect();
     retained_tools::schemas(&mut list);
+    artifact_tools::schemas(&mut list);
     json!({ "tools": list })
 }
 
@@ -4015,9 +3876,7 @@ fn call_sync_session_tool(
     Some(Ok(out))
 }
 
-/// Run a tool by name, returning its result value (the caller wraps it in the
-/// MCP `content` envelope).
-pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+async fn refresh_checkpoint(session: &mut Session, name: &str, args: &Value) -> Result<(), String> {
     if name == "session_checkpoint" {
         let selected = args
             .get("name")
@@ -4030,6 +3889,13 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
             .refresh_live_state()
             .await?;
     }
+    Ok(())
+}
+
+/// Run a tool by name, returning its result value (the caller wraps it in the
+/// MCP `content` envelope).
+pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    refresh_checkpoint(session, name, args).await?;
     if let Some(result) = named_sessions::command(session, name, args) {
         return result;
     }
@@ -4042,6 +3908,7 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
     } else {
         session
     };
+    session.prepare_file_state(name).await?;
     if let Some(result) = snapshot_tools::call(session, name, args).await {
         return result;
     }
@@ -4052,6 +3919,9 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
     } else {
         args
     };
+    if let Some(result) = artifact_tools::call(session, name, args).await {
+        return result;
+    }
     if let Some(result) = retained_tools::call(session, name, args).await {
         return result;
     }
@@ -4492,9 +4362,7 @@ fn initialize_result() -> Value {
 /// `Session::artifact_create`. Explicit per-arg errors replace silent defaults.
 fn artifact_create_from_args(session: &mut Session, args: &Value) -> Result<Value, String> {
     let bytes_b64 = arg_str(args, "bytesBase64").ok_or("artifact_create: missing 'bytesBase64'")?;
-    let bytes = BASE64
-        .decode(bytes_b64.as_bytes())
-        .map_err(|error| format!("artifact_create: invalid base64 — {error}"))?;
+    let bytes = file_payloads::decode_base64(bytes_b64, MAX_ARTIFACT_BYTES)?;
     let name = arg_str(args, "name").unwrap_or("artifact");
     let mime = arg_str(args, "mime").unwrap_or("");
     let descriptor = session.artifact_create(bytes, name, mime)?;
@@ -6313,6 +6181,27 @@ mod tests {
         turbo_surf_render::set_fingerprint("{}");
     }
 
+    #[test]
+    fn artifact_ids_reject_cross_session_reads_and_empty_files_round_trip() {
+        let mut first = Session::new();
+        let mut second = Session::new();
+        let first_id = first.artifact_create(vec![0, 255], "a.bin", "").unwrap().id;
+        let second_id = second.artifact_create(vec![1], "b.bin", "").unwrap().id;
+        assert_ne!(first_id, second_id);
+        assert!(second.artifact_read(&first_id).is_err());
+        assert!(first.artifact_read(&second_id).is_err());
+        let empty = first
+            .artifact_create(vec![], "empty.txt", "text/plain")
+            .unwrap();
+        assert_eq!(empty.size, 0);
+        assert_eq!(
+            first.artifact_read(&empty.id).unwrap().bytes,
+            Vec::<u8>::new()
+        );
+        first.artifact_delete(&empty.id).unwrap();
+        assert!(first.artifact_read(&empty.id).is_err());
+    }
+
     #[tokio::test]
     async fn artifact_store_round_trips_bytes_sanitizes_names_and_enforces_caps() {
         // #525 minimum: register, list, read, delete; empty + oversize + path
@@ -6350,15 +6239,16 @@ mod tests {
         // Metadata matches via list.
         let listed = call(&mut s, "artifact_list", json!({})).await;
         assert_eq!(listed["artifacts"].as_array().unwrap().len(), 1);
-        // Empty payload is rejected.
+        // An empty file is valid and can be removed normally.
         let empty = call_tool(
             &mut s,
             "artifact_create",
             &json!({ "bytesBase64": "", "name": "x" }),
         )
         .await
-        .unwrap_err();
-        assert!(empty.contains("empty"), "{empty}");
+        .unwrap();
+        assert_eq!(empty["size"], 0);
+        s.artifact_delete(empty["id"].as_str().unwrap()).unwrap();
         // Oversized payload is rejected without being stored.
         let huge = vec![0u8; MAX_ARTIFACT_BYTES + 1];
         let over = call_tool(

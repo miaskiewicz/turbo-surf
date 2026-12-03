@@ -167,6 +167,41 @@ pub(super) fn op_blob_url_read(
     lookup(state, url, &key).map(|(bytes, _)| bytes.to_vec())
 }
 
+#[derive(serde::Serialize)]
+pub(super) struct BlobDownload {
+    bytes: Vec<u8>,
+    mime: String,
+    error: Option<String>,
+}
+
+/// Download bytes and MIME come from one storage-key-authorized native entry.
+#[op2]
+#[serde]
+pub(super) fn op_blob_url_download(
+    scope: &mut v8::PinScope,
+    state: &mut OpState,
+    document: v8::Local<v8::Object>,
+    #[string] url: &str,
+    max_bytes: u32,
+) -> Option<BlobDownload> {
+    let (key, _) = storage_key(scope, state, document)?;
+    lookup(state, url, &key).map(|(bytes, mime)| {
+        if bytes.len() > max_bytes as usize {
+            BlobDownload {
+                bytes: Vec::new(),
+                mime,
+                error: Some(format!("Blob download exceeds {max_bytes} bytes")),
+            }
+        } else {
+            BlobDownload {
+                bytes: bytes.to_vec(),
+                mime,
+                error: None,
+            }
+        }
+    })
+}
+
 /// Drop the retiring context's blob URL entries from the native store. An
 /// opaque-origin document's URLs are only reachable from its own realm, so they
 /// can never be looked up again once that realm has retired.

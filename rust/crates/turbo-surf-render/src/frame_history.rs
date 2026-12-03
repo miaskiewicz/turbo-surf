@@ -253,8 +253,8 @@ pub(super) fn navigate(
         key,
         actions: Rc::downgrade(&actions),
     };
-    if delta == 0 && document.request.is_some() {
-        let request = request_for_entry(scope, context, document.request.as_ref().unwrap())?;
+    if let (0, Some(request)) = (delta, document.request.as_ref()) {
+        let request = request_for_entry(scope, context, request)?;
         let mut init: serde_json::Value = serde_json::from_str(&request.json()).unwrap();
         init["frame_history_action"] = key.into();
         return Ok(Navigation {
@@ -331,83 +331,6 @@ fn admit_cached_response(
         ));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn document(text: &str) -> FrameDocument {
-        FrameDocument {
-            history_action: None,
-            history_state: None,
-            local: None,
-            request: None,
-            response_metadata: crate::DocumentResponseMetadata {
-                status: 200,
-                referrer: String::new(),
-            },
-            partition: None,
-            url: format!("https://example.test/{text}"),
-            html: text.into(),
-            headers: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn history_replaces_current_response_without_erasing_forward_entries() {
-        let mut history = History::default();
-        history.commit(document("one"), None);
-        history.commit(document("two"), None);
-        history.commit(document("three"), None);
-        history.commit(document("two-reloaded"), Some(1));
-        assert_eq!(history.cursor, 1);
-        assert_eq!(history.entries.len(), 3);
-        assert_eq!(history.entries[1].html, "two-reloaded");
-        assert_eq!(history.entries[2].html, "three");
-        history.commit(document("new"), None);
-        assert_eq!(
-            history
-                .entries
-                .iter()
-                .map(|entry| entry.html.as_str())
-                .collect::<Vec<_>>(),
-            ["one", "two-reloaded", "new"]
-        );
-        assert_eq!(history.cursor, 2);
-        assert_eq!(
-            history.bytes,
-            history
-                .entries
-                .iter()
-                .map(|entry| document_bytes(entry))
-                .sum::<usize>()
-        );
-    }
-
-    #[test]
-    fn history_bounds_drop_old_responses_and_keep_the_current_entry() {
-        let mut history = History::default();
-        for index in 0..MAX_ENTRIES + 3 {
-            history.commit(document(&index.to_string()), None);
-        }
-        assert_eq!(history.entries.len(), MAX_ENTRIES);
-        assert_eq!(history.entries[0].html, "3");
-        assert_eq!(history.cursor, MAX_ENTRIES - 1);
-        let mut large = document("large");
-        large.html = "x".repeat(MAX_BYTES - 64);
-        history.commit(large, Some(0));
-        assert_eq!(history.cursor, 0);
-        assert!(history.bytes <= MAX_BYTES);
-        assert!(history.entries[0].html.starts_with('x'));
-        let mut oversized = document("oversized");
-        oversized.html = "x".repeat(MAX_BYTES);
-        history.commit(oversized, None);
-        assert!(history.entries.is_empty());
-        assert_eq!((history.cursor, history.bytes), (0, 0));
-        history.commit(document("recovered"), None);
-        assert_eq!(history.entries[0].html, "recovered");
-    }
 }
 
 pub(super) fn reload_fallback(
@@ -651,4 +574,81 @@ fn request_for_entry(
     let mut request = original.clone();
     request.url = url;
     Ok(request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document(text: &str) -> FrameDocument {
+        FrameDocument {
+            history_action: None,
+            history_state: None,
+            local: None,
+            request: None,
+            response_metadata: crate::DocumentResponseMetadata {
+                status: 200,
+                referrer: String::new(),
+            },
+            partition: None,
+            url: format!("https://example.test/{text}"),
+            html: text.into(),
+            headers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn history_replaces_current_response_without_erasing_forward_entries() {
+        let mut history = History::default();
+        history.commit(document("one"), None);
+        history.commit(document("two"), None);
+        history.commit(document("three"), None);
+        history.commit(document("two-reloaded"), Some(1));
+        assert_eq!(history.cursor, 1);
+        assert_eq!(history.entries.len(), 3);
+        assert_eq!(history.entries[1].html, "two-reloaded");
+        assert_eq!(history.entries[2].html, "three");
+        history.commit(document("new"), None);
+        assert_eq!(
+            history
+                .entries
+                .iter()
+                .map(|entry| entry.html.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "two-reloaded", "new"]
+        );
+        assert_eq!(history.cursor, 2);
+        assert_eq!(
+            history.bytes,
+            history
+                .entries
+                .iter()
+                .map(|entry| document_bytes(entry))
+                .sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn history_bounds_drop_old_responses_and_keep_the_current_entry() {
+        let mut history = History::default();
+        for index in 0..MAX_ENTRIES + 3 {
+            history.commit(document(&index.to_string()), None);
+        }
+        assert_eq!(history.entries.len(), MAX_ENTRIES);
+        assert_eq!(history.entries[0].html, "3");
+        assert_eq!(history.cursor, MAX_ENTRIES - 1);
+        let mut large = document("large");
+        large.html = "x".repeat(MAX_BYTES - 64);
+        history.commit(large, Some(0));
+        assert_eq!(history.cursor, 0);
+        assert!(history.bytes <= MAX_BYTES);
+        assert!(history.entries[0].html.starts_with('x'));
+        let mut oversized = document("oversized");
+        oversized.html = "x".repeat(MAX_BYTES);
+        history.commit(oversized, None);
+        assert!(history.entries.is_empty());
+        assert_eq!((history.cursor, history.bytes), (0, 0));
+        history.commit(document("recovered"), None);
+        assert_eq!(history.entries[0].html, "recovered");
+    }
 }

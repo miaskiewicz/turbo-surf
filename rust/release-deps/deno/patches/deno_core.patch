@@ -1595,6 +1595,16 @@
 +      }
 +      None => source.v8_string(scope).unwrap(),
 +    };
+@@ -857,0 +867,9 @@
++    let host_defined_options = if source_url != name.as_str() {
++      Some(crate::runtime::module_source_identity::wrap(
++        scope,
++        host_defined_options,
++        name.as_str(),
++      ))
++    } else {
++      host_defined_options
++    };
 --- a/modules/map/dynamic.rs
 +++ b/modules/map/dynamic.rs
 @@ -37,0 +38 @@
@@ -1646,10 +1656,86 @@
 +                );
 --- a/runtime/bindings.rs
 +++ b/runtime/bindings.rs
-@@ -1446 +1446,2 @@
+@@ -1185,0 +1186,6 @@
++  let (host_defined_options, resource_name) =
++    super::module_source_identity::unwrap(
++      scope,
++      host_defined_options,
++      resource_name,
++    );
+@@ -1446 +1452,2 @@
 -  let url_val = v8::String::new(scope, &name).unwrap();
 +  let source_url = module_map.loader.borrow().module_source_url(&name);
 +  let url_val = v8::String::new(scope, &source_url).unwrap();
+@@ -1496,0 +1504 @@
++  let referrer = v8::String::new(scope, &name).unwrap();
+@@ -1498 +1506 @@
+-    v8::FunctionBuilder::new(import_meta_resolve).data(url_val.into());
++    v8::FunctionBuilder::new(import_meta_resolve).data(referrer.into());
+--- a/runtime/mod.rs
++++ b/runtime/mod.rs
+@@ -5,0 +6 @@
++pub(crate) mod module_source_identity;
+--- a/runtime/module_source_identity.rs
++++ b/runtime/module_source_identity.rs
+@@ -0,0 +1,57 @@
++// Copyright 2018-2026 the Deno authors. MIT license.
++//! Keep resolver identity separate from a module's displayed source URL.
++
++fn brand<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Symbol> {
++  let name = v8::String::new(scope, "deno_core.moduleSourceReferrer").unwrap();
++  v8::Symbol::for_api(scope, name)
++}
++
++fn array(options: v8::Local<v8::Data>) -> v8::Local<v8::PrimitiveArray> {
++  // SAFETY: ScriptOrigin and the dynamic-import callback require PrimitiveArray.
++  // The loader's original options already follow the same V8 contract.
++  unsafe { std::mem::transmute(options) }
++}
++
++pub(crate) fn wrap<'s>(
++  scope: &mut v8::PinScope<'s, '_>,
++  options: Option<v8::Local<'s, v8::Data>>,
++  referrer: &str,
++) -> v8::Local<'s, v8::Data> {
++  let original = options.map(array);
++  let count = original.map_or(0, |array| array.length());
++  let wrapped = v8::PrimitiveArray::new(scope, count + 2);
++  let marker = brand(scope);
++  wrapped.set(scope, 0, marker.into());
++  let referrer = v8::String::new(scope, referrer).unwrap();
++  wrapped.set(scope, 1, referrer.into());
++  if let Some(original) = original {
++    for index in 0..count {
++      let value = original.get(scope, index);
++      wrapped.set(scope, index + 2, value);
++    }
++  }
++  wrapped.into()
++}
++
++pub(crate) fn unwrap<'s>(
++  scope: &mut v8::PinScope<'s, '_>,
++  options: v8::Local<'s, v8::Data>,
++  resource_name: v8::Local<'s, v8::Value>,
++) -> (v8::Local<'s, v8::Data>, v8::Local<'s, v8::Value>) {
++  let wrapped = array(options);
++  if wrapped.length() < 2 {
++    return (options, resource_name);
++  }
++  let marker: v8::Local<v8::Value> = wrapped.get(scope, 0).into();
++  let expected = brand(scope);
++  if !marker.strict_equals(expected.into()) {
++    return (options, resource_name);
++  }
++  let referrer = wrapped.get(scope, 1).into();
++  let original = v8::PrimitiveArray::new(scope, wrapped.length() - 2);
++  for index in 2..wrapped.length() {
++    let value = wrapped.get(scope, index);
++    original.set(scope, index - 2, value);
++  }
++  (original.into(), referrer)
++}
 --- a/modules/tests.rs
 +++ b/modules/tests.rs
 @@ -3494,0 +3495,3 @@
@@ -1658,7 +1744,7 @@
 +mod source_contract_tests;
 --- a/modules/source_contract_tests.rs
 +++ b/modules/source_contract_tests.rs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,214 @@
 +// Copyright 2018-2026 the Deno authors. MIT license.
 +use super::*;
 +
@@ -1712,7 +1798,7 @@
 +
 +  fn module_source_url(&self, specifier: &str) -> String {
 +    if specifier.ends_with("first.js") || specifier.ends_with("second.js") {
-+      "https://source.test/document.html".into()
++      "https://shown.test/document.html".into()
 +    } else {
 +      specifier.into()
 +    }
@@ -1726,7 +1812,7 @@
 +    } else {
 +      return None;
 +    };
-+    let mut source: Vec<u16> = "import {value} from './dependency.js'; export {value}; export const url = import.meta.url; export function original(){return '".encode_utf16().collect();
++    let mut source: Vec<u16> = "import {value} from './dependency.js'; export {value}; export const url = import.meta.url; export const resolved=import.meta.resolve('./dependency.js'); export const dynamic=()=>import('./dependency.js'); export function original(){return '".encode_utf16().collect();
 +    source.push(unit);
 +    source.extend("';}".encode_utf16());
 +    Some(source.into())
@@ -1762,10 +1848,11 @@
 +    })),
 +    ..Default::default()
 +  });
-+  runtime.execute_script("test.js", r#"globalThis.result = Promise.all([import('https://source.test/first.js'), import('https://source.test/second.js')]).then(([a,b]) => {
++  runtime.execute_script("test.js", r#"globalThis.result = Promise.all([import('https://source.test/first.js'), import('https://source.test/second.js')]).then(async ([a,b]) => {
 +    if(a === b || a.original().charCodeAt(0) !== 0xd800 || b.original().charCodeAt(0) !== 0xdc00) throw Error('source/cache identity lost');
 +    if(a.original.toString().charCodeAt(28) !== 0xd800) throw Error('function source lost');
-+    if(a.url !== 'https://source.test/document.html' || b.url !== a.url || a.value !== 42) throw Error('source URL or relative dependency lost');
++    if(a.url !== 'https://shown.test/document.html' || b.url !== a.url || a.value !== 42) throw Error('source URL or relative dependency lost');
++    if(a.resolved !== 'https://source.test/dependency.js' || (await a.dynamic()).value !== 42) throw Error('resolver identity followed display URL');
 +    globalThis.done = true;
 +  });"#).unwrap();
 +  runtime.run_event_loop(Default::default()).await.unwrap();

@@ -6395,7 +6395,7 @@ dependencies = [
 name = "turbo-surf-deno-core"
 version = "0.412.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b452be37722653b932f1bee2409aca742535004ade4d58d14c9d0f92eac2fe51"
+checksum = "404513c45cc9109d7f0d9488eaa13f3253f910c6bc5a37ace769e5ee4ef80efd"
 dependencies = [
  "anyhow",
  "base64",

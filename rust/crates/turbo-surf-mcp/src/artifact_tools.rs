@@ -134,8 +134,25 @@ async fn read(session: &mut Session, args: &Value, wait: bool) -> Result<Value, 
         }
         collect(session, args, &actual).await?;
         if let Some(download) = session.download_captures.take(id, &actual)? {
-            let artifact =
-                session.artifact_create(download.bytes, &download.name, &download.mime)?;
+            let artifact = match session.artifact_create_retaining(
+                download.bytes,
+                &download.name,
+                &download.mime,
+            ) {
+                Ok(artifact) => artifact,
+                Err((error, bytes)) => {
+                    session.download_captures.restore(
+                        id,
+                        actual,
+                        crate::downloads::Download {
+                            name: download.name,
+                            mime: download.mime,
+                            bytes,
+                        },
+                    );
+                    return Err(error);
+                }
+            };
             session
                 .download_artifacts
                 .insert(artifact.id.clone(), actual);
@@ -278,6 +295,51 @@ fn tool(name: &str, description: &str, mut properties: Value, required: Value) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn full_artifact_store_preserves_completed_download_for_retry() {
+        let mut session = Session::default();
+        let page = crate::call_tool(
+            &mut session,
+            "create_page",
+            &json!({"url":"https://files.test/","html":"<title>Files</title>"}),
+        )
+        .await
+        .unwrap();
+        let target = page["target"].clone();
+        let mut ids = Vec::new();
+        for _ in 0..256 {
+            ids.push(session.artifact_create(vec![], "empty", "").unwrap().id);
+        }
+        let capture = crate::call_tool(&mut session, "download_arm", &json!({"target":target}))
+            .await
+            .unwrap();
+        let args = json!({"target":target,"downloadId":capture["downloadId"],"timeout_ms":1000});
+        assert_eq!(
+            crate::call_tool(&mut session, "download_read", &args)
+                .await
+                .unwrap()["status"],
+            "pending"
+        );
+        crate::call_tool(&mut session, "evaluate", &json!({"target":target,"script":"(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([0,255,1])]));a.download='export.bin';a.click();return true})()"})).await.unwrap();
+        for _ in 0..2 {
+            let error = crate::call_tool(&mut session, "download_wait", &args)
+                .await
+                .unwrap_err();
+            assert!(error.contains("artifact count cap"), "{error}");
+        }
+        session.artifact_delete(&ids[0]).unwrap();
+        let result = crate::call_tool(&mut session, "download_wait", &args)
+            .await
+            .unwrap();
+        assert_eq!(
+            session
+                .artifact_read(result["artifactId"].as_str().unwrap())
+                .unwrap()
+                .bytes,
+            [0, 255, 1]
+        );
+    }
     #[tokio::test(flavor = "current_thread")]
     async fn frame_retirement_during_wait_releases_owned_state_immediately() {
         let mut session = Session::default();

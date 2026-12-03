@@ -70,19 +70,53 @@ impl Session {
         name: &str,
         mime: &str,
     ) -> Result<ArtifactDescriptor, String> {
+        self.artifact_create_retaining(bytes, name, mime)
+            .map_err(|(error, _)| error)
+    }
+
+    pub(crate) fn artifact_create_retaining(
+        &mut self,
+        bytes: Vec<u8>,
+        name: &str,
+        mime: &str,
+    ) -> Result<ArtifactDescriptor, (String, Vec<u8>)> {
+        let descriptor = match self.prepare_artifact(bytes.len(), name, mime) {
+            Ok(descriptor) => descriptor,
+            Err(error) => return Err((error, bytes)),
+        };
+        self.artifact_total_bytes += bytes.len() as u64;
+        self.artifacts.insert(
+            descriptor.id.clone(),
+            SessionArtifact {
+                id: descriptor.id.clone(),
+                name: descriptor.name.clone(),
+                mime: descriptor.mime.clone(),
+                bytes,
+                created_at_secs: descriptor.created_at_secs,
+            },
+        );
+        Ok(descriptor)
+    }
+
+    fn prepare_artifact(
+        &mut self,
+        size: usize,
+        name: &str,
+        mime: &str,
+    ) -> Result<ArtifactDescriptor, String> {
         if self.artifacts.len() >= 256 {
             return Err("artifact count cap reached; delete an artifact first".into());
         }
         if name.len() > 4096 || mime.len() > 256 {
             return Err("artifact name or MIME metadata exceeds its limit".into());
         }
-        if bytes.len() > MAX_ARTIFACT_BYTES {
+        if size > MAX_ARTIFACT_BYTES {
             return Err(format!(
                 "artifact_create: {} bytes exceeds the per-artifact cap ({MAX_ARTIFACT_BYTES})",
-                bytes.len()
+                size
             ));
         }
-        let new_total = self.artifact_total_bytes.saturating_add(bytes.len() as u64);
+        let new_total = self.artifact_total_bytes.saturating_add(size as u64);
         if new_total.saturating_add(self.download_captures.bytes()) > MAX_ARTIFACT_TOTAL_BYTES {
             return Err(format!(
                 "artifact_create: would exceed the session aggregate cap ({MAX_ARTIFACT_TOTAL_BYTES})"
@@ -107,25 +141,13 @@ impl Session {
         } else {
             mime.to_string()
         };
-        self.artifact_total_bytes = new_total;
-        let descriptor = ArtifactDescriptor {
-            id: id.clone(),
-            name: safe_name.clone(),
-            mime: safe_mime.clone(),
-            size: bytes.len(),
-            created_at_secs,
-        };
-        self.artifacts.insert(
+        Ok(ArtifactDescriptor {
             id,
-            SessionArtifact {
-                id: descriptor.id.clone(),
-                name: safe_name,
-                mime: safe_mime,
-                bytes,
-                created_at_secs,
-            },
-        );
-        Ok(descriptor)
+            name: safe_name,
+            mime: safe_mime,
+            size,
+            created_at_secs,
+        })
     }
 
     /// Return every retained artifact's metadata in registration order (byte

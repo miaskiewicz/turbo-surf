@@ -354,7 +354,7 @@ fn stdio_revoked_blobs_do_not_fabricate_empty_exports_and_oversize_is_explicit()
     assert!(rpc
         .call(
             "download_wait",
-            json!({"downloadId":armed["downloadId"],"timeout_ms":1})
+            json!({"downloadId":armed["downloadId"],"timeout_ms":100})
         )
         .unwrap_err()
         .contains("timed out"));
@@ -758,6 +758,45 @@ fn stdio_cross_origin_download_attribute_performs_normal_navigation() {
     assert_eq!(
         rpc.call("artifact_list", json!({})).unwrap(),
         json!({"artifacts": []})
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_completed_download_survives_full_artifact_store() {
+    let mut rpc = Rpc::open();
+    let page = rpc
+        .call(
+            "create_page",
+            json!({"url":"https://files.test/","html":"<title>Files</title>"}),
+        )
+        .unwrap();
+    let target = page["target"].clone();
+    let mut ids = Vec::new();
+    for _ in 0..256 {
+        ids.push(
+            rpc.call("artifact_create", json!({"name":"empty","bytesBase64":""}))
+                .unwrap()["id"]
+                .clone(),
+        );
+    }
+    let capture = rpc.call("download_arm", json!({"target":target})).unwrap();
+    rpc.call("evaluate", json!({"target":target,"script":"(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array([0,255,1])]));a.download='export.bin';a.click();return true})()"})).unwrap();
+    let args = json!({"target":target,"downloadId":capture["downloadId"],"timeout_ms":1000});
+    assert!(rpc
+        .call("download_wait", args.clone())
+        .unwrap_err()
+        .contains("artifact count cap"));
+    rpc.call("artifact_delete", json!({"id":ids[0]})).unwrap();
+    let download = rpc.call("download_wait", args).unwrap();
+    let file = rpc
+        .call("artifact_read", json!({"id":download["artifactId"]}))
+        .unwrap();
+    assert_eq!(
+        BASE64
+            .decode(file["bytesBase64"].as_str().unwrap())
+            .unwrap(),
+        [0, 255, 1]
     );
     rpc.finish();
 }

@@ -175,6 +175,16 @@ impl Captures {
             .ok_or_else(|| "unknown download capture".into())
     }
 
+    pub fn restore(&mut self, id: u64, owner: Owner, download: Download) {
+        self.entries.insert(
+            id,
+            Capture {
+                owner,
+                state: State::Complete(download),
+            },
+        );
+    }
+
     pub fn close(&mut self, owner: &Owner) {
         self.entries.retain(|_, capture| capture.owner != *owner);
     }

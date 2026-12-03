@@ -1,0 +1,63 @@
+# Transport source closure for v0.8.8
+
+The maintained upstream wreq 0.16.x line is pinned at
+`bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` (0.16.5). Upstream main at audit time was
+`73d8270311676f09dc349337b274ad7e8c5c4a77`: it requires Rust 1.100 and migrates to
+netty. The maintained line preserves Surf's Rust 1.98 and wreq-proto interfaces.
+
+## Explicit registry closure
+
+| Distribution | Version | Upstream |
+| --- | --- | --- |
+| turbo-surf-http2 | 0.5.20 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
+| turbo-surf-wreq-proto | 0.2.6 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
+| turbo-surf-wreq-rt | 0.2.2-rc.5 | wreq-rt 0.2.2-rc.4, same source revision |
+| turbo-surf-wreq | 0.16.5 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
+| turbo-surf-wreq-util | 0.2.1 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
+
+The native packages remain at their already published 0.5.6 versions: btls,
+btls-sys, and tokio-btls source `f5a8a483eca2e0b3f539f944604da3f8e14a910e`, with
+BoringSSL `f1f2556a5dfa59e147d9d47279cc3f7f8a18b433`. No TLS engine update is hidden
+in the HTTP/2 change. All edges to the five distributions above are exact named
+registry dependencies, including the runtime's protocol traits. Consumers need
+no root source patch.
+
+## Reviewed changes
+
+The wreq patch carries the previously required signature-algorithm GREASE
+(`ef638cca`), Chromium roots and trust anchors (`23001d17`), public connector
+metadata (`4ed3cf0c`), and the ALPS call shape from `4f2342ab`. The generator
+verifies the patch's SHA-256 before applying it to the exact upstream archive.
+The recorded input tree remains the unmodified upstream tree; candidate hashes
+and `TURBO_SURF_UPSTREAM.json` identify the patch separately.
+
+New request APIs exclude selected headers only after HTTP/1 negotiation and set
+an HTTP/2 request's actual wire weight. A retry restores the original header map,
+including repeated values. HTTP/2 retains the request's weight through extension
+cleanup and attaches an exclusive dependency on the latest active stream with
+an equal or greater weight. Closed/reset streams and requests without an
+explicit weight cannot become dependencies. Requests without the new option
+keep the connection's original policy. State belongs to the connection; no
+cross-origin or process-wide stream counter is used.
+
+Surf maps its internal request priority to weights 256, 220, 183 and 147.
+The scheduler value is independent of page-authored Priority headers: the Chrome
+156 control proves that an authored `u=0` fetch retains weight 220 and keeps its
+header even over HTTP/1. Only browser-generated Priority is suppressed on HTTP/1. The
+frozen Chrome 156 control is checked for every recorded stream. A raw localhost
+TLS/ALPN test inspects the actual HEADERS frame flags, weights, stream IDs and
+dependencies for concurrent mixed-priority requests. A separate cold HTTPS
+HTTP/1 test compares Priority absence against the Chrome control.
+
+## Verification boundaries
+
+Preparation and a successful Cargo package verification are not publication.
+Before upload, validate the exact `.crate` archives with the transport consumer
+and the core suite, retaining SHA-256 hashes and stage receipts. After upload,
+verify registry readback and a consumer without replacement sources. Use the
+publication controls in the parent directory; never substitute a Git dependency
+or a workspace patch for proof of registry consumption.
+
+`prepare.py` also preserves upstream licenses and source identity, enforces
+exact package versions, and produces all eight packages in dependency order.
+Only the five new distributions require upload; do not republish native 0.5.6.

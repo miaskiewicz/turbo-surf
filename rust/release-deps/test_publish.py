@@ -231,7 +231,7 @@ class PublicationControls(unittest.TestCase):
 
     def test_fixed_order_contains_all_normal_and_dev_edges(self):
         order = {name: index for index, (name, _, _) in enumerate(publish.ORDER)}
-        self.assertEqual(len(order), 12)
+        self.assertEqual(len(order), 15)
         self.assertNotIn("turbo-surf-v8", order)
         for dependency, dependent in [("turbo-surf-deno-v8", "turbo-surf-serde-v8"),
                                       ("turbo-surf-serde-v8", "turbo-surf-deno-core"),

@@ -10,8 +10,9 @@ published registry consumer. Keep those verdicts separate.
 
 ## Candidates
 
-- `transport/prepare.py`: five packages in dependency order,
+- `transport/prepare.py`: eight packages in dependency order,
   `turbo-surf-btls-sys`, `turbo-surf-btls`, `turbo-surf-tokio-btls`,
+  `turbo-surf-http2`, `turbo-surf-wreq-proto`, `turbo-surf-wreq-rt`,
   `turbo-surf-wreq`, `turbo-surf-wreq-util`. Exact public Git revisions and the
   BoringSSL submodule revision are pinned in the generator. The selected native
   sources are bundled, so a registry consumer does not need a Git submodule.

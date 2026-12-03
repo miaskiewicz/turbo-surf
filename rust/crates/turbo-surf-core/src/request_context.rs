@@ -267,7 +267,7 @@ impl RequestContext {
 
     // Incremental delivery helps document/fetch/image streams; blocking
     // scripts and styles prefer a complete response at their urgency.
-    fn priority(&self) -> &'static str {
+    pub(crate) fn priority(&self) -> &'static str {
         crate::browser::default_release()
             .priority_for(self.destination.as_str())
             .unwrap_or(match self.destination {

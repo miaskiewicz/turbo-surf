@@ -16,13 +16,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PINS = {
-    'wreq': ('https://github.com/greg-flux/wreq', '4ed3cf0cd4c14c58c557fdd3f3ff6afa4ae24762'),
+    'http2': ('https://github.com/0x676e67/http2', '64d9982527dd975ee3c6d73e735e35ce72875866'),
+    'wreq-proto': ('https://github.com/0x676e67/wreq-proto', '74aa79439c61b8f2d92395722614bdb440bbd729'),
+    'wreq': ('https://github.com/0x676e67/wreq', 'bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7'),
     'wreq-util': ('https://github.com/0x676e67/wreq-util', '5715529002738f46eea86a7271f918f9374d3582'),
     'btls': ('https://github.com/0x676e67/btls', 'f5a8a483eca2e0b3f539f944604da3f8e14a910e'),
 }
 BORINGSSL = 'f1f2556a5dfa59e147d9d47279cc3f7f8a18b433'
 PACKAGES = {'btls-sys': '0.5.6', 'btls': '0.5.6', 'tokio-btls': '0.5.6',
-            'wreq': '0.16.1', 'wreq-util': '0.2.0'}
+            'http2': '0.5.20', 'wreq-proto': '0.2.6', 'wreq-rt': '0.2.2-rc.5',
+            'wreq': '0.16.5', 'wreq-util': '0.2.1'}
+UPSTREAM_VERSIONS = {**PACKAGES, 'wreq-util': '0.2.0', 'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}
+PATCHES = {
+    'wreq': ('wreq-0.16.5-surf.patch', '0c4c9adc38c9bc46a70c3b486c2b9aa523ee9831071bcdcb100ae7a19c9a27e7'),
+    'http2': ('http2-0.5.19-surf.patch', '24816f48e34d1b1b55c13ae41167c7141852f6161548d06724dcd22968ed4e9d'),
+}
 
 
 def git(source, *args):
@@ -73,20 +81,29 @@ def inherited(value, workspace):
     return result
 
 
+def source_name(old):
+    if old in ['btls', 'btls-sys', 'tokio-btls']:
+        return 'btls'
+    if old in ['wreq-proto', 'wreq-rt']:
+        return 'wreq-proto'
+    return old
+
+
 def rewrite(manifest, workspace, old):
     d = copy.deepcopy(manifest)
     p = d['package']
     for key, value in list(p.items()):
         if isinstance(value, dict) and value.get('workspace'):
             p[key] = copy.deepcopy(workspace['package'][key])
-    assert p['name'] == old and p['version'] == PACKAGES[old]
+    assert p['name'] == old and p['version'] == UPSTREAM_VERSIONS[old]
     upstream_repository = p['repository']
     p['name'] = 'turbo-surf-' + old
+    p['version'] = PACKAGES[old]
     p['repository'] = 'https://github.com/miaskiewicz/turbo-surf'
     p['description'] = 'Reviewed turbo-surf distribution of ' + old + ': ' + p['description']
     p.setdefault('metadata', {})['turbo-surf-upstream'] = {
-        'name': old, 'version': PACKAGES[old], 'repository': upstream_repository,
-        'source-revision': PINS['btls' if old in ['btls', 'btls-sys', 'tokio-btls'] else old][1],
+        'name': old, 'version': UPSTREAM_VERSIONS[old], 'repository': upstream_repository,
+        'source-revision': PINS[source_name(old)][1],
     }
     if 'include' in p:
         p['include'] += ['/TURBO_SURF_UPSTREAM.json']
@@ -174,6 +191,18 @@ def fetch_sources(destination, cargo_home):
     return result
 
 
+def apply_patches(name, target):
+    if name not in PATCHES:
+        return None
+    filename, expected = PATCHES[name]
+    patch = ROOT / 'patches' / filename
+    if sha(patch) != expected:
+        raise ValueError(f'Transport patch checksum mismatch: {filename}')
+    subprocess.run(['git', 'apply', '--check', str(patch)], cwd=target, check=True)
+    subprocess.run(['git', 'apply', str(patch)], cwd=target, check=True)
+    return {'file': filename, 'sha256': expected}
+
+
 def prepare(output, sources):
     if output.exists():
         raise ValueError('Refusing to overwrite output; choose a fresh directory')
@@ -189,9 +218,11 @@ def prepare(output, sources):
         exported = Path(scratch)
         for name, source in sources.items():
             export(source, PINS[name][1], exported / name)
-        workspace = tomllib.loads((exported / 'btls/Cargo.toml').read_text())['workspace']
         for old, version in PACKAGES.items():
-            original = exported / ('btls/' + old if old in ['btls', 'btls-sys', 'tokio-btls'] else old)
+            source = source_name(old)
+            original = exported / source
+            if source in ['btls', 'wreq-proto']:
+                original = original / old
             target = output / 'packages' / ('turbo-surf-' + old)
             shutil.copytree(original, target)
             if old == 'btls-sys':
@@ -204,19 +235,26 @@ def prepare(output, sources):
                 export(boringssl, BORINGSSL, native, selected)
                 assert (native / 'LICENSE').is_file() and (native / 'CMakeLists.txt').is_file()
             before = tree(target)
+            patch = apply_patches(old, target)
+            patched = tree(target)
             parsed = tomllib.loads((target / 'Cargo.toml').read_text())
-            final = rewrite(parsed, workspace if old in ['btls', 'btls-sys', 'tokio-btls'] else {}, old)
+            source_workspace = {}
+            if source in ['btls', 'wreq-proto']:
+                source_workspace = tomllib.loads((exported / source / 'Cargo.toml').read_text())['workspace']
+            final = rewrite(parsed, source_workspace, old)
             (target / 'Cargo.toml').write_text(dump(final))
             provenance = {'upstream': old, 'version': version, 'source': final['package']['metadata']['turbo-surf-upstream']}
+            if patch is not None:
+                provenance['patch'] = patch
             if old == 'btls-sys':
                 provenance['boringsslRevision'] = BORINGSSL
             (target / 'TURBO_SURF_UPSTREAM.json').write_text(json.dumps(provenance, indent=2) + '\n')
             after = tree(target)
-            changed = [k for k in before if before[k] != after[k]]
+            changed = [k for k in patched if patched[k] != after[k]]
             assert changed == ['Cargo.toml'], changed
-            assert set(after) - set(before) == {'TURBO_SURF_UPSTREAM.json'}
+            assert set(after) - set(patched) == {'TURBO_SURF_UPSTREAM.json'}
             receipt['packages'].append({'name': 'turbo-surf-' + old, 'version': version,
-                                       'inputFiles': before, 'candidateFiles': after,
+                                       'inputFiles': before, 'patch': patch, 'candidateFiles': after,
                                        'candidateBytes': sum(p.stat().st_size for p in target.rglob('*') if p.is_file())})
     members = ['packages/turbo-surf-' + name for name in PACKAGES]
     (output / 'Cargo.toml').write_text('[workspace]\nresolver = "2"\nmembers = ' + json.dumps(members) + '\n')

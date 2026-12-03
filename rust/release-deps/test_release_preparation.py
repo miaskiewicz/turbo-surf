@@ -7,6 +7,7 @@ import tarfile
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -63,14 +64,53 @@ class DistributionContracts(unittest.TestCase):
         self.assertEqual(result['features']['compio-rt'], ['wreq/compio-rt'])
         self.assertEqual(result['features']['emulation'], ['dep:brotli'])
         self.assertEqual(result['dependencies']['wreq'], {
-            'package': 'turbo-surf-wreq', 'version': '=0.16.1',
+            'package': 'turbo-surf-wreq', 'version': '=0.16.5',
             'path': '../turbo-surf-wreq', 'default-features': False})
         self.assertEqual(original['features']['default'], ['emulation'])
         self.assertEqual(result['package']['license'], 'Apache-2.0')
         self.assertEqual(result['lib']['name'], 'wreq_util')
+        self.assertEqual(result['package']['version'], '0.2.1')
+        self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], '0.2.0')
         original['features']['tokio-rt'] = ['future-runtime']
         with self.assertRaisesRegex(ValueError, 'runtime policy changed'):
             transport.rewrite(original, {}, 'wreq-util')
+
+    def test_protocol_runtime_and_client_use_one_named_http2_graph(self):
+        for name, upstream in [('http2', '0.5.19'), ('wreq-proto', '0.2.5'), ('wreq-rt', '0.2.2-rc.4'), ('wreq', '0.16.5')]:
+            original = {'package': {'name': name, 'version': upstream,
+                'repository': 'https://upstream.invalid', 'description': 'Transport'},
+                'dependencies': {'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}}
+            result = transport.rewrite(original, {}, name)
+            self.assertEqual(result['package']['version'], transport.PACKAGES[name])
+            self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], upstream)
+            for dependency in original['dependencies']:
+                edge = result['dependencies'][dependency]
+                self.assertEqual(edge['package'], 'turbo-surf-' + dependency)
+                self.assertEqual(edge['version'], '=' + transport.PACKAGES[dependency])
+            self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['source-revision'],
+                transport.PINS[transport.source_name(name)][1])
+
+    def test_transport_patch_changes_real_sources_and_checks_digest(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / 'patches').mkdir()
+            source = root / 'source'
+            source.mkdir()
+            (source / 'value').write_text('before\n')
+            patch_file = root / 'patches/change.patch'
+            patch_file.write_text('diff --git a/value b/value\n--- a/value\n+++ b/value\n@@ -1 +1 @@\n-before\n+after\n')
+            digest = transport.sha(patch_file)
+            with patch.object(transport, 'ROOT', root), patch.object(
+                    transport, 'PATCHES', {'test': ('change.patch', digest)}):
+                self.assertIsNone(transport.apply_patches('untouched', source))
+                self.assertEqual((source / 'value').read_text(), 'before\n')
+                self.assertEqual(transport.apply_patches('test', source),
+                                 {'file': 'change.patch', 'sha256': digest})
+                self.assertEqual((source / 'value').read_text(), 'after\n')
+                patch_file.write_text('tampered')
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    transport.apply_patches('test', source)
+                self.assertEqual((source / 'value').read_text(), 'after\n')
 
     def test_deno_production_and_benchmark_edges_share_one_core_and_v8(self):
         self.assertIn('deno_bench_util', deno.NAMES)

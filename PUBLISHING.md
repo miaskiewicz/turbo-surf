@@ -312,15 +312,16 @@ the old local `rust/vendor/wreq` fork has been removed. `trust-anchors` is retai
 as a compatibility feature alias; impersonation already includes real anchors.
 
 Native HTTP/2 stream-upload admission additionally requires the existing
-connection metadata trait to be public. The named `turbo-surf-wreq` 0.16.1 distribution preserves the minimal additive
-fork [`greg-flux/wreq` at `4ed3cf0cd4c14c58c557fdd3f3ff6afa4ae24762`](https://github.com/greg-flux/wreq/commit/4ed3cf0cd4c14c58c557fdd3f3ff6afa4ae24762),
-based exactly on upstream `c6fd8b1acfa96bc0175e2825c88ccda28e23d9b5`, while
-[upstream PR #1327](https://github.com/0x676e67/wreq/pull/1327) proposes that API.
-Only the public re-export and its external regression differ; TLS, ALPN and HTTP
-implementation are unchanged. The unchanged upstream package version identifies
-that baseline, not a new registry release. The reviewed distributable transport packages preserve this
-source under the named `turbo-surf-*` dependency family. Core and render consume
-those published packages through seven explicit Cargo aliases; the transport
+connection metadata trait to be public. `turbo-surf-wreq` 0.16.5 carries that API
+from [`greg-flux/wreq` commit `4ed3cf0c`](https://github.com/greg-flux/wreq/commit/4ed3cf0cd4c14c58c557fdd3f3ff6afa4ae24762)
+onto upstream 0.16.5, together with the existing Chromium TLS APIs and ALPS
+compatibility fix. It also exposes post-ALPN HTTP/1 header exclusion and per-request
+HTTP/2 priority. The latter requires the explicit named HTTP/2/protocol/runtime
+closure; a downstream crate cannot inherit workspace `[patch]` entries.
+See [transport provenance](rust/release-deps/transport/README.md) for all pins,
+patch identities, and required archive/registry verification.
+Core and render consume
+those published packages through explicit Cargo aliases; the transport
 and Deno families have no root source overrides. Development revisions of the
 four DOM crates are candidate evidence only. The v0.8.4 release checkout must
 resolve those crates from their published 0.8.4 distributions, with no root Git

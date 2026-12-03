@@ -171,3 +171,20 @@ HTTP/TLS/type-identity tests. Its lockfile checksums equal the approved archive
 hashes. No native TLS package was republished; no PR, tag or CI was started.
 Receipts: `/tmp/turbo-surf-v088-h2-band-upload-receipt.json` and
 `/tmp/turbo-surf-v088-h2-band-registry-consumer-receipt.json`.
+
+### Integrated scheduling audit (issue #113)
+
+The preflight-owner native capture
+`/tmp/turbo-surf-v088-preflight-owner-native-identity.json` still records root
+dependencies for entry-module, fetch POST and the authorized preflight PUT. The
+comparison `/tmp/turbo-surf-v088-classic-gate-identity-diff.json` expects parents
+5, 1 and 3 respectively. These captures predate the final integrated module and
+preflight work; they are evidence of an open gap, not its final measured result.
+
+The connection-level protocol policy already excludes closed streams and chooses
+the lowest eligible active band, then its newest stream. Retaining closed streams
+to reproduce those three fixture IDs would contradict the held-response controls.
+No transport-policy change follows from these snapshots alone. A fresh battery
+after the shared final build must establish whether the new resource scheduling
+actually creates Chrome's overlap. Favicon requests remain a separate browser-UI
+gap and do not justify synthetic stream allocation in the crawler.

@@ -16,7 +16,7 @@
       "area": "request",
       "type": "stream-priority"
     },
-    "reason": "Chrome derives each stream's HEADERS-frame priority from the request priority (weight 256/220/183/147 and an exclusive dependency on the previous stream of the same or higher urgency; transport_identity_chrome156.json). The http2 crate under turbo-surf-wreq takes one connection-level headers_stream_dependency and clears request extensions before the HEADERS frame is built, so a per-request priority cannot reach the frame without forking it. The connection preamble (SETTINGS, WINDOW_UPDATE, pseudo-header order) and the first stream's priority match.",
+    "reason": "The published turbo-surf-http2 0.5.21 fork carries per-request HEADERS-frame weights and exclusive dependencies. It selects the newest active stream in the lowest eligible weight band, as checked by held-response wire controls. Residual battery differences concern which streams overlap: Chrome may still have an eligible stream active when Surf has already observed its completion or has not yet started the dependent request. Module discovery, parser scheduling and preflight lifetimes affect those dependencies. Matching weights and the connection preamble does not establish full scheduling parity; retain this gap until a fresh integrated battery matches the frozen Chrome stream dependencies.",
     "owner": "transport"
   },
   {

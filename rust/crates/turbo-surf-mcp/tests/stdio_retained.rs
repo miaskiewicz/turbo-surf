@@ -49,7 +49,7 @@ impl Rpc {
     fn response(&self) -> Value {
         let line = self
             .responses
-            .recv_timeout(Duration::from_secs(15))
+            .recv_timeout(Duration::from_secs(60))
             .expect("stdio response deadline");
         serde_json::from_str(&line).expect(&line)
     }
@@ -559,5 +559,186 @@ fn stdio_same_url_post_keeps_the_original_response_without_replaying_the_request
         .is_err());
     finish.send(()).unwrap();
     server.join().unwrap();
+    rpc.finish();
+}
+
+#[test]
+fn stdio_retained_driver_snapshots_keep_live_roles_names_checks_and_form_owners() {
+    let mut rpc = Rpc::open();
+    let html = r#"<style>[role],a,button,input,select,textarea,[tabindex]{display:block;width:120px;height:24px}</style>
+        <form id=by-id><input id=check type=checkbox aria-label="Native check" checked><input type=radio aria-label="Native radio"></form>
+        <form name=by-name><input type=submit value=Send title="Send title"><input type=reset aria-label=Reset><input type=button aria-label=Push></form>
+        <form><select aria-label=Choice><option value=first selected>First</option></select><textarea aria-label=Notes>live note</textarea></form>
+        <label for=outside>Outside label</label><input id=outside value=orphan>
+        <a href=#link>Read link</a><button>Plain button</button><div tabindex=0>Generic control</div>
+        <div role=checkbox aria-label="ARIA true" aria-checked=true></div><div role=checkbox aria-label="ARIA false" aria-checked=false></div>
+        <input style="display:none" aria-label="Hidden input">
+        <script>document.querySelector('#check').checked=false;document.querySelector('input[type=radio]').checked=true</script>"#;
+    rpc.call("create_page", json!({"html":html})).unwrap();
+    let snapshot = rpc.call("snapshot", json!({"view":"interactive"})).unwrap();
+    let controls = snapshot["controls"].as_array().unwrap();
+    let named = |name| controls.iter().find(|row| row["name"] == name).unwrap();
+    assert_eq!(snapshot["total"], 13);
+    for (name, role, checked, form) in [
+        ("Native check", "checkbox", json!(false), json!("by-id")),
+        ("Native radio", "radio", json!(true), json!("by-id")),
+        ("Send title", "button", Value::Null, json!("by-name")),
+        ("Reset", "button", Value::Null, json!("by-name")),
+        ("Push", "button", Value::Null, json!("by-name")),
+        ("Choice", "combobox", Value::Null, json!("")),
+        ("Notes", "textbox", Value::Null, json!("")),
+        ("Outside label", "textbox", Value::Null, json!("")),
+        ("Read link", "link", Value::Null, Value::Null),
+        ("Plain button", "button", Value::Null, json!("")),
+        ("Generic control", "generic", Value::Null, Value::Null),
+        ("ARIA true", "checkbox", json!(true), Value::Null),
+        ("ARIA false", "checkbox", json!(false), Value::Null),
+    ] {
+        let row = named(name);
+        assert_eq!(row["role"], role, "{row}");
+        assert_eq!(row["checked"], checked, "{row}");
+        assert_eq!(row["form"], form, "{row}");
+    }
+    assert_eq!(named("Choice")["value"], "first");
+    assert_eq!(named("Notes")["value"], "live note");
+    assert_eq!(named("Plain button")["value"], Value::Null);
+    let forms = rpc.call("snapshot", json!({"view":"forms"})).unwrap();
+    assert_eq!(forms["total"], 9);
+    assert!(forms["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["form"].is_string()));
+    assert_eq!(
+        rpc.call("evaluate", json!({"script":"typeof __tsNs"}))
+            .unwrap(),
+        "undefined"
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_retained_driver_reads_follow_live_focus_visibility_and_disabled_state() {
+    let mut rpc = Rpc::open();
+    rpc.call("create_page", json!({"html":"<input id=field><button id=off disabled>Off</button><div id=box>box</div><div id=hidden style='visibility:hidden'>hidden</div>"})).unwrap();
+    for (name, selector, expected) in [
+        ("is_focused", "#field", false),
+        ("is_enabled", "#field", true),
+        ("is_enabled", "#off", false),
+        ("is_visible", "#box", true),
+        ("is_visible", "#hidden", false),
+    ] {
+        assert_eq!(
+            rpc.call(name, json!({"selector":selector})).unwrap(),
+            expected
+        );
+    }
+    assert_eq!(
+        rpc.call("inner_html", json!({"selector":"#box"})).unwrap(),
+        "box"
+    );
+    rpc.call("evaluate", json!({"script":"document.querySelector('#field').focus();document.querySelector('#box').style.display='none';true"})).unwrap();
+    assert_eq!(
+        rpc.call("is_focused", json!({"selector":"#field"}))
+            .unwrap(),
+        true
+    );
+    for selector in ["#box", "#missing"] {
+        rpc.call(
+            "wait_for_selector",
+            json!({"selector":selector,"state":"hidden","timeout_ms":100}),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        rpc.call("is_visible", json!({"selector":"#box"})).unwrap(),
+        false
+    );
+    for (selector, state) in [
+        ("#field", "attached"),
+        ("#missing", "detached"),
+        ("#field", "visible"),
+    ] {
+        rpc.call(
+            "wait_for_selector",
+            json!({"selector":selector,"state":state,"timeout_ms":100}),
+        )
+        .unwrap();
+    }
+    let error = rpc
+        .call(
+            "wait_for_selector",
+            json!({"selector":"#field","state":"unknown","timeout_ms":100}),
+        )
+        .unwrap_err();
+    assert!(
+        error.contains("state must be attached, detached, visible, or hidden"),
+        "{error}"
+    );
+    rpc.finish();
+}
+
+#[test]
+fn stdio_retained_driver_large_snapshots_keep_total_and_retire_hidden_handles() {
+    let mut rpc = Rpc::open();
+    rpc.call("create_page", json!({"html":"<style>button{display:block;width:10px;height:10px}</style><button id=first>First</button>"})).unwrap();
+    let first = rpc.call("snapshot", json!({"view":"interactive"})).unwrap();
+    let old_ref = first["controls"][0]["ref"].clone();
+    rpc.call(
+        "evaluate",
+        json!({"script":"document.querySelector('#first').style.display='none';true"}),
+    )
+    .unwrap();
+    let hidden = rpc.call("snapshot", json!({"view":"interactive"})).unwrap();
+    assert_eq!(hidden["total"], 0);
+    let error = rpc.call("click", json!({"ref":old_ref})).unwrap_err();
+    assert!(
+        error.contains("handle") || error.contains("reference"),
+        "{error}"
+    );
+    rpc.call("evaluate", json!({"script":"for(let i=0;i<1025;i++){const b=document.createElement('button');b.setAttribute('aria-label','B'+i);document.body.append(b)}true","timeout_ms":30000})).unwrap();
+    let bounded = rpc
+        .call(
+            "snapshot",
+            json!({"view":"interactive","max_controls":256,"max_bytes":65536,"timeout_ms":30000}),
+        )
+        .unwrap();
+    assert_eq!(bounded["total"], 1025);
+    assert_eq!(bounded["controls"].as_array().unwrap().len(), 256);
+    assert_eq!(bounded["truncated"], true);
+    rpc.call(
+        "evaluate",
+        json!({"script":"document.body.innerHTML='';true","timeout_ms":30000}),
+    )
+    .unwrap();
+    let empty = rpc.call("snapshot", json!({"view":"interactive"})).unwrap();
+    assert_eq!(empty["total"], 0);
+    rpc.finish();
+}
+
+#[test]
+fn stdio_retained_driver_paint_control_limit_rejects_then_owner_recovers() {
+    let mut rpc = Rpc::open();
+    rpc.call("create_page", json!({"html":"<p id=ok>alive</p>"}))
+        .unwrap();
+    rpc.call("evaluate", json!({"script":"document.body.insertAdjacentHTML('beforeend','<input>'.repeat(4097));true","timeout_ms":30000})).unwrap();
+    let error = rpc
+        .call("snapshot", json!({"view":"forms","timeout_ms":30000}))
+        .unwrap_err();
+    assert!(
+        error.contains("Native paint controls exceed 4096"),
+        "{error}"
+    );
+    assert_eq!(
+        rpc.call("text_content", json!({"selector":"#ok"})).unwrap(),
+        "alive"
+    );
+    rpc.call(
+        "evaluate",
+        json!({"script":"document.body.innerHTML='<p id=ok>alive</p>';true","timeout_ms":30000}),
+    )
+    .unwrap();
+    let empty = rpc.call("snapshot", json!({"view":"forms"})).unwrap();
+    assert_eq!(empty["total"], 0);
     rpc.finish();
 }

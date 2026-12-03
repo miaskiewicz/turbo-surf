@@ -1596,6 +1596,27 @@ pub(super) fn queue_history_navigation(
     Ok(())
 }
 
+pub(super) fn input_cursor(state: &OpState, target: u64) -> Option<[f64; 2]> {
+    state
+        .borrow::<Pages>()
+        .targets
+        .get(&target)
+        .and_then(|target| target.input_cursor)
+}
+pub(super) fn set_input_cursor(
+    state: &mut OpState,
+    target: u64,
+    position: [f64; 2],
+) -> Result<(), String> {
+    let target = state
+        .borrow_mut::<Pages>()
+        .targets
+        .get_mut(&target)
+        .ok_or("Pointer Page is closed")?;
+    target.input_cursor = Some(position);
+    Ok(())
+}
+
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
@@ -1657,25 +1678,4 @@ mod lifecycle_tests {
             Some(AuxiliaryPageEvent::Overflow { .. })
         ));
     }
-}
-
-pub(super) fn input_cursor(state: &OpState, target: u64) -> Option<[f64; 2]> {
-    state
-        .borrow::<Pages>()
-        .targets
-        .get(&target)
-        .and_then(|target| target.input_cursor)
-}
-pub(super) fn set_input_cursor(
-    state: &mut OpState,
-    target: u64,
-    position: [f64; 2],
-) -> Result<(), String> {
-    let target = state
-        .borrow_mut::<Pages>()
-        .targets
-        .get_mut(&target)
-        .ok_or("Pointer Page is closed")?;
-    target.input_cursor = Some(position);
-    Ok(())
 }

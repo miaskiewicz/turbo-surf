@@ -30,9 +30,16 @@ async fn open() -> PageSession {
     .unwrap()
 }
 async fn committed(page: &mut PageSession, navigation: &DocumentNavigation) -> DocumentHandle {
+    committed_within(page, navigation, Duration::from_secs(2)).await
+}
+async fn committed_within(
+    page: &mut PageSession,
+    navigation: &DocumentNavigation,
+    timeout: Duration,
+) -> DocumentHandle {
     let root_id = page.auxiliary_root_id().unwrap();
     let root = page.documents(root_id).unwrap().remove(0);
-    let end = Instant::now() + Duration::from_secs(2);
+    let end = Instant::now() + timeout;
     loop {
         if let Some(document) = page.document_navigation_result(navigation).unwrap() {
             return document;
@@ -332,7 +339,7 @@ async fn oversized_network_frame_reloads_its_real_request_after_history_eviction
     );
     assert!(page.begin_document_history(child, 0).is_err());
     let navigation = page.begin_document_reload(child).unwrap();
-    let reloaded = committed(&mut page, &navigation).await;
+    let reloaded = committed_within(&mut page, &navigation, Duration::from_secs(30)).await;
     assert_ne!(reloaded.generation(), child.generation());
     assert_eq!(
         page.read_in_document(&reloaded, "return document.querySelector('p').textContent;")

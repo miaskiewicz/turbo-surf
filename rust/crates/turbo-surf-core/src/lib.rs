@@ -62,3 +62,6 @@ mod http_cache_ranges;
 pub mod upload_body;
 
 mod http_transport;
+
+#[cfg(feature = "impersonate")]
+mod transport_priority;

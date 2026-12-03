@@ -37,8 +37,11 @@ ORDER = [
     ("turbo-surf-btls-sys", "0.5.6", "transport"),
     ("turbo-surf-btls", "0.5.6", "transport"),
     ("turbo-surf-tokio-btls", "0.5.6", "transport"),
-    ("turbo-surf-wreq", "0.16.1", "transport"),
-    ("turbo-surf-wreq-util", "0.2.0", "transport"),
+    ("turbo-surf-http2", "0.5.20", "transport"),
+    ("turbo-surf-wreq-proto", "0.2.6", "transport"),
+    ("turbo-surf-wreq-rt", "0.2.2-rc.5", "transport"),
+    ("turbo-surf-wreq", "0.16.5", "transport"),
+    ("turbo-surf-wreq-util", "0.2.1", "transport"),
 ]
 NATIVE_V8 = ("turbo-dom-v8", "158.0.")
 RETIRED_RUNTIMES = {"v8", "v8x", "turbo-surf-v8", "deno_v8", "deno_core", "serde_v8", "deno_crypto",

@@ -218,6 +218,61 @@ async fn cleartext_navigation_matches_chromes_header_set_without_priority() {
     assert_eq!(get(sent, "connection"), get(chrome, "connection"));
 }
 
+#[cfg(feature = "impersonate")]
+#[tokio::test]
+async fn cold_https_http1_navigation_matches_chromes_priority_absence() {
+    let oracle = &chrome("h1-nav")[0];
+    let server = Server::start(true).await;
+    navigate(&format!("{}/cold", server.origin), &hints()).await;
+    let sent = &server.requests("/cold")[0];
+    assert_eq!(get(oracle, "priority"), None);
+    assert_eq!(get(sent, "priority"), get(oracle, "priority"), "{sent:?}");
+    assert_eq!(get(sent, "connection"), Some("keep-alive"));
+}
+
+#[tokio::test]
+async fn authored_priority_survives_cold_and_known_http1() {
+    let oracle: Value =
+        serde_json::from_str(include_str!("fixtures/priority_authored_chrome156.json")).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        oracle["collectorSha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(include_bytes!(
+                "../../../../harness/detection/priority-authored-control.mjs"
+            ))
+        )
+    );
+    let control = oracle["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["protocol"] == "http/1.1" && r["method"] == "GET")
+        .unwrap();
+    assert!(control["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h[0] == "priority" && h[1] == "u=0"));
+    let server = Server::start(true).await;
+    let hints = hints();
+    for path in ["/first-authored", "/second-authored"] {
+        net::fetch_html(
+            &format!("{}{path}", server.origin),
+            FetchOptions {
+                client_hints: Some(&hints),
+                allow_non_html: true,
+                headers: std::collections::BTreeMap::from([("PrIoRiTy".into(), "u=0".into())]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&server.requests(path)[0], "priority"), Some("u=0"));
+    }
+}
+
 #[tokio::test]
 async fn an_origin_known_to_speak_http1_gets_no_priority_header() {
     let server = Server::start(true).await;

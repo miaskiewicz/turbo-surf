@@ -32,7 +32,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 #
 # Named registry distributions preserve the reviewed Chrome 154 transport APIs
 # and source pins. The Rust aliases remain unchanged; see PUBLISHING.md.
-wreq = { package = "turbo-surf-wreq", version = "=0.16.1", default-features = false, optional = true, features = [
+wreq = { package = "turbo-surf-wreq", version = "=0.16.5", default-features = false, optional = true, features = [
     "tokio-rt",
     "chromium-roots",
     "stream",
@@ -41,8 +41,8 @@ wreq = { package = "turbo-surf-wreq", version = "=0.16.1", default-features = fa
     "deflate",
     "zstd",
 ] }
-wreq-util = { package = "turbo-surf-wreq-util", version = "=0.2.0", optional = true, features = ["emulation-chromium-pki"] }
-wreq-proto = { version = "=0.2.5", optional = true }
+wreq-util = { package = "turbo-surf-wreq-util", version = "=0.2.1", optional = true, features = ["emulation-chromium-pki"] }
+wreq-proto = { package = "turbo-surf-wreq-proto", version = "=0.2.6", optional = true }
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 encoding_rs = "0.8"
 bytes = "1"

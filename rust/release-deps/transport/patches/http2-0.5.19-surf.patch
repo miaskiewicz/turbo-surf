@@ -1,0 +1,253 @@
+diff --git a/src/ext.rs b/src/ext.rs
+index cf383a4..4f12c71 100644
+--- a/src/ext.rs
++++ b/src/ext.rs
+@@ -53,3 +53,17 @@ impl fmt::Debug for Protocol {
+         self.value.fmt(f)
+     }
+ }
++
++/// Per-request HTTP/2 priority, linked to the most recent active stream of
++/// equal or greater weight. Weights use the wire range 0..=255 (1..=256).
++#[derive(Clone, Copy, Debug)]
++pub struct StreamPriority {
++    pub(crate) weight: u8,
++}
++
++impl StreamPriority {
++    /// Creates an exclusive dependency priority with the given wire weight.
++    pub const fn new(weight: u8) -> Self {
++        Self { weight }
++    }
++}
+diff --git a/src/proto/streams/stream.rs b/src/proto/streams/stream.rs
+index cd5a661..ceba994 100644
+--- a/src/proto/streams/stream.rs
++++ b/src/proto/streams/stream.rs
+@@ -24,6 +24,8 @@ pub(super) struct Stream {
+     /// Current state of the stream
+     pub state: State,
+ 
++    pub request_priority: Option<crate::ext::StreamPriority>,
++
+     /// Set to `true` when the stream is counted against the connection's max
+     /// concurrent streams.
+     pub is_counted: bool,
+@@ -161,6 +163,7 @@ impl Stream {
+         Stream {
+             id,
+             state: State::default(),
++            request_priority: None,
+             ref_count: 0,
+             is_counted: false,
+ 
+diff --git a/src/proto/streams/streams.rs b/src/proto/streams/streams.rs
+index 4f4b69e..ef77f95 100644
+--- a/src/proto/streams/streams.rs
++++ b/src/proto/streams/streams.rs
+@@ -246,6 +246,9 @@ where
+         use super::stream::ContentLength;
+ 
+         let protocol = request.extensions_mut().remove::<Protocol>();
++        let priority = request
++            .extensions_mut()
++            .remove::<crate::ext::StreamPriority>();
+ 
+         // Clear before taking lock, incase extensions contain a StreamRef.
+         request.extensions_mut().clear();
+@@ -305,6 +308,25 @@ where
+             }
+         }
+ 
++        stream.request_priority = priority;
++        let dependency = priority
++            .map(|priority| {
++                let mut dependency = StreamId::zero();
++                me.store.for_each(|existing| {
++                    if existing.state.is_closed() {
++                        return;
++                    }
++                    if existing
++                        .request_priority
++                        .is_some_and(|p| p.weight >= priority.weight)
++                    {
++                        dependency = dependency.max(existing.id);
++                    }
++                });
++                frame::StreamDependency::new(dependency, priority.weight, true)
++            })
++            .or(me.headers_stream_dependency);
++
+         // Convert the message
+         let headers = client::Peer::convert_send_message(
+             stream_id,
+@@ -312,7 +334,7 @@ where
+             protocol,
+             end_of_stream,
+             me.headers_pseudo_order.clone(),
+-            me.headers_stream_dependency,
++            dependency,
+         )?;
+ 
+         let mut stream = me.store.insert(stream.id, stream);
+diff --git a/tests/h2-tests/tests/request_priority.rs b/tests/h2-tests/tests/request_priority.rs
+new file mode 100644
+index 0000000..f0de7db
+--- /dev/null
++++ b/tests/h2-tests/tests/request_priority.rs
+@@ -0,0 +1,155 @@
++use futures::StreamExt;
++use h2_support::prelude::*;
++
++#[tokio::test]
++async fn priority_tracks_active_same_or_higher_weight_streams() {
++    let (io, mut srv) = mock::new();
++    let cases = [(255, 0), (219, 1), (146, 3), (182, 3), (255, 1)];
++    let server = async move {
++        srv.assert_client_handshake().await;
++        for (index, (weight, dependency)) in cases.iter().copied().enumerate() {
++            let id = index as u32 * 2 + 1;
++            let mut expected: frame::Headers = frames::headers(id)
++                .request("GET", "https://example.com/")
++                .eos()
++                .into();
++            expected.set_stream_dependency(frame::StreamDependency::new(
++                dependency.into(),
++                weight,
++                true,
++            ));
++            expected.set_end_stream();
++            srv.recv_frame(expected).await;
++        }
++        for id in [1, 3, 5, 7, 9] {
++            srv.send_frame(frames::headers(id).response(200).eos())
++                .await;
++        }
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let mut responses = Vec::new();
++            for (weight, _) in cases {
++                let mut request = Request::get("https://example.com/").body(()).unwrap();
++                request
++                    .extensions_mut()
++                    .insert(h2::ext::StreamPriority::new(weight));
++                responses.push(client.send_request(request, true).unwrap().0);
++            }
++            for response in responses {
++                assert_eq!(response.await.unwrap().status(), 200);
++            }
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn priority_ignores_unmarked_and_closed_streams() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(
++            frames::headers(1)
++                .request("GET", "https://example.com/")
++                .eos(),
++        )
++        .await;
++        for (id, weight) in [(3, 255), (5, 146)] {
++            let mut expected: frame::Headers = frames::headers(id)
++                .request("GET", "https://example.com/")
++                .into();
++            expected.set_stream_dependency(frame::StreamDependency::new(0.into(), weight, true));
++            expected.set_end_stream();
++            srv.recv_frame(expected).await;
++            srv.send_frame(frames::headers(id).response(200).eos())
++                .await;
++        }
++        srv.send_frame(frames::headers(1).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let first = client
++                .send_request(Request::get("https://example.com/").body(()).unwrap(), true)
++                .unwrap()
++                .0;
++            let mut retained = Vec::new();
++            for weight in [255, 146] {
++                let mut request = Request::get("https://example.com/").body(()).unwrap();
++                request
++                    .extensions_mut()
++                    .insert(h2::ext::StreamPriority::new(weight));
++                let response = client.send_request(request, true).unwrap().0.await.unwrap();
++                assert_eq!(response.status(), 200);
++                retained.push(response);
++            }
++            assert_eq!(first.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn priority_skips_reset_streams_awaiting_retirement() {
++    let (io, mut srv) = mock::new();
++    let (sent, received) = tokio::sync::oneshot::channel();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        let mut first: frame::Headers = frames::headers(1)
++            .request("GET", "https://example.com/")
++            .into();
++        first.set_stream_dependency(frame::StreamDependency::new(0.into(), 255, true));
++        srv.recv_frame(first).await;
++        sent.send(()).unwrap();
++        let mut next: frame::Headers = frames::headers(3)
++            .request("GET", "https://example.com/")
++            .into();
++        next.set_stream_dependency(frame::StreamDependency::new(0.into(), 219, true));
++        next.set_end_stream();
++        let first = srv.next().await.unwrap().unwrap();
++        let second = srv.next().await.unwrap().unwrap();
++        match first {
++            frame::Frame::Headers(_) => {
++                assert_frame_eq(first, next);
++                assert_frame_eq(second, frames::reset(1).reason(Reason::CANCEL));
++            }
++            _ => {
++                assert_frame_eq(first, frames::reset(1).reason(Reason::CANCEL));
++                assert_frame_eq(second, next);
++            }
++        }
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let mut first = Request::get("https://example.com/").body(()).unwrap();
++            first
++                .extensions_mut()
++                .insert(h2::ext::StreamPriority::new(255));
++            let (response, mut body) = client.send_request(first, false).unwrap();
++            received.await.unwrap();
++            body.send_reset(Reason::CANCEL);
++            let mut next = Request::get("https://example.com/").body(()).unwrap();
++            next.extensions_mut()
++                .insert(h2::ext::StreamPriority::new(219));
++            assert_eq!(
++                client
++                    .send_request(next, true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .status(),
++                200
++            );
++            assert_eq!(response.await.unwrap_err().reason(), Some(Reason::CANCEL));
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}

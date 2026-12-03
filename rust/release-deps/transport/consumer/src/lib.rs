@@ -52,6 +52,7 @@ mod tests {
             }
             let request = String::from_utf8(request).unwrap();
             assert!(request.starts_with("GET /release-proof HTTP/1.1\r\n"));
+            assert!(!request.to_ascii_lowercase().contains("\r\npriority:"));
             assert!(request
                 .to_ascii_lowercase()
                 .contains("user-agent: release-consumer\r\n"));
@@ -74,6 +75,9 @@ mod tests {
             .unwrap();
         let response = client
             .get(format!("http://{address}/release-proof"))
+            .header("priority", "u=0, i")
+            .http1_skip_headers(vec![wreq::header::HeaderName::from_static("priority")])
+            .http2_stream_priority(255)
             .send()
             .await
             .unwrap();
@@ -147,6 +151,9 @@ mod tests {
                 assert!(request.len() <= 16384);
             }
             assert!(request.starts_with(b"GET /tls-proof HTTP/1.1\r\n"));
+            assert!(!String::from_utf8_lossy(&request)
+                .to_ascii_lowercase()
+                .contains("\r\npriority:"));
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\ntls")
                 .unwrap();
@@ -165,6 +172,9 @@ mod tests {
             .unwrap();
         let response = client
             .get(format!("https://{address}/tls-proof"))
+            .header("priority", "u=0, i")
+            .http1_skip_headers(vec![wreq::header::HeaderName::from_static("priority")])
+            .http2_stream_priority(255)
             .send()
             .await
             .unwrap();

@@ -1048,11 +1048,34 @@ fn err(e: impl std::fmt::Display, code: ErrorCode) -> HttpError {
     HttpError::new(e.to_string(), code)
 }
 
+#[derive(Clone, Copy)]
+struct RequestPriority {
+    browser_value: &'static str,
+    authored: bool,
+}
+
+impl RequestPriority {
+    fn from_options(opts: &FetchOptions<'_>) -> Self {
+        Self {
+            browser_value: opts
+                .context
+                .as_ref()
+                .unwrap_or(&RequestContext::default())
+                .priority(),
+            authored: opts
+                .headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("priority")),
+        }
+    }
+}
+
 /// One outgoing hop through the transport seam.
 struct Outgoing<'a> {
     method: &'a str,
     url: &'a str,
     headers: &'a BTreeMap<String, String>,
+    priority: RequestPriority,
     body: &'a Option<String>,
     body_bytes: &'a Option<Vec<u8>>,
     upload: Option<crate::upload_body::UploadBody>,
@@ -1066,34 +1089,47 @@ fn check_host_network_policy(url: &str) -> Result<(), HttpError> {
     crate::network_policy::check(url).map_err(|message| HttpError::new(message, ErrorCode::Network))
 }
 
-async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, HttpError> {
-    check_host_network_policy(hop.url)?;
-    if let Some(network) = &hop.network {
-        network
-            .check()
-            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
-    }
-    let Outgoing {
-        method,
-        url,
-        headers,
-        body,
-        body_bytes,
-        upload,
-        restart,
-        network,
-    } = hop;
+fn request_with_transport(
+    cl: &http::Client,
+    hop: &Outgoing<'_>,
+) -> Result<http::RequestBuilder, HttpError> {
+    let method = hop.method;
+    let url = hop.url;
+    let headers = hop.headers;
+    let priority = hop.priority;
+    let restart = hop.restart;
     let m = http::Method::from_bytes(method.as_bytes()).map_err(|e| err(e, ErrorCode::Network))?;
     // Without impersonation a streaming upload is forced onto HTTP/2 below.
-    let force_http2 = upload.is_some() && cfg!(not(feature = "impersonate"));
-    let wire = wire_headers(url, headers, force_http2);
+    let force_http2 = hop.upload.is_some() && cfg!(not(feature = "impersonate"));
+    let mut wire = wire_headers(url, headers, force_http2);
+    if priority.authored {
+        wire.extend(
+            headers
+                .get("priority")
+                .map(|value| ("priority".to_owned(), value.clone())),
+        );
+    }
     let mut req = apply_headers(cl.request(m, url), &wire);
+    #[cfg(feature = "impersonate")]
+    {
+        if !priority.authored {
+            req = req.http1_skip_headers(vec![http::header::HeaderName::from_static("priority")]);
+        }
+        if let Some(weight) = crate::transport_priority::wire_weight(priority.browser_value) {
+            req = req.http2_stream_priority(weight);
+        } else {
+            return Err(HttpError::new(
+                "Unsupported browser transport priority",
+                ErrorCode::Network,
+            ));
+        }
+    }
     #[cfg(feature = "impersonate")]
     if let Some(order) = request_order(method, &wire, restart) {
         req = req.orig_headers(order);
     }
     #[cfg(not(feature = "impersonate"))]
-    let _ = restart;
+    let _ = (restart, priority.browser_value);
     // Fetch already chose a Range request's Accept-Encoding (identity, plus
     // dcb/dcz with a dictionary). wreq's decoder would overwrite it with bare
     // identity, so it owns no content coding for this request.
@@ -1101,6 +1137,27 @@ async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, Ht
     if wire.contains_key("range") {
         req = req.gzip(false).brotli(false).deflate(false).zstd(false);
     }
+    Ok(req)
+}
+
+async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, HttpError> {
+    check_host_network_policy(hop.url)?;
+    if let Some(network) = &hop.network {
+        network
+            .check()
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+    }
+    let mut req = request_with_transport(cl, &hop)?;
+    let Outgoing {
+        method,
+        url,
+        headers,
+        body,
+        body_bytes,
+        upload,
+        network,
+        ..
+    } = hop;
     let streaming_upload = upload.is_some();
     if let Some(upload) = upload {
         #[cfg(not(feature = "impersonate"))]
@@ -1824,6 +1881,7 @@ async fn send_and_revalidate<'a, 'b>(
             method: &hop.method,
             url: &hop.url,
             headers,
+            priority: RequestPriority::from_options(opts),
             body: &hop.body,
             body_bytes: &hop.body_bytes,
             upload: opts.upload_body.take(),
@@ -2582,6 +2640,7 @@ async fn follow_auto(
             method: &method,
             url,
             headers: &headers,
+            priority: RequestPriority::from_options(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2824,6 +2883,7 @@ async fn fetch_typed_bytes_direct(
             method: &method,
             url,
             headers: &headers,
+            priority: RequestPriority::from_options(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2911,6 +2971,91 @@ mod tests {
             .contains("client error (SendRequest): fixture peer reset"));
         assert!(error.message.ends_with("(url: http://localhost/script.js)"));
         assert_eq!(error.code, super::ErrorCode::Network);
+    }
+
+    #[cfg(feature = "impersonate")]
+    #[tokio::test]
+    async fn transport_priority_policy_keeps_author_headers_on_actual_http1() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await.unwrap());
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 203 Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+                requests.push(String::from_utf8(head).unwrap().to_ascii_lowercase());
+            }
+            requests
+        });
+        let client = build_client();
+        let headers = BTreeMap::from([("priority".into(), "u=0".into())]);
+        for authored in [false, true] {
+            let request = request_with_transport(
+                &client,
+                &Outgoing {
+                    method: "GET",
+                    url: &url,
+                    headers: &headers,
+                    priority: RequestPriority {
+                        browser_value: "u=1",
+                        authored,
+                    },
+                    body: &None,
+                    body_bytes: &None,
+                    upload: None,
+                    restart: false,
+                    network: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(request.send().await.unwrap().status().as_u16(), 203);
+        }
+        let requests = server.await.unwrap();
+        assert!(!requests[0].contains("\r\npriority:"));
+        assert!(requests[1].contains("\r\npriority: u=0\r\n"));
+    }
+
+    #[cfg(feature = "impersonate")]
+    #[tokio::test]
+    async fn transport_priority_rejects_unmapped_internal_value_before_connecting() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let headers = BTreeMap::new();
+        let error = send(
+            &build_client(),
+            Outgoing {
+                method: "GET",
+                url: &url,
+                headers: &headers,
+                priority: RequestPriority {
+                    browser_value: "u=7",
+                    authored: false,
+                },
+                body: &None,
+                body_bytes: &None,
+                upload: None,
+                restart: false,
+                network: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.message, "Unsupported browser transport priority");
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -3020,6 +3165,10 @@ mod tests {
                 method: "PUT",
                 url: &url,
                 headers: &headers,
+                priority: RequestPriority {
+                    browser_value: "u=0",
+                    authored: false,
+                },
                 body: &None,
                 body_bytes: &Some(b"hello".to_vec()),
                 upload: None,
@@ -4152,6 +4301,10 @@ mod edge_tests {
                     method: "GET",
                     url: &url,
                     headers: &headers,
+                    priority: RequestPriority {
+                        browser_value: "u=0",
+                        authored: false,
+                    },
                     body: &None,
                     body_bytes: &None,
                     upload: None,

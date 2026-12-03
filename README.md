@@ -488,14 +488,17 @@ block/table layout residuals already filed there. Measurement history:
 **TLS/HTTP-2 fingerprint (`impersonate`).** rustls can't forge Chrome's
 JA3/JA4 + Akamai HTTP-2 fingerprint. The default MCP build uses BoringSSL
 (`wreq`) with the [upstream Chrome 154 profile](https://github.com/0x676e67/wreq-util/blob/5715529002738f46eea86a7271f918f9374d3582/src/emulate/profile/chrome/tls.rs)
-and the measured Chrome 155 navigation identity. Registry packages
-`turbo-surf-wreq` 0.16.1 and `turbo-surf-wreq-util` 0.2.0 retain the Rust aliases
-`wreq` and `wreq-util`; their BoringSSL chain uses `turbo-surf-btls`,
-`turbo-surf-btls-sys` and `turbo-surf-tokio-btls` 0.5.6. The reviewed source pins
-remain wreq `4ed3cf0c` in `greg-flux/wreq` (upstream base `c6fd8b1`),
-wreq-util `5715529`, btls `f5a8a48` and BoringSSL `f1f2556`. Full revisions and the
-reproducible licensed distributions are recorded in
-[release-deps](rust/release-deps/README.md). These APIs require Rust 1.98.0,
+and the measured Chrome 156 navigation identity. Registry packages
+`turbo-surf-wreq` 0.16.5 and `turbo-surf-wreq-util` 0.2.1 retain the Rust aliases
+`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.20,
+`turbo-surf-wreq-proto` 0.2.6 and `turbo-surf-wreq-rt` 0.2.2-rc.5. BoringSSL
+remains `turbo-surf-btls`, `turbo-surf-btls-sys` and `turbo-surf-tokio-btls` 0.5.6.
+The wreq base is upstream 0.16.5 (`bb52ee29`), with checksum-pinned patches for
+Chromium TLS capabilities, public connection metadata, post-ALPN HTTP/1 header
+exclusion, and request-owned HTTP/2 priorities. The wreq-util, btls and BoringSSL
+source revisions remain unchanged. Exact revisions and the reproducible licensed
+distributions are recorded in [transport provenance](rust/release-deps/transport/README.md).
+These APIs require Rust 1.98.0,
 pinned in `rust/rust-toolchain.toml`.
 
 ```bash

@@ -1,0 +1,99 @@
+# Local transport validation — 2026-12-03
+
+These results cover the transport patch and exact candidate archives. They do
+not claim that all of issue #113 is complete: authored-header ordering and the
+integrated native identity battery are separate release work. Nothing in this
+receipt asserts that the candidates have been published or the remote fork synced.
+
+## Exact archive checks
+
+All five candidates passed full `cargo package` verification. The independent
+consumer then passed all four tests against an archive-backed directory source:
+HTTP decoding, actual TLS, connector metadata and shared native TLS types.
+The core suite used the same archive-backed source and lockfile checksums.
+No workspace patch or Git override supplies a candidate dependency.
+
+| Package | Archive SHA-256 |
+| --- | --- |
+| turbo-surf-http2 | `a7b1e7fbfb483d2955f088964ead35e7232931dc20e9551dca2cfd4337616390` |
+| turbo-surf-wreq-proto | `f66a79cc35964eea56833e880006943fdf10f4a08278dab3dce568225bf1f8f3` |
+| turbo-surf-wreq-rt | `e76e05ec0bbc0e7a8b035b3937f7f1d257376b154fda394dd604b8877117fbe1` |
+| turbo-surf-wreq | `fc87d843d4edbcf0ce8f63853345d27c6d98bcc6530f83a74ae5211822636f04` |
+| turbo-surf-wreq-util | `cd79b3cbc4bead57f68edd92348350dbbee601fca867a8ed80493d3e4fa678ca` |
+
+The before/after source receipts matched all 105032 files. Their source-map
+SHA-256 was `4151688d875a4b05dd6d7226ff3585ec7f191e5675377a727774dfa9d8f52ec5`.
+The final archive folder is `/tmp/turbo-surf-v088-transport-final-archives`.
+The immutable-consumer stage is `/tmp/turbo-surf-v088-transport-archive-stage`.
+
+## Behavioral checks
+
+| Check | Result |
+| --- | --- |
+| Core default suite | 368 passed, 1 pre-existing ignored |
+| Core no-default suite | 353 passed |
+| HTTP/2 offline protocol suite | 203 passed, 12 pre-existing ignored |
+| Release preparation/publication Python controls | 51 passed |
+| Exact archive external consumer | 4 passed |
+| Core clippy, all targets, warnings denied | passed |
+| Rust format and changed Rust complexity <= 15 | passed |
+| Authored Priority Chrome 156 control | source hash checked; real H1/H2 observations |
+
+Tests use loopback fixtures, including real TLS/ALPN and raw HTTP/2 HEADERS
+frames. The new protocol tests cover mixed active priorities, completed streams,
+reset streams pending retirement, and requests without the new scheduling option.
+The header tests cover absent and selected exclusions, repeated values, retry
+restoration and invalid builders. Authored Priority survives both cold and known
+HTTP/1 connections, and cannot override the browser's HTTP/2 scheduling weight.
+
+## Measured new branches
+
+Nightly Rust LLVM branch coverage reports 18/18 newly introduced policy branch
+outcomes: core 8/8, wreq 6/6 and HTTP/2 4/4. The Python preparation changes report
+14/14 added branch arcs. These are measured new-code boundaries, not claims of
+100% branch coverage for entire upstream libraries or existing Surf code.
+
+Rust reports: `/tmp/turbo-surf-v088-core-transport-unit-coverage.json`,
+`/tmp/turbo-surf-v088-wreq-coverage.json`,
+`/tmp/turbo-surf-v088-http2-coverage.json`.
+Python report: `/tmp/turbo-surf-v088-transport-python-coverage.json`.
+Core logs: `/tmp/turbo-surf-v088-transport-core-shipping.log` and
+`/tmp/turbo-surf-v088-transport-no-default-shipping.log`.
+Package verification log: `/tmp/turbo-surf-v088-transport-package-final3.log`.
+Consumer log: `/tmp/turbo-surf-v088-transport-consumer-final-archives.log`.
+
+Registry readback and a consumer with normal registry resolution remain required
+after publication. Never rebuild or substitute archives after approving their
+hashes; use the exact-archive publication controls.
+
+## Registry verification completed
+
+All five exact archives above were uploaded after plan review and read back with
+identical SHA-256 values. Plan SHA-256:
+`2eddf534d6c1efabbaafa8bfb8f4f5a289a06d61a64068da897fe9d93cb58efa`.
+The uploader was bound to source commit
+`cbfed876576bd70fd7f0e7422e2177a7c67f5b03`; no archive was repacked.
+
+A fresh standalone consumer with no lockfile, workspace patch or replacement
+source resolved the five packages through crates.io and passed all four real
+HTTP/TLS tests. Its generated lockfile identifies the normal crates.io source
+and the exact five archive checksums above. Existing native 0.5.6 packages were
+consumed, not republished.
+
+Registry receipts:
+`/tmp/turbo-surf-v088-transport-upload-receipt.json` and
+`/tmp/turbo-surf-v088-transport-registry-consumer-receipt.json`.
+The exact publisher's additional package-group controls passed 31 tests; both
+changed/new branch decisions reached all four outcomes. Partial, duplicate and
+foreign groups are rejected; input order cannot change dependency upload order.
+
+## Fork synchronization
+
+The maintained upstream source and carried Surf patches were pushed to
+`greg-flux/wreq`, branch `codex/v088-transport`, at
+`0bbfb3974808b38a981f2658159f40c8a966fa82`. A Git remote readback confirmed the ref.
+The fork keeps its original package name and uses the exact published named
+transport dependency closure. Its focused real request/header restore test
+passed. Both the current remote and pushed workflow definitions were inspected:
+this branch push matches neither tag CI nor release branch workflows. No PR or
+tag was created.

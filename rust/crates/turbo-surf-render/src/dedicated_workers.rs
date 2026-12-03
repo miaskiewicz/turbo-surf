@@ -555,6 +555,9 @@ pub(super) fn op_worker_close(scope: &mut v8::PinScope, id: u32) {
 }
 
 fn platform_source(specifier: &str) -> Result<String, JsErrorBox> {
+    if specifier == "turbo-surf:worker-platform" {
+        return Ok(include_str!("worker_platform.js").into());
+    }
     if specifier == "turbo-surf:worker-web-transport" {
         return Ok(format!(
             "(function(core,hostOps){{const adapter = {}; return adapter(core,hostOps,function(__document,__exceptionTypeError,__core,__G,__defineInterface,ops){{\n{}\n}});}})",

@@ -467,6 +467,7 @@
       "Failed to execute 'structuredClone': ",
     );
   };
+  core.loadExtScript("turbo-surf:worker-platform")(core, ops, facts.isSecureContext);
   const buffers = core.loadExtScript("ext:deno_web/05_base64.js");
   globalThis.atob = buffers.atob;
   globalThis.btoa = buffers.btoa;

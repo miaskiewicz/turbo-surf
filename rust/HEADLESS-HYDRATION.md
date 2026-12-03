@@ -1805,6 +1805,10 @@ creator. Worker contexts do not install the DOM global template: `window`,
 `DedicatedWorkerGlobalScope` provides real event dispatch, messages, timers,
 `queueMicrotask`, `close`, classic `importScripts`, fetch, streams, URL/text
 primitives, and native WebCrypto. Module graphs use a separate `NetModuleLoader`.
+Worker-owned `navigator` and secure-context `NavigatorUAData` follow the configured
+browser identity. `performance` supplies a worker clock origin, marks, measures,
+and observers over the exact published Deno performance module; detail records
+use native clone into the worker realm.
 Blob workers retain their creator's storage key, including opaque origins.
 
 Messages use the engine's native structured-clone machinery. ArrayBuffers,
@@ -1817,8 +1821,9 @@ The registry admits at most 256 live workers, with a 16 MiB / 4,096-message
 queue budget per worker.
 
 This is the dedicated-worker core, not the complete Chrome worker API inventory.
-Nested Worker creation, streaming fetch request/response bodies, and worker-specific navigator/performance interfaces remain
-unimplemented. Worker geometry interfaces and geometry snapshot restoration are
+Nested Worker creation, streaming fetch request/response bodies, worker device/storage
+navigator services, and resource-timing entries remain unimplemented. Worker geometry
+interfaces and geometry snapshot restoration are
 also unsupported: a page DOMRect sent to a worker dispatches a trusted
 `messageerror` with null data and no ports; later supported messages still arrive.
 SharedWorker execution and ServiceWorker registration/interception

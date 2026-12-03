@@ -1654,7 +1654,7 @@
 +mod source_contract_tests;
 --- a/modules/source_contract_tests.rs
 +++ b/modules/source_contract_tests.rs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,213 @@
 +// Copyright 2018-2026 the Deno authors. MIT license.
 +use super::*;
 +
@@ -1689,6 +1689,9 @@
 +      }
 +      "/throw.js" => "throw new RangeError('evaluation failed');",
 +      "/syntax.js" => "export const = ;",
++      "/link.js" => {
++        "import { missing } from './dependency.js'; globalThis.invalidBodyRan = true;"
++      }
 +      _ => {
 +        return ModuleLoadResponse::Sync(Err(JsErrorBox::generic(
 +          "missing module",
@@ -1820,5 +1823,48 @@
 +    "https://source.test/missing.js".into(),
 +    false,
 +    true
++  )));
++}
++
++#[tokio::test]
++async fn linking_failure_rejects_once_without_running_body_or_blocking_peer() {
++  let events = Rc::new(RefCell::new(Vec::new()));
++  let mut runtime = JsRuntime::new(RuntimeOptions {
++    module_loader: Some(Rc::new(SourceLoader {
++      events: events.clone(),
++    })),
++    ..Default::default()
++  });
++  runtime.execute_script("link-test.js", r#"
++    globalThis.rejections = 0;
++    globalThis.finished = false;
++    const failed = import('https://source.test/link.js').then(
++      () => { throw Error('invalid link resolved'); },
++      error => {
++        if (!(error instanceof SyntaxError) || !error.message.includes('missing')) throw error;
++        rejections++;
++      }
++    );
++    const peer = import('https://source.test/dependency.js');
++    Promise.all([failed, peer]).then(([, namespace]) => {
++      if(namespace.value !== 42) throw Error('peer did not evaluate');
++      finished = true;
++    });
++  "#).unwrap();
++  runtime.run_event_loop(Default::default()).await.unwrap();
++  runtime.execute_script("link-check.js", "if (!finished || rejections !== 1 || globalThis.invalidBodyRan !== undefined) throw Error('invalid link lifecycle');").unwrap();
++  let events = events.borrow();
++  let failed: Vec<_> = events
++    .iter()
++    .filter(|(url, _, _)| url.ends_with("link.js"))
++    .collect();
++  assert_eq!(
++    failed,
++    vec![&("https://source.test/link.js".into(), false, true)]
++  );
++  assert!(events.contains(&(
++    "https://source.test/dependency.js".into(),
++    true,
++    false
 +  )));
 +}

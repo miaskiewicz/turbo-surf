@@ -262,6 +262,15 @@ fn viewport<'s>(
     Ok(emulated_viewport(scope, value))
 }
 
+/// Capture the same native dimensions exposed by CSSOM, never guest getters.
+pub(crate) fn request_viewport<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+) -> Result<[u32; 2], String> {
+    let viewport = viewport(scope, context)?;
+    Ok([viewport.width.ceil() as u32, viewport.height.ceil() as u32])
+}
+
 fn emulated_viewport(
     scope: &mut v8::PinScope,
     value: std::rc::Rc<Viewport>,

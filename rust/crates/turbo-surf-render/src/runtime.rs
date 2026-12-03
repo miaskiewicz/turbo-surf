@@ -3706,6 +3706,9 @@ fn build_fetch_request_context(
             context.referrer = Some(referrer.to_string());
         }
     }
+    context.viewport = init
+        .get("viewport")
+        .and_then(|value| serde_json::from_value(value.clone()).ok());
     context.top_level_source = init
         .get("top_level_source")
         .and_then(|value| value.as_str())
@@ -4446,6 +4449,9 @@ async fn op_load_image(
     let mut context = RequestContext::resource(&source, Destination::Image, RequestMode::NoCors);
     context.credentialless =
         embedder_policy == crate::resource_policy::EmbedderPolicy::Credentialless;
+    context.viewport = metadata
+        .get("viewport")
+        .and_then(|value| serde_json::from_value(value.clone()).ok());
     context.top_level_source = metadata
         .get("top_level_source")
         .and_then(|value| value.as_str())
@@ -8608,17 +8614,39 @@ fn frame_cookie_site_is_opaque<'s>(
     true
 }
 
-#[op2]
+#[op2(reentrant)]
 #[serde]
 fn op_document_cookie_site<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    state: &mut OpState,
     document: v8::Local<'s, v8::Object>,
-) -> serde_json::Value {
-    let opaque = document
+) -> Result<serde_json::Value, JsErrorBox> {
+    let context = document
         .get_creation_context(scope)
-        .is_none_or(|context| frame_cookie_site_is_opaque(scope, context));
-    serde_json::json!({"top_level_source":state.borrow::<Base>().0,"cookie_site_is_opaque":opaque})
+        .ok_or_else(|| JsErrorBox::type_error("Request document unavailable"))?;
+    let opaque = frame_cookie_site_is_opaque(scope, context);
+    let (source, viewport_requested) = {
+        let state = JsRuntime::op_state_from(scope);
+        let state = state.borrow();
+        let source = state.borrow::<Base>().0.clone();
+        let url = context
+            .get_slot::<FrameDocumentLocation>()
+            .map_or_else(|| source.clone(), |location| location.0.clone());
+        (
+            source,
+            state.borrow::<ClientHints>().requests_viewport(&url),
+        )
+    };
+    let viewport = if viewport_requested {
+        Some(
+            crate::live_layout_backend::request_viewport(scope, context)
+                .map_err(JsErrorBox::generic)?,
+        )
+    } else {
+        None
+    };
+    Ok(
+        serde_json::json!({"top_level_source":source,"cookie_site_is_opaque":opaque,"viewport":viewport}),
+    )
 }
 
 /// The cookie URL and jar a document's cookie APIs act on: a frame's own URL and

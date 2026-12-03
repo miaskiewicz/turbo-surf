@@ -58,3 +58,17 @@ Primary source: Chromium revision `fb096c0011f9d50f0a264a9376420cdea9c421e3`,
 `third_party/blink/renderer/core/loader/frame_fetch_context.cc`, and
 `testing/variations/fieldtrial_testing_config.json`. The BSD rapidhash notice is
 included in `THIRD_PARTY_NOTICES.md` and the core package.
+
+Viewport hints use the request document's native layout dimensions. Resizing the
+host viewport or an HTTP child frame changes the next request's hints; replacing
+`innerWidth` does not. A srcdoc document has no HTTP response opt-in and does not
+borrow a viewport hint from its parent's base URL. Clients without a layout
+viewport omit these hints. The origin trust and same-origin hint policy still
+apply before emission.
+
+`harness/detection/viewport-hint-control.mjs` captures Chrome 156.0.8078.80 with
+731×419 and 997×601 host viewports, a 321×123 HTTP child, and a srcdoc negative
+control. The native localhost test compares the actual wire values with
+`rust/crates/turbo-surf-render/tests/fixtures/viewport_hints_chrome156.json` and
+checks the recorder source hash. The control uses the same oracle environment
+variables as the author-header recorder.

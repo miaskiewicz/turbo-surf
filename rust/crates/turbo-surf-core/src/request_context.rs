@@ -79,6 +79,8 @@ pub struct RequestContext {
     /// Redirect-tainted request Origin is distinct from the document's cookie site.
     pub origin_tainted: bool,
     pub redirect_site: Option<String>,
+    /// Captured layout viewport for this document request; absent for non-window clients.
+    pub viewport: Option<[u32; 2]>,
 }
 
 impl Default for RequestContext {
@@ -103,6 +105,7 @@ impl RequestContext {
             opaque_origin: false,
             origin_tainted: false,
             redirect_site: None,
+            viewport: None,
         }
     }
 
@@ -125,6 +128,7 @@ impl RequestContext {
             opaque_origin: false,
             origin_tainted: false,
             redirect_site: None,
+            viewport: None,
         }
     }
 
@@ -544,6 +548,26 @@ impl ClientHints {
         }
     }
 
+    /// Avoid forcing child layout when its origin did not request viewport hints.
+    pub fn requests_viewport(&self, source: &str) -> bool {
+        origin(source).is_some_and(|origin| {
+            self.0
+                .origins
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&origin)
+                .is_some_and(|names| {
+                    [
+                        "viewport-width",
+                        "sec-ch-viewport-width",
+                        "sec-ch-viewport-height",
+                    ]
+                    .iter()
+                    .any(|name| names.contains(*name))
+                })
+        })
+    }
+
     pub fn headers(
         &self,
         target: &str,
@@ -575,7 +599,7 @@ impl ClientHints {
         let origins = self.0.origins.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(requested) = origins.get(&origin) {
             for name in requested {
-                if let Some(value) = hint_value(name, profile) {
+                if let Some(value) = hint_value(name, profile, context.viewport) {
                     headers.insert(name.clone(), value);
                 }
             }
@@ -584,7 +608,7 @@ impl ClientHints {
     }
 }
 
-fn hint_value(name: &str, profile: &Profile) -> Option<String> {
+fn hint_value(name: &str, profile: &Profile, viewport: Option<[u32; 2]>) -> Option<String> {
     let value = match name {
         "sec-ch-ua-arch" => format!("\"{}\"", profile.architecture()),
         "sec-ch-ua-bitness" => "\"64\"".into(),
@@ -597,6 +621,8 @@ fn hint_value(name: &str, profile: &Profile) -> Option<String> {
             crate::fingerprint::brand_header(profile.chrome_major, profile.full_version, true)
         }
         "device-memory" | "sec-ch-device-memory" => profile.device_memory.to_string(),
+        "sec-ch-viewport-width" | "viewport-width" => viewport?[0].to_string(),
+        "sec-ch-viewport-height" => viewport?[1].to_string(),
         "sec-ch-dpr" => crate::fingerprint::DEVICE_PIXEL_RATIO.to_string(),
         // Match the render tier's estimated NetworkInformation defaults.
         "downlink" => "10".into(),
@@ -910,6 +936,44 @@ mod tests {
             "same-site"
         );
         assert!(!same_site("http://example.com", "https://example.com"));
+    }
+
+    #[test]
+    fn viewport_hints_use_the_request_snapshot_and_origin_opt_in() {
+        let hints = ClientHints::default();
+        let profile = crate::fingerprint::default_profile();
+        let url = "https://viewport.test/page";
+        let mut context = RequestContext::resource(url, Destination::Empty, RequestMode::Cors);
+        context.viewport = Some([731, 419]);
+        assert!(!hints.requests_viewport("data:text/plain,no-origin"));
+        assert!(!hints.requests_viewport(url));
+        assert!(!hints
+            .headers(url, &context, &profile)
+            .contains_key("sec-ch-viewport-width"));
+        hints.observe(url, Some("sec-ch-ua,unknown"), false);
+        assert!(!hints.requests_viewport(url));
+        hints.observe(
+            url,
+            Some("sec-ch-viewport-width,viewport-width,sec-ch-viewport-height"),
+            false,
+        );
+        assert!(hints.requests_viewport(url));
+        assert!(!hints.requests_viewport("https://other.test/"));
+        let headers = hints.headers(url, &context, &profile);
+        assert_eq!(headers["sec-ch-viewport-width"], "731");
+        assert_eq!(headers["viewport-width"], "731");
+        assert_eq!(headers["sec-ch-viewport-height"], "419");
+        context.viewport = Some([0, 0]);
+        assert_eq!(
+            hints.headers(url, &context, &profile)["sec-ch-viewport-width"],
+            "0"
+        );
+        context.viewport = None;
+        let headers = hints.headers(url, &context, &profile);
+        assert!(!headers.contains_key("sec-ch-viewport-width"));
+        assert!(!headers.contains_key("sec-ch-viewport-height"));
+        hints.observe(url, None, true);
+        assert!(!hints.requests_viewport(url));
     }
 
     #[test]

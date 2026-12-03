@@ -110,6 +110,10 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     pending: &mut VecDeque<Pending>,
     output: &mut W,
 ) -> std::io::Result<()> {
+    // Request identity stays fixed while incoming frames are read.
+    let cancel_id = request
+        .get("id")
+        .filter(|_| request["method"] == "tools/call");
     let response = {
         let operation = handle(session, &request);
         tokio::pin!(operation);
@@ -118,9 +122,8 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                 line = lines.next_line() => {
                     let Some(line) = line? else { break operation.await; };
                     let cancel = line.text().and_then(|text| serde_json::from_str::<Value>(text).ok());
-                    if request["method"] == "tools/call"
-                        && cancel.as_ref().and_then(cancellation_id) == request.get("id")
-                        && request.get("id").is_some()
+                    if cancel_id.is_some()
+                        && cancel.as_ref().and_then(cancellation_id) == cancel_id
                     {
                         break Some(canceled(&request["id"]));
                     }
@@ -303,6 +306,15 @@ mod tests {
             .unwrap();
         assert_eq!(pending.len(), 1);
         assert!(matches!(&pending[0], Pending::Request(request) if request == &json!({})));
+    }
+
+    #[tokio::test]
+    async fn tool_notification_has_no_cancellation_identity_or_reply() {
+        let input = b"{\"method\":\"tools/call\",\"params\":{\"name\":\"text\",\"arguments\":{}}}\n{\"id\":9,\"method\":\"ping\"}\n";
+        let mut output = Vec::new();
+        serve(&input[..], &mut output).await.unwrap();
+        let reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(reply, json!({"jsonrpc":"2.0","id":9,"result":{}}));
     }
 
     #[tokio::test]

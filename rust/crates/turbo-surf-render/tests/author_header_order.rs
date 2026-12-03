@@ -1,4 +1,5 @@
 //! Real V8 fetch/XHR provenance through the native transport.
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 
 #[tokio::test]
@@ -89,4 +90,74 @@ async fn javascript_fetch_sorts_but_xhr_preserves_header_insertion() {
         }
         assert_eq!(actual, expected, "{id}");
     }
+}
+
+#[tokio::test]
+async fn configured_user_agent_keeps_generated_position_with_all_hints() {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/all_hints_chrome156.json")).unwrap();
+    assert_eq!(
+        oracle["recorderSha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(include_bytes!(
+                "../../../../harness/detection/author-header-control.mjs"
+            ))
+        )
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+            let mut chunk = [0; 4096];
+            let count = socket.read(&mut chunk).unwrap();
+            assert_ne!(count, 0);
+            request.extend_from_slice(&chunk[..count]);
+        }
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+        String::from_utf8(request)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                line.split_once(':')
+                    .map(|(name, _)| name.to_ascii_lowercase())
+            })
+            .collect::<Vec<_>>()
+    });
+    let hints = turbo_surf_core::request_context::ClientHints::default();
+    hints.observe(&url, oracle["accept_ch"].as_str(), false);
+    let profile = turbo_surf_core::fingerprint::default_profile();
+    let mut page = turbo_surf_render::PageSession::open_with_request_state(
+        "<!doctype html><body>",
+        &url,
+        "",
+        &profile.user_agent,
+        10000,
+        "",
+        hints,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page.eval_json_expression("fetch('/').then(r=>r.text())")
+            .await
+            .unwrap(),
+        "\"ok\""
+    );
+    let mut actual = server.join().unwrap();
+    let mut expected = oracle["rows"][0]["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| pair[0].as_str().unwrap().to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    if turbo_surf_core::net::transport_chrome_major().is_none() {
+        actual.sort();
+        expected.sort();
+    }
+    assert_eq!(actual, expected);
+    page.close();
 }

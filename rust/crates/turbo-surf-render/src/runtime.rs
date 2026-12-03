@@ -4038,6 +4038,9 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         .borrow()
         .borrow::<BrowserStorage>()
         .request_headers(headers);
+    // Host identity fields added below are not authored Fetch headers.
+    let author_header_order =
+        Some(author_header_order.unwrap_or_else(|| headers.keys().cloned().collect()));
     let source = init.get("source").and_then(|s| s.as_str()).unwrap_or(&base);
     let destination = parse_fetch_destination(&init);
     let event_context = FetchEventContext::capture(cancel_job.as_ref(), &init, destination);

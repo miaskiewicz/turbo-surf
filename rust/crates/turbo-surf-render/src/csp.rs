@@ -137,9 +137,6 @@ impl FormActionGate {
     }
 }
 impl Policy {
-    pub(crate) fn same_script_snapshot(&self, other: &Self) -> bool {
-        self.origin == other.origin && Arc::ptr_eq(&self.policies, &other.policies)
-    }
     pub fn new(origin: &str, values: impl IntoIterator<Item = String>) -> Self {
         let originals: Vec<String> = values
             .into_iter()

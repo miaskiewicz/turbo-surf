@@ -52,7 +52,7 @@ pub(super) fn register_frame_modules(
         module_stages: Some(state.borrow::<ModuleStages>().clone()),
     };
     drop(state);
-    if module_preloads::register(scope, loader) {
+    if JsRuntime::register_module_context(scope, Rc::new(loader)) {
         Ok(())
     } else {
         Err(JsErrorBox::generic(

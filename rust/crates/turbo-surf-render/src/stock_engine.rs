@@ -16,7 +16,7 @@ pub(super) mod frame_modules {
             return Ok(());
         }
         let loader = realm_loader(scope, context, base)?;
-        if !module_preloads::register(scope, loader) {
+        if !JsRuntime::register_module_context(scope, Rc::new(loader)) {
             return Err(JsErrorBox::generic(
                 "Native Page module context unavailable",
             ));

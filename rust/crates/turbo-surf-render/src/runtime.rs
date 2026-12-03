@@ -3042,6 +3042,7 @@ struct ParsedFetchBody {
     method: Option<String>,
     body: Option<String>,
     body_bytes: Option<Vec<u8>>,
+    author_header_order: Option<Vec<String>>,
     headers: std::collections::BTreeMap<String, String>,
 }
 
@@ -3173,6 +3174,28 @@ impl FetchRequestMetadata {
 #[cfg(test)]
 mod fetch_request_metadata_tests {
     use super::{FetchOptions, FetchRequestMetadata};
+
+    #[test]
+    fn fetch_parser_keeps_explicit_header_provenance_only_when_valid() {
+        let parsed = super::parse_fetch_body(&serde_json::json!({
+            "headers": {"X-Z": "z", "X-A": "a", "Sec-Fetch-Mode":"bad"},
+            "author_header_order": ["X-Z", "X-A"]
+        }));
+        assert_eq!(
+            parsed.author_header_order,
+            Some(vec!["X-Z".into(), "X-A".into()])
+        );
+        assert_eq!(parsed.headers.len(), 2);
+        assert_eq!(parsed.headers["X-A"], "a");
+        assert!(super::parse_fetch_body(&serde_json::json!({}))
+            .author_header_order
+            .is_none());
+        assert!(
+            super::parse_fetch_body(&serde_json::json!({"author_header_order":3}))
+                .author_header_order
+                .is_none()
+        );
+    }
 
     #[test]
     fn captured_request_metadata_keeps_headers_and_binary_body_precedence() {
@@ -3373,6 +3396,9 @@ fn parse_fetch_body(init: &serde_json::Value) -> ParsedFetchBody {
         method,
         body,
         body_bytes,
+        author_header_order: init
+            .get("author_header_order")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         headers,
     }
 }
@@ -4002,6 +4028,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         method,
         body,
         body_bytes,
+        author_header_order,
         mut headers,
     } = parse_fetch_body(&init);
     headers = state
@@ -4197,6 +4224,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         upload_body: cancel_job
             .as_ref()
             .and_then(|job| fetch_streams::take_upload(job)),
+        author_header_order,
         headers,
         context: Some(context.clone()),
         client_hints: Some(&client_hints),
@@ -11667,9 +11695,9 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   const o = { ...(__requestInit(req) || {}), ...(init || {}) };
   let hdrs = o.headers;
   if (hdrs && typeof hdrs.forEach === "function" && !Array.isArray(hdrs)) {
-    const obj = {}; hdrs.forEach((v, k) => { obj[k] = v; }); hdrs = obj;
+    const obj = {__proto__:null}; hdrs.forEach((v, k) => { obj[k] = v; }); hdrs = obj;
   } else if (Array.isArray(hdrs)) {
-    const obj = {}; for (const [k, v] of hdrs) obj[k] = v; hdrs = obj;
+    const obj = {__proto__:null}; for (const [k, v] of hdrs) obj[k] = v; hdrs = obj;
   }
   __rejectManualDictionaryHeader(hdrs);
   const signal=o.signal??null;
@@ -11732,7 +11760,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
       }
     }
   } catch (_e) {}
-  const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
+  const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, author_header_order:o.author_header_order, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
     referrer:o.referrer,referrerPolicy:o.referrerPolicy,
     mode: o.mode, credentials: o.credentials, redirect:o.redirect, integrity:o.integrity, destination: o.destination, source, referrer_source:referrerSource,
     opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator,

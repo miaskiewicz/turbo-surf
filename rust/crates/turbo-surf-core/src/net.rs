@@ -782,7 +782,7 @@ fn request_order(
     method: &str,
     headers: &BTreeMap<String, String>,
     restart: bool,
-    _authored: &[String],
+    authored: &[String],
 ) -> Option<http::header::OrigHeaderMap> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -794,6 +794,16 @@ fn request_order(
         class.push_str("-restart");
     }
     let order = release.request_order(&class)?;
+    if !authored.is_empty() && matches!(class.split('-').next(), Some("cors" | "no")) {
+        let mut map = http::header::OrigHeaderMap::new();
+        map.insert("Host");
+        map.insert("Connection");
+        for name in crate::header_order::compose(order, authored, headers) {
+            map.insert(name);
+        }
+        return Some(map);
+    }
+
     let mut cache = CACHE
         .get_or_init(Default::default)
         .lock()
@@ -803,6 +813,8 @@ fn request_order(
             .entry(class)
             .or_insert_with(|| {
                 let mut map = http::header::OrigHeaderMap::new();
+                map.insert("Host");
+                map.insert("Connection");
                 for name in order {
                     map.insert(*name);
                 }
@@ -3266,8 +3278,9 @@ mod tests {
                     .iter()
                     .map(|(name, _)| name.as_str().to_string())
                     .collect();
-                let expected: Vec<String> = expected
-                    .iter()
+                let expected: Vec<String> = ["Host", "Connection"]
+                    .into_iter()
+                    .chain(expected.iter().copied())
                     .map(|name| name.to_ascii_lowercase())
                     .collect();
                 assert_eq!(names, expected);

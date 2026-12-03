@@ -24,6 +24,8 @@ pub mod cookies;
 pub mod crawl;
 pub mod fingerprint;
 pub mod frontier;
+#[cfg(any(feature = "impersonate", test))]
+mod header_order;
 pub mod http_auth;
 mod http_trace;
 pub mod measure;

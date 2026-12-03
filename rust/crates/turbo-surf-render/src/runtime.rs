@@ -19,6 +19,8 @@ mod document_reads;
 mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
+#[path = "module_preloads.rs"]
+mod module_preloads;
 pub use input_documents::DocumentHandle;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
@@ -300,6 +302,7 @@ struct InlineModule {
 
 #[derive(Clone)]
 struct CspHandle {
+    module_preloads: module_preloads::Store,
     id: u32,
     image_assets: resident_image_assets::Assets,
     partition: Option<Rc<CredentiallessPartition>>,
@@ -319,6 +322,7 @@ impl CspHandle {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            module_preloads: Default::default(),
             image_assets: Default::default(),
             partition: None,
             dictionaries: Rc::new(RefCell::new(compression_dictionary::Discovery::new(
@@ -1854,6 +1858,15 @@ fn op_module_credentials<'s>(
     let options = context
         .get_slot::<ModuleCredentials>()
         .ok_or_else(|| JsErrorBox::generic("Module context unavailable"))?;
+    let request = module_request(scope, element)?;
+    options.0.borrow_mut().entry(specifier).or_insert(request);
+    Ok(())
+}
+
+fn module_request<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    element: v8::Local<'s, v8::Object>,
+) -> Result<ModuleRequest, JsErrorBox> {
     let value =
         crate::browser_env::node_attribute(scope, element, "crossorigin").unwrap_or_default();
     let credentials = if value.eq_ignore_ascii_case("use-credentials") {
@@ -1864,6 +1877,7 @@ fn op_module_credentials<'s>(
     let nonce = crate::browser_env::node_nonce(scope, element).unwrap_or_default();
     let integrity =
         crate::browser_env::node_attribute(scope, element, "integrity").unwrap_or_default();
+    let context = module_document_context(scope, element)?;
     let policy = context
         .get_slot::<CspHandle>()
         .ok_or_else(|| JsErrorBox::generic("Native module document policy unavailable"))?
@@ -1871,17 +1885,12 @@ fn op_module_credentials<'s>(
         .borrow()
         .active
         .clone();
-    options
-        .0
-        .borrow_mut()
-        .entry(specifier)
-        .or_insert(ModuleRequest {
-            credentials,
-            nonce,
-            integrity,
-            policy,
-        });
-    Ok(())
+    Ok(ModuleRequest {
+        credentials,
+        nonce,
+        integrity,
+        policy,
+    })
 }
 
 #[derive(Clone, Default)]
@@ -2065,8 +2074,33 @@ impl ModuleLoader for NetModuleLoader {
             inherited.integrity.clear();
             options.entry(url.to_string()).or_insert(inherited).clone()
         };
+        let download = self
+            .csp
+            .module_preloads
+            .take(url.as_str(), &credentials)
+            .unwrap_or_else(|| self.fetch_module(url, credentials.clone()));
+        let options = self.credentials.clone();
+        ModuleLoadResponse::Async(Box::pin(async move {
+            let mut source = download.await?;
+            if let Some(final_url) = source.cheap_copy_module_url_found() {
+                options
+                    .0
+                    .borrow_mut()
+                    .entry(final_url.to_string())
+                    .or_insert(credentials);
+            }
+            Ok(source)
+        }))
+    }
+}
+
+impl NetModuleLoader {
+    fn fetch_module(
+        &self,
+        url: ModuleSpecifier,
+        credentials: ModuleRequest,
+    ) -> module_preloads::Download {
         let max_resource_bytes = self.max_resource_bytes;
-        let module_credentials = self.credentials.clone();
         let jar = self.jar.clone();
         let ua = self.ua.clone();
         let base = self.source.clone();
@@ -2098,7 +2132,7 @@ impl ModuleLoader for NetModuleLoader {
         let blob_store = self.blob_store.clone();
         let blob_key = blob_urls::module_key(&self.source, opaque_origin, &self.csp);
         let activity = self.network.0.borrow().begin_context_request(self.csp.id);
-        ModuleLoadResponse::Async(Box::pin(async move {
+        Box::pin(async move {
             let _activity = activity;
             let mut local = jar.borrow().fork_for_request();
             let mut headers = context_headers;
@@ -2142,11 +2176,6 @@ impl ModuleLoader for NetModuleLoader {
             let r = response
                 .map_err(|error| JsErrorBox::type_error(format!("module fetch {url}: {error}")))?
                 .response;
-            module_credentials
-                .0
-                .borrow_mut()
-                .entry(r.final_url.clone())
-                .or_insert(credentials);
             if !(200..300).contains(&r.status) {
                 return Err(JsErrorBox::type_error(format!(
                     "module fetch {url}: HTTP {}",
@@ -2192,7 +2221,7 @@ impl ModuleLoader for NetModuleLoader {
                 &final_url,
                 None,
             ))
-        }))
+        })
     }
 }
 
@@ -9996,6 +10025,8 @@ deno_core::extension!(
         op_now_epoch,
         op_inline_module,
         op_module_credentials,
+        module_preloads::op_module_prefetch,
+        module_preloads::op_module_prefetch_reset,
         op_csp_context,
         op_csp_base_url,
         op_permissions_policy,
@@ -13604,7 +13635,9 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     if(!prepared.asynchronous||!(external||module))await resources;
   }
   if(generation!==__resourceDocumentGeneration)return;
-  const absoluteSource=get("src")?new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href:"";
+  let absoluteSource="";
+  try { if(get("src"))absoluteSource=new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href; }
+  catch (_) { __fireScriptEvent(el,"error"); return; }
   const parserScripts=__intrinsicApply(__resourceDocumentQuery,__document,["script"]);
   let parserIndex=-1;
   for(let index=0,count=__intrinsicApply(__resourceListLength,parserScripts,[]);index<count;index++)if(__intrinsicApply(__resourceListItem,parserScripts,[index])===el){parserIndex=index;break;}
@@ -13819,6 +13852,9 @@ function __singleMutatedStyle(event) {
   return style;
 }
 function __resourceMutation(event) {
+  // Native document.open removes the root through the trusted mutation stream.
+  if(event.type === "childList" && event.target === __document && event.removed.length)
+    ops.op_module_prefetch_reset(__document);
   if(event.type==="childList")for(let index=0;index<event.removed.length;index++)__dictionaryRemoved(event.removed[index]);
   __imageMutation(event);
   let connected = false, relevant = false;
@@ -13851,6 +13887,29 @@ ops.op_install_resource_consumer(__document, event => {
   });
   __resourceMutation(event);
 }, __documentRuntimeState);
+// Keep speculative module fetch separate from script preparation and evaluation.
+const __moduleURL = URL;
+const __moduleHref = Object.getOwnPropertyDescriptor(URL.prototype,"href").get;
+function __prefetchModuleEntries(elements) {
+  for (let index=0; index<elements.length; index++) {
+    const element=elements[index];
+    if (!__htmlPolicyElement(element,"script")) continue;
+    const type=__intrinsicApply(__resourceAttribute,element,["type"]);
+    const src=__intrinsicApply(__resourceAttribute,element,["src"]);
+    if (__lower(__trim(type || ""))!=="module" || !src) continue;
+    let absolute;
+    try {
+      const base=__intrinsicApply(__resourceBaseURL,element,[]);
+      absolute=__intrinsicApply(__moduleHref,new __moduleURL(src,base),[]);
+    } catch (_) {
+      // Invalid entries fail at preparation, before deferred module evaluation.
+      if(__prepareResourceScript(element))__fireScriptEvent(element,"error");
+      continue;
+    }
+    const promise=ops.op_module_prefetch(element,absolute);
+    __core.unrefOpPromise(promise);
+  }
+}
 // Run every not-yet-run <script> in DOM order, drain timers, repeat while new
 // scripts appear or timers keep firing. Bounded by maxRounds (+ the render budget).
 __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers = true) {
@@ -13880,6 +13939,12 @@ __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers 
     const ordered = __list();
     for (let index = 0; index < all.length; index++) if (!isDeferred(all[index])) __listPush(ordered, all[index]);
     for (let index = 0; index < all.length; index++) if (isDeferred(all[index])) __listPush(ordered, all[index]);
+    let preloadsStarted = false;
+    const startPreloads = () => {
+      if (preloadsStarted) return;
+      preloadsStarted = true;
+      __prefetchModuleEntries(all);
+    };
     let deferredExecution = null;
     let deferredDownloads = 0;
     for (let position = 0; position < ordered.length; position++) {
@@ -13888,18 +13953,25 @@ __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers 
       if (!prepared) continue;
       ranScript = true;
       if (__G.initialLoading && prepared.parserInserted && isDeferred(element)) __markDocumentInteractive();
-      if (prepared.asynchronous && (prepared.src || prepared.kind === "module")) __trackResource(__G.execScriptEl(element, prepared));
+      if (prepared.asynchronous && (prepared.src || prepared.kind === "module")) {
+        __trackResource(__G.execScriptEl(element, prepared));
+        startPreloads();
+      }
       else if (prepared.kind !== "module" && prepared.src && isDeferred(element)) {
         // Download the next classic while its predecessor executes, retaining the
         // same preparation, CSP, credentials and integrity path as other scripts.
         deferredExecution = __G.execScriptEl(element, prepared, deferredExecution);
+        startPreloads();
         if (++deferredDownloads === 8) {
           await deferredExecution;
           deferredDownloads = 0;
         }
       } else {
         if (deferredExecution) await deferredExecution;
-        await __G.execScriptEl(element, prepared);
+        const execution = __G.execScriptEl(element, prepared);
+        if(prepared.src || prepared.kind === "module")startPreloads();
+        await execution;
+        startPreloads();
       }
     }
     if (deferredExecution) await deferredExecution;

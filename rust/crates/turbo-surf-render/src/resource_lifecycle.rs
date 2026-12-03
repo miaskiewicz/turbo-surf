@@ -159,6 +159,12 @@ pub(super) fn op_retire_resource_document(
     {
         return false;
     }
+    if let Some(policy) = document
+        .get_creation_context(scope)
+        .and_then(|context| context.get_slot::<CspHandle>())
+    {
+        policy.module_preloads.retire();
+    }
     crate::browser_env::remove_mutation_consumer(scope, document);
     // Retained Documents still update their base; this captured passive consumer
     // never admits resources and must not acquire a retired document's lease.

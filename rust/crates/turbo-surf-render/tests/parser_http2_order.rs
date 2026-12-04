@@ -49,7 +49,19 @@ async fn server(listener: tokio::net::TcpListener) -> Vec<String> {
     let mut style = None;
     let mut released = false;
     while let Some(request) = connection.accept().await {
-        let (request, reply) = request.unwrap();
+        let (request, reply) = match request {
+            Ok(request) => request,
+            Err(error)
+                if released
+                    && seen.len() == 8
+                    && error
+                        .get_io()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe) =>
+            {
+                break;
+            }
+            Err(error) => panic!("H2 server failed before fixture completed: {error}"),
+        };
         let path = request.uri().path().to_owned();
         seen.push(path.clone());
         match path.as_str() {
@@ -148,6 +160,21 @@ async fn classic_request_precedes_speculative_module_on_a_shared_h2_connection()
         .await
         .unwrap();
         let requests = server.await.unwrap();
+        let mut actual_paths = requests.clone();
+        actual_paths.sort_unstable();
+        assert_eq!(
+            actual_paths,
+            [
+                "/frame",
+                "/image",
+                "/module",
+                "/module-ran",
+                "/ran",
+                "/script",
+                "/style",
+                "/warm"
+            ]
+        );
         assert!(
             requests
                 .iter()

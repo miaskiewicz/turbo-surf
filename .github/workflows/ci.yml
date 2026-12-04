@@ -263,6 +263,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
       CARGO_BUILD_JOBS: 2
+      # Instrumented V8 setup and async tests need more than libtest's default stack.
+      RUST_MIN_STACK: 8388608
     steps:
       - name: Free runner disk
         run: |

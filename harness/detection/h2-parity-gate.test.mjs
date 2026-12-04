@@ -392,3 +392,20 @@ test("favicon priority must match the measured untraced dispatch", () => {
   ctx.evidence.normalPriorities[0].dependency = 1;
   assert.equal(gate(ctx, rows).status, "fail");
 });
+
+test("parity verdict handles missing gates and explicit color failures", () => {
+  assert.equal(parityGateFailed({}), false);
+  assert.equal(parityGateFailed({ parity: { summary: { tell: 1 } } }), true);
+  assert.equal(parityGateFailed({ colorSchemeGate: { status: "fail" } }), true);
+  assert.equal(
+    parityGateFailed({ h2BehaviorGate: { status: "fail", remainingTellCount: 0 } }),
+    true,
+  );
+  assert.equal(
+    parityGateFailed({
+      parity: { summary: { tell: 1 } },
+      colorSchemeGate: { status: "pass", satisfiedNativeTellCount: 1 },
+    }),
+    false,
+  );
+});

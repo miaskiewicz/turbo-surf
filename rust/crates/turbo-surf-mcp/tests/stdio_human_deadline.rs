@@ -5,6 +5,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+// Deadline assertions need a single V8-backed fixture at a time.
+static DEADLINE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Rpc {
     child: Child,
     responses: Receiver<String>,
@@ -187,6 +190,7 @@ fn timeout_error(error: &str) {
 
 #[test]
 fn stdio_human_deadline_stops_setup_and_larger_deadline_keeps_real_challenge() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([250, 0, 50, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -225,6 +229,7 @@ fn stdio_human_deadline_stops_setup_and_larger_deadline_keeps_real_challenge() {
 
 #[test]
 fn stdio_human_deadline_stops_active_input_without_late_click() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -244,6 +249,7 @@ fn stdio_human_deadline_stops_active_input_without_late_click() {
 
 #[test]
 fn stdio_human_deadline_stops_navigation_and_keeps_committed_document() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([3000, 0, 3000, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -278,6 +284,7 @@ fn stdio_human_deadline_stops_navigation_and_keeps_committed_document() {
 
 #[test]
 fn stdio_human_deadline_caller_override_wins_saved_routine_budget() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([250, 0, 0, 0]);
     let mut rpc = open(&site);
     let error = rpc
@@ -294,6 +301,7 @@ fn stdio_human_deadline_caller_override_wins_saved_routine_budget() {
 
 #[test]
 fn stdio_human_deadline_explicit_cancel_releases_setup_without_late_input() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([500, 0, 0, 0]);
     let mut rpc = open(&site);
     rpc.sequence += 1;
@@ -317,6 +325,7 @@ fn stdio_human_deadline_explicit_cancel_releases_setup_without_late_input() {
 
 #[test]
 fn stdio_human_deadline_cancels_input_waiting_for_navigation_commit() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([0, 0, 0, 3000]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -343,6 +352,7 @@ fn stdio_human_deadline_cancels_input_waiting_for_navigation_commit() {
 
 #[test]
 fn stdio_human_deadline_saved_routine_gets_its_declared_total_budget() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([6000, 0, 6000, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -363,6 +373,7 @@ fn stdio_human_deadline_saved_routine_gets_its_declared_total_budget() {
 
 #[test]
 fn stdio_human_deadline_probe_cannot_hide_expiry_or_run_late_marker() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
@@ -386,6 +397,7 @@ fn stdio_human_deadline_probe_cannot_hide_expiry_or_run_late_marker() {
 
 #[test]
 fn stdio_human_deadline_marker_cannot_hide_expiry() {
+    let _guard = DEADLINE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();

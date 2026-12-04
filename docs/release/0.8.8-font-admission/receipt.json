@@ -1,0 +1,129 @@
+{
+  "baseCommit": "496b0fc4",
+  "scope": "Used-font admission after parser interactive and settled stylesheet work; no network dependency or FontFace matching/import discovery changes.",
+  "sources": {
+    "rust/crates/turbo-surf-render/src/runtime.rs": "7915b717437504ea7c9700b605cfec83073aa794a7c1183fae8dd271b3812c4d",
+    "rust/crates/turbo-surf-render/src/font_resource_readiness.js": "4e5ac0eee47187875de10672e512d30ea115ecde0d3b48f034740299312d8d84",
+    "rust/crates/turbo-surf-render/tests/font_resource_admission.rs": "7cf04c62be783f8b4e2052bddc788485a7936813e1cde11baacb5a15a721e6e0",
+    "harness/detection/font-resource-admission-chrome.mjs": "a6a6c3344ff0378c71378270fbcf052f45603deb7124e912e154a51ac48fb059"
+  },
+  "coverage": {
+    "kind": "V8 detailed precise range/block coverage of exact production helper in native deno_core JsRuntime; converted with v8-to-istanbul. Reported branch sites include program/function entries and are not Boolean outcome counts.",
+    "source": "rust/crates/turbo-surf-render/src/font_resource_readiness.js",
+    "sourceSha256": "4e5ac0eee47187875de10672e512d30ea115ecde0d3b48f034740299312d8d84",
+    "lines": {
+      "covered": 48,
+      "total": 48
+    },
+    "functions": {
+      "covered": 6,
+      "total": 6
+    },
+    "rawFunctionsIncludingProgram": 8,
+    "allRawRangesPositive": true,
+    "meaning": "Native contract checks missing hook, loading/inactive owner, repeat suppression, pending stylesheet success/error, coalesced mutation turn and old/new document generations. Dependencies use explicit private readiness state/hook fixtures; this is not browser-page coverage.",
+    "pageProof": "42 actual engine tests across six binaries; nine focused font cases include server-controlled held image and CSS, unused face, classic script removing font use, DCL/link.load activation, root face waiting imported style dependency, set_content generation, retired frame.",
+    "rust": "runtime.rs changes embedded JS and includes the helper. No changed Rust control-flow branches.",
+    "reportedV8IstanbulBranchSites": {
+      "covered": 20,
+      "total": 20
+    },
+    "rawNonProgramFunctions": {
+      "covered": 7,
+      "total": 7
+    },
+    "istanbulFunctionNote": "Istanbul names six functions; the anonymous queued callback is present in raw V8 and ran three times. Raw contains eight functions including the program.",
+    "conditionOutcomeAudit": {
+      "guardOperands": [
+        {
+          "condition": "inactive owner",
+          "true": 1,
+          "false": 13
+        },
+        {
+          "condition": "parser loading",
+          "true": 1,
+          "false": 12
+        },
+        {
+          "condition": "pending styles",
+          "true": 3,
+          "false": 9
+        },
+        {
+          "condition": "already updated",
+          "true": 1,
+          "false": 8
+        },
+        {
+          "condition": "missing hook",
+          "true": 1,
+          "false": 7
+        }
+      ],
+      "queuedUpdate": {
+        "return": 2,
+        "queue": 3
+      },
+      "queuedGeneration": {
+        "old": 1,
+        "current": 2
+      },
+      "styleCompletionGeneration": {
+        "old": 1,
+        "current": 2
+      },
+      "loadLoop": "Empty returned array (unused faces) and nonempty arrays both asserted; loop body count8 across7updates.",
+      "reportedOutcomes": {
+        "covered": 18,
+        "total": 18
+      },
+      "method": "Counts derive from short-circuit V8 range entries plus named native assertions, not a claim that Istanbul site count equals Boolean outcomes."
+    }
+  },
+  "validation": {
+    "focusedTests": 42,
+    "focusedBinaries": 6,
+    "fontAdmissionTests": 9,
+    "commands": [
+      "cd rust && CARGO_TARGET_DIR=/tmp/turbo-surf-h2-font-admission-target TURBO_SURF_FONT_READINESS_COVERAGE=/tmp/turbo-surf-h2-font-readiness-final-raw.json python3 /tmp/turbo-surf-v088-run.py cargo test -p turbo-surf-render --test font_resource_admission --test font_face --test style_resources --test resource_layout --test parser_frame_admission --test style_resource_admission -- --nocapture",
+      "cd rust && CARGO_TARGET_DIR=/tmp/turbo-surf-h2-font-admission-target python3 /tmp/turbo-surf-v088-run.py cargo clippy -p turbo-surf-render --all-targets -- -D warnings",
+      "cd rust && cargo fmt --all --check",
+      "cc-check --max 15 rust/crates/turbo-surf-render/src/runtime.rs rust/crates/turbo-surf-render/tests/font_resource_admission.rs",
+      "oxlint -c .oxlintrc.complexity.json rust/crates/turbo-surf-render/src/font_resource_readiness.js harness/detection/font-resource-admission-chrome.mjs"
+    ],
+    "strictClippy": true,
+    "format": true,
+    "rustAndJsComplexityLimit": 15,
+    "oxlintWarnings": 0
+  },
+  "oracle": {
+    "file": "chrome156.json",
+    "browser": "Chrome/156.0.8078.80",
+    "barrier": "Stylesheet response waits native /parsed after DCL; used-font request releases held image. No guest timer or layout read.",
+    "used": {
+      "fontRequests": 1,
+      "fontBeforeImage": true,
+      "status": "loaded"
+    },
+    "unused": {
+      "fontRequests": 0,
+      "status": "unloaded"
+    }
+  },
+  "bounds": [
+    "Document replacement proof is PageSession.set_content, which owns replaceDocumentContent and its reset. Native document.open/write/close does not call that hook; no claim of adding live-stream replacement behavior.",
+    "Import test defines the face in the root stylesheet and waits its non-font imported dependency. Imported font discovery, import media and imported final URL behavior remain unchanged.",
+    "No full frozen battery parity claim. Earlier raw full captures still showed POST root dependency0 versus frozen1 plus host OS drift. Final joined native capture must use046e01b9 plus this source; no forced IDs or EOF hold.",
+    "The two RED logs are historical fixture runs during development, kept as diagnostics. Final source proof is the hash-pinned nine-case font binary and42-test final run, not a claim of rerunning every final test against the old base."
+  ],
+  "artifacts": {
+    "chrome156.json": "8e854161c9f7ec53de2f80210617671f882ef849074060d33170475604cfb70f",
+    "coverage-raw.json": "fbf80553d9d6f995aa749b7b77a1bd18adc58dbac1282aa6176b943b4058b434",
+    "clippy.log": "ae3ef2c3acbca84430cd24f33a2c405d770ab5ff60dc24a25573a4daf72b8416",
+    "image-barrier-red.log": "5e8d4c54c91aa12c7e7f2367e3976eb92cef9c54dff16be9bf9c7813c763e500",
+    "dcl-link-load-red.log": "abe6bc506e2fb196c632e31927358588e7d8b7383d0d72f23e8d4eb1f5be5a67",
+    "tests.log": "1cf9d779924d6db675c867f7ee182c1c10582a6b70f0106fd53ddfd12b61c176",
+    "coverage-istanbul.json": "9bd3d83286f229e527d91c870a1743ba31388bcb437a487e576475b78bbac8b6"
+  }
+}

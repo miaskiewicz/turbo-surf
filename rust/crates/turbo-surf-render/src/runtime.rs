@@ -13477,7 +13477,7 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __initialResourceScripts.length=0;
   for(let index=0;index<scripts.length;index++)__initialResourceScripts[index]=scripts[index];
   __resourceMutationEpoch++;
-  __fontStyleUpdated=false;
+  __resetFontReadiness();
 }});
 const __initialDynamicScriptGate = Promise.resolve();
 const __resourceMapConstructor = WeakMap, __resourceSetConstructor = Set;
@@ -13666,7 +13666,7 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
       const source=__intrinsicApply(__resourceText,el,[]);let state=__intrinsicApply(__intrinsicWeakGet,__resources,[el]);
       if(state&&state.src===source){__listPush(styles,state.promise);continue;}
       const sheet=__cssHost(doc).sheet(el);if(!sheet)continue;
-      state={__proto__:null,src:source,promise:null};__intrinsicApply(__intrinsicWeakSet,__resources,[el,state]);__intrinsicApply(__intrinsicWeakSet,__resourceStyleRequests,[sheet,{mode:"no-cors",credentials:"include",document:doc,originClean:true}]);state.promise=__trackResource(__loadSheetImports(sheet,__intrinsicApply(__resourceBaseURL,doc,[])||ops.op_document_request_url(),win));
+      state={__proto__:null,src:source,promise:null};__intrinsicApply(__intrinsicWeakSet,__resources,[el,state]);__intrinsicApply(__intrinsicWeakSet,__resourceStyleRequests,[sheet,{mode:"no-cors",credentials:"include",document:doc,originClean:true}]);state.promise=__trackStyleResource(__loadSheetImports(sheet,__intrinsicApply(__resourceBaseURL,doc,[])||ops.op_document_request_url(),win));
       __listPush(styles,state.promise);continue;
     }
     if (!(__resourceAttribute.call(el,"rel")||"").toLowerCase().split(/\s+/).includes("stylesheet") || el.disabled) continue;
@@ -13675,7 +13675,7 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
     let state=__resources.get(el);
     if(!state||state.src!==url){
       state={src:url,promise:null};__resources.set(el,state);
-      state.promise=__trackResource((async()=>{
+      state.promise=__trackStyleResource((async()=>{
         const start = __resourceNow(win);
         let recorded = false,receivedResponse=false;
         try {
@@ -13712,23 +13712,16 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
   return __framePromiseAll(styles);
 };
 __G.pendingResourceCount=()=>__resourcePromises.size+__dictionaryPending+__dictionaryTaskCount;
-// Once the other load resources are in, the style update starts the used @font-face
-// faces (font_loading.js), and their loads delay the load event as in Chrome
-// (turbo-surf#166). It runs once per document load; surf lays out on demand.
-let __fontStyleUpdated=false;
-const __fontLoadResources=()=>{
-  if(__fontStyleUpdated||typeof __G.fontStyleUpdate!=="function")return;
-  __fontStyleUpdated=true;
-  const loads=__G.fontStyleUpdate();
-  for(let index=0;index<loads.length;index++)__trackResource(loads[index]);
-};
+"##,
+    include_str!("font_resource_readiness.js"),
+    r##"
 __G.documentLoadReady=()=>{
-  if(__setSize(__resourcePromises)!==0||ops.op_frame_pending()!==0)return false;
   __fontLoadResources();
+  if(__setSize(__resourcePromises)!==0||ops.op_frame_pending()!==0)return false;
   return __setSize(__resourcePromises)===0;
 };
 const __documentResourcesSettled=()=>{const pending=__list();__intrinsicApply(__intrinsicSetEach,__resourcePromises,[promise=>__listPush(pending,promise)]);return __framePromiseAll(pending);};
-__G.waitForDocumentResources=async()=>{await __documentResourcesSettled();__fontLoadResources();await __documentResourcesSettled();};
+__G.waitForDocumentResources=async()=>{__fontLoadResources();await __documentResourcesSettled();__fontLoadResources();await __documentResourcesSettled();};
 function __fireScriptEvent(el, kind, err) {
   // Use the same private native event path as image and stylesheet loads.
   // Plain records are not Events and cannot reach addEventListener handlers.
@@ -14098,6 +14091,7 @@ ops.op_install_resource_consumer(__document, event => {
     if(prepared)__startResourceScript(element,prepared);
   });
   __resourceMutation(event);
+  __fontResourceInputsChanged();
 }, __documentRuntimeState);
 // Keep speculative module fetch separate from script preparation and evaluation.
 const __moduleURL = URL;
@@ -14806,6 +14800,7 @@ __G.domSig = (() => {
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     fireFrameEvent(document, "readystatechange");
+    __fontResourceStyleChanged();
   };
   const frameDomReady = () => {
     __finishParserResourcePass();
@@ -15397,6 +15392,7 @@ __G.domSig = (() => {
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     lifecycleEvent(document, "readystatechange");
+    __fontResourceStyleChanged();
   };
   const dispatchDocumentInteractive = () => {
     __markDocumentInteractive();

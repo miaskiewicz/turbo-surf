@@ -1,0 +1,80 @@
+   Compiling turbo-surf-render v0.8.7 (/private/tmp/turbo-surf-h2-font-admission/rust/crates/turbo-surf-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.21s
+     Running tests/font_face.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/font_face-6c2dd4c0b9c3efc0)
+
+running 8 tests
+test document_fonts_accessor_matches_chrome156 ... ok
+test embedded_web_font_block_range_matches_chrome156 ... ok
+test embedded_web_font_mixed_range_matches_chrome156 ... ok
+test font_discovery_does_not_repeat_live_stylesheet_list_refreshes ... ok
+test font_discovery_ignores_authored_stylesheet_list_accessors ... ok
+test font_face_csp_font_src_matches_chrome156 ... ok
+test font_face_loading_matches_chrome156 ... ok
+test used_css_faces_load_before_the_load_event_without_a_layout_read ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+
+     Running tests/font_resource_admission.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/font_resource_admission-1d1646cc4923a61d)
+
+running 9 tests
+test exact_font_readiness_source_covers_native_generation_and_style_ownership ... ok
+test unused_font_stays_lazy_after_late_stylesheet_and_document_load ... ok
+test early_stylesheet_waits_for_parser_interactive_before_font_discovery ... ok
+test set_content_does_not_inherit_pending_styles_or_old_font_admission ... ok
+test used_font_starts_when_late_stylesheet_applies_while_image_is_held ... ok
+test stylesheet_import_completion_releases_used_font_before_unrelated_image ... ok
+test font_usage_enabled_by_link_load_is_admitted_before_image ... ok
+test font_usage_enabled_by_dom_content_loaded_is_admitted_before_image ... ok
+test retired_frame_stylesheet_completion_does_not_admit_fonts ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+
+     Running tests/parser_frame_admission.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/parser_frame_admission-476aeb17c62e987e)
+
+running 4 tests
+test parser_gate_coverage_receipt_pins_the_production_source ... ok
+test iframe_before_the_blocking_script_can_load_while_style_is_held ... ok
+test parser_iframe_waits_for_preceding_blocking_script ... ok
+test foreign_script_does_not_hold_parser_resource_completion ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
+
+     Running tests/resource_layout.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/resource_layout-eb1e4ee43f7746c5)
+
+running 18 tests
+test definition_lifecycle_uses_actual_sheet_state_instead_of_old_layout_cache ... ok
+test used_constant_keyframes_are_proven_against_the_actual_underlying_style ... ok
+test rect_animation_admission_remains_strict_after_nonzero_scroll ... ok
+test prefixed_opacity_scale_pulse_keeps_independent_rect_but_not_animated_rect ... ok
+test stroke_dash_animation_cannot_admit_mixed_flow_properties ... ok
+test typed_vendor_transform_aliases_preserve_rectangle_independence ... ok
+test constant_animation_admission_tracks_underlying_style_mutations ... ok
+test rect_outside_hidden_animated_descendant_keeps_its_auto_height ... ok
+test unrelated_rect_is_independent_of_a_descendant_rotation ... ok
+test local_box_admission_cannot_escape_to_root_extent_hit_test_or_reparented_geometry ... ok
+test rotating_svg_spinner_and_dash_circle_leave_parent_rect_independent ... ok
+test only_unused_definitions_leave_real_chrome_geometry_unchanged ... ok
+test opacity_only_animation_does_not_reject_unrelated_geometry ... ok
+test next_scroll_boundary_sequence_reads_known_viewport_extents ... ok
+test rect_animation_admission_keeps_gutter_and_flow_dependencies_strict ... ok
+test used_web_fonts_lay_out_and_start_loading ... ok
+test clipped_box_admission_keeps_descendant_extent_and_scroll_offsets_strict ... ok
+test referenced_fonts_and_animations_never_silently_fall_back_or_freeze ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.63s
+
+     Running tests/style_resource_admission.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/style_resource_admission-df81e58ea96183fb)
+
+running 2 tests
+test mixed_insertions_and_nested_resources_retain_full_admission ... ok
+test inline_style_insertions_do_not_rescan_existing_resource_elements ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+     Running tests/style_resources.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/style_resources-4bf55b7531e7bd45)
+
+running 1 test
+test repeated_style_discovery_keeps_insertions_and_text_replacements_live ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+

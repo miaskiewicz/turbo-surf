@@ -1,0 +1,29 @@
+   Compiling turbo-surf-render v0.8.7 (/private/tmp/turbo-surf-h2-font-admission/rust/crates/turbo-surf-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.80s
+     Running tests/font_resource_admission.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/font_resource_admission-42cb34e0376b8412)
+
+running 2 tests
+test font_usage_enabled_by_dom_content_loaded_is_admitted_before_image ... FAILED
+test font_usage_enabled_by_link_load_is_admitted_before_image ... FAILED
+
+failures:
+
+---- font_usage_enabled_by_dom_content_loaded_is_admitted_before_image stdout ----
+
+thread 'font_usage_enabled_by_dom_content_loaded_is_admitted_before_image' (102746726) panicked at crates/turbo-surf-render/tests/font_resource_admission.rs:166:5:
+font admission waited for unrelated image completion: status=["unloaded"], requests=0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- font_usage_enabled_by_link_load_is_admitted_before_image stdout ----
+
+thread 'font_usage_enabled_by_link_load_is_admitted_before_image' (102746788) panicked at crates/turbo-surf-render/tests/font_resource_admission.rs:166:5:
+font admission waited for unrelated image completion: status=["unloaded"], requests=0
+
+
+failures:
+    font_usage_enabled_by_dom_content_loaded_is_admitted_before_image
+    font_usage_enabled_by_link_load_is_admitted_before_image
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.04s
+
+error: test failed, to rerun pass `-p turbo-surf-render --test font_resource_admission`

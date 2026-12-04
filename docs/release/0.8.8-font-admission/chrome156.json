@@ -1,0 +1,41 @@
+{
+  "sourceSha256": "a6a6c3344ff0378c71378270fbcf052f45603deb7124e912e154a51ac48fb059",
+  "fontSha256": "90d439fb973f86e8f08edf2435db988c2bd18ffe24b170246a0fd66f3c290239",
+  "html": {
+    "used": "<!doctype html><script>document.addEventListener('DOMContentLoaded',()=>fetch('parsed'));addEventListener('load',()=>window[Symbol.for('fontAdmissionDone')]=true)</script><link rel=stylesheet href=font.css><img src=image.png><p style='font-family:Admission'>font</p>",
+    "unused": "<!doctype html><script>document.addEventListener('DOMContentLoaded',()=>fetch('parsed'));addEventListener('load',()=>window[Symbol.for('fontAdmissionDone')]=true)</script><link rel=stylesheet href=font.css><img src=image.png><p style='font-family:serif'>font</p>"
+  },
+  "css": "@font-face{font-family:Admission;src:url('font.woff2') format('woff2')}",
+  "browser": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.80",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.27"
+  },
+  "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+  "result": {
+    "used": {
+      "used": true,
+      "parsed": true,
+      "fontBeforeImage": true,
+      "fontRequests": 1,
+      "requests": ["page", "font.css", "parsed", "image.png", "font.woff2"],
+      "document": {
+        "ready": "complete",
+        "faces": ["loaded"]
+      }
+    },
+    "unused": {
+      "used": false,
+      "parsed": true,
+      "fontBeforeImage": false,
+      "fontRequests": 0,
+      "requests": ["page", "font.css", "image.png", "parsed"],
+      "document": {
+        "ready": "complete",
+        "faces": ["unloaded"]
+      }
+    }
+  }
+}

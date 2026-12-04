@@ -1,0 +1,671 @@
+{
+  "schemaVersion": 1,
+  "scope": "Diagnostic cold-page H2 client event traces only. Source logging perturbs timings; frozen strict parity is unchanged. No writes or EOF delayed. All required dispatches and all scoped client END_STREAM/reset events retained. Native address epochs joined uniquely to actual server stream IDs; Chrome connections use NetLog source IDs.",
+  "sourceHashes": {
+    "extract-lifecycle.py": "12871bcc14048a689e29c05fa2ace119ddd38988e7c91f6586f4a57626633d51",
+    "nativeH2Original": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
+    "nativeH2Diagnostic": "16392d04b9faade68a1251bf6ff2fa26e5a3f228c34888b3e0d9e0c28a9e91a2",
+    "nativeCollectorDriver": "a68ee4f43d74a2efc1fd2420c7a259c75d73e8e41433fd0ce1b0e68304b3a2f3",
+    "chromeDiagnosticCollector": "6c2d3a478747b6dfcd1112b8dac09b61ac104a6a882b5811389f75b2e73ce6f7",
+    "chromeCollectorDriver": "7daf9c50a2ad275eebbd0b7086aeda740affd2b48790443f3992f49b2d85c3d4"
+  },
+  "browser": {
+    "product": "Chrome/156.0.8078.80",
+    "v8": "15.6.75.27",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292"
+  },
+  "nativeBuild": {
+    "crate": "0.8.7",
+    "impersonate": true,
+    "v8Version": "15.8.62.31-rusty",
+    "stableWindowProxy": true,
+    "defaultMajor": 156,
+    "reportedFullVersion": "156.0.8078.80",
+    "transportChromeMajor": 156,
+    "transportBaseChromeMajor": 154
+  },
+  "artifacts": {
+    "chromeBatterySha256": "827c2a2a449b2a206bef941609e7772336db130211a7c6a0b883b76d03f6c2ac",
+    "nativeBatterySha256": "1bf363e076a713cc2e1cc4a7a68312b2fc9ae98090e3fd4f3d12b0f78e688002",
+    "chromeNetlogComplete": true,
+    "nativeWireDispatchesJoined": 23
+  },
+  "traces": {
+    "chrome": {
+      "pins": {
+        "producerSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+        "artifactSha256": "ca0e952f0a961a9c3ffa3fd5156aeeb527eb4ee3b3eb96bf126f61b37ee30ff9",
+        "eventsSha256": "c3af488ba00f2dde46ccd67fdc7d3b1740535ad5de7b4024c7ffd97292d57a87",
+        "identity": "Chrome/156.0.8078.80",
+        "collector": {
+          "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+          "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+          "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+          "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+        }
+      },
+      "events": [
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 1,
+          "key": "nav#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 1120
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 1,
+          "sourceIndex": 1194
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 3,
+          "key": "style#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 1320
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 5,
+          "key": "script#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 3,
+          "fin": true,
+          "sourceIndex": 1323
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 7,
+          "key": "module#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 5,
+          "fin": true,
+          "sourceIndex": 1440
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 3,
+          "sourceIndex": 1505
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 5,
+          "sourceIndex": 1515
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 7,
+          "sourceIndex": 1525
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 9,
+          "key": "img#GET",
+          "weight": 147,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 1590
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 9,
+          "sourceIndex": 1634
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 11,
+          "key": "iframe#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 1705
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 11,
+          "sourceIndex": 1743
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 13,
+          "key": "fetch#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 1808
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 13,
+          "sourceIndex": 1835
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 15,
+          "key": "font-style#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2015
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 17,
+          "key": "fetch-post#POST",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 15,
+          "fin": false,
+          "sourceIndex": 2106
+        },
+        {
+          "type": "send-end",
+          "connection": "132",
+          "streamId": 17,
+          "sourceIndex": 2113
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 15,
+          "sourceIndex": 2120
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 17,
+          "sourceIndex": 2223
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 19,
+          "key": "font#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2243
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 19,
+          "sourceIndex": 2360
+        },
+        {
+          "type": "dispatch",
+          "connection": "219",
+          "streamId": 1,
+          "key": "fetch-cors#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2390
+        },
+        {
+          "type": "recv-end",
+          "connection": "219",
+          "streamId": 1,
+          "sourceIndex": 2424
+        },
+        {
+          "type": "dispatch",
+          "connection": "219",
+          "streamId": 3,
+          "key": "fetch-preflight#OPTIONS",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2536
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 21,
+          "key": "favicon#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2598
+        },
+        {
+          "type": "dispatch",
+          "connection": "219",
+          "streamId": 5,
+          "key": "fetch-preflight#PUT",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 3,
+          "fin": false,
+          "sourceIndex": 2672
+        },
+        {
+          "type": "send-end",
+          "connection": "219",
+          "streamId": 5,
+          "sourceIndex": 2679
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 21,
+          "sourceIndex": 2701
+        },
+        {
+          "type": "recv-end",
+          "connection": "219",
+          "streamId": 3,
+          "sourceIndex": 2709
+        },
+        {
+          "type": "recv-end",
+          "connection": "219",
+          "streamId": 5,
+          "sourceIndex": 2776
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 23,
+          "key": "xhr#GET",
+          "weight": 220,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 2841
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 23,
+          "sourceIndex": 2868
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 25,
+          "key": "form-post#POST",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": false,
+          "sourceIndex": 3017
+        },
+        {
+          "type": "send-end",
+          "connection": "132",
+          "streamId": 25,
+          "sourceIndex": 3024
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 25,
+          "sourceIndex": 3088
+        },
+        {
+          "type": "dispatch",
+          "connection": "132",
+          "streamId": 27,
+          "key": "click-nav#GET",
+          "weight": 256,
+          "exclusive": true,
+          "dependency": 0,
+          "fin": true,
+          "sourceIndex": 3799
+        },
+        {
+          "type": "recv-end",
+          "connection": "132",
+          "streamId": 27,
+          "sourceIndex": 3862
+        }
+      ]
+    },
+    "native": {
+      "pins": {
+        "producerSha256": "fb4fbfa576501f99c85bf88047a07f712783af800f0796b26046be685c519c24",
+        "artifactSha256": "84643ae7c30e0c8e259c64470bbc9df41bdfeb136156436604774f1e8ff106c7",
+        "eventsSha256": "03190e3fdc669233c6a8b8bc3d961d7c14fe3a6ca0e980834bb6ea4f355fbb6a",
+        "identity": "turbo-surf/0.8.7",
+        "collector": {
+          "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+          "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+          "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+          "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+        }
+      },
+      "events": [
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 1,
+          "key": "nav#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 20
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 1,
+          "sourceIndex": 23
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 3,
+          "key": "style#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 24
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 5,
+          "key": "script#GET",
+          "exclusive": true,
+          "dependency": 3,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 25
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 7,
+          "key": "module#GET",
+          "exclusive": true,
+          "dependency": 5,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 28
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 3,
+          "sourceIndex": 31
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 5,
+          "sourceIndex": 33
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 7,
+          "sourceIndex": 35
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 9,
+          "key": "img#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 147,
+          "fin": true,
+          "sourceIndex": 36
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 9,
+          "sourceIndex": 39
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 11,
+          "key": "iframe#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 40
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 11,
+          "sourceIndex": 43
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 13,
+          "key": "fetch#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 44
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 13,
+          "sourceIndex": 47
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 15,
+          "key": "font-style#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 48
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 15,
+          "sourceIndex": 51
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 17,
+          "key": "fetch-post#POST",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": false,
+          "sourceIndex": 52
+        },
+        {
+          "type": "send-end",
+          "connection": "4",
+          "streamId": 17,
+          "sourceIndex": 53
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 17,
+          "sourceIndex": 56
+        },
+        {
+          "type": "dispatch",
+          "connection": "5",
+          "streamId": 1,
+          "key": "fetch-cors#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 57
+        },
+        {
+          "type": "recv-end",
+          "connection": "5",
+          "streamId": 1,
+          "sourceIndex": 60
+        },
+        {
+          "type": "dispatch",
+          "connection": "5",
+          "streamId": 3,
+          "key": "fetch-preflight#OPTIONS",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 61
+        },
+        {
+          "type": "dispatch",
+          "connection": "5",
+          "streamId": 5,
+          "key": "fetch-preflight#PUT",
+          "exclusive": true,
+          "dependency": 3,
+          "weight": 220,
+          "fin": false,
+          "sourceIndex": 63
+        },
+        {
+          "type": "recv-end",
+          "connection": "5",
+          "streamId": 3,
+          "sourceIndex": 65
+        },
+        {
+          "type": "send-end",
+          "connection": "5",
+          "streamId": 5,
+          "sourceIndex": 66
+        },
+        {
+          "type": "recv-end",
+          "connection": "5",
+          "streamId": 5,
+          "sourceIndex": 69
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 19,
+          "key": "font#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 70
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 19,
+          "sourceIndex": 73
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 21,
+          "key": "xhr#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": true,
+          "sourceIndex": 74
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 21,
+          "sourceIndex": 77
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 23,
+          "key": "form-post#POST",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": false,
+          "sourceIndex": 78
+        },
+        {
+          "type": "send-end",
+          "connection": "4",
+          "streamId": 23,
+          "sourceIndex": 79
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 23,
+          "sourceIndex": 82
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 25,
+          "key": "click-nav#GET",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256,
+          "fin": true,
+          "sourceIndex": 83
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 25,
+          "sourceIndex": 86
+        }
+      ]
+    }
+  },
+  "nativeSource": {
+    "fileCount": 1011,
+    "sha256": "b7f1f56853ffb95a85c2422173437e267f7588e1f859736ac7f7c793ec451c72",
+    "scope": "All rust .rs/.js/.mjs/.toml and Cargo.lock files excluding target, plus rust-toolchain.toml; sorted relative path NUL file SHA256 newline."
+  }
+}

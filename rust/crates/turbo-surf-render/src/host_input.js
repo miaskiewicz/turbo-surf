@@ -1,3 +1,4 @@
+/* eslint-disable no-await-in-loop -- Native input keeps the ordered event timeline. */
 // Called through a V8 context slot owned by PageSession, never a guest global.
 // Constructors, DOM methods and host dispatch are captured before page execution.
 (() => {
@@ -5,11 +6,17 @@
   const inputWindow = globalThis;
   const query = document.querySelector.bind(document);
   const focus = HTMLElement.prototype.focus;
+  const blur = HTMLElement.prototype.blur;
   const elementGeometry = ops.op_live_element_geometry;
+  const humanPlan = createHostHumanInput(query, (target) => {
+    const box = elementGeometry(target, true).bounds;
+    return { __proto__: null, left: box[0], top: box[1], width: box[2], height: box[3] };
+  });
   const slice = String.prototype.slice;
   const apply = Reflect.apply;
   const defineProperty = Object.defineProperty;
   const objectKeys = Object.keys;
+  const ownDescriptor = Object.getOwnPropertyDescriptor;
   const hostString = String,
     hostNumber = Number,
     max = Math.max,
@@ -145,7 +152,8 @@
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
       const options = { __proto__: null, type: fileString(file.type ?? "") };
-      if (file.lastModified != null) options.lastModified = fileNumber(file.lastModified);
+      if (file.lastModified !== null && file.lastModified !== undefined)
+        options.lastModified = fileNumber(file.lastModified);
       apply(addItem, items, [
         new FileInterface(fileParts(bytesOf(file.base64)), fileString(file.name), options),
       ]);
@@ -176,6 +184,8 @@
       const getters = editingControl(target);
       if (
         !getters ||
+        apply(getters.disabled, target, []) ||
+        apply(getters.readOnly, target, []) ||
         apply(activeElement, document, []) !== target ||
         !apply(connected, target, [])
       )
@@ -540,16 +550,16 @@
   function releaseClick(target, captured, locked, plan, init, mouseInit, backdrop) {
     const down = device.downTarget;
     device.downTarget = null;
-    const click = down && (captured || locked || clickTarget(down, target));
-    if (!click || (backdrop !== null && !apply(openDialog, backdrop, []))) return;
-    fire(click, "PointerEvent", plan.button === 0 ? "click" : "auxclick", {
+    const released = down && (captured || locked || clickTarget(down, target));
+    if (!released || (backdrop !== null && !apply(openDialog, backdrop, []))) return;
+    fire(released, "PointerEvent", plan.button === 0 ? "click" : "auxclick", {
       ...legacyPointerInit(init, mouseInit),
       isPrimary: false,
       button: plan.button,
       detail: plan.detail,
     });
     if (plan.button === 0 && plan.detail === 2)
-      fire(click, "MouseEvent", "dblclick", { ...mouseInit, detail: plan.detail });
+      fire(released, "MouseEvent", "dblclick", { ...mouseInit, detail: plan.detail });
   }
   function finishPointerRelease(
     target,
@@ -667,11 +677,15 @@
     if (ascii >= 48 && ascii <= 57) return "Digit" + char;
     return char === " " ? "Space" : "";
   }
-  async function edit(target, text, run) {
+  async function edit(target, text, run, timing) {
     const getters = editingControl(target);
     if (!getters || apply(getters.disabled, target, []) || apply(getters.readOnly, target, []))
       return;
+    let keyIndex = 0;
     for (let index = 0; index < text.length; ) {
+      const cadence = timing?.[keyIndex++];
+      if (cadence) await wait(cadence.delay);
+      if (run !== activeRun) return;
       const char = fromCodePoint(apply(codePointAt, text, [index]));
       index += char.length;
       const ascii = apply(charCode, char, [0]);
@@ -700,7 +714,7 @@
           fire(target, "InputEvent", "input", init);
         }
       }
-      await wait(110);
+      await wait(cadence ? cadence.dwell : 110);
       if (run !== activeRun) return;
       fire(target, "KeyboardEvent", "keyup", key);
     }
@@ -899,8 +913,14 @@
       pointerAction("move", element(step.move.selector));
       return true;
     }
-    if (step.down != null || step.up != null) {
-      pointerAction(step.down != null ? "down" : "up", element(step.down ?? step.up));
+    if (
+      (step.down !== null && step.down !== undefined) ||
+      (step.up !== null && step.up !== undefined)
+    ) {
+      pointerAction(
+        step.down !== null && step.down !== undefined ? "down" : "up",
+        element(step.down ?? step.up),
+      );
       return true;
     }
     if (step.click) {
@@ -929,6 +949,10 @@
     return false;
   }
   function immediateStep(step) {
+    if (step.blur) {
+      apply(blur, apply(activeElement, document, []), []);
+      return true;
+    }
     if (step.focus) {
       apply(focus, element(step.focus), []);
       return true;
@@ -939,37 +963,48 @@
     }
     return retainedControlStep(step) || pointerStep(step);
   }
-  async function escapeKeyup(init, run) {
+  async function escapeKeyup(init, run, dwell) {
     closeRequest(document);
-    await wait(0);
+    await wait(dwell ?? 0);
     if (run !== activeRun) return;
     fire(apply(activeElement, document, []), "KeyboardEvent", "keyup", init);
   }
-  function pressKey(target, key, run) {
+  async function delayedKeyup(target, init, dwell, run) {
+    await wait(dwell);
+    if (run === activeRun) fire(target, "KeyboardEvent", "keyup", init);
+  }
+  function pressKey(target, key, run, dwell, information) {
     const keyCode = key === "Enter" ? 13 : key === "Tab" ? 9 : key === "Escape" ? 27 : 0;
     const init = {
       ...keyboard.flags(),
       key,
       code: key,
       keyCode,
+      ...information,
       bubbles: true,
       cancelable: true,
       composed: true,
     };
     const down = fire(target, "KeyboardEvent", "keydown", init);
-    if (down && key === "Escape") return escapeKeyup(init, run);
-    if (
-      down &&
-      key === "Enter" &&
-      fire(target, "KeyboardEvent", "keypress", { ...init, charCode: 13 })
-    )
-      submit(target);
+    if (down && key === "Escape") return escapeKeyup(init, run, dwell);
+    if (down && (key === "Enter" || key.length === 1)) {
+      const code = information
+        ? information.which
+        : key === "Enter"
+          ? 13
+          : apply(charCode, key, [0]);
+      const pressed = fire(target, "KeyboardEvent", "keypress", { ...init, charCode: code });
+      if (pressed && key === "Enter") submit(target);
+    }
+    if (dwell !== null && dwell !== undefined) return delayedKeyup(target, init, dwell, run);
     fire(target, "KeyboardEvent", "keyup", init);
   }
   async function input(steps) {
     // Rust admits the complete request before entering this private callback.
     const run = ++activeRun;
     keyboard.begin();
+    const human = steps.length === 1 ? ownDescriptor(steps[0], "human")?.value : null;
+    if (human) steps = humanPlan(human.steps, human.options);
     for (let stepIndex = 0; stepIndex < steps.length; stepIndex++) {
       const step = steps[stepIndex];
       if (run !== activeRun) return;
@@ -982,22 +1017,22 @@
         await mouseCommand(step.mouse, run);
         continue;
       }
-      if (step.inputGuard != null) {
+      if (step.inputGuard !== null && step.inputGuard !== undefined) {
         inputGuard(step.inputGuard);
         continue;
       }
-      if (step.wait != null) {
+      if (step.wait !== null && step.wait !== undefined) {
         await wait(max(0, hostNumber(step.wait)));
         continue;
       }
       if (immediateStep(step)) continue;
       const target = apply(activeElement, document, []);
-      if (step.type != null) {
-        await edit(target, hostString(step.type), run);
+      if (step.type !== null && step.type !== undefined) {
+        await edit(target, hostString(step.type), run, step.keyTiming);
         continue;
       }
-      if (step.press != null) {
-        const pending = pressKey(target, hostString(step.press), run);
+      if (step.press !== null && step.press !== undefined) {
+        const pending = pressKey(target, hostString(step.press), run, step.keyDwell, step.keyInfo);
         if (pending) await pending;
         continue;
       }

@@ -391,12 +391,14 @@ generic `move`/`click`/`focus`/`type` step sequence or a saved `routine`), and
 **`analyze_akamai`** (experimental: rebuild + test Akamai sensors). Detailed below.
 
 **Human interaction (`human_interact`).** This MCP tool plays a `steps` array or
-saved `routine` through page JavaScript. The `google-serp` routine moves to the
-search box, clicks, focuses, types `{query}` and presses Enter. Those script-dispatched
-events are untrusted. The differential harness uses a separate private native
-host-input capability to create trusted events, bound by a cancellable execution
-budget; guest scripts cannot access that capability. Neither path establishes
-server acceptance. Fresh native-cookie Google controls complete genuine consent
+saved `routine` through the private native input device. The `google-serp` routine
+moves to the search box, clicks, focuses, types `{query}` and presses Enter.
+Motion planning keeps curved paths, start offsets, delays and click dwell; native
+input provides real focus, trusted events and cancellable editing. Unsupported
+focus steps without a CSS selector return an error. `{click:true}` clicks at the
+current pointer. Guest scripts cannot access the native dispatch capability.
+Input completion does not establish server acceptance. Fresh native-cookie Google
+controls complete genuine consent
 and form navigation, but reliable native SERP acceptance remains unresolved. See
 the [latest sanitized capture](./harness/detection/GOOGLE-LAST-RUN.json),
 [reusable differential harness](./harness/detection/README.md),

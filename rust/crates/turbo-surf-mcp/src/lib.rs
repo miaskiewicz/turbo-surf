@@ -40,6 +40,7 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+mod human_input;
 mod render_policy;
 mod retained;
 mod retained_cursor;
@@ -116,44 +117,39 @@ fn serp_marker(html: &str) -> &'static str {
 
 // --- generic human-interaction driver (the `human_interact` MCP tool) ----------
 
-// In-page driver: resolves each step's CSS `selector` to an element + its box center (or uses
-// explicit coords), maps to the render-tier `__hi.sequence` step shape, plays it, and marks the
-// DOM done. Steps/options are passed as JSON expressions. Selector targets use the
-// available native geometry and retain their resolved element as the event target.
-const HUMAN_DRIVER_TMPL: &str = r#"((raw, __opts) => {
-  const q = (s) => { try { return s ? document.querySelector(s) : null; } catch (e) { return null; } };
-  const center = (el) => { try { const r = el.getBoundingClientRect(); return { x: Math.round((r.left || 0) + (r.width || 0) / 2), y: Math.round((r.top || 0) + (r.height || 0) / 2) }; } catch (e) { return { x: 0, y: 0 }; } };
-  const steps = (raw || []).map((st) => {
-    if (st.move) { const el = q(st.move.selector); const c = el ? center(el) : { x: 0, y: 0 }; return { move: { toX: st.move.toX != null ? st.move.toX : c.x, toY: st.move.toY != null ? st.move.toY : c.y, el } }; }
-    if (st.click !== undefined) return { click: (typeof st.click === "string") ? (q(st.click) || true) : true };
-    if (st.focus !== undefined) return { focus: (typeof st.focus === "string") ? (q(st.focus) || true) : true };
-    if (st.type != null) return { type: String(st.type) };
-    if (st.press != null) return { press: String(st.press) };
-    if (st.blur) return { blur: true };
-    if (st.wait != null) return { wait: st.wait };
-    return {};
-  });
-  // Native form commits are captured by the host. Preserve only an explicit JS
-  // location change when this gesture realm remains alive after its sequence.
-  const captureNav = () => {
-    try {
-      let jsNav = "";
-      try { jsNav = String(location.href || ""); } catch (e) {}
-      document.body.setAttribute("data-hi-location", jsNav);
-    } catch (e) {}
-    try { document.body.setAttribute("data-hi-done", "1"); } catch (e) {}
-  };
-  return __hi.sequence(document, steps, __opts).then(() => { captureNav(); });
-})"#;
+enum RenderProgram<'a> {
+    Script {
+        source: &'a str,
+        await_final: bool,
+    },
+    Human {
+        steps: &'a Value,
+        options: &'a Value,
+    },
+}
 
-/// Serialize a JSON value for embedding as a JS expression: standard JSON plus escaping U+2028 /
-/// U+2029, which are valid in JSON strings but are JS line terminators (unescaped they break the
-/// surrounding program).
-fn js_safe_json(v: &Value) -> Result<String, String> {
-    Ok(serde_json::to_string(v)
-        .map_err(|e| e.to_string())?
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029"))
+impl RenderProgram<'_> {
+    async fn run(&self, page: &mut turbo_surf_render::PageSession) -> Result<(), String> {
+        let (source, await_final) = match self {
+            Self::Human { steps, options } => return human_input::run(page, steps, options).await,
+            Self::Script {
+                source,
+                await_final,
+            } => (source, await_final),
+        };
+        let mut programs = source
+            .split(turbo_surf_render::SCRIPT_BOUNDARY)
+            .filter(|program| !program.trim().is_empty())
+            .peekable();
+        while let Some(program) = programs.next() {
+            if *await_final && programs.peek().is_none() {
+                page.eval_expression(program).await?;
+            } else {
+                page.eval(program).await?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Saved interaction routines (named step-lists with `{param}` placeholders), e.g. `google-serp`.
@@ -1124,6 +1120,23 @@ impl Session {
         script: &str,
         await_final_program: bool,
     ) -> Result<String, String> {
+        Box::pin(self.render_program(
+            html,
+            base,
+            RenderProgram::Script {
+                source: script,
+                await_final: await_final_program,
+            },
+        ))
+        .await
+    }
+
+    async fn render_program(
+        &mut self,
+        html: &str,
+        base: &str,
+        program: RenderProgram<'_>,
+    ) -> Result<String, String> {
         let previous_canvases = self.previous_canvases(html);
         self.canvases = Arc::default();
         let render_deadline = tokio::time::Instant::now()
@@ -1147,24 +1160,7 @@ impl Session {
             page.close();
             return Err(error);
         }
-        let mut program_error = None;
-        let mut programs = script
-            .split(turbo_surf_render::SCRIPT_BOUNDARY)
-            .filter(|program| !program.trim().is_empty())
-            .peekable();
-        while let Some(program) = programs.next() {
-            // The human driver returns its actual sequence Promise. Its completion
-            // is independent of DOM markers and the generic stable-DOM heuristic.
-            let result = if await_final_program && programs.peek().is_none() {
-                page.eval_expression(program).await
-            } else {
-                page.eval(program).await
-            };
-            if let Err(error) = result {
-                program_error = Some(error);
-                break;
-            }
-        }
+        let mut program_error = Box::pin(program.run(&mut page)).await.err();
         if let Err(error) = root_navigation::finish(&mut page, render_deadline).await {
             program_error.get_or_insert(error);
         }
@@ -1179,6 +1175,9 @@ impl Session {
         } else {
             Ok(Arc::default())
         };
+        if matches!(program, RenderProgram::Human { .. }) && program_error.is_none() && count == 0 {
+            let _ = page.read_engine("document.body.setAttribute('data-hi-done','1');null");
+        }
         let html = page.serialize_target(root);
         let cookies = page.cookies();
         let network_snapshot = page.drain_network_log();
@@ -1325,21 +1324,19 @@ impl Session {
                 }
             }
         }
-        // Inject as function arguments (not string-replace) + escape JS line terminators, so a
-        // step/query value can't break or clobber the driver program.
-        let steps_json = js_safe_json(&steps)?;
-        let opts_json = js_safe_json(&Value::Object(opts))?;
-        let driver = format!("({HUMAN_DRIVER_TMPL})({steps_json}, {opts_json})");
-        // The render pipeline hydrates the original script elements under the page policy
-        // before running the host interaction driver. Keep module/nonce/source metadata intact.
+        let options = Value::Object(opts);
         let html = serialize_doc(self.tree()?);
         let base = self.url.clone();
-        let b = turbo_surf_render::SCRIPT_BOUNDARY;
-        let script = format!("{}{b}{driver}", turbo_surf_render::HUMAN_INPUT_JS);
-        let hydrated = self
-            .render_script_with_completion(&html, &base, &script, true)
-            .await?;
-        let completed = hydrated.contains("data-hi-done=");
+        let hydrated = Box::pin(self.render_program(
+            &html,
+            &base,
+            RenderProgram::Human {
+                steps: &steps,
+                options: &options,
+            },
+        ))
+        .await?;
+        let completed = self.last_render_navigation_count == 0;
         self.record_rendered_snapshot(&hydrated);
         let n_steps = steps.as_array().map(|a| a.len()).unwrap_or(0);
         // A native form commit retires the gesture realm before its completion markers
@@ -3640,7 +3637,7 @@ pub fn tools() -> Value {
              string together move / click / focus / type / blur / wait steps — curved \
              browser-sampled (~12ms) mouse motion, a real mousedown→dwell→mouseup→click, \
              human-paced typing, hover (enter/leave) + focus/blur (+focusin/out), all \
-             script-dispatched and untrusted. Args: `steps` (array; each {move:{selector|\
+             delivered through the private native input device with trusted events. Args: `steps` (array; each {move:{selector|\
              toX,toY}} | {click:selector|true} | {focus:selector} | {type:'…'} | {blur:true} | \
              {wait:ms}) OR `routine` (saved preset, e.g. 'google-serp') + `params` ({query:'…'}); \
              plus startDelay?/startJitter?. Events are dispatched in-isolate (no browser).",

@@ -178,6 +178,7 @@ mod tests {
     use deno_core::futures::{executor::block_on, future};
     fn request() -> ModuleRequest {
         ModuleRequest {
+            initiator: None,
             credentials: Credentials::SameOrigin,
             nonce: "nonce".into(),
             integrity: "sha256-value".into(),

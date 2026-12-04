@@ -6,17 +6,39 @@ fn selected(context: &v8::Global<v8::Context>, contexts: &[v8::Global<v8::Contex
     contexts.iter().any(|candidate| candidate == context)
 }
 
+fn selected_stage(
+    scope: &mut v8::PinScope,
+    stage: &ModuleStage,
+    selection: &async_owner::Selection,
+) -> bool {
+    if selected(&stage.context, &selection.contexts) {
+        return true;
+    }
+    // Admit the requested lifecycle stage, not the target's other document tasks.
+    stage
+        .initiator
+        .as_ref()
+        .and_then(|context| context.to_local(scope))
+        .is_some_and(|context| {
+            selection
+                .contexts
+                .iter()
+                .any(|selected| v8::Local::new(scope, selected) == context)
+        })
+}
+
 fn run_queued_task(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Result<bool, String> {
     if selected_document_tasks::run_selected_tasks(rt, &selection.targets)? {
         return Ok(true);
     }
     let stage = {
         let state = rt.op_state();
+        deno_core::scope!(scope, rt);
         let state = state.borrow();
         let mut queue = state.borrow::<ModuleStages>().0.borrow_mut();
         queue
             .iter()
-            .position(|stage| selected(&stage.context, &selection.contexts))
+            .position(|stage| selected_stage(scope, stage, selection))
             .and_then(|index| queue.remove(index))
     };
     if let Some(stage) = stage {
@@ -57,13 +79,14 @@ fn queued(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Result<bool
         return Ok(true);
     }
     let state = rt.op_state();
+    deno_core::scope!(scope, rt);
     let state = state.borrow();
     Ok(state
         .borrow::<ModuleStages>()
         .0
         .borrow()
         .iter()
-        .any(|stage| selected(&stage.context, &selection.contexts))
+        .any(|stage| selected_stage(scope, stage, selection))
         || state
             .borrow::<FrameContexts>()
             .messages
@@ -428,6 +451,47 @@ fn keep_pending(busy: bool, document: bool, completion: bool, condition: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn resource_initiator_scopes_restore_after_nested_success_and_error() {
+        let mut page = PageSession::open("<body>root", "https://module-scope.test/", "", "", 10000)
+            .await
+            .unwrap();
+        let root = page.auxiliary_root_id().unwrap();
+        let _activation = page.rt.activation_key().enter();
+        {
+            deno_core::scope!(scope, &mut page.rt);
+            let context = auxiliary_pages::context(
+                scope,
+                turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            )
+            .unwrap();
+            async_owner::with_document(scope, context, |scope| {
+                let shared = async_owner::tracker(scope).unwrap();
+                let mut fail = || -> Result<(), &str> {
+                    let _outer = async_owner::resource_initiator(scope).unwrap();
+                    assert_eq!(shared.borrow().resource_initiators.len(), 1);
+                    {
+                        let _inner = async_owner::resource_initiator(scope).unwrap();
+                        assert_eq!(shared.borrow().resource_initiators.len(), 2);
+                        assert_eq!(
+                            async_owner::task_initiator(scope).unwrap().to_local(scope),
+                            Some(context)
+                        );
+                    }
+                    assert_eq!(shared.borrow().resource_initiators.len(), 1);
+                    Err("fixture failure")?;
+                    Ok(())
+                };
+                let result = fail();
+                assert_eq!(result, Err("fixture failure"));
+                assert!(shared.borrow().resource_initiators.is_empty());
+            })
+            .unwrap();
+        }
+        drop(_activation);
+        page.close();
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn queued_module_work_belongs_to_the_document_that_started_the_graph() {

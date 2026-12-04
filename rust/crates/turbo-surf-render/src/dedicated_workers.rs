@@ -259,6 +259,7 @@ pub(super) fn op_worker_start<'s>(
             .insert(
                 url.clone(),
                 ModuleRequest {
+                    initiator: None,
                     credentials: worker.borrow().credentials,
                     nonce: String::new(),
                     integrity: String::new(),

@@ -1854,6 +1854,7 @@ fn op_csp_nonce(scope: &mut v8::PinScope, element: v8::Local<v8::Object>) -> Str
 struct ModuleCredentials(Rc<RefCell<std::collections::HashMap<String, ModuleRequest>>>);
 #[derive(Clone)]
 struct ModuleRequest {
+    initiator: Option<v8::Weak<v8::Context>>,
     credentials: Credentials,
     nonce: String,
     integrity: String,
@@ -1917,6 +1918,7 @@ fn module_request<'s>(
         .active
         .clone();
     Ok(ModuleRequest {
+        initiator: async_owner::task_initiator(scope),
         credentials,
         nonce,
         integrity,
@@ -1927,6 +1929,7 @@ fn module_request<'s>(
 #[derive(Clone, Default)]
 struct ModuleStages(Rc<RefCell<std::collections::VecDeque<ModuleStage>>>);
 struct ModuleStage {
+    initiator: Option<v8::Weak<v8::Context>>,
     owner: Option<u64>,
     context: v8::Global<v8::Context>,
     specifier: String,
@@ -2044,7 +2047,14 @@ impl ModuleLoader for NetModuleLoader {
         let context = scope.get_current_context();
         let owner = auxiliary_pages::top_level_identity(scope, context).map(|id| id.0);
         let context = v8::Global::new(scope, context);
+        let initiator = self
+            .credentials
+            .0
+            .borrow()
+            .get(specifier)
+            .and_then(|request| request.initiator.clone());
         module_stages.0.borrow_mut().push_back(ModuleStage {
+            initiator,
             owner,
             context,
             specifier: specifier.to_string(),
@@ -2095,6 +2105,7 @@ impl ModuleLoader for NetModuleLoader {
             let mut inherited = maybe_referrer
                 .and_then(|referrer| options.get(referrer.specifier.as_str()).cloned())
                 .unwrap_or_else(|| ModuleRequest {
+                    initiator: None,
                     credentials: Credentials::SameOrigin,
                     nonce: String::new(),
                     integrity: String::new(),

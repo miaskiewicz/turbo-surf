@@ -5,13 +5,30 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { binarySha256, nativeSourceManifest } from "./h2-parity-gate.mjs";
-import { readNativeH2Evidence } from "./h2-native-battery.mjs";
+import { readNativeH2Evidence, untracedPriorities } from "./h2-native-battery.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url)));
 const wire = read("./fixtures/h2-published-client-wire.json");
 const lifecycle = read("./fixtures/h2-priority-lifetimes-chrome156.json");
 const trace = readFileSync(new URL("./fixtures/h2-published-client.jsonl", import.meta.url));
 const write = (path, value) => writeFileSync(path, JSON.stringify(value));
+
+test("untraced proof includes the actual cold-origin favicon stream", () => {
+  const priority = { exclusive: true, dependency: 0, weight: 220 };
+  const icon = {
+    protocol: "h2",
+    tier: null,
+    origin: "A",
+    path: "/favicon.ico",
+    kind: null,
+    method: "GET",
+    streamPriority: priority,
+  };
+  const other = { ...icon, origin: "C" };
+  assert.deepEqual(untracedPriorities({ requests: [icon, other] }), [
+    { type: "dispatch", key: "favicon#GET", ...priority },
+  ]);
+});
 
 // Synthetic filesystem contracts. Genuine binary/capture proof is retained separately.
 function fixture() {

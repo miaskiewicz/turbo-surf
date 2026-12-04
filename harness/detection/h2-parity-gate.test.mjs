@@ -348,3 +348,27 @@ test("distinct execution policy never labels untraced client lifetime as directl
   delete ctx.evidence.normalPriorities;
   assert.equal(gate(ctx, rows).status, "fail");
 });
+
+test("favicon priority must match the measured untraced dispatch", () => {
+  const ctx = context();
+  ctx.evidence.separateExecutions = true;
+  ctx.evidence.normalPriorities = [
+    { type: "dispatch", key: "favicon#GET", dependency: 0, weight: 220, exclusive: true },
+  ];
+  const rows = structuredClone(parity);
+  rows.deltas = [
+    {
+      area: "request",
+      type: "stream-priority",
+      tier: "render",
+      kind: "favicon",
+      key: "favicon@A#GET#0",
+      class: "tell",
+      expected: { dependency: 5, weight: 220, exclusive: true },
+      actual: { dependency: 0, weight: 220, exclusive: true },
+    },
+  ];
+  assert.equal(gate(ctx, rows).status, "pass");
+  ctx.evidence.normalPriorities[0].dependency = 1;
+  assert.equal(gate(ctx, rows).status, "fail");
+});

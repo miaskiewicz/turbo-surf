@@ -50,9 +50,13 @@ function canonical(run, servers) {
 function beforeRun(root, binary) {
   return { source: nativeSourceManifest(root), binary: binarySha256(binary) };
 }
-function untracedPriorities(raw) {
+export function untracedPriorities(raw) {
   return raw.requests
-    .filter((row) => row.protocol === "h2" && row.tier === "render")
+    .filter(
+      (row) =>
+        row.protocol === "h2" &&
+        (row.tier === "render" || (row.origin === "A" && row.path === "/favicon.ico")),
+    )
     .map((row) => {
       const priority = row.streamPriority;
       if (priority.dependency) {
@@ -66,7 +70,7 @@ function untracedPriorities(raw) {
           "untraced parent identity or band mismatch",
         );
       }
-      return { type: "dispatch", key: `${row.kind}#${row.method}`, ...priority };
+      return { type: "dispatch", key: `${row.kind ?? "favicon"}#${row.method}`, ...priority };
     });
 }
 

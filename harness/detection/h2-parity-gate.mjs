@@ -160,7 +160,7 @@ function dependencyOnly(delta, dispatches) {
   const row = dispatches.find((event) => event.type === "dispatch" && event.key === key);
   return (
     delta.tier === "render" &&
-    Object.hasOwn(COLD_PRIORITIES, key) &&
+    (Object.hasOwn(COLD_PRIORITIES, key) || delta.key === "favicon@A#GET#0") &&
     samePriority(delta.expected, delta.actual) &&
     samePriority(row, delta.actual) &&
     row?.dependency === delta.actual?.dependency

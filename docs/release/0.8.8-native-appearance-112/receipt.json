@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "collectedAt": "2026-12-04T03:07:22.595625+00:00",
+  "sourceCommit": "c590a38420008af0e400c53ea8be98ff94562e27",
+  "sourceFile": "rust/crates/turbo-surf-render/src/runtime.rs",
+  "sourceFileSha256": "46f9e65a078eae84e769e36cb980d3a7031b42cdd7e266819bd19f1f2e28c411",
+  "extractedFunctionSha256": "62e14731f0dd683529f500831f2a1a7aff59736389f361bd0fd16c12c8401612",
+  "reproduce": "node docs/release/0.8.8-native-appearance-112/measure-renderstep.mjs --out /tmp/appearance-112-coverage",
+  "method": "Native Node/V8 Profiler.startPreciseCoverage(detailed=true) over exact extracted production render-step function",
+  "node": "v26.11.0",
+  "measuredV8": "14.6.202.34-node.37",
+  "nativeSdkV8": "15.8.62.31",
+  "coverage": {
+    "rustChangedConditionOutcomes": "14/14",
+    "javascriptChangedConditionOutcomes": "6/6",
+    "javascriptScope": "Three selected decisions in the exact production rendering-step function; unchanged exception handlers are outside this changed-logic measurement.",
+    "branches": [
+      {
+        "name": "resize",
+        "condition": "if (changed)",
+        "conditionOffset": 199,
+        "bodyOffset": 220,
+        "evaluated": 9,
+        "trueCount": 1,
+        "falseCount": 8,
+        "evaluationCountDerivation": {
+          "functionEntries": 10,
+          "earlyReturnCount": 1,
+          "earlyReturnOffset": 59
+        }
+      },
+      {
+        "name": "inactiveOwner",
+        "condition": "if (ops.op_window_media_state(list.owner) !== 2)",
+        "conditionOffset": 354,
+        "bodyOffset": 403,
+        "evaluated": 9,
+        "trueCount": 1,
+        "falseCount": 8,
+        "evaluationCountDerivation": {
+          "nativeRangeCountAtCondition": 9
+        }
+      },
+      {
+        "name": "unchanged",
+        "condition": "if (!list.flip(now))",
+        "conditionOffset": 453,
+        "bodyOffset": 474,
+        "evaluated": 8,
+        "trueCount": 4,
+        "falseCount": 4,
+        "evaluationCountDerivation": {
+          "nativeRangeCountAtCondition": 8
+        }
+      }
+    ]
+  },
+  "proof": {
+    "rawNativeNodeV8Counters": "node-v8-raw-coverage.json",
+    "mappedCounters": "node-v8-renderstep-coverage.json",
+    "exactFunction": "renderstep.capture",
+    "exactProductionCallbacks": "renderstep.callbacks.json",
+    "rustCounters": "rust-branch-summary.json",
+    "realNativeIntegration": "native-tests.log",
+    "restoredNativeControl": "native-restored-control.log"
+  },
+  "realIntegrationAssertions": [
+    "No CH before origin opt-in; generated CH agrees with matchMedia and cached CSS.",
+    "Explicit light/dark/no-preference, live override/reset and independent tab preferences.",
+    "Process-native Light/Dark/Light refreshes the same PageSession, one change event per flip, no duplicates or resize event.",
+    "Retired iframe owner emits no change; Chrome156 resize/media order controls pass."
+  ],
+  "nativeSdkMeasurementFailures": {
+    "debugger": "Debugger.enable SIGSEGV in v8::debug::Script::SourceURL; native-debugger-crash.txt",
+    "preciseProfiler": "Profiler.startPreciseCoverage SIGSEGV in Coverage::SelectMode / JSFunction::GetAvailableCodeKinds; native-profiler-crash.txt",
+    "runtimeCounters": "Temporary direct runtime instrumentation failed during Deno lazy web bootstrap before measured code; temporary-runtime-instrumentation-failure.log",
+    "restoration": "All temporary runtime/test source changes were removed; committed native control passes."
+  },
+  "limitations": [
+    "Measured JavaScript counters come from Node V8 14.6.202.34-node.37, not native surf SDK V8 15.8.62.31.",
+    "The exact production function and viewport/matches/flip callback text execute unchanged in Node/V8 with supplied host-op inputs. This is component coverage, not a browser or OS oracle.",
+    "Real native PageSession tests separately verify wire headers, native preference reads, matchMedia, live CSS, events and lifecycle.",
+    "macOS automatic scheduling itself was not changed or tested. Tests use a process-only volatile NSArgumentDomain with RAII copy/restore, never global OS settings.",
+    "No claim of a full workspace gate, native-SDK precise coverage, or Windows/Linux execution."
+  ]
+}

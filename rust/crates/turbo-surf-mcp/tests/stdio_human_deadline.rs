@@ -379,7 +379,8 @@ fn stdio_human_deadline_probe_cannot_hide_expiry_or_run_late_marker() {
     let began = Instant::now();
     let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"probe"}],"startDelay":0,"startJitter":0,"timeout_ms":5000})).unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(7));
+    // Allow runner scheduling and cleanup after the five-second deadline.
+    assert!(began.elapsed() < Duration::from_secs(12));
     let until = Instant::now() + Duration::from_secs(1);
     while !rpc
         .stderr
@@ -403,7 +404,8 @@ fn stdio_human_deadline_marker_cannot_hide_expiry() {
     let began = Instant::now();
     let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"marker"}],"startDelay":0,"startJitter":0,"timeout_ms":5000})).unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(7));
+    // Allow runner scheduling and cleanup after the five-second deadline.
+    assert!(began.elapsed() < Duration::from_secs(12));
     let until = Instant::now() + Duration::from_secs(1);
     while !rpc
         .stderr

@@ -377,9 +377,9 @@ fn stdio_human_deadline_probe_cannot_hide_expiry_or_run_late_marker() {
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
-    let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"probe"}],"startDelay":0,"startJitter":0,"timeout_ms":2000})).unwrap_err();
+    let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"probe"}],"startDelay":0,"startJitter":0,"timeout_ms":5000})).unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(3));
+    assert!(began.elapsed() < Duration::from_secs(7));
     let until = Instant::now() + Duration::from_secs(1);
     while !rpc
         .stderr
@@ -401,9 +401,9 @@ fn stdio_human_deadline_marker_cannot_hide_expiry() {
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
-    let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"marker"}],"startDelay":0,"startJitter":0,"timeout_ms":2000})).unwrap_err();
+    let error = rpc.call("human_interact", json!({"steps":[{"focus":"textarea"},{"type":"marker"}],"startDelay":0,"startJitter":0,"timeout_ms":5000})).unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(3));
+    assert!(began.elapsed() < Duration::from_secs(7));
     let until = Instant::now() + Duration::from_secs(1);
     while !rpc
         .stderr

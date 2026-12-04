@@ -20,7 +20,8 @@
   const hostString = String,
     hostNumber = Number,
     max = Math.max,
-    floor = Math.floor;
+    floor = Math.floor,
+    ceil = Math.ceil;
   const codePointAt = String.prototype.codePointAt,
     fromCodePoint = String.fromCodePoint;
   const upperCase = String.prototype.toUpperCase;
@@ -221,35 +222,13 @@
     }
     guardedInput = retained;
   }
-  const schedule = setTimeout.bind(globalThis),
-    clear = clearTimeout.bind(globalThis);
-  const waits = new Map(),
-    WaitPromise = Promise,
-    waitSet = Map.prototype.set,
-    waitDelete = Map.prototype.delete,
-    waitEach = Map.prototype.forEach,
-    waitClear = Map.prototype.clear;
   let activeRun = 0;
-  const wait = (milliseconds) =>
-    new WaitPromise((resolve) => {
-      const timer = schedule(() => {
-        apply(waitDelete, waits, [timer]);
-        resolve();
-      }, milliseconds);
-      apply(waitSet, waits, [timer, resolve]);
-    });
+  // Human input waits use host time, independent of page timer acceleration.
+  const wait = (milliseconds) => ops.op_host_input_delay(ceil(milliseconds));
   const cancel = () => {
     activeRun++;
     guardedInput = null;
     keyboard.cancel();
-    // Cleanup cannot enter guest replacements after the execution watchdog stops.
-    apply(waitEach, waits, [
-      (resolve, timer) => {
-        clear(timer);
-        resolve();
-      },
-    ]);
-    apply(waitClear, waits, []);
     // Release continuations first; the native caller contains cleanup exceptions.
     const state = pointerDevice();
     sendPointer("cancel", [state.cursorX, state.cursorY]);

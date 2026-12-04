@@ -61,6 +61,10 @@ async function fixture(run) {
     } else if (request.url.startsWith("/finished-stage?")) {
       response.writeHead(204);
       response.end();
+    } else if (request.url === "/settled-module") {
+      response.end(
+        '<body><script type="module">await fetch("/finished-stage?settled");globalThis.navigationModuleDone=true;</script></body>',
+      );
     } else if (request.url === "/finished-first") {
       response.end(`<!doctype html><body><script type="module">
         globalThis.finishedFirstTrace = [];
@@ -477,3 +481,35 @@ test("authored redirect reports interruption rather than closure for a held goto
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test(
+  "completed navigation modules release their deadline before later imports",
+  { timeout: 10000 },
+  () =>
+    fixture(async ({ context, origin }) => {
+      const page = await context.newPage();
+      await page.goto(`${origin}/ready`, { timeout: 0, waitUntil: "networkidle" });
+      const started = Date.now();
+      await page.goto(`${origin}/settled-module`, { timeout: 2000, waitUntil: "networkidle" });
+      assert.equal(await page.evaluate(() => navigationModuleDone), true);
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, 2100 - (Date.now() - started))),
+      );
+      await page.evaluate(() => {
+        globalThis.laterGate = new Promise((resolve) => {
+          globalThis.releaseLaterModule = resolve;
+        });
+        globalThis.laterModule = import(
+          "data:text/javascript,await globalThis.laterGate;export const marker=43"
+        );
+        return "queued";
+      });
+      assert.equal(
+        await page.evaluate(async () => {
+          releaseLaterModule();
+          return (await laterModule).marker;
+        }),
+        43,
+      );
+    }),
+);

@@ -4033,6 +4033,11 @@ return String(globalThis.__RESULT ?? ""); })()`,
         );
       if (opts.waitUntil !== "commit") this._html = native.liveSerialize(session);
       await syncNativeHistoryAcknowledged(this, native, this._historyReadDeadline());
+      if (Date.now() >= bindingDeadline)
+        throw Object.assign(
+          new Error(`Target navigation timeout after ${this._navigationTimeoutFor(opts)}ms`),
+          { name: "TimeoutError" },
+        );
       if (receipt.sameDocument === true) return null;
       if (receipt.requestId == null && /^about:/i.test(receipt.finalUrl)) return null;
       const response = responseOwner.responses.get(String(receipt.requestId));

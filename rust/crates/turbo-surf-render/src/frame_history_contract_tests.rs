@@ -193,7 +193,8 @@ async fn oversized_real_srcdoc_drops_retained_history_without_breaking_the_docum
         "https://frame-history.test/root",
         "",
         "",
-        180_000,
+        // Parsing a 16 MiB srcdoc is slow under coverage instrumentation.
+        480_000,
     )
     .await
     .unwrap();
@@ -246,7 +247,8 @@ async fn real_history_state_cannot_grow_a_large_retained_srcdoc_past_the_byte_li
         "https://frame-history.test/root",
         "",
         "",
-        180_000,
+        // Parsing a 15 MiB srcdoc is slow under coverage instrumentation.
+        480_000,
     )
     .await
     .unwrap();

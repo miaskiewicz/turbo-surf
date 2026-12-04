@@ -2,9 +2,14 @@
 use serde_json::{json, Value};
 use turbo_surf_render::PageSession;
 
-#[tokio::test(flavor = "current_thread")]
-async fn bounded_blob_queue_reports_exhaustion_and_resets_after_drain() {
-    let mut page = PageSession::open("<body>", "https://files.test/", "", "", 60_000)
+#[test]
+fn bounded_blob_queue_reports_exhaustion_and_resets_after_drain() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(Box::pin(async {
+    let mut page = Box::pin(PageSession::open("<body>", "https://files.test/", "", "", 60_000))
         .await
         .unwrap();
     page.eval("globalThis.url=URL.createObjectURL(new Blob([new Uint8Array([0,255,1])],{type:'application/x-bytes'}));globalThis.exportFile=(name)=>{const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click()};").await.unwrap();
@@ -48,6 +53,7 @@ async fn bounded_blob_queue_reports_exhaustion_and_resets_after_drain() {
             .unwrap(),
         "null"
     );
+    }));
 }
 
 #[tokio::test(flavor = "current_thread")]

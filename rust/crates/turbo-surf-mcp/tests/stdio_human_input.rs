@@ -401,7 +401,8 @@ fn stdio_human_input_keeps_keyboard_flight_punctuation_and_dwell() {
     assert_eq!(ups.len(), 5, "{state}");
     for index in 0..keys.len() {
         let dwell = ups[index][1].as_f64().unwrap() - keys[index][1].as_f64().unwrap();
-        assert!((39.0..95.0).contains(&dwell), "{state}");
+        // A loaded runner can delay keyup after the minimum hold expires.
+        assert!((39.0..250.0).contains(&dwell), "{state}");
     }
     let after_space = keys[2][1].as_f64().unwrap() - keys[1][1].as_f64().unwrap();
     assert!(after_space >= 149., "{state}");

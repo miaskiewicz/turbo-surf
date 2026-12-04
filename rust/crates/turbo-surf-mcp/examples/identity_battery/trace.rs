@@ -20,7 +20,7 @@ impl Visit for Fields {
     }
 }
 struct Output {
-    file: File,
+    file: Box<dyn Write + Send>,
     failed: bool,
     closed: bool,
     events: u64,
@@ -104,7 +104,7 @@ pub(super) fn install() -> Result<Option<Guard>, Box<dyn std::error::Error>> {
     };
     let layer = Trace {
         output: Arc::new(Mutex::new(Output {
-            file: File::create(path)?,
+            file: Box::new(File::create(path)?),
             failed: false,
             closed: false,
             events: 0,
@@ -135,16 +135,94 @@ mod tests {
                 .as_nanos()
         ))
     }
-    fn layer(file: File) -> Trace {
+    fn layer(file: impl Write + Send + 'static) -> Trace {
         Trace {
             output: Arc::new(Mutex::new(Output {
-                file,
+                file: Box::new(file),
                 failed: false,
                 closed: false,
                 events: 0,
             })),
             next_span: Arc::new(AtomicU64::new(1)),
         }
+    }
+    #[derive(Clone, Copy)]
+    enum Fault {
+        Newline,
+        Flush,
+    }
+    struct FaultWriter {
+        bytes: Arc<Mutex<Vec<u8>>>,
+        fault: Fault,
+    }
+    impl Write for FaultWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if matches!(self.fault, Fault::Newline) && bytes == b"\n" {
+                return Err(io::Error::new(
+                    io::ErrorKind::StorageFull,
+                    "trace sink full",
+                ));
+            }
+            self.bytes.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            if matches!(self.fault, Fault::Flush) {
+                return Err(io::Error::other("trace flush failed"));
+            }
+            Ok(())
+        }
+    }
+    fn fault_layer(fault: Fault) -> (Trace, Arc<Mutex<Vec<u8>>>) {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let observer = layer(FaultWriter {
+            bytes: bytes.clone(),
+            fault,
+        });
+        (observer, bytes)
+    }
+    #[test]
+    fn event_newline_disk_error_marks_capture_failed() {
+        let (observer, bytes) = fault_layer(Fault::Newline);
+        tracing::subscriber::with_default(
+            tracing_subscriber::registry().with(observer.clone()),
+            || tracing::info!(target: "http2::observer", "event before disk full"),
+        );
+        let written = bytes.lock().unwrap().clone();
+        assert_ne!(written.last(), Some(&b'\n'));
+        let row: Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(row["target"], "http2::observer");
+        assert!(row.get("complete").is_none());
+        let error = Guard(observer.clone()).finish().unwrap_err();
+        assert_eq!(error.to_string(), "HTTP/2 trace output failed");
+        assert!(observer.output.lock().unwrap().closed);
+        assert_eq!(*bytes.lock().unwrap(), written);
+    }
+    #[test]
+    fn terminal_newline_disk_error_is_returned_after_json_write() {
+        let (observer, bytes) = fault_layer(Fault::Newline);
+        let error = Guard(observer.clone()).finish().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        let written = bytes.lock().unwrap();
+        assert_ne!(written.last(), Some(&b'\n'));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&written).unwrap(),
+            json!({"complete":true,"events":0})
+        );
+        assert!(observer.output.lock().unwrap().closed);
+    }
+    #[test]
+    fn terminal_flush_error_is_returned_after_complete_line_write() {
+        let (observer, bytes) = fault_layer(Fault::Flush);
+        let error = Guard(observer.clone()).finish().unwrap_err();
+        assert_eq!(error.to_string(), "trace flush failed");
+        let written = bytes.lock().unwrap();
+        assert_eq!(written.last(), Some(&b'\n'));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&written).unwrap(),
+            json!({"complete":true,"events":0})
+        );
+        assert!(observer.output.lock().unwrap().closed);
     }
     #[test]
     fn epochs_fields_and_terminal_are_preserved_after_seal() {

@@ -356,6 +356,10 @@ test(
   async () => {
     const requests = [];
     const server = createServer((req, res) => {
+      if (req.url === "/favicon.ico") {
+        res.writeHead(404).end();
+        return;
+      }
       requests.push(req.url);
       res.end("<body>real-document</body>");
     });

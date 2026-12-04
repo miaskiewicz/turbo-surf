@@ -1243,6 +1243,7 @@ fn run_actor_loop(
 /// Async (hydration fetches chunks from a possibly same-process server, so Node's loop
 /// must stay free).
 pub struct LiveOpenTask {
+    fetch_favicons: bool,
     initial_images: turbo_surf_render::InitialDocumentImages,
     receiver: Option<tokio::sync::mpsc::UnboundedReceiver<LiveMessage>>,
     opening_guard: OpeningActorGuard,
@@ -1288,6 +1289,7 @@ impl Task for LiveOpenTask {
         let storage = self.storage.clone();
         let initial_images = std::mem::take(&mut self.initial_images);
         let response = self.response.clone();
+        let fetch_favicons = self.fetch_favicons;
         let reserved = response.host_network_log;
         let id = actor.id;
         let network = actor.network.clone();
@@ -1344,7 +1346,7 @@ impl Task for LiveOpenTask {
                     response.metadata,
                     None,
                     PageSessionOptions {
-                        fetch_favicons: true,
+                        fetch_favicons,
                         initial_hydration_goal: initial_goal,
                         initial_hydration_deadline: initial_deadline,
                         animation_policy: None,
@@ -1368,6 +1370,7 @@ impl Task for LiveOpenTask {
                 ),
             ) {
                 Ok(mut s) => {
+                    s.enable_future_favicon_fetches();
                     if worker_network.is_closed() {
                         s.close();
                         let _ = open_tx.send(Err("Page session closed".into()));
@@ -1531,13 +1534,16 @@ pub fn live_open(
     // creates the isolate — see `turbo_surf_render::ensure_platform`.
     crate::ensure_render_init();
     let state = crate::request_state(request_state_id)?;
+    let has_response = document_response.is_some();
     let response = crate::document_response::parse(document_response)?;
+    let fetch_favicons = has_response && response.metadata.status != 0;
     let (_, receiver, opening_guard) = prepare_live_actor(
         response.host_network_log,
         state.storage.context_emulation_handle(),
     )?;
     let initial_images = state.document_images.take(image_document, &base_url);
     Ok(AsyncTask::new(LiveOpenTask {
+        fetch_favicons,
         initial_images,
         receiver: Some(receiver),
         opening_guard,

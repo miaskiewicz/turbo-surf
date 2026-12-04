@@ -12,6 +12,10 @@ try {
 async function fixture(run) {
   const requests = [];
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push(request.url);
     response.setHeader("content-type", "text/html");
     response.end(`<!doctype html>

@@ -15,6 +15,10 @@ for (const mode of ["consume", "unread", "event-only", "buffered", "broken", "cl
     const gate = new Promise((r) => (release = r));
     let ended = false;
     const server = createServer(async (q, s) => {
+      if (q.url === "/favicon.ico") {
+        s.writeHead(404).end();
+        return;
+      }
       if (q.url === "/slow") {
         s.writeHead(200, { "content-type": "application/json", "x-real": "headers" });
         s.flushHeaders();
@@ -105,6 +109,10 @@ for (const mode of ["consume", "unread", "event-only", "buffered", "broken", "cl
 test("response headers are not published for a policy-denied transport", async () => {
   let requests = 0;
   const server = createServer((q, s) => {
+    if (q.url === "/favicon.ico") {
+      s.writeHead(404).end();
+      return;
+    }
     if (q.url === "/denied") {
       requests++;
       s.end("forbidden");
@@ -152,6 +160,10 @@ for (const mode of ["initial", "initial-close", "form", "form-console"])
     let ended = false;
     let destinations = 0;
     const server = createServer(async (q, s) => {
+      if (q.url === "/favicon.ico") {
+        s.writeHead(404).end();
+        return;
+      }
       if (q.url === "/slow") {
         s.writeHead(200, { "content-type": "application/json" });
         s.flushHeaders();

@@ -53,6 +53,7 @@ test("resource scans skip CSS host getters for unchanged inline styles", async (
     __resources: new WeakMap(),
     __resourceStyleRequests: new WeakMap(),
     __trackResource: (promise) => promise,
+    __trackStyleResource: (promise) => promise,
     __loadSheetImports: async (sheet) => {
       imports.push(sheet);
     },

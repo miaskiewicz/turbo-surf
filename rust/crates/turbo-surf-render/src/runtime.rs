@@ -19555,6 +19555,7 @@ pub struct PageSession {
     favicon_task: std::cell::RefCell<Option<turbo_surf_page::favicon::IconTask>>,
     favicon_urls: Vec<String>,
     favicon_generation: Option<u64>,
+    favicon_skip_generation: Option<u64>,
     favicon_user_agent: String,
     driver_snapshot: Option<driver_sync::Snapshot>,
     driver_cookies: Option<String>,
@@ -19568,6 +19569,14 @@ pub struct PageSession {
 }
 
 impl PageSession {
+    /// Fetch icons for subsequent document navigations.
+    pub fn enable_future_favicon_fetches(&mut self) {
+        if !self.options.fetch_favicons {
+            self.favicon_skip_generation = Some(self.navigation_snapshot().0);
+        }
+        self.options.fetch_favicons = true;
+    }
+
     fn reap_favicon(&self) {
         let mut task = self.favicon_task.borrow_mut();
         if task
@@ -19586,8 +19595,11 @@ impl PageSession {
         if !self.options.fetch_favicons || self.closed {
             return;
         }
+        let (generation, url, _) = self.navigation_snapshot();
+        if self.favicon_skip_generation == Some(generation) {
+            return;
+        }
         self.reap_favicon();
-        let url = self.navigation_snapshot().1;
         let Ok(html) = self.serialize_checked() else {
             return;
         };
@@ -19595,12 +19607,12 @@ impl PageSession {
         let urls = turbo_surf_page::favicon::candidates(&html, &url, |media| {
             crate::favicon_media_matches(media, width, height).unwrap_or(false)
         });
-        if self.favicon_generation == Some(self.navigation_count) && urls == self.favicon_urls {
+        if self.favicon_generation == Some(generation) && urls == self.favicon_urls {
             return;
         }
         *self.favicon_task.borrow_mut() = None;
         self.favicon_urls = urls.clone();
-        self.favicon_generation = Some(self.navigation_count);
+        self.favicon_generation = Some(generation);
         let candidates = urls
             .into_iter()
             .take(16)
@@ -20173,6 +20185,7 @@ impl PageSession {
                 favicon_task: std::cell::RefCell::new(None),
                 favicon_urls: Vec::new(),
                 favicon_generation: None,
+                favicon_skip_generation: None,
                 favicon_user_agent: ua.to_owned(),
                 driver_snapshot: None,
                 driver_cookies: None,
@@ -20209,6 +20222,7 @@ impl PageSession {
                     favicon_task: std::cell::RefCell::new(None),
                     favicon_urls: Vec::new(),
                     favicon_generation: None,
+                    favicon_skip_generation: None,
                     favicon_user_agent: ua.to_owned(),
                     driver_snapshot: None,
                     driver_cookies: None,

@@ -2370,13 +2370,20 @@ test("screenshot encodes JPEG type, inferred paths, and quality (#467)", async (
 });
 
 test("Frame URLs resolve relative src before URL lookup (#448)", async () => {
+  const server = createServer((_request, response) => response.end("<body>fixture</body>"));
+  const base = await listen(server);
   const p = newPage();
-  p._url = "https://example.test/parent/page";
-  await p.setContent('<iframe name="child" src="../remote"></iframe>');
-  assert.equal(p.frame("child").url(), "https://example.test/remote");
-  assert.equal(p.frame({ url: "https://example.test/remote" }).name(), "child");
-  assert.equal(p.frame({ url: (url) => url.pathname === "/remote" }).name(), "child");
-  await p.close();
+  try {
+    await p.goto(`${base}/parent/page`, { waitUntil: "load" });
+    await p.setContent('<iframe name="child" src="../remote"></iframe>');
+    assert.equal(p.frame("child").url(), `${base}/remote`);
+    assert.equal(p.frame({ url: `${base}/remote` }).name(), "child");
+    assert.equal(p.frame({ url: (url) => url.pathname === "/remote" }).name(), "child");
+  } finally {
+    await p.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("Frame registry preserves nested identity and detach events (#447)", async () => {
@@ -3301,6 +3308,10 @@ test("navigation deadlines cancel slow goto and reload fetches (#427)", async ()
 test("direct navigation referrers are explicit and reload retains them (#426)", async () => {
   const seen = [];
   const server = createServer((req, res) => {
+    if (req.url === "/favicon.ico") {
+      res.writeHead(404).end();
+      return;
+    }
     seen.push(req.headers.referer ?? null);
     res.end("<title>referrer</title>");
   });
@@ -4553,6 +4564,10 @@ test("Live locator CSS reads preserve rules inserted through CSSOM (#352)", asyn
 test("Locator submit clicks perform one native form activation (#348)", async () => {
   let requests = 0;
   const server = createServer((req, res) => {
+    if (req.url === "/favicon.ico") {
+      res.writeHead(404).end();
+      return;
+    }
     requests++;
     return res.end(
       '<form><button id=submit>Submit</button><button id=canceled onclick="event.preventDefault()">Canceled</button></form><script>globalThis.submits=0;document.querySelector("form").addEventListener("submit",event=>{event.preventDefault();submits++})</script>',
@@ -4584,6 +4599,10 @@ test("same-URL form navigation invalidates retained screenshot image bytes (#489
   const html =
     '<form method="post" action="/"><button>Submit</button></form><img src="/asset.png" width="1" height="1">';
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     response.setHeader("cache-control", "no-store");
     if (request.url === "/asset.png") {
       images++;

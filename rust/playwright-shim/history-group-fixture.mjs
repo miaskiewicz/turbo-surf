@@ -30,6 +30,10 @@ if (chrome) {
 export async function historyFixture(run, { isolated = false, contextOptions = {} } = {}) {
   const requests = [];
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push(request.url);
     response.setHeader("cache-control", "no-store");
     response.setHeader("content-type", "text/html");

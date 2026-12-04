@@ -13,6 +13,10 @@ const html =
 async function fixture(run, headers = {}) {
   const state = { documents: [], images: 0, color: "red" };
   const server = createServer((req, res) => {
+    if (req.url === "/favicon.ico") {
+      res.writeHead(404).end();
+      return;
+    }
     res.setHeader("cache-control", "no-store");
     if (req.url === "/asset.png") {
       state.images++;

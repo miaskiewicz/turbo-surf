@@ -12,6 +12,10 @@ try {
 async function fixture(run) {
   const requests = [];
   const server = createServer((req, res) => {
+    if (req.url === "/favicon.ico") {
+      res.writeHead(404).end();
+      return;
+    }
     requests.push(req.url);
     res.setHeader("content-type", "text/html");
     res.end(
@@ -167,6 +171,10 @@ test("popup Location replacement exhausts at the actual original entry (#319)", 
 test("native replacement preserves new-document script history ordering and forward state", async () => {
   const requests = [];
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push(request.url);
     response.setHeader("content-type", "text/html");
     response.setHeader("cache-control", "no-store");

@@ -30,6 +30,10 @@ async function fixture(run) {
     timers.add(timer);
   };
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push(request.url);
     if (request.url === "/slow.js") {
       response.setHeader("cache-control", "no-store");
@@ -434,6 +438,10 @@ test("authored redirect reports interruption rather than closure for a held goto
   let held;
   const requests = [];
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push(request.url);
     if (request.url === "/gate") {
       gate = response;

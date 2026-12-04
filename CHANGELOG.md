@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.8.8] - 2026-12-04 (unreleased candidate)
+## [0.8.8] - 2026-12-04
 
 - Discover and fetch top-level page icons using page-owned asynchronous requests, shared cookies and cache, with navigation cancellation.
 - Route Google search typing through native input, bound interaction deadlines, and add offline and Chrome-capture repro harnesses.

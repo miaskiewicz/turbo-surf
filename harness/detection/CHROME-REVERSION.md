@@ -418,6 +418,16 @@ satisfied by changing strings:
 - **Missing behaviour.** Don't emit requests to look busy. Favicon and web-font
   gaps stay gaps until the behaviour really exists.
 
+The Chrome156 default fixture has an explicit `composite-environment-refresh` provenance
+record in `fixtures/chrome-identity-156-os-refresh.json`. Five OS values and three color-scheme headers were
+refreshed from the independently retained exact branded Chrome156 capture on
+macOS27.3, independently confirmed with branded Chrome158: JS `platformVersion`, three request platform-version headers and the
+host `osRelease`, plus the three `sec-ch-prefers-color-scheme` values. The original branded capture is retained separately. The
+current fixture keeps that original capture's brands, executable/bundle hashes,
+transport and all other browser values; it is not a new full branded capture.
+The offline OS-refresh tests verify both source hashes, every changed field and
+that incorrect Surf OS and theme values still produce tells. No classification rule changed.
+
 ## 7. Tests, fixtures and gates
 
 Version-agnostic tests read the expected default from the registry or its fixture:

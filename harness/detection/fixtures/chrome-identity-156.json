@@ -1,5 +1,9 @@
 {
   "schemaVersion": 1,
+  "provenance": {
+    "kind": "composite-environment-refresh",
+    "details": "chrome-identity-156-os-refresh.json"
+  },
   "subject": "chrome",
   "collectedAt": "2026-11-05T17:13:36.054Z",
   "browser": {
@@ -29,7 +33,7 @@
   "environment": {
     "platform": "darwin",
     "arch": "arm64",
-    "osRelease": "27.2.0"
+    "osRelease": "27.3.0"
   },
   "note": "Authored loopback battery only (127.0.0.1/localhost/::1). Fresh profile, no cookies, no remote traffic. ClientHello randoms and key shares are ephemeral.",
   "missing": [],
@@ -959,13 +963,13 @@
         ["ect", "4g"],
         ["sec-ch-device-memory", "32"],
         ["sec-ch-prefers-reduced-motion", "no-preference"],
-        ["sec-ch-prefers-color-scheme", "light"],
+        ["sec-ch-prefers-color-scheme", "dark"],
         [
           "user-agent",
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
         ],
         ["rtt", "100"],
-        ["sec-ch-ua-platform-version", "\"27.2.0\""],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
         ["accept", "*/*"],
         ["sec-fetch-site", "same-origin"],
         ["sec-fetch-mode", "cors"],
@@ -1019,13 +1023,13 @@
         ["ect", "4g"],
         ["sec-ch-device-memory", "32"],
         ["sec-ch-prefers-reduced-motion", "no-preference"],
-        ["sec-ch-prefers-color-scheme", "light"],
+        ["sec-ch-prefers-color-scheme", "dark"],
         [
           "user-agent",
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
         ],
         ["rtt", "100"],
-        ["sec-ch-ua-platform-version", "\"27.2.0\""],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
         ["accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
         ["sec-fetch-site", "same-origin"],
         ["sec-fetch-mode", "no-cors"],
@@ -1071,7 +1075,7 @@
         ["sec-ch-ua-full-version", "\"156.0.8078.80\""],
         ["sec-ch-ua-arch", "\"arm\""],
         ["sec-ch-ua-platform", "\"macOS\""],
-        ["sec-ch-ua-platform-version", "\"27.2.0\""],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
         ["sec-ch-ua-model", "\"\""],
         ["sec-ch-ua-bitness", "\"64\""],
         ["sec-ch-ua-wow64", "?0"],
@@ -1080,7 +1084,7 @@
           "\"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.80\", \"Google Chrome\";v=\"156.0.8078.80\""
         ],
         ["sec-ch-ua-form-factors", "\"Desktop\""],
-        ["sec-ch-prefers-color-scheme", "light"],
+        ["sec-ch-prefers-color-scheme", "dark"],
         ["sec-ch-prefers-reduced-motion", "no-preference"],
         ["upgrade-insecure-requests", "1"],
         [
@@ -4150,7 +4154,7 @@
         "mobile": false,
         "model": "",
         "platform": "macOS",
-        "platformVersion": "27.2.0",
+        "platformVersion": "27.3.0",
         "uaFullVersion": "156.0.8078.80",
         "wow64": false
       }

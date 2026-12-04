@@ -71,3 +71,26 @@ peer-message case returned the real MCP error
 starvation regression. It does not prove that the unconfirmed fatal user report
 has the same cause. Full engine branch coverage and live Google behavior must be
 assessed separately from the transport coverage command above.
+
+## Real Chrome capture replay
+
+Save Google's homepage from real Chrome using **Save Page As → Webpage, Complete**.
+Put the HTML and its matching `_files` folder in `private-capture/`. That folder
+is ignored by Git: a signed-in capture may contain account data or session tokens.
+Never commit it or share diagnostics containing its contents.
+
+On macOS, replay the capture against the real MCP process:
+
+```sh
+GOOGLE_CHROME_CAPTURE="$PWD/harness/google-search/private-capture/surf-google-555-capture.html" \
+TURBO_SURF_MCP_BIN=/absolute/path/to/turbo-surf-mcp \
+  node --test harness/google-search/chrome-capture.test.mjs
+```
+
+The harness serves the captured HTML and assets from localhost. A macOS sandbox
+blocks the MCP child from contacting external hosts. It injects an input-event
+observer to verify the query typed in the live page. It also disables CSS transforms:
+without that change, the current layout engine rejects a fixed descendant of a
+transformed ancestor before typing begins. The captured Google scripts remain in
+place, but external network responses are unavailable. This is a comparable
+search-box replay, not an exact live Google session or proof of the original crash.

@@ -38,6 +38,53 @@ async fn retained_calls_keep_the_native_document_and_closure() {
 }
 
 #[tokio::test]
+async fn retained_render_and_viewport_update_the_live_page() {
+    let mut session = Session::new();
+    let page = call(
+        &mut session,
+        "create_page",
+        json!({"html":"<main>before</main>"}),
+    )
+    .await;
+    let target = &page["target"];
+    let resized = call(
+        &mut session,
+        "set_viewport",
+        json!({"target":target,"width":640,"height":480}),
+    )
+    .await;
+    assert_eq!(resized["width"], 640);
+    assert_eq!(resized["height"], 480);
+    assert_eq!(
+        call(
+            &mut session,
+            "evaluate",
+            json!({"target":target,"script":"[innerWidth,innerHeight]"})
+        )
+        .await,
+        json!([640, 480])
+    );
+    call(
+        &mut session,
+        "render",
+        json!({"target":target,"script":"document.querySelector('main').textContent='after';"}),
+    )
+    .await;
+    let snapshot = call(&mut session, "render", json!({"target":target})).await;
+    assert!(snapshot.to_string().contains("after"), "{snapshot}");
+    assert_eq!(
+        call(
+            &mut session,
+            "text_content",
+            json!({"target":target,"selector":"main"})
+        )
+        .await,
+        "after"
+    );
+    call(&mut session, "close_session", json!({})).await;
+}
+
+#[tokio::test]
 async fn retained_wait_observes_real_time_and_times_out() {
     let mut session = Session::new();
     call(

@@ -815,6 +815,7 @@ fn request_order(
     headers: &BTreeMap<String, String>,
     restart: bool,
     authored: &[String],
+    favicon: bool,
 ) -> Option<http::header::OrigHeaderMap> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -839,7 +840,11 @@ fn request_order(
         map.insert("Host");
         map.insert("Connection");
         for name in crate::header_order::compose(order, authored, headers) {
-            map.insert(name);
+            if favicon && name.eq_ignore_ascii_case("referer") {
+                map.insert("Referer");
+            } else {
+                map.insert(name);
+            }
         }
         return Some(map);
     }
@@ -1107,6 +1112,8 @@ fn err(e: impl std::fmt::Display, code: ErrorCode) -> HttpError {
 struct RequestPriority {
     browser_value: &'static str,
     authored: bool,
+    #[cfg(feature = "impersonate")]
+    favicon: bool,
 }
 
 impl RequestPriority {
@@ -1121,6 +1128,8 @@ impl RequestPriority {
                 .headers
                 .keys()
                 .any(|name| name.eq_ignore_ascii_case("priority")),
+            #[cfg(feature = "impersonate")]
+            favicon: opts.context.as_ref().is_some_and(|context| context.favicon),
         }
     }
 }
@@ -1192,7 +1201,13 @@ fn request_with_transport(
         }
     }
     #[cfg(feature = "impersonate")]
-    if let Some(order) = request_order(method, &wire, restart, &hop.author_header_order) {
+    if let Some(order) = request_order(
+        method,
+        &wire,
+        restart,
+        &hop.author_header_order,
+        priority.favicon,
+    ) {
         req = req.orig_headers(order);
     }
     #[cfg(not(feature = "impersonate"))]
@@ -3227,6 +3242,8 @@ mod tests {
                     priority: RequestPriority {
                         browser_value: "u=1",
                         authored,
+                        #[cfg(feature = "impersonate")]
+                        favicon: false,
                     },
                     body: &None,
                     body_bytes: &None,
@@ -3260,6 +3277,8 @@ mod tests {
                 priority: RequestPriority {
                     browser_value: "u=7",
                     authored: false,
+                    #[cfg(feature = "impersonate")]
+                    favicon: false,
                 },
                 body: &None,
                 body_bytes: &None,
@@ -3388,6 +3407,8 @@ mod tests {
                 priority: RequestPriority {
                     browser_value: "u=0",
                     authored: false,
+                    #[cfg(feature = "impersonate")]
+                    favicon: false,
                 },
                 body: &None,
                 body_bytes: &Some(b"hello".to_vec()),
@@ -3441,7 +3462,7 @@ mod tests {
             .collect();
         headers.insert("sec-fetch-mode".into(), "no-cors".into());
         headers.insert("sec-fetch-dest".into(), "image".into());
-        let names: Vec<_> = request_order("GET", &headers, false, &[])
+        let names: Vec<_> = request_order("GET", &headers, false, &[], false)
             .unwrap()
             .iter()
             .map(|(name, _)| name.as_str().to_owned())
@@ -4525,6 +4546,8 @@ mod edge_tests {
                     priority: RequestPriority {
                         browser_value: "u=0",
                         authored: false,
+                        #[cfg(feature = "impersonate")]
+                        favicon: false,
                     },
                     body: &None,
                     body_bytes: &None,

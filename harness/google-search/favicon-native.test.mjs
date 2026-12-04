@@ -79,7 +79,11 @@ for (const mode of ["no-js", "secure"]) {
       other.close();
     });
     const server = createServer((request, response) => {
-      requests.push({ path: request.url, headers: request.headers });
+      requests.push({
+        path: request.url,
+        headers: request.headers,
+        rawHeaders: request.rawHeaders,
+      });
       response.setHeader("Cache-Control", "no-store");
       if (dataPage(request.url, response, request)) return;
       if (request.url === "/page") {
@@ -142,6 +146,7 @@ for (const mode of ["no-js", "secure"]) {
     await waitForRequest(requests, "/assets/icon.png");
     const icons = requests.filter((r) => r.path === "/assets/icon.png");
     assert.equal(icons.length, 1, "one explicit icon request");
+    assert.ok(icons[0].rawHeaders.includes("Referer"), "Chrome HTTP/1 favicon header casing");
     assert.equal(icons[0].headers["sec-fetch-dest"], "image");
     assert.equal(icons[0].headers["sec-fetch-mode"], "no-cors");
     assert.equal(icons[0].headers.referer, `${base}/page`);

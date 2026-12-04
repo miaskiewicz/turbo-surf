@@ -3489,6 +3489,7 @@ test("Live checkbox actions execute one default and retain requested state (#351
 test("navigation deadlines also cancel slow hydration (#427)", async () => {
   const heldScripts = new Set();
   let stallHydration = true;
+  let scriptStarted;
   const server = createServer((req, res) => {
     res.setHeader("cache-control", "no-store");
     if (req.url === "/ready") return res.end("<body>Ready</body>");
@@ -3496,6 +3497,7 @@ test("navigation deadlines also cancel slow hydration (#427)", async () => {
       res.setHeader("content-type", "application/javascript");
       if (stallHydration) {
         heldScripts.add(res);
+        scriptStarted?.();
         res.on("close", () => heldScripts.delete(res));
         res.flushHeaders();
       } else {
@@ -3520,18 +3522,34 @@ test("navigation deadlines also cancel slow hydration (#427)", async () => {
     assert.equal(await page.evaluate(() => document.body.textContent), "Ready");
     const target = page._targetId;
     assert.equal(typeof target, "string");
-    await assert.rejects(
-      page.goto(base, { timeout: 30, waitUntil: "networkidle" }),
+    let started = new Promise((resolve) => (scriptStarted = resolve));
+    let timed = assert.rejects(
+      page.goto(base, { timeout: 3000, waitUntil: "networkidle" }),
       (error) => error.name === "TimeoutError",
     );
+    await Promise.race([
+      started,
+      timed.then(() => {
+        throw new Error("slow script was not requested");
+      }),
+    ]);
+    await timed;
     assert.equal(page.isClosed(), false);
     assert.equal(page._targetId, target);
     await recover(target);
     stallHydration = true;
-    await assert.rejects(
-      page.reload({ timeout: 30, waitUntil: "networkidle" }),
+    started = new Promise((resolve) => (scriptStarted = resolve));
+    timed = assert.rejects(
+      page.reload({ timeout: 3000, waitUntil: "networkidle" }),
       (error) => error.name === "TimeoutError",
     );
+    await Promise.race([
+      started,
+      timed.then(() => {
+        throw new Error("slow script was not requested");
+      }),
+    ]);
+    await timed;
     assert.equal(page.isClosed(), false);
     assert.equal(page._targetId, target);
     await recover(target);

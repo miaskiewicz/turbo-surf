@@ -15,7 +15,7 @@
   },
   "nativeBuild": {
     "crate": "0.8.8",
-    "nativeSourceSha256": "bb11cb62961c96262278a2177fae3274a2ba82720d61d1955673267f19059b76",
+    "nativeSourceSha256": "3e1ad4519d742be2debf0d8a8613fdaef8c82a3747b4f9f6ef881b812501ebd9",
     "impersonate": true,
     "v8Version": "15.8.62.31-rusty",
     "stableWindowProxy": true,
@@ -359,9 +359,9 @@
     },
     "native": {
       "pins": {
-        "producerSha256": "eb7e1365fd4ef481c01043ecb60a4e3219d4a9f3a87a1ac70e0f2675ed8b6939",
-        "artifactSha256": "503611bed5e7e1c401d5259a7ee217717c35680870b045952fc426a5146e96bb",
-        "eventsSha256": "4436c5760801307a76eff0aa93773903b155ddd65077c6b5865b6e8ae64e83ab",
+        "producerSha256": "139557ad44c52783bcf0dfc71e3f7c70111fd7ffdf929a78759b98e9fac45ff9",
+        "artifactSha256": "b424dadf46517bb8c8eb9d516709cf6bc7d5c0f480691b8ddfe4ac731d926d93",
+        "eventsSha256": "a40016743314e25af3e155210b57b5bc1c3af08680fd784c5014192f0928a5e8",
         "identity": "turbo-surf/0.8.8",
         "collector": {
           "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
@@ -488,7 +488,7 @@
           "type": "closed",
           "connection": "332",
           "streamId": 13,
-          "sourceIndex": 1263
+          "sourceIndex": 1269
         },
         {
           "type": "dispatch",
@@ -499,7 +499,13 @@
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 1302
+          "sourceIndex": 1286
+        },
+        {
+          "type": "closed",
+          "connection": "332",
+          "streamId": 15,
+          "sourceIndex": 1347
         },
         {
           "type": "dispatch",
@@ -508,21 +514,9 @@
           "key": "fetch-post#POST",
           "weight": 220,
           "exclusive": true,
-          "dependency": 15,
+          "dependency": 0,
           "fin": false,
-          "sourceIndex": 1325
-        },
-        {
-          "type": "closed",
-          "connection": "332",
-          "streamId": 15,
-          "sourceIndex": 1362
-        },
-        {
-          "type": "closed",
-          "connection": "332",
-          "streamId": 17,
-          "sourceIndex": 1454
+          "sourceIndex": 1364
         },
         {
           "type": "dispatch",
@@ -533,64 +527,70 @@
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 1471
+          "sourceIndex": 1435
+        },
+        {
+          "type": "closed",
+          "connection": "332",
+          "streamId": 17,
+          "sourceIndex": 1461
         },
         {
           "type": "closed",
           "connection": "332",
           "streamId": 19,
-          "sourceIndex": 1545
+          "sourceIndex": 1528
         },
         {
           "type": "dispatch",
-          "connection": "635",
+          "connection": "627",
           "streamId": 1,
           "key": "fetch-cors#GET",
           "weight": 220,
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 1554
+          "sourceIndex": 1550
         },
         {
           "type": "closed",
-          "connection": "635",
+          "connection": "627",
           "streamId": 1,
-          "sourceIndex": 1657
+          "sourceIndex": 1647
         },
         {
           "type": "dispatch",
-          "connection": "635",
+          "connection": "627",
           "streamId": 3,
           "key": "fetch-preflight#OPTIONS",
           "weight": 220,
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 1681
+          "sourceIndex": 1671
         },
         {
           "type": "dispatch",
-          "connection": "635",
+          "connection": "627",
           "streamId": 5,
           "key": "fetch-preflight#PUT",
           "weight": 220,
           "exclusive": true,
           "dependency": 3,
           "fin": false,
-          "sourceIndex": 1728
+          "sourceIndex": 1718
         },
         {
           "type": "closed",
-          "connection": "635",
+          "connection": "627",
           "streamId": 3,
-          "sourceIndex": 1750
+          "sourceIndex": 1740
         },
         {
           "type": "closed",
-          "connection": "635",
+          "connection": "627",
           "streamId": 5,
-          "sourceIndex": 1837
+          "sourceIndex": 1827
         },
         {
           "type": "dispatch",
@@ -601,13 +601,13 @@
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 1866
+          "sourceIndex": 1856
         },
         {
           "type": "closed",
           "connection": "332",
           "streamId": 21,
-          "sourceIndex": 1928
+          "sourceIndex": 1918
         },
         {
           "type": "dispatch",
@@ -618,13 +618,13 @@
           "exclusive": true,
           "dependency": 0,
           "fin": false,
-          "sourceIndex": 1949
+          "sourceIndex": 1939
         },
         {
           "type": "closed",
           "connection": "332",
           "streamId": 23,
-          "sourceIndex": 2045
+          "sourceIndex": 2044
         },
         {
           "type": "dispatch",
@@ -635,20 +635,20 @@
           "exclusive": true,
           "dependency": 0,
           "fin": true,
-          "sourceIndex": 2068
+          "sourceIndex": 2063
         },
         {
           "type": "closed",
           "connection": "332",
           "streamId": 25,
-          "sourceIndex": 2123
+          "sourceIndex": 2118
         }
       ]
     }
   },
   "nativeSource": {
     "fileCount": 1024,
-    "sha256": "bb11cb62961c96262278a2177fae3274a2ba82720d61d1955673267f19059b76"
+    "sha256": "3e1ad4519d742be2debf0d8a8613fdaef8c82a3747b4f9f6ef881b812501ebd9"
   },
   "controlProtocol": {
     "scope": "H2 priority controls only; distinct CfT producer, no TLS/JS/header identity equivalence.",

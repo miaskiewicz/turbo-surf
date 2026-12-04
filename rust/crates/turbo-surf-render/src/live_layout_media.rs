@@ -30,6 +30,8 @@ impl HostMedia {
         // This browserless view implements mouse input and hit testing through
         // its installed native driver, independently of attached OS devices.
         Self {
+            dark_scheme: Some(turbo_surf_core::host_preferences::color_scheme() == "dark"),
+            follows_host_scheme: true,
             pointer: native_pointer.then_some(true),
             hover: native_pointer.then_some(true),
             ..value
@@ -376,8 +378,14 @@ mod tests {
     use super::*;
     #[test]
     fn appearance_refreshes_on_existing_media_and_explicit_preferences_win() {
-        #[cfg(target_os = "macos")]
-        assert!(HostMedia::capture(true).follows_host_scheme);
+        let host = HostMedia::capture(true);
+        assert!(host.follows_host_scheme);
+        assert_eq!(
+            host.emulated(&Default::default())
+                .keyword(Feature::PrefersColorScheme)
+                .unwrap(),
+            Some((turbo_surf_core::host_preferences::color_scheme(), true))
+        );
         let captured = HostMedia {
             dark_scheme: Some(false),
             follows_host_scheme: true,

@@ -34,14 +34,19 @@ function colorRow(requests, kind, tier, native) {
 function colorRows(fixture, native) {
   if (!Array.isArray(fixture?.requests)) return null;
   if (!fixture.requests.every((row) => row && typeof row === "object")) return null;
-  const rows = ROWS.map(([kind, tier]) => colorRow(fixture.requests, kind, tier, native));
+  // Surf has no favicon fetch yet; a present row still needs exact evidence.
+  const kinds =
+    native && !fixture.requests.some((row) => row.kind === "favicon" && row.origin === "C")
+      ? ROWS.slice(0, 2)
+      : ROWS;
+  const rows = kinds.map(([kind, tier]) => colorRow(fixture.requests, kind, tier, native));
   if (rows.includes(null)) return null;
   if (!rows.every((row) => row.value === rows[0].value)) return null;
   // Extra/mis-cased color headers must never be hidden by Map normalization.
   const count = fixture.requests
     .flatMap((row) => row.headers ?? [])
     .filter((header) => String(header?.[0]).toLowerCase() === COLOR_HEADER).length;
-  return count === ROWS.length ? rows : null;
+  return count === kinds.length ? rows : null;
 }
 
 function captureValid(fixture, subject, collector) {

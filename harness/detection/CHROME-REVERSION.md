@@ -441,6 +441,12 @@ fails closed. This bounds the evidence to the sampled requests; it does not
 claim to monitor appearance continuously between them. Offline and skipped-native
 checks cannot supply this proof.
 
+Native evidence requires its supported `ch-sub` and `ch-next` rows. The native
+origin-C favicon is optional because Surf does not fetch it yet; its missing
+request remains an unchanged raw known gap. If a native favicon is present, its
+color value and row identity must pass the same strict checks. Both fresh Chrome
+controls still require all three color rows.
+
 ## 7. Tests, fixtures and gates
 
 Version-agnostic tests read the expected default from the registry or its fixture:

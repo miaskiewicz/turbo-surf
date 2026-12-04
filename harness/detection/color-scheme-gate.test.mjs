@@ -14,6 +14,12 @@ import { checkExit, checkMode, cliArgs, colorCheckPins, drift, EXIT } from "./re
 const frozen = JSON.parse(
   readFileSync(new URL("./fixtures/chrome-identity-156.json", import.meta.url)),
 );
+const liveNative = JSON.parse(
+  readFileSync(new URL("./fixtures/color-scheme-native-112-2026-12-04.json", import.meta.url)),
+);
+const knownGaps = JSON.parse(
+  readFileSync(new URL("./chrome-identity-known-gaps.json", import.meta.url)),
+);
 const theme = (fixture, value) => {
   for (const request of fixture.requests)
     for (const header of request.headers) if (header[0] === COLOR_HEADER) header[1] = value;
@@ -124,6 +130,116 @@ test("real same-host conflicts fail even if frozen/native values agree", () => {
   const state = setup();
   theme(state.after, "dark");
   assert.deepEqual(assess(state).colorSchemeGate.failures, ["host-color-scheme-changed"]);
+});
+
+function withLiveNativeRows(state, value) {
+  state.native.requests = state.native.requests
+    .filter((row) => !["favicon", "ch-sub", "ch-next"].includes(row.kind))
+    .concat(structuredClone(liveNative.nativeRequests));
+  theme(state.native, value);
+  state.evidence.nativeArtifactSha256 = artifactSha256(state.native);
+  return state;
+}
+
+test("real native wire rows omit favicon without masking its raw known gap", () => {
+  assert.equal(
+    artifactSha256(liveNative.nativeRequests),
+    liveNative.provenance.requestProjectionSha256,
+  );
+  assert.deepEqual(
+    liveNative.nativeRequests.map(({ kind, tier }) => [kind, tier]),
+    [
+      ["ch-next", "nojs"],
+      ["ch-sub", "render"],
+    ],
+  );
+  for (const [saved, live] of [
+    ["dark", "dark"],
+    ["light", "dark"],
+    ["dark", "light"],
+  ]) {
+    const state = withLiveNativeRows(setup(saved, live), live);
+    const parity = diffParity(state.baseline, state.native, { knownGaps });
+    const raw = structuredClone(parity);
+    const chromeDrift = drift(state.baseline, state.before);
+    const gate = gateColorScheme(
+      state.baseline,
+      state.native,
+      parity,
+      chromeDrift,
+      state.evidence,
+      state.context,
+    );
+    assert.equal(gate.status, "pass");
+    assert.equal(gate.satisfiedNativeTellCount, saved === live ? 0 : 2);
+    assert.equal(gate.satisfiedChromeDriftCount, saved === live ? 0 : 2);
+    const favicon = parity.deltas.filter((delta) => delta.kind === "favicon");
+    assert.equal(favicon.length, 5);
+    assert.ok(
+      favicon.every((delta) => delta.type === "request-missing" && delta.class === "known-gap"),
+    );
+    assert.deepEqual(parity, raw);
+  }
+});
+
+test("absent native favicon cannot excuse missing, duplicate or wrong supported evidence", () => {
+  for (const mutate of [
+    (s) => {
+      s.native.requests = s.native.requests.filter((row) => row.kind !== "ch-sub");
+    },
+    (s) => {
+      s.native.requests = s.native.requests.filter((row) => row.kind !== "ch-next");
+    },
+    (s) => {
+      s.native.requests.push(
+        structuredClone(s.native.requests.find((row) => row.kind === "ch-sub")),
+      );
+    },
+    (s) => {
+      s.native.requests.push(
+        structuredClone(s.native.requests.find((row) => row.kind === "ch-next")),
+      );
+    },
+    (s) => {
+      s.native.requests.find((row) => row.kind === "ch-sub").tier = "nojs";
+    },
+    (s) => {
+      theme(s.native, "bad");
+    },
+    (s) => {
+      theme(s.native, "light");
+    },
+    (s) => {
+      const r = s.native.requests.find((row) => row.kind === "ch-sub");
+      r.headers = r.headers.filter(([name]) => name !== COLOR_HEADER);
+    },
+    (s) => {
+      s.native.requests.find((row) => row.kind === "ch-sub").headers.push([COLOR_HEADER, "dark"]);
+    },
+    (s) => {
+      const r = structuredClone(
+        s.baseline.requests.find((row) => row.kind === "favicon" && row.origin === "C"),
+      );
+      r.headers.find(([name]) => name === COLOR_HEADER)[1] = "light";
+      s.native.requests.push(r);
+    },
+  ]) {
+    const state = withLiveNativeRows(setup("dark", "dark"), "dark");
+    mutate(state);
+    state.evidence.nativeArtifactSha256 = artifactSha256(state.native);
+    const parity = diffParity(state.baseline, state.native, { knownGaps });
+    const gate = gateColorScheme(
+      state.baseline,
+      state.native,
+      parity,
+      [],
+      state.evidence,
+      state.context,
+    );
+    assert.equal(gate.status, "fail", mutate.toString());
+    assert.equal(gate.satisfiedNativeTellCount, 0);
+    assert.equal(parityGateFailed({ parity, colorSchemeGate: gate }), true);
+  }
 });
 
 test("missing, malformed and stale proof cannot explain a frozen color tell", () => {

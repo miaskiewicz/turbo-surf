@@ -11209,6 +11209,7 @@ try {
 // frame an identical timestamp. requestAnimationFrame returns an integer id; cancelAnimationFrame
 // removes only that pending callback (not clearTimeout — rAF ids are their own namespace).
 let __rafClock = null, __rafId = 0, __rafScheduled = false;
+const __rafRandom = Math.random, __rafRound = Math.round;
 let __rafQueue = [], __frameSteps = [];
 // Post-animation-frame rendering steps (resize/intersection observers.js, view transitions);
 // a step may queue more, so snapshot-and-clear each frame.
@@ -11239,9 +11240,9 @@ const __scheduleFrame = () => {
   __frameTimer(() => {
     if (__renderingSuppressed) { __rafScheduled = false; return; }
     const floor = __perfNow();
-    __rafClock = __rafClock == null ? floor : __rafClock + 16.6 + (Math.random() * 0.8 - 0.4);
+    __rafClock = __rafClock == null ? floor : __rafClock + 16.6 + (__rafRandom() * 0.8 - 0.4);
     if (__rafClock < floor) __rafClock = floor;
-    const ts = Math.round(__rafClock * 10) / 10; // one timestamp for the whole frame
+    const ts = __rafRound(__rafClock * 10) / 10; // one timestamp for the whole frame
     __frameLast = ts;
     __frameStage(ts);
     const steps = __frameSteps;
@@ -11975,7 +11976,7 @@ globalThis.fetch = async (input, init = undefined) => {
 // these results. Other legacy media features retain the bounded evaluator below.
 {
   const __mediaWindow = globalThis, __mediaTypeError=TypeError, __mediaDOMException=DOMException;
-  const apply = Reflect.apply, __mediaLists = [], __MediaEvent = Event;
+  const apply = Reflect.apply, slice = Array.prototype.slice, __mediaLists = [], __MediaEvent = Event;
   // The rendering update's resize steps, then media query evaluation (HTML "update the
   // rendering"): a window whose viewport changed since the last update gets `resize`, then
   // every watched list that flipped fires `change`, including native appearance changes.
@@ -11992,14 +11993,17 @@ globalThis.fetch = async (input, init = undefined) => {
     if (changed) {
       try { globalThis.dispatchEvent(new __MediaEvent("resize")); } catch (e) {}
     }
-    for (const list of __mediaLists.slice()) {
+    const lists = apply(slice, __mediaLists, []);
+    for (let i = 0; i < lists.length; i++) {
+      const list = lists[i];
       if (ops.op_window_media_state(list.owner) !== 2) continue;
       const now = list.matches();
       if (!list.flip(now)) continue;
       let event;
       try { event = new MediaQueryListEvent("change", { media: list.mql.media, matches: now }); }
       catch { event = new __MediaEvent("change"); Object.defineProperties(event, { media: { value: list.mql.media }, matches: { value: now } }); }
-      for (const fn of list.listeners.slice()) { try { apply(fn, list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
+      const listeners = apply(slice, list.listeners, []);
+      for (let i = 0; i < listeners.length; i++) { try { apply(listeners[i], list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
     }
   });
   const __mqLen = (tok, basis) => {

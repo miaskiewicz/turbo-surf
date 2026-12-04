@@ -51,7 +51,7 @@ async fn frame_mouse_converts_top_level_points_to_local_coordinates() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_button_masks_chord_and_auxiliary_events_match_the_mouse_contract() {
-    let mut page = PageSession::open(
+    let page = PageSession::open(
         "<style>body{margin:0}button{width:100px;height:100px}</style><button id=q>button</button>",
         "https://input.test/",
         "",
@@ -60,27 +60,35 @@ async fn native_button_masks_chord_and_auxiliary_events_match_the_mouse_contract
     )
     .await
     .unwrap();
-    page.eval("globalThis.seen=[];for(const type of ['pointerdown','pointermove','pointerup','mousedown','mouseup','click','contextmenu','auxclick'])document.addEventListener(type,e=>seen.push([type,e.button,e.buttons,e.isTrusted]))").await.unwrap();
-    page.input(&json!([{"mouse":{"kind":"move","x":10.25,"y":20.75}},{"mouse":{"kind":"down","button":"right"}},{"mouse":{"kind":"up","button":"right"}}])).await.unwrap();
-    assert_eq!(
-        page.eval("globalThis.__RESULT=JSON.stringify(seen.filter(e=>e[0]!=='pointermove'))")
+    check_native_button_masks_chord_and_auxiliary_events_match_the_mouse_contract(page).await;
+}
+
+fn check_native_button_masks_chord_and_auxiliary_events_match_the_mouse_contract(
+    mut page: PageSession,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(async move {
+        page.eval("globalThis.seen=[];for(const type of ['pointerdown','pointermove','pointerup','mousedown','mouseup','click','contextmenu','auxclick'])document.addEventListener(type,e=>seen.push([type,e.button,e.buttons,e.isTrusted]))").await.unwrap();
+        page.input(&json!([{"mouse":{"kind":"move","x":10.25,"y":20.75}},{"mouse":{"kind":"down","button":"right"}},{"mouse":{"kind":"up","button":"right"}}])).await.unwrap();
+        assert_eq!(
+            page.eval("globalThis.__RESULT=JSON.stringify(seen.filter(e=>e[0]!=='pointermove'))")
+                .await
+                .unwrap(),
+            r#"[["pointerdown",2,2,true],["mousedown",2,2,true],["contextmenu",2,2,true],["pointerup",2,0,true],["mouseup",2,0,true],["auxclick",2,0,true]]"#
+        );
+        page.eval("seen=[]").await.unwrap();
+        page.input(&json!([{"mouse":{"kind":"down","button":"left"}},{"mouse":{"kind":"down","button":"right"}},{"mouse":{"kind":"up","button":"right"}},{"mouse":{"kind":"up","button":"left"}}])).await.unwrap();
+        assert_eq!(page.eval("globalThis.__RESULT=JSON.stringify([seen.filter(e=>e[0]==='mousedown').map(e=>e[2]),seen.filter(e=>e[0]==='mouseup').map(e=>e[2]),seen.filter(e=>e[0]==='pointerdown').length,seen.filter(e=>e[0]==='pointerup').length])").await.unwrap(),"[[1,3],[1,0],1,1]");
+        page.eval("seen=[]").await.unwrap();
+        page.input(&json!([{"mouse":{"kind":"up","button":"left"}}]))
             .await
-            .unwrap(),
-        r#"[["pointerdown",2,2,true],["mousedown",2,2,true],["contextmenu",2,2,true],["pointerup",2,0,true],["mouseup",2,0,true],["auxclick",2,0,true]]"#
-    );
-    page.eval("seen=[]").await.unwrap();
-    page.input(&json!([{"mouse":{"kind":"down","button":"left"}},{"mouse":{"kind":"down","button":"right"}},{"mouse":{"kind":"up","button":"right"}},{"mouse":{"kind":"up","button":"left"}}])).await.unwrap();
-    assert_eq!(page.eval("globalThis.__RESULT=JSON.stringify([seen.filter(e=>e[0]==='mousedown').map(e=>e[2]),seen.filter(e=>e[0]==='mouseup').map(e=>e[2]),seen.filter(e=>e[0]==='pointerdown').length,seen.filter(e=>e[0]==='pointerup').length])").await.unwrap(),"[[1,3],[1,0],1,1]");
-    page.eval("seen=[]").await.unwrap();
-    page.input(&json!([{"mouse":{"kind":"up","button":"left"}}]))
-        .await
-        .unwrap();
-    assert_eq!(
-        page.eval("globalThis.__RESULT=String(seen.some(e=>e[0]==='click'))")
-            .await
-            .unwrap(),
-        "false"
-    );
+            .unwrap();
+        assert_eq!(
+            page.eval("globalThis.__RESULT=String(seen.some(e=>e[0]==='click'))")
+                .await
+                .unwrap(),
+            "false"
+        );
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

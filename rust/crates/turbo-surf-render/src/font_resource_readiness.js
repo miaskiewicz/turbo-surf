@@ -1,6 +1,7 @@
 /* eslint-disable no-underscore-dangle */
 // Fonts start when parsing and applied styles are ready, independently of images.
 let __fontStyleUpdated = false;
+const __fontQueueMicrotask = queueMicrotask;
 let __fontUpdateQueued = false;
 let __fontPendingStyles = new __resourceSetConstructor();
 const __resetFontReadiness = () => {
@@ -30,7 +31,7 @@ const __fontResourceInputsChanged = () => {
   if (__fontUpdateQueued) return;
   __fontUpdateQueued = true;
   const generation = __fontPendingStyles;
-  __resourceThen(__initialDynamicScriptGate, () => {
+  __fontQueueMicrotask(() => {
     if (generation !== __fontPendingStyles) return;
     __fontUpdateQueued = false;
     __fontLoadResources();

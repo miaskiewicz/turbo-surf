@@ -134,4 +134,50 @@ mod tests {
             Some(&json!({"blur":true}))
         );
     }
+
+    #[tokio::test]
+    async fn native_human_input_null_options_and_failed_edit_keep_truthful_results() {
+        let mut session = crate::Session::new();
+        session.load("https://input.test/", "<input id=q readonly>");
+        let result = super::super::call_tool(
+            &mut session,
+            "human_interact",
+            &json!({"steps":[],"startDelay":null,"startJitter":null,"startX":null,"startY":null}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["completed"], true);
+        let error = super::super::call_tool(
+            &mut session,
+            "human_interact",
+            &json!({"steps":[{"focus":"#q"},{"type":"x"}],"startDelay":0,"startJitter":0}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("editable"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn native_human_shared_render_preserves_script_boundaries_and_errors() {
+        let mut session = crate::Session::new();
+        let base = "https://input.test/";
+        let html = "<body>before</body>";
+        session.load(base, html);
+        let boundary = turbo_surf_render::SCRIPT_BOUNDARY;
+        let source=format!(" {boundary} document.body.setAttribute('data-first','yes'); {boundary} Promise.resolve().then(()=>document.body.setAttribute('data-last','yes'))");
+        for await_final in [false, true] {
+            let rendered = session
+                .render_script_with_completion(html, base, &source, await_final)
+                .await
+                .unwrap();
+            assert!(rendered.contains("data-first=\"yes\""), "{rendered}");
+            assert!(rendered.contains("data-last=\"yes\""), "{rendered}");
+        }
+        let source=format!("throw new Error('script boundary stopped');{boundary}document.body.setAttribute('data-wrong','yes')");
+        let error = session
+            .render_script_with_completion(html, base, &source, false)
+            .await
+            .unwrap_err();
+        assert!(error.contains("script boundary stopped"), "{error}");
+    }
 }

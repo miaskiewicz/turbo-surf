@@ -124,6 +124,26 @@ class PublicationControls(unittest.TestCase):
             self.assertNotIn("CARGO_SOURCE_CRATES_IO_REPLACE_WITH", environment)
             self.assertEqual(environment["RUSTUP_TOOLCHAIN"], "1.98.0")
 
+    def test_runner_accepts_only_checked_v8_sdk_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, binding = root / "v8.a", root / "binding.rs"
+            archive.write_bytes(b"archive")
+            binding.write_bytes(b"binding")
+            sdk = {
+                "RUSTY_V8_ARCHIVE": str(archive),
+                "RUSTY_V8_ARCHIVE_SHA256": hashlib.sha256(b"archive").hexdigest(),
+                "RUSTY_V8_SRC_BINDING_PATH": str(binding),
+                "RUSTY_V8_SRC_BINDING_SHA256": hashlib.sha256(b"binding").hexdigest(),
+            }
+            with patch.dict(os.environ, sdk):
+                environment = publish.Runner(root, sdk=publish.checked_v8_sdk()).environment
+                for name, value in sdk.items():
+                    self.assertEqual(environment[name], value)
+                binding.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "V8 SDK"):
+                    publish.checked_v8_sdk()
+
     def test_commit_guard_rejects_dirty_release_sources(self):
         sha = "1" * 40
         with patch.object(publish.subprocess, "check_output", side_effect=[sha + "\n", " M rust/release-deps/publish.py\n"]):

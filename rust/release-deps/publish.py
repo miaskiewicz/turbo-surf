@@ -217,8 +217,22 @@ class Registry:
         return True
 
 
+def checked_v8_sdk():
+    """Admit only the explicit, checksum-verified V8 archive and binding."""
+    result = {}
+    for path_key, hash_key in (("RUSTY_V8_ARCHIVE", "RUSTY_V8_ARCHIVE_SHA256"),
+                               ("RUSTY_V8_SRC_BINDING_PATH", "RUSTY_V8_SRC_BINDING_SHA256")):
+        path, expected = os.environ.get(path_key, ""), os.environ.get(hash_key, "")
+        if not path or not re.fullmatch(r"[0-9a-f]{64}", expected) or not Path(path).is_file():
+            raise ValueError("V8 SDK archive and binding with SHA-256 pins are required")
+        if digest(Path(path)) != expected:
+            raise ValueError("V8 SDK component checksum mismatch")
+        result[path_key], result[hash_key] = path, expected
+    return result
+
+
 class Runner:
-    def __init__(self, output, target=None, publish_token=False):
+    def __init__(self, output, target=None, publish_token=False, sdk=None):
         self.output = output
         self.records = []
         self.environment = os.environ.copy()
@@ -231,6 +245,7 @@ class Runner:
                     "DOCS_RS", "DENO_TRYBUILD", "CARGO_BUILD_TARGET", "CARGO_REGISTRY_DEFAULT",
                     "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"}:
                 self.environment.pop(key)
+        self.environment.update(sdk or {})
         self.environment.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0", RUSTUP_TOOLCHAIN="1.98.0", PYTHONDONTWRITEBYTECODE="1")
 
     def run(self, command, name, cwd=REPO, check=True, stdout_path=None):
@@ -306,7 +321,7 @@ def verify(roots, output, expected):
     commit_matches(expected)
     tool_sha = digest(Path(__file__))
     packages = candidates(roots)
-    runner = Runner(output)
+    runner = Runner(output, sdk=checked_v8_sdk())
     bootstrap = output / "bootstrap"
     archives = output / "archives"
     archives.mkdir()

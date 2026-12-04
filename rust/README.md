@@ -95,7 +95,7 @@ is still running. Existing execution budgets bound that active handler.
 | `turbo-surf-py` | PyO3 binding and PyPI wheels |
 | `turbo-surf-transform` | swc TS/JSX → classic JS for the render tier |
 | `turbo-surf-napi` | the `.node` addon — in-process bridge from the core to Node (+ stateful `Session`) |
-| `turbo-surf-mcp` | stdio JSON-RPC MCP server — native binary, full 80-tool surface over a stateful session |
+| `turbo-surf-mcp` | stdio JSON-RPC MCP server — native binary with a stateful MCP tool session |
 
 Native layout/paint, canvas rasterization and system text measurement (optional
 Metal WebGL and CoreText) live in turbo-dom's `turbo-dom-raster` 0.8 family, which

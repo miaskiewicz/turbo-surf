@@ -1,116 +1,114 @@
 # turbo-surf
 
-> Native-speed, **browserless** web crawler + **MCP server** for AI agents — built
-> on [turbo-dom](https://github.com/miaskiewicz/turbo-dom). Fetch + parse + extract
-> + run page JS in an isolated native engine.
+**Give your AI agent the web.** turbo-surf is a browserless web crawler and
+browser automation engine, with an MCP server for agents. It fetches pages,
+runs their JavaScript when needed, and lets you extract content or interact
+with the live page.
 
-> Working on this repo? See [docs/AGENTS.md](./docs/AGENTS.md) for one-command wrappers around the common workflows (oracle launch, Chrome 156 control recording, addon build, identity/parity checks, coverage, release prep).
+It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
+The default engine uses a native DOM and a V8 isolate, without launching Chrome.
+Optional browser integrations are available for sites that need them.
 
-turbo-surf's default execution path is a native Rust engine with isolated V8 page
-scripts and an on-demand **synthetic screenshot** tier. Explicit browser solvers
-and browser sidecars are optional integrations; see [solver configuration](./docs/SOLVERS.md).
+Status: **v0.8.8 release candidate**. See the [changelog](./CHANGELOG.md) for
+release notes.
 
-- **A crawler** — point it at a domain and stream page records: indexed interactive
-  elements, a link/form graph, an accessibility tree, markdown and plain-text views,
-  rendered-HTML capture, CSS/XPath node queries, and schema-driven structured
-  extraction.
-- **An agent tool** — a 80-tool **MCP** server agents drive directly over stdio
-  (`crawl`, `batch`, navigate, click/fill/submit, query, extract, accessibility
-  tree, markdown, `render`/`eval_js`/`inject_js`, `screenshot`, cookies/headers,
-  `snapshot`).
+## What can I do with it?
 
-For pages that need JavaScript it runs their scripts — either by mining
-server-embedded hydration state or by executing page JS inside a **true V8 isolate**
-(no browser) and re-rendering the DOM. Its page API is Playwright-shaped: the
-benchmark suite drives the engine with unmodified Playwright scripts.
+- **Research and collect:** fetch pages, crawl a site, gather links, extract
+  structured fields, and return clean Markdown or text to an agent.
+- **Interact with pages:** navigate, inspect accessibility trees, click, fill
+  forms, work with retained pages and frames, and run JavaScript in the live page.
+- **Capture and move data:** take synthetic screenshots, compare snapshots,
+  upload files, and capture downloads as bounded artifacts.
+- **Use it in your stack:** connect an MCP client, run Playwright-style tests,
+  call the Python bindings, or embed the Rust crates.
 
-## What makes it different
+## Why turbo-surf?
 
-Most tools in this space pick one lane: a crawler **or** a browser-automation
-library, and they get their DOM from a real browser (Playwright/Puppeteer/
-Selenium) or an in-process fake DOM with no security isolation (jsdom,
-happy-dom). turbo-surf is unusual on four axes at once:
+A single native engine handles crawling and page interaction. Simple pages can
+be parsed without running a browser; pages that need scripts can run them in an
+isolated V8 runtime against the native DOM. Screenshots are rendered on demand
+by the native layout and paint engine. This gives agents a useful page interface
+without requiring a browser process for the default path.
 
-1. **AI-agent-ready out of the box.** It ships a full **MCP server** (88 tools:
-   navigate, click/fill/submit, query, extract, accessibility tree, markdown,
-   `crawl` a whole site, `batch` a URL list, `render`/`set_mode` to run page JS,
-   `eval_js`/`inject_js` against the live render heap with a DOM-history trail,
-   `screenshot` (PNG/SVG of the page or any DOM-history snapshot) + `set_viewport`,
-   cookies/headers, `snapshot`, …) so an agent drives real pages over stdio with
-   **no browser and no glue code** — `npx --yes --package turbo-surf turbo-surf-mcp`. Most crawlers are
-   libraries you wrap yourself; this one is an agent tool on day one.
-2. **Crawler + agent surface on one native engine.** The same engine bulk-crawls a
-   domain and serves the MCP tools through the native execution path. Its page API
-   is Playwright-shaped (the benchmark harness runs unmodified Playwright routines
-   on it).
-3. **Its own DOM, not a browser's.** turbo-dom is a native + WASM HTML parser
-   with a lazy copy-on-write DOM — native-speed parse, no browser pixels/layout/IPC
-   on the hot path (a separate on-demand raster tier synthesizes screenshots).
-4. **A V8 isolate to run page JS + re-render.** Page (or your own) JavaScript runs
-   inside a real V8 isolate (a `deno_core` runtime — host heap unreachable from the
-   guest, with a runaway-execution budget) against the native rtdom DOM, then
-   re-renders. Most JS-capable crawlers instead drive a full headless browser, or
-   run page scripts in-process with a fake DOM that offers **no real security
-   isolation** (Node's `vm` is [explicitly not a security
-   boundary](https://nodejs.org/api/vm.html); cf. happy-dom
-   [CVE-2025-61927](https://github.com/capricorn86/happy-dom/wiki/JavaScript-Evaluation-Warning)).
-   Running hostile page JS in a true isolate against a lightweight DOM is rare.
+Compatibility is not identical to Chrome. Screenshots are synthetic, some
+browser APIs and Playwright features are unavailable, and certain sites need an
+optional browser integration. Check the [Playwright limits](./rust/playwright-shim/LIMITATIONS.md)
+and [solver guide](./docs/SOLVERS.md) for details. Benchmarks await a fresh run;
+see [benchmarks](#benchmarks--pending-re-run).
 
-See [CHANGELOG.md](./CHANGELOG.md) for what shipped and
-[rust/README.md](./rust/README.md) for the engine internals.
+## Quick start
 
-## Built on turbo-dom
-
-Since 0.6.0 turbo-surf keeps no copies of shared engine code: it links the
-[turbo-dom](https://github.com/miaskiewicz/turbo-dom) crates that turbo-test and
-turbo-html2pdf use too. The 0.8.8 candidate uses the four published
-Turbo-DOM 0.8.8 crates and records their registry checksums in Cargo.lock. The shared engine consists of:
-
-- **`turbo-dom`** — HTML parser, copy-on-write DOM, CSSOM and the one selector engine;
-- **`turbo-dom-layout`** — style cascade and layout behind live geometry
-  (`getBoundingClientRect`, scroll, ranges) and the screenshot tier;
-- **`turbo-dom-raster`** — the synthetic-screenshot painter (PNG/SVG, canvas 2D, WebGL
-  recorder), formerly `turbo-surf-raster`;
-- **`turbo-dom-browser-env`** — the browser-environment binding JS that the render tier
-  installs into its V8 isolate (formerly copied in by a vendoring script);
-- **`turbo-dom-v8`** — the rusty_v8 fork under the render tier's V8 (through
-  `turbo-surf-deno-v8`).
-
-The surf workspace (`rust/`) has eight crates: `turbo-surf-core` (network, cookies,
-crawl, identity), `-view` (extraction views), `-page` (the Playwright-shaped page API),
-`-render` (the `deno_core` V8 render tier), `-mcp` (the MCP server binary),
-`-transform`, and the `-napi` / `-py` bindings.
-
-## Status
-
-Status: **v0.8.8 release candidate**.
-See
-[CHANGELOG.md](./CHANGELOG.md) for release changes and
-[PUBLISHING.md](./PUBLISHING.md) for release validation and artifact verification.
-The engine includes hardened
-networking (cookies / `document.cookie` bridge / robots + crawl-delay / charset /
-size + redirect caps, HTTP/2 + a pooled client, 304 conditional cache), crawl
-orchestration (global + per-host concurrency, token-bucket politeness, backoff/retry,
-canonical dedupe, depth/page caps), structured extraction, CSS+XPath query, a
-no-Chromium JS render tier (a true V8 isolate over the native DOM) with re-enterable
-live-heap `eval_js`/`inject_js` + a DOM-history trail, **synthetic screenshots**
-(PNG/SVG from a native layout+paint of any HTML snapshot — still no browser), and an
-88-tool MCP server (native binary). Chrome parity is measured, not complete — see
-[Chrome parity (0.6.0)](#chrome-parity-060). Benchmarks are pending a re-run
-([below](#benchmarks--pending-re-run)).
-
-## Install
-
-The npm package is a thin launcher that spawns the native binary:
+For the MCP server, install Node.js 20 or newer. On supported platforms, the npm
+launcher downloads a matching native binary; no Rust toolchain or browser is
+needed.
 
 ```sh
-npm install -g turbo-surf   # provides the `turbo-surf-mcp` command
-# …or run without installing:
 npx --yes --package turbo-surf turbo-surf-mcp
 ```
 
-Node ≥ 20 to launch; the engine is a prebuilt per-platform native binary (no Node
-runtime hosts it).
+This starts a stdio server, so connect it through an MCP client rather than
+expecting a web page. Alternatively, install it with `npm install -g turbo-surf`
+and run `turbo-surf-mcp`.
+
+### Codex
+
+Register the server for Codex CLI or the Codex IDE integration:
+
+```sh
+codex mcp add turbo-surf -- npx --yes --package turbo-surf turbo-surf-mcp
+codex mcp list
+```
+
+Start Codex and ask, for example: “Use turbo-surf to visit example.com and
+summarize the page.”
+
+### Claude Code
+
+```sh
+claude mcp add turbo-surf -- npx --yes --package turbo-surf turbo-surf-mcp
+claude mcp list
+```
+
+Start Claude Code and ask it to use turbo-surf. See the
+[Claude Code setup](#set-it-up-in-claude-code-step-by-step) below for project
+configuration and troubleshooting.
+
+### Claude Desktop and other local MCP clients
+
+Add this server to the client's MCP configuration, then restart the client:
+
+```json
+{
+  "mcpServers": {
+    "turbo-surf": {
+      "command": "npx",
+      "args": ["--yes", "--package", "turbo-surf", "turbo-surf-mcp"]
+    }
+  }
+}
+```
+
+### ChatGPT
+
+ChatGPT custom MCP connections use a server URL or a Secure MCP Tunnel. The
+package above is a **local stdio server**, so it cannot be entered as a remote
+URL directly. To use it in ChatGPT, connect it through an MCP-compatible bridge
+or tunnel supported by your setup, then add that connection in ChatGPT. See
+[OpenAI's custom MCP guide](https://developers.openai.com/api/docs/guides/custom-mcp-server)
+and [connection requirements](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+for current availability and steps.
+
+## Use it in code
+
+- **Python:** `pip install turbo-surf`, then pass HTML to its text, Markdown,
+  extraction, and rendering functions. See [Python](#python).
+- **JavaScript tests:** run Playwright-style tests with the native facade. See
+  [Playwright drop-in](#playwright-drop-in-run-your-e2e-specs-with-no-browser).
+- **Rust:** use the published engine crates in your application. See
+  [the Rust guide](./rust/README.md).
+
+The npm launcher, Python wheels, and Rust crates serve different use cases:
 
 ### What ships where
 
@@ -137,7 +135,7 @@ Compact `snapshot` views, scoped action refs, semantic baselines, and synthetic 
 comparisons are described in [Bounded snapshots](docs/SNAPSHOTS.md).
 
 ```sh
-npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server (88 tools), e.g.:
+npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # navigation:  goto, go_back, go_forward, reload, set_user_agent
 # content:     interactive_elements, accessibility_tree, aria_snapshot, markdown,
 #              text, html, links, requests, snapshot, query, get_by,
@@ -164,23 +162,13 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server (88 tools), e
 # session:     get_cookies, set_cookie, set_extra_headers, robots_check
 ```
 
-### Retained targets, event diagnostics, artifacts (v0.8.6 minimum deliverables)
+### Retained targets, event diagnostics, and artifacts
 
-- `list_targets` returns `{targets: [{id, url, opener?, createdAtSecs}]}`.
-  The root target is minted with an opaque Page ID on first `goto` / `load` and
-  stays stable across navigations. Frame addressing, popup discovery and
-  per-target cancellation are deferred follow-up work on #523.
-- `close_target` by id drops the registry entry. Closing the root also clears
-  the session's live tree; closing any other target drops only its entry.
-  Unknown IDs return explicit errors. Closing an opener does NOT implicitly
-  kill surviving popups.
-- `events_read(after?)` → `{events, nextCursor}`. Each event carries
-  `{cursor, kind, target?, atSecs, body?}`. Pass the returned `nextCursor` as
-  `after` for the next call to only receive later events; cursors never
-  recycle inside a session. Buffer is capped at 1024 with oldest-first
-  eviction. `events_clear` drops the retained entries without rewinding the
-  cursor. Today `close_target` is the only event source; full console /
-  pageerror / network / dialog capture is deferred follow-up on #524.
+- `list_targets` returns retained pages and their live frame IDs. Use
+  `select_target` to switch pages, and `close_target` to close one. Frame IDs
+  identify native documents and retire when those documents are replaced.
+- `events_read(after?)` returns cursor-keyed session diagnostics; `events_clear`
+  clears retained events. See the tool schemas for supported event types.
 - `artifact_create(bytesBase64, name?, mime?)` registers bounded bytes under
   an opaque id and returns `{id, name, mime, size, createdAtSecs}`. Suggested
   names are sanitized to a bare basename (a value like `../../etc/passwd`
@@ -262,11 +250,11 @@ claude mcp list
 ```
 
 Now start (or restart) Claude Code and ask it to, e.g., *"use turbo-surf to fetch
-the markdown of example.com"* — the 88 tools above are available. Remove it later
+the markdown of example.com"* — the MCP tools above are available. Remove it later
 with `claude mcp remove turbo-surf`.
 
-**Scope (where the server is registered).** By default it's registered for your
-user. To share it with a repo instead, add `--scope project` — that writes a
+**Scope (where the server is registered).** To share it with a repo, add
+`--scope project` — that writes a
 `.mcp.json` you can commit:
 
 ```jsonc

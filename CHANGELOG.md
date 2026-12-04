@@ -4,6 +4,9 @@
 
 ## [0.8.8] - 2026-12-04
 
+- Add retained native pages and frame-scoped controls, trusted pointer and keyboard input, and native coordinate mouse actions.
+- Add bounded MCP file uploads and downloads, durable named sessions, and compact semantic snapshots with diffs.
+- Update transport dependencies and improve Chrome-compatible request headers and HTTP/2 scheduling.
 - Discover and fetch top-level page icons using page-owned asynchronous requests, shared cookies and cache, with navigation cancellation.
 - Route Google search typing through native input, bound interaction deadlines, and add offline and Chrome-capture repro harnesses.
 
@@ -19,7 +22,7 @@
 - Port scoped V8 handles, startup flags, interceptor return slots, and native code-generation admission. Source builds require the matching V8 158 SDK.
 - Compose host document readiness with native `document.open/write/close` stream phases, preserving the prototype-only accessor.
 
-## [0.8.7] - 2026-11-26 (unreleased candidate)
+## [0.8.7] - 2026-11-26
 
 - Retry locator clicks within the original action timeout when the target disappears before the first pointer event. Re-resolve the locator and deliver a single click.
 - Reduce synthetic click and page refresh overhead by reusing metadata from the completed native action.

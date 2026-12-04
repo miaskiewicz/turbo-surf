@@ -738,7 +738,17 @@ impl Session {
 
     // Fetch + parse into the session (UA / headers / cookie jar applied; the URL is
     // logged; the page's own JS is rendered when a JS mode is active).
-    async fn fetch_into(
+    // Construct navigation state before polling it, leaving stack room for V8 startup.
+    fn fetch_into<'a>(
+        &'a mut self,
+        url: &'a str,
+        method: Option<String>,
+        body: Option<String>,
+    ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
+        Box::pin(self.fetch_into_inner(url, method, body))
+    }
+
+    async fn fetch_into_inner(
         &mut self,
         url: &str,
         method: Option<String>,
@@ -991,14 +1001,14 @@ impl Session {
         Ok(())
     }
 
-    async fn render_script(
-        &mut self,
-        html: &str,
-        base: &str,
-        script: &str,
-    ) -> Result<String, String> {
-        self.render_script_with_completion(html, base, script, false)
-            .await
+    // A regular factory drops construction storage before the render future is polled.
+    fn render_script<'a>(
+        &'a mut self,
+        html: &'a str,
+        base: &'a str,
+        script: &'a str,
+    ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<String, String>> + 'a>> {
+        Box::pin(self.render_script_with_completion(html, base, script, false))
     }
 
     fn record_rendered_snapshot(&mut self, html: &str) {

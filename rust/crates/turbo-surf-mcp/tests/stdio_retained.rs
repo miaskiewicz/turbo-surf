@@ -811,3 +811,38 @@ fn stdio_peer_message_cannot_hold_selected_input_timers() {
     );
     rpc.finish();
 }
+
+#[test]
+fn stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 8192];
+        assert!(stream.read(&mut request).unwrap() > 0);
+        let html = "<title>Cold</title><textarea name=q></textarea><script>document.title='Booted'</script>";
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len()).unwrap();
+    });
+    let mut rpc = Rpc::open();
+    rpc.call("set_mode", json!({"mode":"secure"})).unwrap();
+    rpc.sequence += 1;
+    rpc.send(
+        &json!({"jsonrpc":"2.0","id":rpc.sequence,"method":"tools/call",
+        "params":{"name":"goto","arguments":{"url":url}}}),
+    );
+    let line = rpc
+        .responses
+        .recv_timeout(Duration::from_secs(10))
+        .expect("ordinary JS goto must reply without a V8 bootstrap panic");
+    let response: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(response["id"], rpc.sequence);
+    assert!(response.get("error").is_none(), "{response}");
+    assert_ne!(response["result"]["isError"], true, "{response}");
+    let result: Value =
+        serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(result["status"], 200);
+    assert_eq!(result["title"], "Booted");
+    assert!(rpc.request("tools/list", json!({}))["tools"].is_array());
+    server.join().unwrap();
+    rpc.finish();
+}

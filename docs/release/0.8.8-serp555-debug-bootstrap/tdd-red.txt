@@ -1,0 +1,31 @@
+   Compiling turbo-surf-mcp v0.8.7 (/private/tmp/turbo-surf-serp555-release-fix/rust/crates/turbo-surf-mcp)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `turbo-surf-mcp` (bin "turbo-surf-mcp") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.02s
+     Running tests/stdio_retained.rs (/tmp/turbo-surf-v088-target/debug/deps/stdio_retained-0777fe8f00948976)
+
+running 1 test
+
+thread 'main' (104184856) panicked at /tmp/turbo-surf-h2-bounded-archive-stage/sources/turbo-surf-deno-core-0.412.7/runtime/jsruntime.rs:792:9:
+Failed to initialize a JsRuntime: Failed to parse ext:core/00_primordials.js
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack ... FAILED
+
+failures:
+
+---- stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack stdout ----
+
+thread 'stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack' (104184854) panicked at crates/turbo-surf-mcp/tests/stdio_retained.rs:834:10:
+ordinary JS goto must reply without a V8 bootstrap panic: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 12.74s
+
+error: test failed, to rerun pass `-p turbo-surf-mcp --test stdio_retained`

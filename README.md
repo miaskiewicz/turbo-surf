@@ -7,7 +7,7 @@ with the live page.
 
 It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
-Optional browser integrations are available for sites that need them.
+Optional challenge solvers and browser sidecars can be configured separately.
 
 Status: **v0.8.8 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
@@ -31,11 +31,13 @@ isolated V8 runtime against the native DOM. Screenshots are rendered on demand
 by the native layout and paint engine. This gives agents a useful page interface
 without requiring a browser process for the default path.
 
-Compatibility is not identical to Chrome. Screenshots are synthetic, some
-browser APIs and Playwright features are unavailable, and certain sites need an
-optional browser integration. Check the [Playwright limits](./rust/playwright-shim/LIMITATIONS.md)
-and [solver guide](./docs/SOLVERS.md) for details. Benchmarks await a fresh run;
-see [benchmarks](#benchmarks--pending-re-run).
+The screenshot tools render page content with native layout and paint; they do not
+capture a Chrome compositor. The Playwright facade supports a defined subset of
+Playwright, with behavior and gaps listed in the
+[compatibility guide](./rust/playwright-shim/LIMITATIONS.md). Challenge solvers
+are optional: some run natively or use a provider, while a separately configured
+sidecar can use a browser. See the [solver guide](./docs/SOLVERS.md).
+Benchmarks await a fresh run; see [benchmarks](#benchmarks--pending-re-run).
 
 ## Quick start
 
@@ -636,20 +638,20 @@ any real captured challenge script.
 ## Playwright drop-in (run your e2e specs with no browser)
 
 turbo-surf's page API is Playwright-shaped, and `rust/playwright-shim/` is a
-**drop-in `@playwright/test` replacement** backed by the native engine — **no
-Chromium**. A `register.mjs` module-resolution hook rewrites every
-`import … from "@playwright/test"` (and `playwright` / `playwright-core`) to the
-shim, so existing specs run **unchanged** on `node:test`:
+**Playwright-compatible facade** backed by the native engine — **no Chromium**.
+A `register.mjs` module-resolution hook redirects imports of `@playwright/test`
+(and `playwright` / `playwright-core`) to the facade. Compatible existing specs
+can run on `node:test`:
 
 ```sh
 node --import ./rust/playwright-shim/register.mjs --test 'e2e/**/*.spec.mjs'
 ```
 
-It implements **Page**, **Locator**, **expect** (all five assertion classes),
+It provides **Page**, **Locator**, **expect** (five assertion classes),
 **BrowserContext**, **APIRequestContext**, and **test + fixtures** over the engine:
 navigation, every `getBy*` locator, locator composition/filtering, DOM actions
 (`click`/`fill`/`check`/`selectOption`/…), `evaluate`/`render` in the V8 tier,
-cookies + real `setExtraHTTPHeaders`, and the full matcher set. Most of the surface
+cookies + real `setExtraHTTPHeaders`, and supported matchers. Most of the surface
 is pure JS and never crosses into Rust; only genuine DOM/render semantics do (and
 an `expect(locator)` chain is batched into one crossing).
 

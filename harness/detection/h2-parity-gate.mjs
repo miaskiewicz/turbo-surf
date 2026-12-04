@@ -178,6 +178,8 @@ export function gateH2Parity(parity, native, context) {
 
 export function parityGateFailed(report) {
   const gate = report.h2BehaviorGate;
-  if (!gate) return Boolean(report.parity?.summary.tell);
-  return gate.status === "fail" || gate.remainingTellCount > 0;
+  const color = report.colorSchemeGate;
+  if (color?.status === "fail") return true;
+  const tells = gate?.remainingTellCount ?? report.parity?.summary.tell ?? 0;
+  return gate?.status === "fail" || tells > (color?.satisfiedNativeTellCount ?? 0);
 }

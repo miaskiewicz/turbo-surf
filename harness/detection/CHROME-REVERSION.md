@@ -428,6 +428,19 @@ transport and all other browser values; it is not a new full branded capture.
 The offline OS-refresh tests verify both source hashes, every changed field and
 that incorrect Surf OS and theme values still produce tells. No classification rule changed.
 
+`--check` also records a fresh Chrome battery immediately before and after the
+native capture. `colorSchemeGate` keeps those full captures, the native artifact,
+capture time windows and host/source/binary pins. A stable same-host control may
+explain only the exact color-header value deltas for `ch-sub`, `ch-next` and the
+origin-C favicon. Raw `parity` and `chromeDrift` deltas keep their original values
+and classifications; no fixture or known-gap rule is changed. The exit gate
+subtracts only these individually proven tells. Fresh Chrome disagreement with
+native still fails even when native matches the frozen fixture. Missing, stale,
+malformed or mismatched proof, or a color change between the two fresh controls,
+fails closed. This bounds the evidence to the sampled requests; it does not
+claim to monitor appearance continuously between them. Offline and skipped-native
+checks cannot supply this proof.
+
 ## 7. Tests, fixtures and gates
 
 Version-agnostic tests read the expected default from the registry or its fixture:

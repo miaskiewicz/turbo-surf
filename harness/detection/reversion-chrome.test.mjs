@@ -137,3 +137,22 @@ test("cliArgs reads switches and the value after a flag", () => {
   assert.equal(cli.flag("--native"), undefined);
   assert.equal(cli.flag("--engine-mode"), undefined);
 });
+
+test("printReport keeps raw drift and states the color proof result", () => {
+  const report = {
+    chrome: { version: "156.0.1.2" },
+    status: "current",
+    registryDefault: 156,
+    colorSchemeGate: { status: "fail", failures: ["native-color-scheme-conflict"] },
+    h2Capture: { proofError: "missing proof" },
+  };
+  assert.deepEqual(printed(report), [
+    "Chrome 156.0.1.2 (current); registry default 156",
+    "H2 proof unavailable: missing proof",
+    "Color scheme gate: fail; native-color-scheme-conflict",
+  ]);
+  report.h2ProofError = "invalid proof";
+  assert.equal(printed(report)[1], "H2 proof unavailable: invalid proof");
+  report.h2BehaviorGate = { status: "pass", remainingTellCount: 0, failures: [] };
+  assert.equal(printed(report)[1], "H2 behavior gate: pass; remaining tells 0; ");
+});

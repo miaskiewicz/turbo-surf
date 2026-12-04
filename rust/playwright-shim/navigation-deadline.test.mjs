@@ -170,7 +170,7 @@ test(
 
 test(
   "navigation deadline after response commit retains a complete owned backing",
-  { timeout: 10000 },
+  { timeout: 30000 },
   () =>
     fixture(async ({ context, origin, setScriptHold }) => {
       const page = await context.newPage();

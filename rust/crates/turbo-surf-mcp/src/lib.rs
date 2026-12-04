@@ -6652,6 +6652,7 @@ mod tests {
         let before = s.event_log.len();
         s.capture_network_events("not-json");
         s.capture_network_events("{\"shape\":\"object\"}");
+        s.capture_network_events(r#"[{"url":"https://x.test/missing-event"},{"event":42}]"#);
         assert_eq!(s.event_log.len(), before);
         // Pushing more than MAX_EVENTS entries evicts oldest-first.
         s.events_clear();

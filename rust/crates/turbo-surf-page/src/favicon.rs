@@ -23,9 +23,7 @@ pub fn candidates(
     let mut has_icon = false;
     for &element in tree.query_selector_all("link[rel][href]").iter() {
         // The selector admits only links with a rel attribute.
-        let Some(rel) = tree.get_attribute(element, "rel") else {
-            continue;
-        };
+        let rel = tree.get_attribute(element, "rel").unwrap_or_default();
         if !rel
             .split_ascii_whitespace()
             .any(|token| token.eq_ignore_ascii_case("icon"))
@@ -39,10 +37,8 @@ pub fn candidates(
             continue;
         }
         has_icon = true;
-        // The selector admits only links with an href attribute.
-        let Some(href) = tree.get_attribute(element, "href") else {
-            continue;
-        };
+        // Empty or missing hrefs cannot resolve to an icon.
+        let href = tree.get_attribute(element, "href").unwrap_or_default();
         let Some(url) = resolve(&base, href) else {
             continue;
         };
@@ -300,6 +296,34 @@ mod tests {
         let oversized = format!("data:image/png;base64,{}", "A".repeat(3 * 1024 * 1024));
         let request = icon_request(vec![oversized, format!("http://{addr}/icon.png")]);
         assert_eq!(super::run(request).await.size(), 0);
+    }
+
+    #[tokio::test]
+    async fn cached_missing_and_invalid_data_are_skipped_before_valid_data() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/icon.png", listener.local_addr().unwrap());
+        let valid = "data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%3E%3C%2Fsvg%3E";
+        let decoded = turbo_dom_layout::image::decode_data_url(valid).unwrap();
+        assert!(super::valid_icon(&decoded.bytes));
+        let request = icon_request(vec![
+            url.clone(),
+            "data:image/png;base64,AA==".into(),
+            valid.into(),
+            url.clone(),
+        ]);
+        let site = turbo_surf_core::request_context::schemeful_site(&request.document).unwrap();
+        let partition = format!("{site}\n{site}\n0\n0");
+        request.cache.remember_missing_favicon(
+            &partition,
+            &url,
+            request.cache.favicon_generation(),
+        );
+        assert_eq!(super::run(request).await.size(), 0);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

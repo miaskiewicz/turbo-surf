@@ -1,14 +1,5 @@
 [
   {
-    "id": "h2-stream-priority",
-    "match": {
-      "area": "request",
-      "type": "stream-priority"
-    },
-    "reason": "The published turbo-surf-http2 0.5.21 fork carries per-request HEADERS-frame weights and exclusive dependencies. It selects the newest active stream in the lowest eligible weight band, as checked by held-response wire controls. Residual battery differences concern which streams overlap: Chrome may still have an eligible stream active when Surf has already observed its completion or has not yet started the dependent request. Module discovery, parser scheduling and preflight lifetimes affect those dependencies. Matching weights and the connection preamble does not establish full scheduling parity; retain this gap until a fresh integrated battery matches the frozen Chrome stream dependencies.",
-    "owner": "transport"
-  },
-  {
     "id": "favicon",
     "match": {
       "area": "request",

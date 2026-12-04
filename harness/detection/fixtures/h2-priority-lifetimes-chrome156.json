@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "scope": "Diagnostic cold-page H2 client event traces only. Source logging perturbs timings; frozen strict parity is unchanged. No writes or EOF delayed. All required dispatches and all scoped client END_STREAM/reset events retained. Native address epochs joined uniquely to actual server stream IDs; Chrome connections use NetLog source IDs.",
   "sourceHashes": {
-    "extract-lifecycle.py": "12871bcc14048a689e29c05fa2ace119ddd38988e7c91f6586f4a57626633d51",
+    "extract-lifecycle.py": "99d40a9d99f0b72ef4ab4dfafbf416cae3020027c1ea70a8f7b7b1ab70c098a0",
     "nativeH2Original": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
     "nativeH2Diagnostic": "16392d04b9faade68a1251bf6ff2fa26e5a3f228c34888b3e0d9e0c28a9e91a2",
-    "nativeCollectorDriver": "a68ee4f43d74a2efc1fd2420c7a259c75d73e8e41433fd0ce1b0e68304b3a2f3",
+    "nativeCollectorDriver": "5512231a0c7d5b9e2ae7a64a666cb82e76427d7269bf310e84e8066041a2cdd7",
     "chromeDiagnosticCollector": "6c2d3a478747b6dfcd1112b8dac09b61ac104a6a882b5811389f75b2e73ce6f7",
     "chromeCollectorDriver": "7daf9c50a2ad275eebbd0b7086aeda740affd2b48790443f3992f49b2d85c3d4"
   },
@@ -28,7 +28,7 @@
   },
   "artifacts": {
     "chromeBatterySha256": "827c2a2a449b2a206bef941609e7772336db130211a7c6a0b883b76d03f6c2ac",
-    "nativeBatterySha256": "1bf363e076a713cc2e1cc4a7a68312b2fc9ae98090e3fd4f3d12b0f78e688002",
+    "nativeBatterySha256": "4ee1bf6d75bea4f45fb3d355e8c3bcbb27f641c35ecc8569225277df0b623f59",
     "chromeNetlogComplete": true,
     "nativeWireDispatchesJoined": 23
   },
@@ -358,9 +358,9 @@
     },
     "native": {
       "pins": {
-        "producerSha256": "fb4fbfa576501f99c85bf88047a07f712783af800f0796b26046be685c519c24",
-        "artifactSha256": "84643ae7c30e0c8e259c64470bbc9df41bdfeb136156436604774f1e8ff106c7",
-        "eventsSha256": "03190e3fdc669233c6a8b8bc3d961d7c14fe3a6ca0e980834bb6ea4f355fbb6a",
+        "producerSha256": "1862450ad436f5cf513e846bc8b88293169b708eb89db319cc395ece120a0a58",
+        "artifactSha256": "9179256f0fbade7a42b9b1b8d30a7d2e8c8476daa1c97613769d6c98bf00a743",
+        "eventsSha256": "1b047f0b5d38a2c1fc01bd0dfd5bbd56b861e475cd5a1d6ed2e6d0ff68e4d1c5",
         "identity": "turbo-surf/0.8.7",
         "collector": {
           "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
@@ -418,7 +418,7 @@
           "dependency": 5,
           "weight": 220,
           "fin": true,
-          "sourceIndex": 28
+          "sourceIndex": 27
         },
         {
           "type": "recv-end",
@@ -430,7 +430,7 @@
           "type": "recv-end",
           "connection": "4",
           "streamId": 5,
-          "sourceIndex": 33
+          "sourceIndex": 32
         },
         {
           "type": "recv-end",
@@ -510,24 +510,41 @@
           "type": "dispatch",
           "connection": "4",
           "streamId": 17,
-          "key": "fetch-post#POST",
+          "key": "font#GET",
           "exclusive": true,
           "dependency": 0,
-          "weight": 220,
-          "fin": false,
+          "weight": 256,
+          "fin": true,
           "sourceIndex": 52
-        },
-        {
-          "type": "send-end",
-          "connection": "4",
-          "streamId": 17,
-          "sourceIndex": 53
         },
         {
           "type": "recv-end",
           "connection": "4",
           "streamId": 17,
+          "sourceIndex": 55
+        },
+        {
+          "type": "dispatch",
+          "connection": "4",
+          "streamId": 19,
+          "key": "fetch-post#POST",
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220,
+          "fin": false,
           "sourceIndex": 56
+        },
+        {
+          "type": "send-end",
+          "connection": "4",
+          "streamId": 19,
+          "sourceIndex": 57
+        },
+        {
+          "type": "recv-end",
+          "connection": "4",
+          "streamId": 19,
+          "sourceIndex": 60
         },
         {
           "type": "dispatch",
@@ -538,13 +555,13 @@
           "dependency": 0,
           "weight": 220,
           "fin": true,
-          "sourceIndex": 57
+          "sourceIndex": 61
         },
         {
           "type": "recv-end",
           "connection": "5",
           "streamId": 1,
-          "sourceIndex": 60
+          "sourceIndex": 64
         },
         {
           "type": "dispatch",
@@ -555,7 +572,7 @@
           "dependency": 0,
           "weight": 220,
           "fin": true,
-          "sourceIndex": 61
+          "sourceIndex": 65
         },
         {
           "type": "dispatch",
@@ -566,41 +583,24 @@
           "dependency": 3,
           "weight": 220,
           "fin": false,
-          "sourceIndex": 63
-        },
-        {
-          "type": "recv-end",
-          "connection": "5",
-          "streamId": 3,
-          "sourceIndex": 65
+          "sourceIndex": 67
         },
         {
           "type": "send-end",
           "connection": "5",
           "streamId": 5,
-          "sourceIndex": 66
+          "sourceIndex": 68
+        },
+        {
+          "type": "recv-end",
+          "connection": "5",
+          "streamId": 3,
+          "sourceIndex": 70
         },
         {
           "type": "recv-end",
           "connection": "5",
           "streamId": 5,
-          "sourceIndex": 69
-        },
-        {
-          "type": "dispatch",
-          "connection": "4",
-          "streamId": 19,
-          "key": "font#GET",
-          "exclusive": true,
-          "dependency": 0,
-          "weight": 256,
-          "fin": true,
-          "sourceIndex": 70
-        },
-        {
-          "type": "recv-end",
-          "connection": "4",
-          "streamId": 19,
           "sourceIndex": 73
         },
         {
@@ -664,8 +664,8 @@
     }
   },
   "nativeSource": {
-    "fileCount": 1011,
-    "sha256": "b7f1f56853ffb95a85c2422173437e267f7588e1f859736ac7f7c793ec451c72",
+    "fileCount": 1013,
+    "sha256": "514de384c13e7d75e08a2b484f7b680a3e7dcf4044db2d29e558565e1a4c300a",
     "scope": "All rust .rs/.js/.mjs/.toml and Cargo.lock files excluding target, plus rust-toolchain.toml; sorted relative path NUL file SHA256 newline."
   }
 }

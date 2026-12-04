@@ -311,3 +311,24 @@ test("unchanged source-pinned Chrome shows GET and POST variation in the same re
     assert.equal(priority(proof.samples[left]).exclusive, priority(proof.samples[right]).exclusive);
   }
 });
+
+test("raw stream priority differences stay visible after the behavior gate", () => {
+  const gaps = read("./chrome-identity-known-gaps.json");
+  assert.equal(
+    gaps.some((gap) => gap.id === "h2-stream-priority"),
+    false,
+  );
+  assert.deepEqual(
+    gaps.map((gap) => gap.id),
+    ["favicon", "css-feature-support", "window-global-inventory"],
+  );
+  const trace = lifecycle.traces.native;
+  const report = assessPriorityTrace(strict, trace, {
+    ...trace.pins,
+    collector: collectorHashes(),
+  });
+  assert.deepEqual(report.strict, strict);
+  assert.equal(report.strict.deltas[0].class, "tell");
+  assert.equal(report.strict.summary.tell, 1);
+  assert.equal(report.diagnostic.failures, 0);
+});

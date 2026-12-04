@@ -50,3 +50,18 @@ cd rust
 cargo test -p turbo-surf-core --features impersonate \
   --test transport_http2_priority --test preflight_http2_handoff
 ```
+
+The joined candidate capture (release `ce1b46c6`, tree
+`1f447df9144a504d3098c68ee5d0bee422823bc4`) includes the used-font readiness fix.
+The font request now precedes POST. The exact frozen comparison still records
+POST parent 1 versus native parent 0. The native client trace records that the
+font response END_STREAM has been received before POST dispatch, so root is the
+correct parent for that observed state. The independent graph checker accepts
+all 16 native cold-page dispatches and all 17 Chrome dispatches. Held/live,
+closed, body-send, reset and wrong-parent counterexamples remain tested.
+
+The former broad `h2-stream-priority` known-gap rule is retired on this behavior
+evidence. It is not replaced with a timing allowlist. Raw frozen H2 deltas remain
+`tell` rows, and neither the frozen fixture nor the strict comparator changes.
+The remaining known gaps and non-H2 tells remain visible. Exact counts and source
+pins are in `docs/release/0.8.8-h2-lifecycles/receipt.json` and `strict-diff.json`.

@@ -1,0 +1,59 @@
+--- published/streams.rs
++++ diagnostic/streams.rs
+@@ -326,6 +326,10 @@
+             }
+         }
+ 
++        let mut diagnostic_states = Vec::new();
++        me.store.for_each(|existing| {
++            diagnostic_states.push((existing.id, existing.state.is_closed(), existing.request_priority));
++        });
+         stream.request_priority = priority;
+         stream.response_header_handoff = response_header_handoff;
+         let dependency = priority
+@@ -349,6 +353,7 @@
+             })
+             .or(me.headers_stream_dependency);
+ 
++        eprintln!("SURF_H2_DISPATCH connection={:p} stream={:?} uri={:?} end={} dependency={:?} states={:?}", self.inner, stream_id, request.uri().to_string(), end_of_stream, dependency, diagnostic_states);
+         // Convert the message
+         let headers = client::Peer::convert_send_message(
+             stream_id,
+@@ -429,6 +434,7 @@
+     pub fn recv_headers(&mut self, frame: frame::Headers) -> Result<(), Error> {
+         let mut me = self.inner.lock();
+ 
++        eprintln!("SURF_H2_RECV connection={:p} kind=headers stream={:?} end={}", self.inner, frame.stream_id(), frame.is_end_stream());
+         let id = frame.stream_id();
+         let handoff = !self.peer.is_server() && !frame.is_end_stream() && !frame.is_informational();
+         me.recv_headers(self.peer, self.send_buffer, frame)?;
+@@ -463,11 +469,13 @@
+ 
+     pub fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
+         let mut me = self.inner.lock();
++        eprintln!("SURF_H2_RECV connection={:p} kind=data stream={:?} end={}", self.inner, frame.stream_id(), frame.is_end_stream());
+         me.recv_data(self.peer, self.send_buffer, frame)
+     }
+ 
+     pub fn recv_reset(&mut self, frame: frame::Reset) -> Result<(), Error> {
+         let mut me = self.inner.lock();
++        eprintln!("SURF_H2_RESET connection={:p} stream={:?}", self.inner, frame.stream_id());
+ 
+         me.recv_reset(self.send_buffer, frame)
+     }
+@@ -1244,6 +1252,7 @@
+         let me = &mut *me;
+ 
+         let stream = me.store.resolve(self.opaque.key);
++        eprintln!("SURF_H2_SEND_DATA connection={:p} stream={:?} end={}", self.opaque.inner, stream.id, end_stream);
+         let actions = &mut me.actions;
+         let mut send_buffer = self.send_buffer.inner.lock();
+         let send_buffer = &mut *send_buffer;
+@@ -1287,6 +1296,7 @@
+         me.release_read_handoff(self.opaque.key);
+ 
+         let stream = me.store.resolve(self.opaque.key);
++        eprintln!("SURF_H2_RESET connection={:p} stream={:?}", self.opaque.inner, stream.id);
+         let mut send_buffer = self.send_buffer.inner.lock();
+         let send_buffer = &mut *send_buffer;
+ 

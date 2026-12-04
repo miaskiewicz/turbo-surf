@@ -60,6 +60,7 @@ async fn render(
     hints: &ClientHints,
     jar: &mut CookieJar,
     wait: Duration,
+    storage: &turbo_surf_render::BrowserStorage,
 ) -> Result<PageSession, String> {
     let profile = turbo_surf_core::fingerprint::default_profile();
     let response = navigate(url, hints, jar).await?;
@@ -72,7 +73,7 @@ async fn render(
         "",
         hints.clone(),
         &response.headers,
-        turbo_surf_render::BrowserStorage::default(),
+        storage.clone(),
         turbo_surf_render::DocumentResponseMetadata {
             status: response.status,
             referrer: String::new(),
@@ -89,18 +90,21 @@ fn config_str<'a>(config: &'a Value, key: &str, missing: &str) -> Result<&'a str
 
 // Tier 1: the no-JS fetch path, one fresh session for the whole sequence so
 // Accept-CH opt-ins persist exactly as a browser profile's would.
-async fn run_nojs(config: &Value, hints: &ClientHints) -> Result<Value, String> {
+async fn run_nojs(
+    config: &Value,
+    hints: &ClientHints,
+    storage: &turbo_surf_render::BrowserStorage,
+) -> Result<Value, String> {
     let mut jar = CookieJar::new();
-    let storage = turbo_surf_render::BrowserStorage::default();
     let mut icon: Option<turbo_surf_page::favicon::IconTask> = None;
     let mut nojs = Vec::new();
     for url in config["nojs"].as_array().ok_or("nojs urls required")? {
         let url = url.as_str().ok_or("nojs url must be a string")?;
         if let Some(task) = icon.take() {
-            if task.finished() {
-                if let Some(changes) = task.finish().await {
-                    jar.merge_request_changes(changes);
-                }
+            if let Ok(Some(changes)) =
+                tokio::time::timeout(Duration::from_secs(3), task.finish()).await
+            {
+                jar.merge_request_changes(changes);
             }
         }
         let status = match navigate(url, hints, &mut jar).await {
@@ -191,13 +195,20 @@ async fn run(config: &Value, report: &mut Value) -> Result<(), String> {
     // Only the loopback fixture certificate is added; identity stays the default.
     let trusted = move || client_builder_with_trust(&builder_der);
 
-    report["nojs"] = run_nojs(config, &ClientHints::with_client_builder(trusted.clone())).await?;
+    let storage = turbo_surf_render::BrowserStorage::default();
+    report["nojs"] = run_nojs(
+        config,
+        &ClientHints::with_client_builder(trusted.clone()),
+        &storage,
+    )
+    .await?;
     report["render"] = run_render(
         config,
         &ClientHints::with_client_builder(trusted),
         &probe,
         done,
         errors,
+        &storage,
     )
     .await?;
     Ok(())
@@ -210,11 +221,12 @@ async fn run_render(
     probe: &str,
     done: &str,
     errors: &str,
+    storage: &turbo_surf_render::BrowserStorage,
 ) -> Result<Value, String> {
     let wait = Duration::from_millis(config["render"]["waitMs"].as_u64().unwrap_or(8000));
     let mut jar = CookieJar::new();
     let page_url = config_str(&config["render"], "page", "render.page required")?;
-    let mut page = render(page_url, hints, &mut jar, wait).await?;
+    let mut page = render(page_url, hints, &mut jar, wait, storage).await?;
     let finished = settle(&mut page, done, wait).await?;
     let js = eval_value(&mut page, probe.trim().trim_end_matches(';')).await?;
     let page_errors = eval_value(&mut page, errors).await?;
@@ -225,7 +237,7 @@ async fn run_render(
     let followed = follow_click_navigation(&mut page, hints).await;
     page.close();
     let hints_url = config_str(&config["render"], "hints", "render.hints required")?;
-    let mut hinted = render(hints_url, hints, &mut jar, wait).await?;
+    let mut hinted = render(hints_url, hints, &mut jar, wait, storage).await?;
     let hinted_done = settle(&mut hinted, done, wait).await?;
     hinted.close();
     Ok(json!({

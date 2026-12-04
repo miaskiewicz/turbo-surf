@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
@@ -16,6 +16,26 @@ import {
 import { applyNativeH2Gate, checkExit, EXIT } from "./reversion-chrome.mjs";
 
 const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url)));
+
+test(
+  "source manifest does not traverse the build directory",
+  { skip: process.platform === "win32" },
+  () => {
+    const directory = mkdtempSync(join(tmpdir(), "h2-source-exclusion-"));
+    const rust = join(directory, "rust"),
+      target = join(rust, "target");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(rust, "lib.rs"), "pub fn source() {}\n");
+    writeFileSync(join(directory, "rust-toolchain.toml"), "[toolchain]\n");
+    chmodSync(target, 0);
+    try {
+      assert.equal(nativeSourceManifest(directory).fileCount, 2);
+    } finally {
+      chmodSync(target, 0o700);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
 const lifecycle = read("./fixtures/h2-priority-lifetimes-chrome156.json");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const source = nativeSourceManifest(root);

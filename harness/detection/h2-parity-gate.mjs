@@ -20,12 +20,21 @@ const sorted = (value) => {
 export const artifactSha256 = (value) => sha(JSON.stringify(sorted(value)));
 export const binarySha256 = (path) => sha(readFileSync(path));
 
+function collectNativeSources(root, directory, paths) {
+  for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name !== "target") collectNativeSources(root, `${directory}/${entry.name}`, paths);
+      continue;
+    }
+    const name = `${directory}/${entry.name}`;
+    if (/\.(rs|js|mjs|toml)$|(^|\/)Cargo\.lock$/.test(name) && statSync(join(root, name)).isFile())
+      paths.push(name);
+  }
+}
+
 export function nativeSourceManifest(root) {
-  const paths = readdirSync(join(root, "rust"), { recursive: true })
-    .filter((name) => !name.split("/").includes("target"))
-    .filter((name) => /\.(rs|js|mjs|toml)$|(^|\/)Cargo\.lock$/.test(name))
-    .map((name) => `rust/${name}`)
-    .filter((name) => statSync(join(root, name)).isFile());
+  const paths = [];
+  collectNativeSources(root, "rust", paths);
   paths.push("rust-toolchain.toml");
   paths.sort();
   return {

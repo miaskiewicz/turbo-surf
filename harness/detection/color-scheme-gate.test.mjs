@@ -48,7 +48,8 @@ function setup(saved = "dark", live = "light", actual = live) {
   after.collectedAt = new Date(start + 3).toISOString();
   const native = theme(nativeFrom(before), actual);
   const context = {
-    host: colorHost(),
+    // The test capture is a frozen macOS fixture, regardless of the test host.
+    host: { ...colorHost(), ...before.environment },
     source: { fileCount: 123, sha256: "a".repeat(64) },
     binary: native.binarySha256,
     chromeBinary: before.browser.executableSha256,

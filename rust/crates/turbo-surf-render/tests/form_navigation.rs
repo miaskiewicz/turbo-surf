@@ -404,7 +404,7 @@ async fn navigation_activation_comes_from_private_input_and_expires_per_document
             response("200 OK", "", "<form action='/next'></form>"),
             response("200 OK", "", "<p>next</p>"),
         ]);
-        let mut page = PageSession::open(
+        let page = PageSession::open(
             "<form action='/destination'><input id=q name=q><button id=go>go</button></form>",
             &format!("{base}/start"),
             "",
@@ -413,6 +413,16 @@ async fn navigation_activation_comes_from_private_input_and_expires_per_document
         )
         .await
         .unwrap();
+        check_navigation_activation(page, action, rx).await;
+    }
+}
+
+fn check_navigation_activation(
+    mut page: PageSession,
+    action: &'static str,
+    rx: Receiver<String>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(async move {
         match action {
             "submit" | "requestSubmit" => {
                 page.eval(&format!("document.querySelector('form').{action}()"))
@@ -481,7 +491,7 @@ async fn navigation_activation_comes_from_private_input_and_expires_per_document
             "{action}"
         );
         page.close();
-    }
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

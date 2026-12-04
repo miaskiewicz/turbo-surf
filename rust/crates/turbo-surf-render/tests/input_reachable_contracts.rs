@@ -51,60 +51,68 @@ async fn checking_real_controls_is_idempotent_and_rejects_disabled_or_wrong_cont
 
 #[tokio::test(flavor = "current_thread")]
 async fn select_and_fill_use_real_values_and_preserve_cancellation() {
-    let mut page = open("<select id=s><option value=one>Alpha</option><option value=two label=Beta>Two</option><option value=''>Empty</option></select><select id=disabled disabled><option>a</option><option>b</option></select><input id=q value=old><input id=readonly readonly value=keep><input id=off disabled value=keep><button id=button>button</button>").await;
-    page.eval("globalThis.events=[];for(const kind of ['beforeinput','input','change'])document.addEventListener(kind,e=>events.push([e.target.id,e.type,e.inputType??null,e.data??null,e.isTrusted]));document.querySelector('#q').addEventListener('beforeinput',e=>{if(e.data==='blocked')e.preventDefault()})").await.unwrap();
-    page.input(&json!([{"select":{"selector":"#s","value":"Beta"}}]))
-        .await
-        .unwrap();
-    assert_eq!(
-        read(&mut page, "[document.querySelector('#s').value,events]").await,
-        json!([
-            "two",
-            [
-                ["s", "input", null, null, true],
-                ["s", "change", null, null, true]
-            ]
-        ])
-    );
-    for (selector, value, expected) in [
-        ("#s", "missing", "did not match"),
-        ("#disabled", "b", "disabled"),
-    ] {
-        let error = page
-            .input(&json!([{"select":{"selector":selector,"value":value}}]))
+    let page = open("<select id=s><option value=one>Alpha</option><option value=two label=Beta>Two</option><option value=''>Empty</option></select><select id=disabled disabled><option>a</option><option>b</option></select><input id=q value=old><input id=readonly readonly value=keep><input id=off disabled value=keep><button id=button>button</button>").await;
+    check_select_and_fill_use_real_values_and_preserve_cancellation(page).await;
+}
+
+fn check_select_and_fill_use_real_values_and_preserve_cancellation(
+    mut page: PageSession,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(async move {
+        page.eval("globalThis.events=[];for(const kind of ['beforeinput','input','change'])document.addEventListener(kind,e=>events.push([e.target.id,e.type,e.inputType??null,e.data??null,e.isTrusted]));document.querySelector('#q').addEventListener('beforeinput',e=>{if(e.data==='blocked')e.preventDefault()})").await.unwrap();
+        page.input(&json!([{"select":{"selector":"#s","value":"Beta"}}]))
             .await
-            .unwrap_err();
-        assert!(error.contains(expected), "{error}");
-    }
-    assert_eq!(
-        read(
-            &mut page,
-            "[document.querySelector('#s').value,events.length]"
-        )
-        .await,
-        json!(["two", 2])
-    );
-    page.eval("events=[]").await.unwrap();
-    page.input(&json!([{"fill":{"selector":"#q","value":""}},{"fill":{"selector":"#q","value":"blocked"}}])).await.unwrap();
-    assert_eq!(
-        read(&mut page, "[document.querySelector('#q').value,events]").await,
-        json!([
-            "",
-            [
-                ["q", "beforeinput", "deleteContentBackward", null, true],
-                ["q", "input", "deleteContentBackward", null, true],
-                ["q", "beforeinput", "insertText", "blocked", true]
-            ]
-        ])
-    );
-    for selector in ["#readonly", "#off", "#button"] {
-        let error = page
-            .input(&json!([{"fill":{"selector":selector,"value":"wrong"}}]))
-            .await
-            .unwrap_err();
-        assert!(error.contains("enabled editable text control"), "{error}");
-    }
-    assert_eq!(read(&mut page, "[document.querySelector('#readonly').value,document.querySelector('#off').value,events.length]").await, json!(["keep","keep",3]));
+            .unwrap();
+        assert_eq!(
+            read(&mut page, "[document.querySelector('#s').value,events]").await,
+            json!([
+                "two",
+                [
+                    ["s", "input", null, null, true],
+                    ["s", "change", null, null, true]
+                ]
+            ])
+        );
+        for (selector, value, expected) in [
+            ("#s", "missing", "did not match"),
+            ("#disabled", "b", "disabled"),
+        ] {
+            let error = page
+                .input(&json!([{"select":{"selector":selector,"value":value}}]))
+                .await
+                .unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+        assert_eq!(
+            read(
+                &mut page,
+                "[document.querySelector('#s').value,events.length]"
+            )
+            .await,
+            json!(["two", 2])
+        );
+        page.eval("events=[]").await.unwrap();
+        page.input(&json!([{"fill":{"selector":"#q","value":""}},{"fill":{"selector":"#q","value":"blocked"}}])).await.unwrap();
+        assert_eq!(
+            read(&mut page, "[document.querySelector('#q').value,events]").await,
+            json!([
+                "",
+                [
+                    ["q", "beforeinput", "deleteContentBackward", null, true],
+                    ["q", "input", "deleteContentBackward", null, true],
+                    ["q", "beforeinput", "insertText", "blocked", true]
+                ]
+            ])
+        );
+        for selector in ["#readonly", "#off", "#button"] {
+            let error = page
+                .input(&json!([{"fill":{"selector":selector,"value":"wrong"}}]))
+                .await
+                .unwrap_err();
+            assert!(error.contains("enabled editable text control"), "{error}");
+        }
+        assert_eq!(read(&mut page, "[document.querySelector('#readonly').value,document.querySelector('#off').value,events.length]").await, json!(["keep","keep",3]));
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

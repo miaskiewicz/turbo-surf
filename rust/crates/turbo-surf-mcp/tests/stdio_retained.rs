@@ -742,3 +742,72 @@ fn stdio_retained_driver_paint_control_limit_rejects_then_owner_recovers() {
     assert_eq!(empty["total"], 0);
     rpc.finish();
 }
+
+#[test]
+fn stdio_keyboard_dwell_survives_self_replenishing_layout_messages() {
+    let mut rpc = Rpc::open();
+    let html = r#"<input id=q><div id=box style="width:37px;height:19px"></div>
+<script>
+window.turns=0;window.pumping=false;window.keys=[];
+addEventListener('message',()=>{
+  if(!pumping)return;
+  if(box.getBoundingClientRect().width!==37)throw new Error('layout changed');
+  turns++;
+  postMessage('next','*');
+});
+q.addEventListener('keydown',e=>{
+  keys.push([e.type,e.isTrusted]);pumping=true;postMessage('next','*');
+});
+q.addEventListener('keyup',e=>{keys.push([e.type,e.isTrusted]);pumping=false;});
+</script>"#;
+    rpc.call("create_page", json!({"html":html})).unwrap();
+    rpc.call(
+        "human_interact",
+        json!({"steps":[{"focus":"#q"},{"type":"a"}],"timeout_ms":2000}),
+    )
+    .unwrap();
+    let state = rpc
+        .call(
+            "evaluate",
+            json!({"script":"({turns,pumping,keys,value:q.value})"}),
+        )
+        .unwrap();
+    assert!(state["turns"].as_u64().unwrap() > 0);
+    assert_eq!(state["pumping"], false);
+    assert_eq!(state["value"], "a");
+    assert_eq!(state["keys"], json!([["keydown", true], ["keyup", true]]));
+    rpc.finish();
+}
+
+#[test]
+fn stdio_peer_message_cannot_hold_selected_input_timers() {
+    let mut rpc = Rpc::open();
+    rpc.call(
+        "create_page",
+        json!({"html":"<input id=q>","timeout_ms":20000}),
+    )
+    .unwrap();
+    rpc.call(
+        "evaluate",
+        json!({"timeout_ms":20000,"script":"globalThis.peer=window.open('about:blank','queued-peer');void 0"}),
+    )
+    .unwrap();
+    assert_eq!(
+        rpc.call("evaluate", json!({"timeout_ms":20000,"script":"new Promise(resolve=>{peer.postMessage('peer-message','*');setTimeout(()=>resolve('ready'),1)})"})).unwrap(),
+        "ready"
+    );
+    rpc.call(
+        "human_interact",
+        json!({"timeout_ms":20000,"steps":[{"focus":"#q"},{"type":"search"}]}),
+    )
+    .unwrap();
+    assert_eq!(
+        rpc.call(
+            "evaluate",
+            json!({"timeout_ms":20000,"script":"document.querySelector('#q').value"})
+        )
+        .unwrap(),
+        "search"
+    );
+    rpc.finish();
+}

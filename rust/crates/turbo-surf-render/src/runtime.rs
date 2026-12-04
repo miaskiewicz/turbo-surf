@@ -7520,8 +7520,16 @@ fn op_producer_window_proxy(scope: &mut v8::PinScope, document: v8::Local<v8::Ob
 }
 
 #[op2(fast)]
-fn op_window_message_pending(state: &mut OpState) -> bool {
-    !state.borrow::<FrameContexts>().messages.is_empty()
+fn op_window_message_pending(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> bool {
+    // Bootstrap passes its own physical Document; a peer's task is not runnable here.
+    let context = document.get_creation_context(scope).unwrap();
+    let state = JsRuntime::op_state_from(scope);
+    let state = state.borrow();
+    state
+        .borrow::<FrameContexts>()
+        .messages
+        .iter()
+        .any(|message| v8::Local::new(scope, &message.target) == context)
 }
 
 #[op2(fast)]
@@ -11305,7 +11313,7 @@ globalThis.cancelAnimationFrame = (id) => { __rafQueue = __rafQueue.filter((c) =
 // host watchdog. Their callbacks retain private realm ownership until delivery.
 ops.op_install_microtask_queue(globalThis);
 const __nextLocalTimer = () => {
-  if (!__timers.length || ops.op_window_message_pending()) return -1;
+  if (!__timers.length || ops.op_window_message_pending(__timerDocument)) return -1;
   const index=__nextTimerIndex();
   const due=__timers[index].due;
   return !__realWindowTimers && due>__timerNow() && due-__budgetBase>__VIRTUAL_BUDGET_MS ? -1 : index;

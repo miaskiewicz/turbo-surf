@@ -83,6 +83,7 @@ export function mcpClient(binary, args = [], { timeoutMs = 30000 } = {}) {
       fail("runner stopped");
       child.kill("SIGKILL");
     },
+    end: () => child.stdin.end(),
     closed: () => closed,
   };
 }

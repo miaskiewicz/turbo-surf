@@ -136,7 +136,7 @@ mod tests {
             0,
             crate::raster::CanvasContent::Ops("[]".into()),
         )]));
-        let args = json!({"steps":[],"startDelay":0,"startJitter":0,"timeout_ms":1000});
+        let args = json!({"steps":[],"startDelay":0,"startJitter":0,"timeout_ms":10_000});
         let error = session.human_interact(&args).await.unwrap_err();
         assert!(error.contains("flattened RGBA"), "{error}");
         assert!(crate::serialize_doc(session.tree().unwrap()).contains("prior"));

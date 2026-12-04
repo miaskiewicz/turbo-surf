@@ -52,9 +52,9 @@ Compiled core/MCP constants and NAPI/Python version functions use
 Check manifests and lockfile roots for the old version with `rg`; historical
 changelog entries and unrelated dependency versions must retain their own versions.
 
-## v0.8.7 candidate status
+## v0.8.8 candidate status
 
-The 0.8.7 candidate resolves all four Turbo-DOM crates from crates.io. Run the
+The 0.8.8 candidate resolves all four Turbo-DOM 0.8.8 crates from crates.io. Run the
 release guard and actual package-consumer checks on the registry graph in the
 release PR before tagging.
 
@@ -372,7 +372,7 @@ requires the published registry graph described above. turbo-surf no longer
 depends on turbo-html2pdf.
 
 The release/v0.8.8 dependency update selects `turbo-dom-v8` 158.0.0,
-`turbo-surf-deno-v8` 0.4.2 and `turbo-surf-deno-core` 0.412.6. Exactly one
+`turbo-surf-deno-v8` 0.4.2 and `turbo-surf-deno-core` 0.412.7. Exactly one
 native V8 must remain in the graph (`scripts/check-single-v8.sh`). Source builds
 need the matching patched V8 158 SDK; Deno requires the `simdutf` variant.
 Set `RUSTY_V8_ARCHIVE`, `RUSTY_V8_ARCHIVE_SHA256`,
@@ -401,7 +401,7 @@ it does not verify per-platform binaries staged by release CI.
 transport packages and the seven-package Deno/crypto closure, including the
 benchmark dependency needed to retain test type identity. Exact published
 versions are defined by the preparation manifests and selected release lockfile;
-the V8 158 family uses the 0.x.6 core/extension distributions in the preparation table.
+the V8 158 family uses the 0.x.7 core/extension distributions in the preparation table.
 The native V8 binding is the external prerequisite `turbo-dom-v8` 158.0.x,
 published from the turbo-dom repository before the Deno family; `turbo-surf-v8`
 is retired (its published versions stay untouched). Before dependency publication,

@@ -4922,6 +4922,8 @@ pub enum WindowTimerMode {
 /// Host-owned policy installed before any document or frame script executes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PageSessionOptions {
+    /// Enable browser-style top-level icon requests for this retained Page.
+    pub fetch_favicons: bool,
     pub initial_hydration_goal: InitialHydrationGoal,
     pub initial_hydration_deadline: Option<std::time::Instant>,
     /// Explicit per-runtime override; otherwise inherit the browsing profile's
@@ -19546,6 +19548,10 @@ pub struct HydrationDiagnostics {
 /// created and driven from a single owning thread (the napi layer pins one thread per
 /// session). `close()` (or drop) resets the binding while the isolate is still alive.
 pub struct PageSession {
+    favicon_task: std::cell::RefCell<Option<turbo_surf_page::favicon::IconTask>>,
+    favicon_urls: Vec<String>,
+    favicon_generation: Option<u64>,
+    favicon_user_agent: String,
     driver_snapshot: Option<driver_sync::Snapshot>,
     driver_cookies: Option<String>,
     script_inventory: Option<crate::script_inventory::ScriptInventory>,
@@ -19558,6 +19564,68 @@ pub struct PageSession {
 }
 
 impl PageSession {
+    fn reap_favicon(&self) {
+        let mut task = self.favicon_task.borrow_mut();
+        if task
+            .as_ref()
+            .is_some_and(turbo_surf_page::favicon::IconTask::finished)
+        {
+            if let Some(jar) = task.take().and_then(|mut icon| icon.try_finish()) {
+                let state = self.rt.op_state();
+                let jar_store = state.borrow().borrow::<Jar>().clone();
+                jar_store.borrow_mut().merge_request_changes(jar);
+            }
+        }
+    }
+
+    fn schedule_favicon(&mut self) {
+        if !self.options.fetch_favicons || self.closed {
+            return;
+        }
+        self.reap_favicon();
+        let url = self.navigation_snapshot().1;
+        let Ok(html) = self.serialize_checked() else {
+            return;
+        };
+        let [width, height] = self.options.viewport.unwrap_or([1280, 800]);
+        let urls = turbo_surf_page::favicon::candidates(&html, &url, |media| {
+            crate::favicon_media_matches(media, width, height).unwrap_or(false)
+        });
+        if self.favicon_generation == Some(self.navigation_count) && urls == self.favicon_urls {
+            return;
+        }
+        *self.favicon_task.borrow_mut() = None;
+        self.favicon_urls = urls.clone();
+        self.favicon_generation = Some(self.navigation_count);
+        let candidates = urls
+            .into_iter()
+            .take(16)
+            .map(|url| (url, turbo_surf_core::fingerprint::default_profile()))
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return;
+        }
+        let state = self.rt.op_state();
+        let state = state.borrow();
+        let jar_store = state.borrow::<Jar>().clone();
+        let storage = state.borrow::<BrowserStorage>().clone();
+        let mut headers = std::collections::BTreeMap::new();
+        if !self.favicon_user_agent.is_empty() {
+            headers.insert("user-agent".to_owned(), self.favicon_user_agent.clone());
+        }
+        let request = turbo_surf_page::favicon::IconRequest {
+            document: url,
+            candidates,
+            headers,
+            jar: jar_store.borrow().fork_for_request(),
+            hints: state.borrow::<ClientHints>().clone(),
+            cache: storage.http_cache(),
+            response_headers: state.borrow::<ResponseHeaders>().0.clone(),
+            response_effects: storage.response_storage_effects(),
+        };
+        *self.favicon_task.borrow_mut() = Some(turbo_surf_page::favicon::start(request));
+    }
+
     /// Build the runtime, install + hydrate the page to quiescence, and KEEP IT ALIVE.
     pub async fn open(
         html: &str,
@@ -19880,6 +19948,7 @@ impl PageSession {
         )
         .await?;
         session.follow_form_navigation().await?;
+        session.schedule_favicon();
         Ok(session)
     }
 
@@ -19924,6 +19993,7 @@ impl PageSession {
         )
         .await?;
         session.follow_form_navigation().await?;
+        session.schedule_favicon();
         Ok(session)
     }
 
@@ -20096,6 +20166,10 @@ impl PageSession {
         };
         match result {
             Ok(_) => Ok(PageSession {
+                favicon_task: std::cell::RefCell::new(None),
+                favicon_urls: Vec::new(),
+                favicon_generation: None,
+                favicon_user_agent: ua.to_owned(),
                 driver_snapshot: None,
                 driver_cookies: None,
                 script_inventory,
@@ -20128,6 +20202,10 @@ impl PageSession {
                 rt.v8_isolate().cancel_terminate_execution();
                 auxiliary_navigation::retire_interrupted_frames(&mut rt);
                 Ok(PageSession {
+                    favicon_task: std::cell::RefCell::new(None),
+                    favicon_urls: Vec::new(),
+                    favicon_generation: None,
+                    favicon_user_agent: ua.to_owned(),
                     driver_snapshot: None,
                     driver_cookies: None,
                     script_inventory,
@@ -20489,6 +20567,7 @@ impl PageSession {
         }
         self.follow_form_navigation().await?;
         self.publish_auxiliary_state();
+        self.schedule_favicon();
         result
     }
 
@@ -20942,6 +21021,7 @@ impl PageSession {
     /// cookies the in-isolate `document.cookie` can't see) — so a later navigation can
     /// carry the session established during this page's lifetime (e.g. after login).
     pub fn cookies(&self) -> String {
+        self.reap_favicon();
         apply_report_cookies(&mut self.rt.op_state().borrow_mut());
         let op_state = self.rt.op_state();
         let jar = op_state.borrow().borrow::<Jar>().clone();

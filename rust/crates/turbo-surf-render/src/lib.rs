@@ -45,6 +45,18 @@ mod live_layout_budget_tests;
 mod live_layout_composed;
 mod live_layout_dom;
 mod live_layout_media;
+
+/// Match an icon's media query against the native page viewport and host preferences.
+pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<bool, String> {
+    live_layout_media::ViewportMedia {
+        width: width as f32,
+        height: height as f32,
+        initial_font_size: 16.0,
+        host: live_layout_media::HostMedia::capture(true),
+    }
+    .matches(query)
+}
+
 mod live_layout_neutral;
 mod live_layout_resources;
 mod live_layout_scoped;

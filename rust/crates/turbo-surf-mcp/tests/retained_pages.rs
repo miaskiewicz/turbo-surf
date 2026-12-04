@@ -530,10 +530,23 @@ async fn retained_fetch_and_reload_create_one_document_per_response() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
-        for count in 1..=2 {
+        let mut count = 0;
+        while count < 2 {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0; 4096];
-            assert!(socket.read(&mut request).await.unwrap() > 0);
+            let n = socket.read(&mut request).await.unwrap();
+            let line = String::from_utf8_lossy(&request[..n]);
+            if line.starts_with("GET /favicon.ico ") {
+                socket
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+                continue;
+            }
+            assert!(line.starts_with("GET / "), "{line}");
+            count += 1;
             let body = format!("<p>{count}</p><script>window.boots=(window.boots||0)+1</script>");
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         }

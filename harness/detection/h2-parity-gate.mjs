@@ -1,10 +1,10 @@
 // The strict fixture diff stays raw. This gate consumes exact capture evidence.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { COLD_PRIORITIES, assessPriorityTrace } from "./h2-priority-lifecycle.mjs";
 import { representativeConnection, transportView } from "./identity-diff.mjs";
-import { assessPriorityTrace, COLD_PRIORITIES } from "./h2-priority-lifecycle.mjs";
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const sorted = (value) => {
@@ -37,9 +37,7 @@ export function nativeSourceManifest(root) {
 const sourceEqual = (left, right) =>
   left?.fileCount === right?.fileCount && left?.sha256 === right?.sha256;
 
-function controlFailures(chrome, proof) {
-  const control = proof.controlProtocol;
-  if (!control) return ["missing-chrome-protocol-control"];
+function frozenBrowserFailures(chrome, control) {
   const failures = [];
   if (
     !/^[a-f0-9]{64}$/.test(chrome.browser?.executableSha256 ?? "") ||
@@ -49,11 +47,11 @@ function controlFailures(chrome, proof) {
   for (const key of ["product", "revision", "v8"])
     if (!chrome.browser?.[key] || chrome.browser[key] !== control.browser?.[key])
       failures.push(`chrome-${key}`);
-  if (control.browser?.executableSha256 !== proof.traces?.chrome?.pins?.producerSha256)
-    failures.push("chrome-binary");
-  const measured = transportView(representativeConnection(chrome.connections ?? [], "A", "h2"));
-  if (!measured?.h2 || !isDeepStrictEqual(measured.h2, control.transport?.h2))
-    failures.push("chrome-h2-protocol");
+  return failures;
+}
+
+function priorityControlFailures(chrome, control) {
+  const failures = [];
   for (const [key, weight] of Object.entries(COLD_PRIORITIES)) {
     const [kind, method] = key.split("#");
     const before = chrome.requests?.find((row) => row.kind === kind && row.method === method);
@@ -66,6 +64,19 @@ function controlFailures(chrome, proof) {
     )
       failures.push(`chrome-priority-${key}`);
   }
+  return failures;
+}
+
+function controlFailures(chrome, proof) {
+  const control = proof.controlProtocol;
+  if (!control) return ["missing-chrome-protocol-control"];
+  const failures = frozenBrowserFailures(chrome, control);
+  if (control.browser?.executableSha256 !== proof.traces?.chrome?.pins?.producerSha256)
+    failures.push("chrome-binary");
+  const measured = transportView(representativeConnection(chrome.connections ?? [], "A", "h2"));
+  if (!measured?.h2 || !isDeepStrictEqual(measured.h2, control.transport?.h2))
+    failures.push("chrome-h2-protocol");
+  failures.push(...priorityControlFailures(chrome, control));
   return failures;
 }
 function controlIdentity(chrome, proof) {
@@ -82,10 +93,7 @@ function controlIdentity(chrome, proof) {
     ),
   };
 }
-function bindingFailures(native, context) {
-  const { evidence, chrome, collector, source, binary } = context;
-  if (!evidence?.lifecycle) return ["missing-lifecycle-evidence"];
-  const proof = evidence.lifecycle;
+function producerFailures(evidence) {
   const failures = [];
   if (evidence.producer?.kind !== "production" || evidence.producer?.verified !== true)
     failures.push("non-production-evidence");
@@ -94,6 +102,11 @@ function bindingFailures(native, context) {
     evidence.producer.backendSourceSha256 !== evidence.producer.publishedBackendSourceSha256
   )
     failures.push("patched-backend-evidence");
+  return failures;
+}
+
+function nativeBindingFailures(native, proof, evidence, binary, source) {
+  const failures = [];
   if (evidence.nativeArtifactSha256 !== artifactSha256(native)) failures.push("native-artifact");
   if (binary !== proof.traces?.native?.pins?.producerSha256) failures.push("native-binary");
   if (
@@ -102,6 +115,15 @@ function bindingFailures(native, context) {
   )
     failures.push("native-source");
   if (!isDeepStrictEqual(native.build, proof.nativeBuild)) failures.push("native-build");
+  return failures;
+}
+
+function bindingFailures(native, context) {
+  const { evidence, chrome, collector, source, binary } = context;
+  if (!evidence?.lifecycle) return ["missing-lifecycle-evidence"];
+  const proof = evidence.lifecycle;
+  const failures = producerFailures(evidence);
+  failures.push(...nativeBindingFailures(native, proof, evidence, binary, source));
   for (const measured of [
     native.collector,
     chrome.collector,
@@ -128,6 +150,10 @@ function checkedTraces(parity, context) {
   return checked;
 }
 
+function samePriority(left, right) {
+  return left?.weight === right?.weight && left?.exclusive === right?.exclusive;
+}
+
 function dependencyOnly(delta, dispatches) {
   const method = delta.key?.split("#")[1];
   const key = `${delta.kind}#${method}`;
@@ -135,10 +161,8 @@ function dependencyOnly(delta, dispatches) {
   return (
     delta.tier === "render" &&
     Object.hasOwn(COLD_PRIORITIES, key) &&
-    delta.expected?.weight === delta.actual?.weight &&
-    delta.expected?.exclusive === delta.actual?.exclusive &&
-    row?.weight === delta.actual?.weight &&
-    row?.exclusive === delta.actual?.exclusive &&
+    samePriority(delta.expected, delta.actual) &&
+    samePriority(row, delta.actual) &&
     row?.dependency === delta.actual?.dependency
   );
 }

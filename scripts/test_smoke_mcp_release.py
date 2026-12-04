@@ -308,6 +308,7 @@ class LicenseCheckoutTests(_GitCheckoutCase):
         'rust/crates/turbo-surf-napi/LICENSE',
         'rust/crates/turbo-surf-py/LICENSE',
         'rust/crates/turbo-surf-mcp/LICENSE',
+        'rust/crates/turbo-surf-core/THIRD_PARTY_NOTICES.md',
         'rust/crates/turbo-surf-render/THIRD_PARTY_NOTICES.md',
         'rust/crates/turbo-surf-py/python/turbo_surf/THIRD_PARTY_NOTICES.md',
     )
@@ -315,10 +316,10 @@ class LicenseCheckoutTests(_GitCheckoutCase):
     def setUp(self):
         super().setUp()
         mit = "27d70e62f016d41bc5d379a420e277cee423d0148d3bd083061044a1a54a2fe2"
-        notices = "b9528e75b4f5b3eeb794fdf7c78c28a0dc244abef4e35fead9b95533219b0797"
+        notices = "5e923dc42fbfa79593552ca12701d32b380837cd38f1bbdc1d3e0d7338086ba4"
         for name in self.PATHS:
             self.read_asset(Path(name), mit if name.endswith("LICENSE") else notices)
-        self.assertEqual(len(self.assets), 13)
+        self.assertEqual(len(self.assets), 14)
         for name, data in self.assets.items():
             self.assertEqual(data, self.assets["LICENSE" if name.endswith("LICENSE") else "THIRD_PARTY_NOTICES.md"], name)
         self.rules = {("/" + name + " -text -whitespace").encode() for name in self.PATHS}
@@ -330,7 +331,7 @@ class LicenseCheckoutTests(_GitCheckoutCase):
         values = self.git("check-attr", "-z", "text", "whitespace", "--", *self.assets).decode().split("\0")
         self.assertEqual(values[-1], "")
         rows = [values[index:index + 3] for index in range(0, len(values) - 1, 3)]
-        self.assertEqual(len(rows), 26)
+        self.assertEqual(len(rows), 28)
         self.assertEqual({row[0] for row in rows}, set(self.assets))
         self.assertTrue(all(row[1] in ("text", "whitespace") and row[2] == "unset" for row in rows))
 

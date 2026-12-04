@@ -27,7 +27,7 @@ use turbo_surf_core::fingerprint;
 use turbo_surf_core::net::{fetch_bytes, fetch_html, FetchOptions};
 use turbo_surf_core::request_context::{ClientHints, Destination, RequestContext, RequestMode};
 use turbo_surf_core::robots::{RobotsCache, RobotsFetcher};
-use turbo_surf_page::{batch as batch_urls, TurboNavigator};
+use turbo_surf_page::{batch as batch_urls, favicon, TurboNavigator};
 use turbo_surf_view as view;
 use view::{Field, FieldType, QueryType, TextMode};
 
@@ -241,6 +241,9 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    favicon_task: Option<favicon::IconTask>,
+    favicon_urls: Vec<String>,
+    favicon_enabled: bool,
     file_namespace: Option<String>,
     download_captures: downloads::Captures,
     download_artifacts: BTreeMap<String, downloads::Owner>,
@@ -323,6 +326,46 @@ pub struct Session {
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
+}
+
+#[cfg(test)]
+mod favicon_session_tests {
+    use super::Session;
+
+    #[tokio::test]
+    async fn manual_page_load_does_not_start_network_work() {
+        let mut session = Session::new();
+        session.load("https://example.test/", "<link rel=icon href='/x'>");
+        session.schedule_favicon();
+        assert!(session.favicon_task.is_none());
+        assert!(session.favicon_urls.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unsupported_icon_scheme_and_media_do_not_fetch_the_icon() {
+        let mut session = Session::new();
+        session.load(
+            "https://example.test/",
+            "<link rel=icon href='javascript:alert(1)'>",
+        );
+        session.favicon_enabled = true;
+        session
+            .favicon_urls
+            .push("https://example.test/old.png".into());
+        session.schedule_favicon();
+        assert!(session.favicon_task.is_none());
+        assert!(session.favicon_urls.is_empty());
+        session.load(
+            "https://example.test/",
+            "<link rel=icon href='/x' media='(resolution:1dppx)'>",
+        );
+        session.favicon_enabled = true;
+        session.schedule_favicon();
+        assert_eq!(
+            session.favicon_urls,
+            vec!["https://example.test/favicon.ico"]
+        );
+    }
 }
 
 /// Oldest-first eviction cap on the session event buffer. Keeps a bounded
@@ -481,6 +524,64 @@ pub fn initialize_render_hooks() {
 }
 
 impl Session {
+    async fn reap_favicon(&mut self) {
+        if self
+            .favicon_task
+            .as_ref()
+            .is_some_and(favicon::IconTask::finished)
+        {
+            if let Some(jar) = self.favicon_task.take().unwrap().finish().await {
+                self.jar.merge_request_changes(jar);
+            }
+        }
+    }
+
+    fn schedule_favicon(&mut self) {
+        if !self.favicon_enabled {
+            return;
+        }
+        // Enabling icon requests follows installation of a document tree.
+        let Some(tree) = self.tree.as_ref() else {
+            return;
+        };
+        let html = serialize_doc(tree);
+        let urls = turbo_surf_page::favicon::candidates(&html, &self.url, |media| {
+            turbo_surf_render::favicon_media_matches(
+                media,
+                self.viewport.width,
+                self.viewport.height,
+            )
+            .unwrap_or(false)
+        });
+        if urls == self.favicon_urls {
+            return;
+        }
+        self.favicon_task = None;
+        self.favicon_urls = urls.clone();
+        let candidates = urls
+            .into_iter()
+            .take(16)
+            .map(|url| {
+                let profile = self.profile_for(&url);
+                (url, profile)
+            })
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return;
+        }
+        let request = favicon::IconRequest {
+            document: self.url.clone(),
+            candidates,
+            headers: self.request_headers(),
+            jar: self.jar.fork_for_request(),
+            hints: self.client_hints.clone(),
+            cache: self.browsing_storage.http_cache(),
+            response_headers: self.response_headers.clone(),
+            response_effects: self.browsing_storage.response_storage_effects(),
+        };
+        self.favicon_task = Some(favicon::start(request));
+    }
+
     pub fn new() -> Self {
         initialize_render_hooks();
         Self {
@@ -523,6 +624,9 @@ impl Session {
 
     /// Inject a parsed tree (test seam, bypasses the network).
     pub fn load(&mut self, url: &str, html: &str) {
+        self.favicon_task = None;
+        self.favicon_urls.clear();
+        self.favicon_enabled = false;
         self.live_paint_html = None;
         self.url = url.to_string();
         self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
@@ -582,6 +686,9 @@ impl Session {
             .remove(id)
             .ok_or_else(|| format!("unknown target: {id}"))?;
         if self.root_target.as_deref() == Some(id) {
+            self.favicon_task = None;
+            self.favicon_urls.clear();
+            self.favicon_enabled = false;
             self.root_target = None;
             self.tree = None;
             self.url.clear();
@@ -723,6 +830,7 @@ impl Session {
         response_metadata: turbo_surf_render::DocumentResponseMetadata,
     ) {
         self.load(url, html);
+        self.favicon_enabled = true;
         self.response_headers = headers;
         self.response_metadata = response_metadata;
     }
@@ -766,6 +874,8 @@ impl Session {
         method: Option<String>,
         body: Option<String>,
     ) -> Result<Value, String> {
+        self.reap_favicon().await;
+        self.favicon_task = None;
         self.requests.push(url.to_string());
         self.canvases = Arc::default();
         let profile = self.profile_for(url);
@@ -813,6 +923,7 @@ impl Session {
         if self.render_mode() {
             self.render_current().await?;
         }
+        self.schedule_favicon();
         Ok(
             json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) }),
         )
@@ -1028,6 +1139,7 @@ impl Session {
         self.dom_history.push(html.to_string());
         self.canvas_history.push(Arc::clone(&self.canvases));
         self.tree = Some(Tree::parse(html));
+        self.schedule_favicon();
     }
 
     fn previous_canvases(&self, html: &str) -> Arc<raster::CanvasContents> {
@@ -3993,6 +4105,7 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
     } else {
         session
     };
+    session.reap_favicon().await;
     session.prepare_file_state(name).await?;
     if let Some(result) = snapshot_tools::call(session, name, args).await {
         return result;
@@ -5166,7 +5279,9 @@ mod tests {
                     let method = headers.split_whitespace().next().unwrap().to_string();
                     let body = String::from_utf8_lossy(&bytes[header_end..header_end + length])
                         .into_owned();
-                    wire.lock().unwrap().push((method.clone(), body));
+                    if headers.split_whitespace().nth(1) != Some("/favicon.ico") {
+                        wire.lock().unwrap().push((method.clone(), body));
+                    }
                     let (status, extra, html) = if method == "POST" {
                         ("201 Created", "Content-Security-Policy: script-src 'none'\r\nReferrer-Policy: no-referrer\r\nSet-Cookie: receipt=post; Path=/; HttpOnly\r\n", "<html><body id=posted>Posted<script>document.body.setAttribute('data-executed','yes')</script></body></html>")
                     } else {
@@ -5332,7 +5447,9 @@ mod tests {
                     let line = request.lines().next().unwrap();
                     let path = line.split_whitespace().nth(1).unwrap();
                     let method = line.split_whitespace().next().unwrap();
-                    wire.lock().unwrap().push(format!("{method} {path}"));
+                    if path != "/favicon.ico" {
+                        wire.lock().unwrap().push(format!("{method} {path}"));
+                    }
                     let (extra, attributes, control) = match path {
                         "/canceled" => (
                             "",

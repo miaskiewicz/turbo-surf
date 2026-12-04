@@ -146,7 +146,7 @@ async fn unread_cache_completion_collection_and_cancellation_match_chrome() {
             tokio::spawn(serve(socket, closures.clone()));
         }
     });
-    let mut page = PageSession::open(
+    let page = PageSession::open(
         "<!doctype html><body>",
         &format!("{origin}/"),
         "",
@@ -155,86 +155,98 @@ async fn unread_cache_completion_collection_and_cancellation_match_chrome() {
     )
     .await
     .unwrap();
-    evaluate(
-        &mut page,
-        include_str!("../../../../harness/detection/cache-unread-probe.js"),
-    )
-    .await;
-    let mut result = Map::new();
-    evaluate(
-        &mut page,
-        "(async()=>{globalThis.unreadHeld=await fetch('/unread/held')})()",
-    )
-    .await;
-    settle().await;
-    result.insert("held".into(), check(&mut page, "/unread/held").await);
-    evaluate(&mut page, "(async()=>{await fetch('/unread/gc')})()").await;
-    collect(&mut page);
-    settle().await;
-    result.insert("gc".into(), check(&mut page, "/unread/gc").await);
-    evaluate(
+    run_unread_checks(page, origin, closed, server).await;
+}
+
+// Keep the later test phases out of the V8 startup stack frame.
+fn run_unread_checks(
+    mut page: PageSession,
+    origin: String,
+    closed: Closed,
+    server: tokio::task::JoinHandle<()>,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = ()>>> {
+    Box::pin(async move {
+        evaluate(
+            &mut page,
+            include_str!("../../../../harness/detection/cache-unread-probe.js"),
+        )
+        .await;
+        let mut result = Map::new();
+        evaluate(
+            &mut page,
+            "(async()=>{globalThis.unreadHeld=await fetch('/unread/held')})()",
+        )
+        .await;
+        settle().await;
+        result.insert("held".into(), check(&mut page, "/unread/held").await);
+        evaluate(&mut page, "(async()=>{await fetch('/unread/gc')})()").await;
+        collect(&mut page);
+        settle().await;
+        result.insert("gc".into(), check(&mut page, "/unread/gc").await);
+        evaluate(
         &mut page,
         "(async()=>{const response=await fetch('/unread/cancel');await response.body.cancel()})()",
     )
     .await;
-    settle().await;
-    result.insert("cancel".into(), check(&mut page, "/unread/cancel").await);
-    evaluate(&mut page,"(async()=>{const controller=new AbortController();await fetch('/unread/abort',{signal:controller.signal});controller.abort()})()").await;
-    settle().await;
-    result.insert("abort".into(), check(&mut page, "/unread/abort").await);
-    evaluate(&mut page, "unreadControl.retire()").await;
-    settle().await;
-    result.insert("retire".into(), check(&mut page, "/unread/retire").await);
-    size_cases(&mut page, &mut result).await;
-    for control in ["absent", "no-cache", "no-store"] {
-        let url = format!("/unread/control?control={control}");
-        evaluate(
-            &mut page,
-            &format!("(async()=>{{await fetch({})}})()", serde_json::json!(url)),
-        )
-        .await;
+        settle().await;
+        result.insert("cancel".into(), check(&mut page, "/unread/cancel").await);
+        evaluate(&mut page,"(async()=>{const controller=new AbortController();await fetch('/unread/abort',{signal:controller.signal});controller.abort()})()").await;
+        settle().await;
+        result.insert("abort".into(), check(&mut page, "/unread/abort").await);
+        evaluate(&mut page, "unreadControl.retire()").await;
+        settle().await;
+        result.insert("retire".into(), check(&mut page, "/unread/retire").await);
+        size_cases(&mut page, &mut result).await;
+        for control in ["absent", "no-cache", "no-store"] {
+            let url = format!("/unread/control?control={control}");
+            evaluate(
+                &mut page,
+                &format!("(async()=>{{await fetch({})}})()", serde_json::json!(url)),
+            )
+            .await;
+            collect(&mut page);
+            settle().await;
+            result.insert(format!("gc-{control}"), check(&mut page, &url).await);
+        }
+        evaluate(&mut page, "(async()=>{await fetch('/unread-hold')})()").await;
         collect(&mut page);
         settle().await;
-        result.insert(format!("gc-{control}"), check(&mut page, &url).await);
-    }
-    evaluate(&mut page, "(async()=>{await fetch('/unread-hold')})()").await;
-    collect(&mut page);
-    settle().await;
-    result.insert(
-        "holdClosed".into(),
-        serde_json::json!(if hold_closed(&closed) { 1 } else { 0 }),
-    );
-    let expected: Value = serde_json::from_str(include_str!(
-        "../../../../harness/detection/fixtures/cache-unread-chrome155.json"
-    ))
-    .unwrap();
-    assert_eq!(Value::Object(result), expected["result"]);
-    assert!(closed.lock().unwrap()["/unread/cancel"]);
-    assert!(closed.lock().unwrap()["/unread/abort"]);
-    assert!(closed.lock().unwrap()["/unread/retire"]);
-    let logs: Vec<Value> = serde_json::from_str(&page.drain_network_log()).unwrap();
-    for path in ["/unread/held", "/unread/gc"] {
-        let log = logs
-            .iter()
-            .find(|row| row["url"] == format!("{origin}{path}"))
-            .unwrap();
-        assert_eq!(log["body"].as_str().unwrap().len(), 16384);
-        assert_eq!(log["bodyIncomplete"], false);
-    }
-    let held = logs
-        .iter()
-        .find(|row| row["url"] == format!("{origin}/unread-hold"))
+        result.insert(
+            "holdClosed".into(),
+            serde_json::json!(if hold_closed(&closed) { 1 } else { 0 }),
+        );
+        let expected: Value = serde_json::from_str(include_str!(
+            "../../../../harness/detection/fixtures/cache-unread-chrome155.json"
+        ))
         .unwrap();
-    assert_eq!(held["bodyIncomplete"], true);
-    // A task owns only native bytes and a watch receiver. Isolate disposal closes
-    // its sole creation-owner sender, even after the body wrapper was collected.
-    page.close();
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while !hold_closed(&closed) {
-            tokio::task::yield_now().await;
+        assert_eq!(Value::Object(result), expected["result"]);
+        assert!(closed.lock().unwrap()["/unread/cancel"]);
+        assert!(closed.lock().unwrap()["/unread/abort"]);
+        assert!(closed.lock().unwrap()["/unread/retire"]);
+        let logs: Vec<Value> = serde_json::from_str(&page.drain_network_log()).unwrap();
+        for path in ["/unread/held", "/unread/gc"] {
+            let log = logs
+                .iter()
+                .find(|row| row["url"] == format!("{origin}{path}"))
+                .unwrap();
+            assert_eq!(log["body"].as_str().unwrap().len(), 16384);
+            assert_eq!(log["bodyIncomplete"], false);
         }
+        let held = logs
+            .iter()
+            .find(|row| row["url"] == format!("{origin}/unread-hold"))
+            .unwrap();
+        assert_eq!(held["bodyIncomplete"], true);
+        // A task owns only native bytes and a watch receiver. Isolate disposal closes
+        // its sole creation-owner sender, even after the body wrapper was collected.
+        page.close();
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !hold_closed(&closed) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("isolate disposal must close detached cache fills");
+        server.abort();
     })
-    .await
-    .expect("isolate disposal must close detached cache fills");
-    server.abort();
 }

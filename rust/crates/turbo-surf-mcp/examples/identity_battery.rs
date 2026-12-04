@@ -17,6 +17,7 @@ use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
 
 fn options() -> PageSessionOptions {
     PageSessionOptions {
+        fetch_favicons: true,
         window_timer_mode: WindowTimerMode::RealTime,
         ..Default::default()
     }
@@ -90,11 +91,54 @@ fn config_str<'a>(config: &'a Value, key: &str, missing: &str) -> Result<&'a str
 // Accept-CH opt-ins persist exactly as a browser profile's would.
 async fn run_nojs(config: &Value, hints: &ClientHints) -> Result<Value, String> {
     let mut jar = CookieJar::new();
+    let storage = turbo_surf_render::BrowserStorage::default();
+    let mut icon: Option<turbo_surf_page::favicon::IconTask> = None;
     let mut nojs = Vec::new();
     for url in config["nojs"].as_array().ok_or("nojs urls required")? {
         let url = url.as_str().ok_or("nojs url must be a string")?;
-        let status = navigate(url, hints, &mut jar).await.map(|r| r.status);
+        if let Some(task) = icon.take() {
+            if task.finished() {
+                if let Some(changes) = task.finish().await {
+                    jar.merge_request_changes(changes);
+                }
+            }
+        }
+        let status = match navigate(url, hints, &mut jar).await {
+            Ok(response) => {
+                let candidates = turbo_surf_page::favicon::candidates(
+                    &response.html,
+                    &response.final_url,
+                    |media| {
+                        turbo_surf_render::favicon_media_matches(media, 1280, 800).unwrap_or(false)
+                    },
+                )
+                .into_iter()
+                .take(16)
+                .map(|target| (target, turbo_surf_core::fingerprint::default_profile()))
+                .collect::<Vec<_>>();
+                if !candidates.is_empty() {
+                    icon = Some(turbo_surf_page::favicon::start(
+                        turbo_surf_page::favicon::IconRequest {
+                            document: response.final_url,
+                            candidates,
+                            headers: Default::default(),
+                            jar: jar.fork_for_request(),
+                            hints: hints.clone(),
+                            cache: storage.http_cache(),
+                            response_headers: response.headers,
+                            response_effects: storage.response_storage_effects(),
+                        },
+                    ));
+                }
+                Ok(response.status)
+            }
+            Err(error) => Err(error),
+        };
+        tokio::task::yield_now().await;
         nojs.push(json!({"url": url, "status": status.as_ref().ok(), "error": status.err()}));
+    }
+    if let Some(task) = icon {
+        let _ = tokio::time::timeout(Duration::from_secs(3), task.finish()).await;
     }
     Ok(json!(nojs))
 }

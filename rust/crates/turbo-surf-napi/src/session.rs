@@ -1344,6 +1344,7 @@ impl Task for LiveOpenTask {
                     response.metadata,
                     None,
                     PageSessionOptions {
+                        fetch_favicons: true,
                         initial_hydration_goal: initial_goal,
                         initial_hydration_deadline: initial_deadline,
                         animation_policy: None,

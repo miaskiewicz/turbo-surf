@@ -6355,7 +6355,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-core"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "async-trait",
  "base64",
@@ -6544,7 +6544,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-mcp"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "async-trait",
  "base64",
@@ -6572,7 +6572,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-napi"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "image",
  "mime_guess",
@@ -6594,19 +6594,20 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-page"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "async-trait",
  "futures-util",
  "reqwest",
  "tokio",
  "turbo-dom",
+ "turbo-dom-layout",
  "turbo-surf-core",
 ]
 
 [[package]]
 name = "turbo-surf-py"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "pyo3",
  "serde",
@@ -6621,7 +6622,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-render"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "async-trait",
  "base64",
@@ -6657,6 +6658,7 @@ dependencies = [
  "turbo-surf-deno-v8",
  "turbo-surf-deno-web",
  "turbo-surf-deno-webidl",
+ "turbo-surf-page",
  "url",
  "web-transport-quinn",
  "wtransport",
@@ -6691,14 +6693,14 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-transform"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "swc_core",
 ]
 
 [[package]]
 name = "turbo-surf-view"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "criterion",
  "regex",

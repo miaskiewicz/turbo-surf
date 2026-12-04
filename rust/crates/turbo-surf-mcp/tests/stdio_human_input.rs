@@ -440,13 +440,25 @@ fn stdio_cancel_interrupts_native_human_input_and_releases_its_page() {
     let server = std::thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         let mut request = [0; 8192];
-        socket.read(&mut request).unwrap();
+        let size = socket.read(&mut request).unwrap();
+        assert!(String::from_utf8_lossy(&request[..size]).starts_with("GET / "));
         let body = r#"<input id=q><button id=b onclick="document.body.setAttribute('data-next','yes')">Next</button><script>q.oninput=()=>fetch('/entered')</script>"#;
         write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
         drop(socket);
-        let (mut barrier, _) = listener.accept().unwrap();
-        let size = barrier.read(&mut request).unwrap();
-        assert!(String::from_utf8_lossy(&request[..size]).starts_with("GET /entered "));
+        let mut barrier = loop {
+            let (mut connection, _) = listener.accept().unwrap();
+            let size = connection.read(&mut request).unwrap();
+            let line = String::from_utf8_lossy(&request[..size]);
+            if line.starts_with("GET /favicon.ico ") {
+                let _ = write!(
+                    connection,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            assert!(line.starts_with("GET /entered "));
+            break connection;
+        };
         entered_sender.send(()).unwrap();
         let _ = release_receiver.recv_timeout(Duration::from_secs(30));
         let _ = write!(

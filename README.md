@@ -63,8 +63,8 @@ See [CHANGELOG.md](./CHANGELOG.md) for what shipped and
 
 Since 0.6.0 turbo-surf keeps no copies of shared engine code: it links the
 [turbo-dom](https://github.com/miaskiewicz/turbo-dom) crates that turbo-test and
-turbo-html2pdf use too. The 0.8.7 candidate uses the four published
-Turbo-DOM 0.8.7 crates and records their registry checksums in Cargo.lock. The shared engine consists of:
+turbo-html2pdf use too. The 0.8.8 candidate uses the four published
+Turbo-DOM 0.8.8 crates and records their registry checksums in Cargo.lock. The shared engine consists of:
 
 - **`turbo-dom`** — HTML parser, copy-on-write DOM, CSSOM and the one selector engine;
 - **`turbo-dom-layout`** — style cascade and layout behind live geometry
@@ -83,7 +83,7 @@ crawl, identity), `-view` (extraction views), `-page` (the Playwright-shaped pag
 
 ## Status
 
-Status: **v0.8.7 release candidate**.
+Status: **v0.8.8 release candidate**.
 See
 [CHANGELOG.md](./CHANGELOG.md) for release changes and
 [PUBLISHING.md](./PUBLISHING.md) for release validation and artifact verification.
@@ -770,8 +770,8 @@ To run the full CI workflow without a PR, use **Actions → CI → Run workflow*
 select the branch, or dispatch it with GitHub CLI:
 
 ```sh
-gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/v0.8.7
-gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/v0.8.7 --event workflow_dispatch
+gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/v0.8.8
+gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/v0.8.8 --event workflow_dispatch
 ```
 
 Replace the ref with your branch. It must contain the `workflow_dispatch` trigger;

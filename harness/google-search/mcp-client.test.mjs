@@ -125,3 +125,11 @@ test("timeout stops a runner that ignores SIGTERM and rejects all calls", async 
   assert.match(replies[0].reason.message, /first timed out/);
   assert.equal(c.diagnostics().signalCode, "SIGKILL");
 });
+
+test("end closes the runner cleanly on stdin EOF", async () => {
+  const client = fixture("process.stdin.resume(); process.stdin.on('end', () => process.exit(0))");
+  client.end();
+  await client.closed();
+  assert.equal(client.diagnostics().exitCode, 0);
+  assert.equal(client.diagnostics().signalCode, null);
+});

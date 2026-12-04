@@ -1,6 +1,7 @@
 {
   "google-serp": {
-    "description": "Real-user Google search: move to the search box, click it, focus, type the query, pause, then press Enter (how users actually search — native input runs Google's Enter handler with real focus and trusted events; native navigation follows its /search URL with session params). `{query}` is substituted from params.query.",
+    "description": "Real-user Google search: move to the search box, click it, focus, type the query, pause, then press Enter (how users actually search — native input runs Google's Enter handler with real focus and trusted events; native navigation follows its /search URL with session params). `{query}` is substituted from params.query. Static mode uses one 30000 ms total timeout; an explicit timeout_ms overrides it.",
+    "timeout_ms": 30000,
     "startDelay": 400,
     "startJitter": 800,
     "steps": [

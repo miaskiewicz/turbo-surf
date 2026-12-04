@@ -1,20 +1,151 @@
 //! Plan guest-visible motion, then dispatch only through the private input device.
 use serde_json::Value;
+use tokio::time::Instant;
 use turbo_surf_render::PageSession;
+
+pub(super) const TIMEOUT: &str = "Human interaction exceeded timeout_ms";
+
+pub(super) fn timeout_ms(args: &Value, routine: &Value) -> Result<u64, String> {
+    match args.get("timeout_ms").or_else(|| routine.get("timeout_ms")) {
+        None => Ok(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS),
+        Some(value) => value
+            .as_u64()
+            .filter(|value| (1..=crate::retained::MAX_COMMAND_MS).contains(value))
+            .ok_or_else(|| {
+                format!(
+                    "timeout_ms must be an integer between 1 and {}",
+                    crate::retained::MAX_COMMAND_MS
+                )
+            }),
+    }
+}
+
+pub(super) fn remaining_ms(deadline: Instant) -> Result<u64, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(TIMEOUT.into());
+    }
+    Ok(left.as_millis().max(1) as u64)
+}
+
+pub(super) fn apply_remaining(
+    page: &mut PageSession,
+    deadline: Option<Instant>,
+) -> Result<(), String> {
+    if let Some(deadline) = deadline {
+        page.set_command_budget_ms(remaining_ms(deadline)?)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn finish_navigation(
+    page: &mut PageSession,
+    caller: Option<Instant>,
+    deadline: Instant,
+) -> Result<(), String> {
+    apply_remaining(page, caller)?;
+    crate::root_navigation::finish(page, deadline).await
+}
+
+pub(super) async fn snapshot_indeterminate(
+    page: &mut PageSession,
+    deadline: Option<Instant>,
+) -> Result<Vec<usize>, String> {
+    apply_remaining(page, deadline)?;
+    let indices = crate::Session::snapshot_indeterminate_inputs(page).await;
+    apply_remaining(page, deadline)?;
+    Ok(indices)
+}
+
+pub(super) fn read_with_remaining<T>(
+    page: &mut PageSession,
+    deadline: Option<Instant>,
+    read: impl FnOnce(&mut PageSession) -> Result<T, String>,
+) -> Result<T, String> {
+    apply_remaining(page, deadline)?;
+    let result = read(page);
+    apply_remaining(page, deadline)?;
+    result
+}
 
 pub(super) async fn run(
     page: &mut PageSession,
     steps: &Value,
     options: &Value,
+    deadline: Instant,
 ) -> Result<(), String> {
+    page.set_command_budget_ms(remaining_ms(deadline)?)?;
+    let root = page.auxiliary_root_id()?;
+    let document = page
+        .documents(root)?
+        .into_iter()
+        .find(|document| document.is_main_frame())
+        .ok_or("Native input document is unavailable")?;
     let input = serde_json::json!([{"human":{"steps":steps,"options":options}}]);
-    Box::pin(page.input(&input)).await
+    match tokio::time::timeout_at(deadline, Box::pin(page.input(&input))).await {
+        Ok(result) => result,
+        Err(_) => {
+            page.cancel_document_input(&document)?;
+            Err(TIMEOUT.into())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn native_human_timeout_resolver_keeps_defaults_bounds_and_precedence() {
+        assert_eq!(timeout_ms(&json!({}), &Value::Null).unwrap(), 10_000);
+        assert_eq!(
+            timeout_ms(&json!({}), &json!({"timeout_ms":30_000})).unwrap(),
+            30_000
+        );
+        assert_eq!(
+            timeout_ms(&json!({"timeout_ms":1}), &json!({"timeout_ms":30_000})).unwrap(),
+            1
+        );
+        assert_eq!(
+            timeout_ms(&json!({"timeout_ms":30_000}), &Value::Null).unwrap(),
+            30_000
+        );
+        for value in [
+            json!(0),
+            json!(30_001),
+            json!(-1),
+            json!(1.5),
+            json!("50"),
+            Value::Null,
+        ] {
+            assert!(
+                timeout_ms(&json!({"timeout_ms":value}), &json!({"timeout_ms":30_000})).is_err()
+            );
+        }
+        assert!(remaining_ms(Instant::now() - std::time::Duration::from_millis(1)).is_err());
+        let left = remaining_ms(Instant::now() + std::time::Duration::from_secs(1)).unwrap();
+        assert!((1..=1_000).contains(&left));
+    }
+
+    #[tokio::test]
+    async fn native_human_setup_restore_error_keeps_prior_document_and_releases_page() {
+        let mut session = crate::Session::new();
+        session.load("https://input.test/", "<canvas></canvas><p>prior</p>");
+        session.canvases = std::sync::Arc::new(std::collections::HashMap::from([(
+            0,
+            crate::raster::CanvasContent::Ops("[]".into()),
+        )]));
+        let args = json!({"steps":[],"startDelay":0,"startJitter":0,"timeout_ms":1000});
+        let error = session.human_interact(&args).await.unwrap_err();
+        assert!(error.contains("flattened RGBA"), "{error}");
+        assert!(crate::serialize_doc(session.tree().unwrap()).contains("prior"));
+        assert_eq!(session.last_render_navigation_count, 0);
+        assert_eq!(
+            session.human_interact(&args).await.unwrap()["completed"],
+            true
+        );
+    }
 
     fn plan(steps: Value, options: Value) -> Result<Value, String> {
         let source = format!(

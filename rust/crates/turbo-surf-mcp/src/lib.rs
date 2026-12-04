@@ -125,13 +125,25 @@ enum RenderProgram<'a> {
     Human {
         steps: &'a Value,
         options: &'a Value,
+        deadline: tokio::time::Instant,
     },
 }
 
 impl RenderProgram<'_> {
+    fn deadline(&self) -> Option<tokio::time::Instant> {
+        match self {
+            Self::Human { deadline, .. } => Some(*deadline),
+            Self::Script { .. } => None,
+        }
+    }
+
     async fn run(&self, page: &mut turbo_surf_render::PageSession) -> Result<(), String> {
         let (source, await_final) = match self {
-            Self::Human { steps, options } => return human_input::run(page, steps, options).await,
+            Self::Human {
+                steps,
+                options,
+                deadline,
+            } => return human_input::run(page, steps, options, *deadline).await,
             Self::Script {
                 source,
                 await_final,
@@ -207,7 +219,7 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
             ));
         }
         let mut opts = serde_json::Map::new();
-        for k in ["startDelay", "startJitter"] {
+        for k in ["startDelay", "startJitter", "timeout_ms"] {
             if let Some(v) = r.get(k) {
                 opts.insert(k.to_string(), v.clone());
             }
@@ -1141,6 +1153,55 @@ impl Session {
         .await
     }
 
+    fn open_render_program<'a>(
+        &'a self,
+        html: &'a str,
+        base: &'a str,
+        human_deadline: Option<tokio::time::Instant>,
+        render_deadline: tokio::time::Instant,
+        previous_canvases: &'a Arc<raster::CanvasContents>,
+    ) -> std::pin::Pin<
+        Box<impl std::future::Future<Output = Result<turbo_surf_render::PageSession, String>> + 'a>,
+    > {
+        Box::pin(async move {
+            let budget = human_deadline
+                .map(human_input::remaining_ms)
+                .transpose()?
+                .unwrap_or(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS);
+            // Keep initialization state off nested MCP dispatch frames so V8 lazy
+            // extension startup retains its native stack headroom.
+            let opening_cookies = self.jar.storage_state();
+            let opening = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
+                html,
+                base,
+                &opening_cookies,
+                self.ua.as_deref().unwrap_or(""),
+                budget,
+                "",
+                self.client_hints.clone(),
+                &self.response_headers,
+                self.browsing_storage.clone(),
+                self.response_metadata.clone(),
+            ));
+            let mut page = if human_deadline.is_some() {
+                tokio::time::timeout_at(render_deadline, opening)
+                    .await
+                    .map_err(|_| human_input::TIMEOUT.to_string())??
+            } else {
+                opening.await?
+            };
+            if let Err(error) =
+                human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                    Self::restore_canvases(page, previous_canvases)
+                })
+            {
+                page.close();
+                return Err(error);
+            }
+            Ok(page)
+        })
+    }
+
     async fn render_program(
         &mut self,
         html: &str,
@@ -1149,44 +1210,54 @@ impl Session {
     ) -> Result<String, String> {
         let previous_canvases = self.previous_canvases(html);
         self.canvases = Arc::default();
-        let render_deadline = tokio::time::Instant::now()
-            + std::time::Duration::from_millis(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS);
-        // Keep initialization state off nested MCP dispatch frames so V8 lazy
-        // extension startup retains its native stack headroom.
-        let mut page = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
-            html,
-            base,
-            &self.jar.storage_state(),
-            self.ua.as_deref().unwrap_or(""),
-            turbo_surf_render::DEFAULT_RENDER_BUDGET_MS,
-            "",
-            self.client_hints.clone(),
-            &self.response_headers,
-            self.browsing_storage.clone(),
-            self.response_metadata.clone(),
-        ))
-        .await?;
-        if let Err(error) = Self::restore_canvases(&mut page, &previous_canvases) {
-            page.close();
-            return Err(error);
-        }
+        let human_deadline = program.deadline();
+        let render_deadline = human_deadline.unwrap_or_else(|| {
+            tokio::time::Instant::now()
+                + std::time::Duration::from_millis(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS)
+        });
+        let mut page = self
+            .open_render_program(
+                html,
+                base,
+                human_deadline,
+                render_deadline,
+                &previous_canvases,
+            )
+            .await?;
         let mut program_error = Box::pin(program.run(&mut page)).await.err();
-        if let Err(error) = root_navigation::finish(&mut page, render_deadline).await {
+        if let Err(error) =
+            human_input::finish_navigation(&mut page, human_deadline, render_deadline).await
+        {
             program_error.get_or_insert(error);
         }
-        // Collect any asynchronous IDL probe first; navigation metadata, pixel
-        // indexes and HTML below belong to one synchronous root-document turn.
-        self.indeterminate_input_indices = Self::snapshot_indeterminate_inputs(&mut page).await;
+        // Never resume guest tasks after the caller's deadline while capturing failure.
+        self.indeterminate_input_indices =
+            match human_input::snapshot_indeterminate(&mut page, human_deadline).await {
+                Ok(indices) => indices,
+                Err(error) => {
+                    program_error.get_or_insert(error);
+                    Vec::new()
+                }
+            };
         let (count, url, metadata) = page.navigation_snapshot();
         let headers = page.response_headers_snapshot();
         let root = page.auxiliary_root_id()?;
         let canvases = if program_error.is_none() {
-            self.snapshot_canvases(&mut page, root, &previous_canvases)
+            human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                self.snapshot_canvases(page, root, &previous_canvases)
+            })
         } else {
             Ok(Arc::default())
         };
         if matches!(program, RenderProgram::Human { .. }) && program_error.is_none() && count == 0 {
-            let _ = page.read_engine("document.body.setAttribute('data-hi-done','1');null");
+            if let Err(error) =
+                human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                    let _ = page.read_engine("document.body.setAttribute('data-hi-done','1');null");
+                    Ok(())
+                })
+            {
+                program_error = Some(error);
+            }
         }
         let html = page.serialize_target(root);
         let cookies = page.cookies();
@@ -1324,6 +1395,8 @@ impl Session {
     // together on a loaded page" capability; the google flow is just one saved routine.
     async fn human_interact(&mut self, args: &Value) -> Result<Value, String> {
         let (steps, routine_opts) = resolve_interaction_steps(args)?;
+        let budget = human_input::timeout_ms(args, &routine_opts)?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(budget);
         // Opts: explicit args win over the routine's defaults.
         let pick = |k: &str| args.get(k).or_else(|| routine_opts.get(k)).cloned();
         let mut opts = serde_json::Map::new();
@@ -1343,6 +1416,7 @@ impl Session {
             RenderProgram::Human {
                 steps: &steps,
                 options: &options,
+                deadline,
             },
         ))
         .await?;
@@ -3650,7 +3724,9 @@ pub fn tools() -> Value {
              delivered through the private native input device with trusted events. Args: `steps` (array; each {move:{selector|\
              toX,toY}} | {click:selector|true} | {focus:selector} | {type:'…'} | {blur:true} | \
              {wait:ms}) OR `routine` (saved preset, e.g. 'google-serp') + `params` ({query:'…'}); \
-             plus startDelay?/startJitter?. Events are dispatched in-isolate (no browser).",
+             plus startDelay?/startJitter?. Static timeout_ms is one 1–30000 ms deadline for \
+             setup, input and navigation (default 10000, or the routine preset; caller wins). \
+             Events are dispatched in-isolate (no browser).",
         ),
         (
             "set_fingerprint",
@@ -4561,6 +4637,19 @@ mod tests {
         assert!(
             opts.get("startDelay").is_some(),
             "routine carries startDelay: {opts}"
+        );
+        assert_eq!(opts["timeout_ms"], 30_000);
+        assert_eq!(
+            super::human_input::timeout_ms(&args, &opts).unwrap(),
+            30_000
+        );
+        let override_args =
+            json!({"routine":"google-serp","params":{"query":"rust"},"timeout_ms":40});
+        let (_, override_opts) = super::resolve_interaction_steps(&override_args).unwrap();
+        assert_eq!(override_opts["timeout_ms"], 30_000);
+        assert_eq!(
+            super::human_input::timeout_ms(&override_args, &override_opts).unwrap(),
+            40
         );
     }
 

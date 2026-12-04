@@ -397,6 +397,11 @@ Motion planning keeps curved paths, start offsets, delays and click dwell; nativ
 input provides real focus, trusted events and cancellable editing. Unsupported
 focus steps without a CSS selector return an error. `{click:true}` clicks at the
 current pointer. Guest scripts cannot access the native dispatch capability.
+Static calls honor `timeout_ms` (1–30000 ms): one deadline covers rehydration,
+input and navigation. The default is 10000 ms; the `google-serp` routine declares
+30000 ms, and an explicit caller value wins. Timeout or cancellation stops further
+input. A timeout after setup preserves an already committed native response.
+Cancellation or timeout during setup leaves the prior static document current.
 Input completion does not establish server acceptance. Fresh native-cookie Google
 controls complete genuine consent
 and form navigation, but reliable native SERP acceptance remains unresolved. See

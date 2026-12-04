@@ -163,6 +163,7 @@ async fn run(mut request: IconRequest) -> CookieJar {
         }
         let mut context =
             RequestContext::resource(&request.document, Destination::Image, RequestMode::NoCors);
+        context.favicon = true;
         context.apply_referrer_policy_headers(&request.response_headers);
         let opts = FetchOptions {
             headers: request.headers.clone(),

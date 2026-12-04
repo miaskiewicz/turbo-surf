@@ -81,6 +81,8 @@ pub struct RequestContext {
     pub redirect_site: Option<String>,
     /// Captured layout viewport for this document request; absent for non-window clients.
     pub viewport: Option<[u32; 2]>,
+    /// Favicons use image fetch metadata but a distinct browser priority.
+    pub favicon: bool,
 }
 
 impl Default for RequestContext {
@@ -106,6 +108,7 @@ impl RequestContext {
             origin_tainted: false,
             redirect_site: None,
             viewport: None,
+            favicon: false,
         }
     }
 
@@ -129,6 +132,7 @@ impl RequestContext {
             origin_tainted: false,
             redirect_site: None,
             viewport: None,
+            favicon: false,
         }
     }
 
@@ -274,6 +278,9 @@ impl RequestContext {
     // Incremental delivery helps document/fetch/image streams; blocking
     // scripts and styles prefer a complete response at their urgency.
     pub(crate) fn priority(&self) -> &'static str {
+        if self.favicon {
+            return "u=1, i";
+        }
         crate::browser::default_release()
             .priority_for(self.destination.as_str())
             .unwrap_or(match self.destination {
@@ -917,6 +924,21 @@ mod tests {
         assert!(!cors
             .headers("http://api.test/data", "GET")
             .contains_key("referer"));
+    }
+
+    #[test]
+    fn favicon_uses_image_metadata_and_chrome_priority() {
+        let mut icon = RequestContext::resource(
+            "https://example.com/",
+            Destination::Image,
+            RequestMode::NoCors,
+        );
+        let image_priority = icon.priority();
+        icon.favicon = true;
+        let headers = icon.headers("https://example.com/favicon.ico", "GET");
+        assert_eq!(headers["sec-fetch-dest"], "image");
+        assert_eq!(headers["priority"], "u=1, i");
+        assert_ne!(image_priority, icon.priority());
     }
 
     #[test]

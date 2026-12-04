@@ -81,7 +81,7 @@ change; there is no existing top-level off switch that guarantees rustls-only.
 
 | Artifact / command | Default compiled profile | What it does not establish |
 | --- | --- | --- |
-| npm platform packages, `release.yml` | MCP binary plus NAPI addon; impersonation, AVIF, JPEG XL; stock V8 150 family | No `gpu-metal`, `coretext`, native 154/155 SDK or real GPU receipt |
+| npm platform packages, `release.yml` | MCP binary plus NAPI addon; impersonation, AVIF, JPEG XL; patched V8 158 SDK | No `gpu-metal`, `coretext` or real GPU receipt |
 | `npm run build:addon` | Release NAPI build with its defaults | No optional feature union or test execution |
 | Standalone PyPI wheel, `release-py.yml` | Python's AVIF/JPEG XL defaults, stock V8, reqwest/rustls resource transport; `pyo3/extension-module` from pyproject | No BoringSSL default, optional Metal/CoreText profile or guest WebGL bridge |
 | Rust crates on crates.io | Source distributions with their feature declarations | No particular final consumer's feature union, SDK or hardware execution |
@@ -149,8 +149,11 @@ maturin develop --release --manifest-path rust/crates/turbo-surf-py/Cargo.toml
 
 Rust is pinned to **1.98.0** in [rust-toolchain.toml](../rust-toolchain.toml);
 release workflows select the same toolchain. Builds involving render compile
-C++20 audio sources even without impersonation or GPU features. Stock V8 also
-needs the matching native archive/build prerequisites. The impersonation stack
+C++20 audio sources even without impersonation or GPU features. The V8 158 build also needs its matching patched SDK. Set
+`RUSTY_V8_ARCHIVE`, `RUSTY_V8_ARCHIVE_SHA256`,
+`RUSTY_V8_SRC_BINDING_PATH`, and `RUSTY_V8_SRC_BINDING_SHA256` to the verified
+archive and binding. Deno builds use the `simdutf` SDK variant; see
+[Publishing](../PUBLISHING.md#current-development-transport-and-crate-publishing) for provenance. The impersonation stack
 adds BoringSSL/bindgen tooling: release CI installs clang/libclang, CMake and NASM
 and selects Go 1.26.4 for its native build. macOS source builds need the platform
 SDK/framework tools; Windows artifacts use MSVC. AVIF's rav1d is built without
@@ -187,11 +190,11 @@ check or source audit does not establish cross-platform execution.
 
 ## Dependency identity and verification
 
-The v0.8.7 candidate pins `turbo-dom`, `turbo-dom-browser-env`,
+The v0.8.8 release candidate pins `turbo-dom`, `turbo-dom-browser-env`,
 `turbo-dom-layout` and `turbo-dom-raster` to their published versions.
-[Cargo.lock](../rust/Cargo.lock) records checksums for all four crates at 0.8.7
-and uses registry `turbo-dom-v8` 150.4.2 and
-`turbo-surf-deno-core` 0.412.5.
+[Cargo.lock](../rust/Cargo.lock) records checksums for all four crates at 0.8.8
+and uses registry `turbo-dom-v8` 158.0.0 and
+`turbo-surf-deno-core` 0.412.7.
 
 The manifest and lockfile of the artifact being tested are authoritative after
 any repin. Record their hashes and resolved sources with the receipt; a package

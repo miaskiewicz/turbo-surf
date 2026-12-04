@@ -29,7 +29,7 @@ anymore (the engine is Rust; its modules are crates). Start here:
   itself is not published to crates.io.
 
 ## Agent & test surfaces
-- **MCP server** — 88 tools over stdio (v0.8.6 adds retained-target, event-diagnostics, and artifact-store tools for #523 / #524 / #525 minimums); see the "MCP server" section of
+- **MCP server** — stdio tools for navigation, retained pages and frames, snapshots, files, and extraction; see the "MCP server" section of
   [`../README.md`](../README.md).
 - **Playwright drop-in** — [`../rust/playwright-shim/LIMITATIONS.md`](../rust/playwright-shim/LIMITATIONS.md)
   is the per-method coverage map (what's supported / no-op / throws).
@@ -48,4 +48,4 @@ anymore (the engine is Rust; its modules are crates). Start here:
 
 Historical controls, benchmark receipts and implementation journals retain their
 original source/build dates. Use the current guides above for setup and capability
-claims; a past passing fixture is not a final v0.8.3 release-validation receipt.
+claims; a past passing fixture is not a current release-validation receipt.

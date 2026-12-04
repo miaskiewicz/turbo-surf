@@ -452,7 +452,7 @@ for acceptance results and remaining limits.
 A shell must be executed before classifying the final outcome; `/sorry` alone does not
 prove IP reputation is the cause.
 
-### Chrome parity (0.6.0)
+### Historical Chrome parity (0.6.0)
 
 Remeasured on 2026-10-29 (turbo-surf 166d2d6, turbo-dom 0189e4d) against frozen headless
 Chrome 156.0.8078.47 / V8 15.6.75.19, localhost only, with the stock V8 15.0 engine and all

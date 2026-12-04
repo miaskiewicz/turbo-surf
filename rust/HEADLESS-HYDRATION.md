@@ -3,6 +3,9 @@
 "Headless hydration" in turbo-surf means two distinct things. Both are tracked
 here so the requirements are explicit.
 
+Current release builds use the locked V8 158 runtime and matching patched SDK.
+Dated sections below retain their original engine and test evidence.
+
 ## Initial navigation milestones
 
 Observed Playwright-shim default/load navigation requests an initial load goal.

@@ -1,8 +1,8 @@
 # Publishing turbo-surf
 
 turbo-surf ships from two git-tag families across **three registries**. The engine
-is a standalone Rust binary; the npm package is a thin launcher that spawns it (no
-napi, no Node hosting Rust — same model as turbo-test).
+is a standalone Rust binary; the npm launcher starts it for MCP. Platform
+packages also include the NAPI addon used by the Playwright facade.
 
 | Workflow | Publishes | Where | Trigger tag | Auth secret |
 |---|---|---|---|---|
@@ -75,19 +75,15 @@ release PR before tagging.
    compiled inputs and resolved feature graph still match.
 3. Complete the [actual packaged-consumer procedure](./rust/release-deps/surf-consumer/README.md).
    Require real-registry verification of the exact dependencies in the selected
-   release lockfile. For v0.8.4 these include turbo-dom, turbo-dom-layout,
-   turbo-dom-raster and turbo-dom-browser-env 0.8.4, turbo-dom-v8 150.4.2,
-   turbo-surf-deno-v8 0.4.1, turbo-surf-serde-v8 0.321.1,
-   turbo-surf-deno-core 0.412.5, turbo-surf-deno-crypto 0.273.5,
-   turbo-surf-deno-web 0.290.5 and turbo-surf-deno-webidl 0.259.5, plus the named
-   transport packages. The preparation-only benchmark distribution is
-   turbo-surf-deno-bench-util 0.253.5; its publication does not mean it is in
-   Surf's runtime graph. The Surf product tags do not publish these dependencies.
+   release lockfile. For v0.8.8 the lockfile selects the published turbo-dom 0.8.8 family,
+   turbo-dom-v8 158.0.0, and the pinned Deno and transport distributions. See
+   [Cargo.lock](./rust/Cargo.lock) for exact versions and checksums. Surf product
+   tags do not publish those prerequisites.
    Remove development `[patch.crates-io]` overrides and resolve the published
    versions with targeted Cargo updates. Preserve unrelated lock records, verify
    the real archive checksums, and require the release guard to accept the final
    registry graph. The dated v0.6.0 steps below describe that earlier release;
-   they are not v0.8.4 dependency identities. Then verify all five Surf library distributions
+   they are not current dependency identities. Then verify all five Surf library distributions
    in one normal invocation, with Cargo compilation verification enabled and no
    directory-source replacement:
 
@@ -169,7 +165,9 @@ release PR before tagging.
      and install/test the matching-platform wheel. PyPI's `--skip-existing` is
      retry behavior, not proof that an existing file has the reviewed payload.
 
-## v0.6.0 pre-tag steps (turbo-dom consolidation)
+## Historical v0.6.0 pre-tag steps (turbo-dom consolidation)
+
+The following records the 0.6.0 migration and is not the current release checklist.
 
 Until the consolidation's prerequisites are on crates.io, `rust/Cargo.toml`
 resolves them from Git through `[patch.crates-io]`: turbo-dom, turbo-dom-layout,
@@ -323,9 +321,9 @@ patch identities, and required archive/registry verification.
 Core and render consume
 those published packages through explicit Cargo aliases; the transport
 and Deno families have no root source overrides. Development revisions of the
-four DOM crates are candidate evidence only. The v0.8.4 release checkout must
-resolve those crates from their published 0.8.4 distributions, with no root Git
-patches or directory-source replacement.
+four DOM crates are candidate evidence only. The v0.8.8 release must resolve
+their published 0.8.8 distributions, with no root Git patches or directory-source
+replacement.
 
 Build development binaries with Rust 1.98.0 and the committed workspace lockfile
 (`cargo build --locked`). Release authorization does not establish registry
@@ -378,14 +376,14 @@ need the matching patched V8 158 SDK; Deno requires the `simdutf` variant.
 Set `RUSTY_V8_ARCHIVE`, `RUSTY_V8_ARCHIVE_SHA256`,
 `RUSTY_V8_SRC_BINDING_PATH`, and `RUSTY_V8_SRC_BINDING_SHA256` before the build.
 The standalone facade's default build uses the default SDK variant. Every build
-host, including future CI/release jobs, must receive its target's matching SDK;
+host, including CI and release jobs, must receive its target's matching SDK;
 the old automatic V8 150 archive download is no longer a valid build path.
 Workspace tests cannot substitute for clean downstream package tests.
 
 The [earlier reviewed dependency run](https://github.com/miaskiewicz/turbo-surf/actions/runs/39590311206)
 verified thirteen dependency distributions and eleven fresh registry consumers
 without ignored tests. That is historical baseline evidence, not verification of
-later dependency versions. For the selected v0.8.4 lockfile, compare the actual
+later dependency versions. For the selected release lockfile, compare the actual
 published archives and checksums against their own reviewed sources, including
 runtime/license bytes and normalized manifest semantics. Actual Surf archives,
 wheels and source-tarball consumers remain separate product release gates below.

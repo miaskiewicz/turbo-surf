@@ -3,7 +3,7 @@
 CI (`.github/workflows/ci.yml`) gates line coverage and cyclomatic complexity on top of the
 `lint + test` job. Run the same commands locally before pushing.
 
-The commands describe required checks, not a completed gate for the v0.8.3
+The commands describe required checks, not a completed gate for the v0.8.8
 release candidate. Historical coverage and complexity measurements below apply
 only to their recorded revisions.
 

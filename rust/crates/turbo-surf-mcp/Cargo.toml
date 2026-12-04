@@ -72,6 +72,10 @@ tokio = { version = "1", features = ["macros", "rt", "io-std", "io-util", "net",
 url = "2"
 
 [dev-dependencies]
+# The identity battery observes the published backend without a source patch.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+http2-trace = { package = "turbo-surf-http2", version = "0.5.22", features = ["tracing"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util", "sync"] }
 # tests/screenshot_image_formats.rs: decode the screenshot PNG and pin its Chrome control.
 turbo-dom-layout = "0.8.8"

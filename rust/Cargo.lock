@@ -6539,6 +6539,7 @@ dependencies = [
  "smallvec",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -6556,10 +6557,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "turbo-dom",
  "turbo-dom-layout",
  "turbo-dom-raster",
  "turbo-surf-core",
+ "turbo-surf-http2",
  "turbo-surf-page",
  "turbo-surf-render",
  "turbo-surf-view",

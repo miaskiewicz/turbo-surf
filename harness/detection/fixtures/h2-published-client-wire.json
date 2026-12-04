@@ -1,0 +1,689 @@
+{
+  "scope": "Captured published unpatched H2 client trace parser fixture. Full JSONL is retained separately; raw rows retain every wire identity/priority used for joins. Runtime probe/headers unrelated to mapping omitted.",
+  "run": {
+    "errors": [],
+    "missing": [],
+    "pageErrors": []
+  },
+  "requests": [
+    {
+      "tier": "nojs",
+      "kind": "nav",
+      "method": "GET",
+      "path": "/t/nojs/k/nav",
+      "protocol": "h2",
+      "connection": 0,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "nojs",
+      "kind": "h1-nav",
+      "method": "GET",
+      "path": "/t/nojs/k/h1-nav",
+      "protocol": "http/1.1",
+      "connection": 1,
+      "streamId": null
+    },
+    {
+      "tier": "nojs",
+      "kind": "http-nav",
+      "method": "GET",
+      "path": "/t/nojs/k/http-nav",
+      "protocol": "http/1.1",
+      "connection": null,
+      "streamId": null
+    },
+    {
+      "tier": "nojs",
+      "kind": "ch-accept",
+      "method": "GET",
+      "path": "/t/nojs/k/ch-accept",
+      "protocol": "h2",
+      "connection": 2,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "nojs",
+      "kind": "ch-next",
+      "method": "GET",
+      "path": "/t/nojs/k/ch-next",
+      "protocol": "h2",
+      "connection": 2,
+      "streamId": 3,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "nojs",
+      "kind": "critical",
+      "method": "GET",
+      "path": "/t/nojs/k/critical",
+      "protocol": "h2",
+      "connection": 3,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "nojs",
+      "kind": "critical",
+      "method": "GET",
+      "path": "/t/nojs/k/critical",
+      "protocol": "h2",
+      "connection": 3,
+      "streamId": 3,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "nav",
+      "method": "GET",
+      "path": "/t/render/k/nav",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "style",
+      "method": "GET",
+      "path": "/t/render/k/style",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 3,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "script",
+      "method": "GET",
+      "path": "/t/render/k/script",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 5,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 3,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "module",
+      "method": "GET",
+      "path": "/t/render/k/module",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 7,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 5,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "img",
+      "method": "GET",
+      "path": "/t/render/k/img",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 9,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 7,
+        "weight": 147
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "iframe",
+      "method": "GET",
+      "path": "/t/render/k/iframe",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 11,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "fetch",
+      "method": "GET",
+      "path": "/t/render/k/fetch",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 13,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 11,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "font-style",
+      "method": "GET",
+      "path": "/t/render/k/font-style",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 15,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "fetch-post",
+      "method": "POST",
+      "path": "/t/render/k/fetch-post",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 17,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "font",
+      "method": "GET",
+      "path": "/t/render/k/font",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 19,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "fetch-cors",
+      "method": "GET",
+      "path": "/t/render/k/fetch-cors",
+      "protocol": "h2",
+      "connection": 5,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "fetch-preflight",
+      "method": "OPTIONS",
+      "path": "/t/render/k/fetch-preflight",
+      "protocol": "h2",
+      "connection": 5,
+      "streamId": 3,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "fetch-preflight",
+      "method": "PUT",
+      "path": "/t/render/k/fetch-preflight",
+      "protocol": "h2",
+      "connection": 5,
+      "streamId": 5,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 3,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "xhr",
+      "method": "GET",
+      "path": "/t/render/k/xhr",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 21,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "form-post",
+      "method": "POST",
+      "path": "/t/render/k/form-post",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 23,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "click-nav",
+      "method": "GET",
+      "path": "/t/render/k/click-nav",
+      "protocol": "h2",
+      "connection": 4,
+      "streamId": 25,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "ch-accept",
+      "method": "GET",
+      "path": "/t/render/k/ch-accept",
+      "protocol": "h2",
+      "connection": 7,
+      "streamId": 1,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "render",
+      "kind": "ch-sub",
+      "method": "GET",
+      "path": "/t/render/k/ch-sub",
+      "protocol": "h2",
+      "connection": 7,
+      "streamId": 3,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    }
+  ],
+  "clientFrames": [
+    {
+      "id": 0,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 475,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "frames": []
+    },
+    {
+      "id": 2,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 489,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 427,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 478,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 150,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 476,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 117,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 5,
+          "length": 60,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 7,
+          "length": 75,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 9,
+          "length": 110,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 7,
+            "weight": 147
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 11,
+          "length": 53,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 13,
+          "length": 57,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 15,
+          "length": 79,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 17,
+          "length": 79,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 19,
+          "length": 83,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 21,
+          "length": 44,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 23,
+          "length": 63,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 25,
+          "length": 50,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 382,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 114,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 5,
+          "length": 75,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "frames": []
+    },
+    {
+      "id": 7,
+      "frames": [
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 490,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 512,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    }
+  ]
+}

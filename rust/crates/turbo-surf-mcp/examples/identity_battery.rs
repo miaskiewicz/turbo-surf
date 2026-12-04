@@ -3,6 +3,9 @@
 //! tier with the shipped default identity (no fingerprint overrides). The Node
 //! collector owns the loopback servers and records the wire; this binary prints
 //! one JSON report line (build identity + the render tier's JS identity probe).
+#[path = "identity_battery/trace.rs"]
+mod trace;
+
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use turbo_surf_core::{
@@ -190,6 +193,7 @@ async fn run_render(
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let trace = trace::install()?;
     turbo_surf_mcp::initialize_render_hooks();
     let path = std::env::args().nth(1).ok_or("config path required")?;
     let config: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
@@ -197,6 +201,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut report = json!({
         "build": {
             "crate": env!("CARGO_PKG_VERSION"),
+            "nativeSourceSha256": option_env!("TURBO_SURF_NATIVE_SOURCE_SHA256"),
             "impersonate": turbo_surf_core::net::transport_chrome_major().is_some(),
             "v8Version": turbo_surf_render::v8_version(),
             "stableWindowProxy": turbo_surf_render::stable_window_proxy(),
@@ -209,6 +214,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     if let Err(error) = run(&config, &mut report).await {
         report["errors"] = json!([error]);
+    }
+    if let Some(trace) = trace {
+        trace.finish()?;
     }
     println!("{report}");
     Ok(())

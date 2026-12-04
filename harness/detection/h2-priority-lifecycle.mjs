@@ -145,7 +145,7 @@ function recordEnd(event, streams) {
   const stream = streams.get(`${event.connection}:${event.streamId}`);
   if (!stream) return "unknown-stream";
   const fields = { "send-end": "localEnd", "recv-end": "remoteEnd" };
-  if (event.type === "reset") stream.localEnd = stream.remoteEnd = true;
+  if (["reset", "closed"].includes(event.type)) stream.localEnd = stream.remoteEnd = true;
   else if (Object.hasOwn(fields, event.type)) stream[fields[event.type]] = true;
   else return "unknown-event";
 }

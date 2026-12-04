@@ -1,0 +1,11 @@
+   Compiling surf-trace-observer-tests v0.0.0 (/tmp/turbo-surf-trace-observer-tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running unittests src/lib.rs (/tmp/turbo-surf-trace-observer-target/debug/deps/surf_trace_observer_tests-b7cd7dd3d3c677d1)
+
+running 3 tests
+test observer::tests::write_and_terminal_errors_do_not_report_complete ... ok
+test observer::tests::install_is_opt_in_and_reports_file_or_subscriber_errors ... ok
+test observer::tests::epochs_fields_and_terminal_are_preserved_after_seal ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -65,3 +65,42 @@ evidence. It is not replaced with a timing allowlist. Raw frozen H2 deltas remai
 `tell` rows, and neither the frozen fixture nor the strict comparator changes.
 The remaining known gaps and non-H2 tells remain visible. Exact counts and source
 pins are in `docs/release/0.8.8-h2-lifecycles/receipt.json` and `strict-diff.json`.
+
+## Normal battery gate
+
+The ordinary `reversion-chrome.mjs` check and native record paths now invoke the
+behavior gate. It always requires proof for a cold H2 capture, including runs
+with no literal priority delta. Missing trace, stale source or binary, altered
+artifact, detached dependency, invalid parent/weight/exclusivity or incomplete
+capture fails closed.
+
+The native identity report comes from an **untraced** run. A separate traced
+control uses the same executable bytes and compiled source fingerprint. Its
+published H2 backend is authenticated against Cargo's actual dependency edges
+and the checksum-pinned original archive. The builder cleans H2 and the engine's
+own units before stamping the compile-time source fingerprint. The two raw runs
+are retained and labelled separately; untraced client lifetime is not claimed
+to have been directly observed. All non-parent identity fields, including H2
+handshake ordering, remain gated by the untraced strict diff.
+
+The trace uses the published crate's existing tracing feature. No private H2
+source patch is used in this normal path. Selection timestamps come from queued
+HEADERS events under the stream lock. Later scoped writes establish connection
+identity only. Receive closure comes from post-transition committed state, not
+server writes or pre-validation receive logs. Ambiguous identities, omitted
+commits and unsealed traces are rejected.
+
+Branded frozen Chrome and the Chrome-for-Testing control retain separate exact
+producer hashes. Their product, revision, V8, H2 settings/preamble and priority
+bands must match. Their TLS fingerprints differ and are reported as such; this
+control does not establish JS or header identity equivalence.
+
+`docs/release/0.8.8-h2-normal-gate/receipt.json` records the final genuine run.
+Its untraced H2 handshake matches the frozen fixture. The raw POST parent delta
+remains a `tell`. The H2 behavior gate passes; the overall native check still
+returns 12 for three OS platform-version fields. This is not a full identity
+parity claim. Coverage limits for harness I/O are recorded explicitly.
+
+Use the normal builder, or supply an attested binary with its matching
+`.h2-build.json` sidecar. Optional `--h2-cargo-config` selects the same explicit
+Cargo source configuration for authentication, cleaning and building.

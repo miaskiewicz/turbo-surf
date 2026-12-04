@@ -120,6 +120,17 @@ mod tests {
             panic!("native context writer failed");
         })
         .is_err());
+        let hints = storage.client_hints(turbo_surf_core::request_context::ClientHints::default());
+        let url = "https://scheme.test/";
+        hints.observe(url, Some("Sec-CH-Prefers-Color-Scheme"), false);
+        assert_eq!(
+            hints.headers(
+                url,
+                &Default::default(),
+                &turbo_surf_core::fingerprint::default_profile()
+            )["sec-ch-prefers-color-scheme"],
+            turbo_surf_core::host_preferences::color_scheme()
+        );
         assert_eq!(
             control
                 .set_extra_http_headers(Default::default())

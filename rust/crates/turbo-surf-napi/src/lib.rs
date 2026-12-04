@@ -1081,6 +1081,7 @@ async fn do_fetch_headers(
         storage,
         ..
     } = request_state(request_state_id)?;
+    let client_hints = storage.client_hints(client_hints);
     let headers = storage.request_headers(headers);
     let auth_credentials = storage.http_credentials();
     let storage_effects = storage.response_storage_effects();
@@ -1225,6 +1226,7 @@ pub async fn fetch_bytes(
         storage,
         document_images,
     } = request_state(request_state_id)?;
+    let client_hints = storage.client_hints(client_hints);
     let headers = storage.request_headers(headers);
     let auth_credentials = storage.http_credentials();
     let storage_effects = storage.response_storage_effects();

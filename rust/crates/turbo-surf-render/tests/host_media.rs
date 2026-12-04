@@ -50,6 +50,10 @@ async fn native_host_media_matches_chrome_and_drives_live_css_without_guest_gett
     ] {
         assert!(matches(query), "{query}");
     }
+    assert_eq!(
+        matches("(prefers-color-scheme: dark)"),
+        turbo_surf_core::host_preferences::color_scheme() == "dark"
+    );
     assert!(!matches("(forced-colors: active)"));
     assert_eq!(actual["box"], serde_json::json!([20, 50]));
     assert_eq!(

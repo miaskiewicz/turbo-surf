@@ -124,6 +124,44 @@ mod tests {
         assert_eq!(first.emulation().color_scheme.as_deref(), Some("light"));
     }
     #[test]
+    fn context_hints_follow_live_preferences_and_keep_owner_isolation() {
+        let owner = crate::runtime::BrowserStorage::default();
+        let sibling = owner.new_tab().unwrap();
+        let shared = turbo_surf_core::request_context::ClientHints::default();
+        let url = "https://preferences.test/";
+        shared.observe(url, Some("Sec-CH-Prefers-Color-Scheme"), false);
+        let first = owner.client_hints(shared.clone());
+        let second = sibling.client_hints(first.clone());
+        let scheme = |hints: &turbo_surf_core::request_context::ClientHints| {
+            hints.headers(
+                url,
+                &Default::default(),
+                &turbo_surf_core::fingerprint::default_profile(),
+            )["sec-ch-prefers-color-scheme"]
+                .clone()
+        };
+        for (setting, expected) in [
+            ("dark", "dark"),
+            ("light", "light"),
+            ("no-preference", "light"),
+        ] {
+            owner
+                .configure_emulation(&format!(r#"{{"colorScheme":"{setting}"}}"#))
+                .unwrap();
+            assert_eq!(scheme(&first), expected);
+            assert_eq!(
+                scheme(&second),
+                turbo_surf_core::host_preferences::color_scheme()
+            );
+        }
+        owner.configure_emulation("{}").unwrap();
+        drop(owner);
+        assert_eq!(
+            scheme(&first),
+            turbo_surf_core::host_preferences::color_scheme()
+        );
+    }
+    #[test]
     fn locale_defaults_are_per_context_and_authored_language_still_wins() {
         let options = BrowserEmulation {
             locale: Some("fr-FR".into()),

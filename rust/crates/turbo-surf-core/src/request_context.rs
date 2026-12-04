@@ -395,7 +395,11 @@ pub fn trustworthy(url: &str) -> bool {
 }
 
 #[derive(Clone, Default)]
-pub struct ClientHints(Arc<HintState>, crate::network_conditions::NetworkConditions);
+pub struct ClientHints(
+    Arc<HintState>,
+    crate::network_conditions::NetworkConditions,
+    Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+);
 
 impl std::fmt::Debug for ClientHints {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -422,7 +426,17 @@ impl ClientHints {
     /// A browser context owns connectivity; API contexts share transport identity
     /// and cookies while keeping an independent online state.
     pub fn with_independent_network_conditions(&self) -> Self {
-        Self(self.0.clone(), Default::default())
+        Self(self.0.clone(), Default::default(), self.2.clone())
+    }
+    /// Read this owner's effective media override without sharing it with other
+    /// owners of the origin opt-in store. True means dark, false means light,
+    /// and None retains the native host default.
+    pub fn with_color_scheme(
+        mut self,
+        read: impl Fn() -> Option<bool> + Send + Sync + 'static,
+    ) -> Self {
+        self.2 = Some(Arc::new(read));
+        self
     }
     pub fn network_conditions(&self) -> crate::network_conditions::NetworkConditions {
         self.1.clone()
@@ -447,6 +461,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
         )
     }
     /// A transport that trusts `der` (an embedder or test CA) on top of the default
@@ -463,6 +478,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
         )
     }
     /// The session's extra DER trust anchor, when it was configured with one.
@@ -595,10 +611,12 @@ impl ClientHints {
         // trustworthy(target) above admitted only parsed http(s) URLs, which have a
         // tuple origin.
         let origin = origin(target).expect("a trustworthy URL has a tuple origin");
+        // Read host preferences before locking the shared origin store.
+        let color_scheme = self.2.as_ref().and_then(|read| read());
         let origins = self.0.origins.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(requested) = origins.get(&origin) {
             for name in requested {
-                if let Some(value) = hint_value(name, profile, context.viewport) {
+                if let Some(value) = hint_value(name, profile, context.viewport, color_scheme) {
                     headers.insert(name.clone(), value);
                 }
             }
@@ -607,7 +625,12 @@ impl ClientHints {
     }
 }
 
-fn hint_value(name: &str, profile: &Profile, viewport: Option<[u32; 2]>) -> Option<String> {
+fn hint_value(
+    name: &str,
+    profile: &Profile,
+    viewport: Option<[u32; 2]>,
+    color_scheme: Option<bool>,
+) -> Option<String> {
     let value = match name {
         "sec-ch-ua-arch" => format!("\"{}\"", profile.architecture()),
         "sec-ch-ua-bitness" => "\"64\"".into(),
@@ -627,7 +650,15 @@ fn hint_value(name: &str, profile: &Profile, viewport: Option<[u32; 2]>) -> Opti
         "downlink" => "10".into(),
         "rtt" => "50".into(),
         "ect" => "4g".into(),
-        "sec-ch-prefers-color-scheme" => "light".into(),
+        "sec-ch-prefers-color-scheme" => color_scheme
+            .map_or_else(crate::host_preferences::color_scheme, |dark| {
+                if dark {
+                    "dark"
+                } else {
+                    "light"
+                }
+            })
+            .into(),
         "sec-ch-prefers-reduced-motion" => "no-preference".into(),
         _ => return None,
     };
@@ -923,6 +954,56 @@ mod tests {
             "same-site"
         );
         assert!(!same_site("http://example.com", "https://example.com"));
+    }
+
+    #[test]
+    fn context_color_scheme_is_negotiated_without_mutating_shared_hints() {
+        let hints = ClientHints::default();
+        let profile = crate::fingerprint::profile_at(311);
+        let context = RequestContext::default();
+        let url = "https://scheme.test/";
+        let light = hints.clone().with_color_scheme(|| Some(false));
+        assert!(!light
+            .headers(url, &context, &profile)
+            .contains_key("sec-ch-prefers-color-scheme"));
+        hints.observe(
+            url,
+            Some("Sec-CH-Prefers-Color-Scheme, Unknown-Hint"),
+            false,
+        );
+        for (choice, expected) in [
+            (Some(false), "light"),
+            (Some(true), "dark"),
+            (None, crate::host_preferences::color_scheme()),
+        ] {
+            let configured = hints.clone().with_color_scheme(move || choice);
+            assert_eq!(
+                configured.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+                expected
+            );
+            assert_eq!(
+                configured
+                    .with_independent_network_conditions()
+                    .headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+                expected
+            );
+        }
+        assert!(!hints
+            .headers(url, &context, &profile)
+            .contains_key("unknown-hint"));
+        assert_eq!(
+            hints.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+            crate::host_preferences::color_scheme()
+        );
+        assert_eq!(
+            light.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+            "light"
+        );
+        let cross_origin =
+            RequestContext::resource("https://other.test/", Destination::Empty, RequestMode::Cors);
+        assert!(!light
+            .headers(url, &cross_origin, &profile)
+            .contains_key("sec-ch-prefers-color-scheme"));
     }
 
     #[test]

@@ -8881,6 +8881,18 @@ impl BrowserStorage {
         changed.notify_waiters();
         Ok(())
     }
+    /// Bind hints to this owner's live preferences while retaining origin opt-in.
+    pub fn client_hints(&self, hints: ClientHints) -> ClientHints {
+        let preferences = self.4.clone();
+        hints.with_color_scheme(move || {
+            preferences.read().ok().and_then(|options| {
+                options
+                    .color_scheme
+                    .as_deref()
+                    .map(|scheme| scheme == "dark")
+            })
+        })
+    }
     pub fn http_credentials(&self) -> Option<turbo_surf_core::http_auth::Credentials> {
         self.with_emulation(|options| options.http_credentials.clone())
     }
@@ -11956,7 +11968,7 @@ globalThis.fetch = async (input, init = undefined) => {
   const apply = Reflect.apply, __mediaLists = [], __MediaEvent = Event;
   // The rendering update's resize steps, then media query evaluation (HTML "update the
   // rendering"): a window whose viewport changed since the last update gets `resize`, then
-  // every watched list that flipped fires `change`. Only a frame's viewport ever changes.
+  // every watched list that flipped fires `change`, including native appearance changes.
   let __mediaSize = null;
   const __viewportSize = () => {
     try { return [ops.op_live_frame_dimension(globalThis, false, true), ops.op_live_frame_dimension(globalThis, true, true)]; }
@@ -11967,9 +11979,11 @@ globalThis.fetch = async (input, init = undefined) => {
     if (!size) return;
     const changed = __mediaSize !== null && (size[0] !== __mediaSize[0] || size[1] !== __mediaSize[1]);
     __mediaSize = size;
-    if (!changed) return;
-    try { globalThis.dispatchEvent(new __MediaEvent("resize")); } catch (e) {}
+    if (changed) {
+      try { globalThis.dispatchEvent(new __MediaEvent("resize")); } catch (e) {}
+    }
     for (const list of __mediaLists.slice()) {
+      if (ops.op_window_media_state(list.owner) !== 2) continue;
       const now = list.matches();
       if (!list.flip(now)) continue;
       let event;
@@ -16649,6 +16663,7 @@ fn make_runtime_with_storage_and_options(
     #[cfg(turbo_surf_native_proxy)]
     assert_eq!(v8::V8::get_version(), env!("TURBO_SURF_EXPECTED_NATIVE_V8"), "the exact-engine runtime requires its verified native SDK; use the matching engine build helper");
     pin_timezone();
+    let client_hints = storage.client_hints(client_hints);
     // Build the shared cookie jar first so it backs BOTH page `fetch` (op_state) and the
     // ES-module loader (`<script type=module>` import graphs) — same session, one jar.
     let jar: Jar = Rc::new(RefCell::new(if cookies.is_empty() {

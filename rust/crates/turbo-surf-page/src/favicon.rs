@@ -161,6 +161,10 @@ async fn run(mut request: IconRequest) -> CookieJar {
             }
             continue;
         }
+        if request.cache.missing_favicon(&partition, &url) {
+            continue;
+        }
+        let generation = request.cache.favicon_generation();
         let mut context =
             RequestContext::resource(&request.document, Destination::Image, RequestMode::NoCors);
         context.favicon = true;
@@ -180,6 +184,11 @@ async fn run(mut request: IconRequest) -> CookieJar {
         };
         let response = tokio::time::timeout_at(deadline, fetch_bytes(&url, opts)).await;
         if let Ok(Ok((_, bytes, status))) = response {
+            if status == 404 {
+                request
+                    .cache
+                    .remember_missing_favicon(&partition, &url, generation);
+            }
             if (200..300).contains(&status) && valid_icon(&bytes) {
                 break;
             }

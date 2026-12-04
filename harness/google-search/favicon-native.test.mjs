@@ -178,6 +178,13 @@ for (const mode of ["no-js", "secure"]) {
       requests.some((r) => r.path === "/good.png"),
       "failed icon falls back to another candidate",
     );
+    client.text(await client.tool("goto", { url: `${base}/retry` }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(
+      requests.filter((r) => r.path === "/bad.png").length,
+      1,
+      "missing icons are not retried on navigation",
+    );
     client.text(await client.tool("goto", { url: `${base}/redirect-page` }));
     await waitForRequest(requests, "/final.png");
     assert.ok(requests.some((r) => r.path === "/redirect.png"));

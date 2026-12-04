@@ -39,6 +39,23 @@ Measured command: `cargo llvm-cov test --branch --no-report -p turbo-surf-render
 a fresh profile directory, merged by LLVM profdata, and exported by LLVM cov.
 The reviewed V8 158 simdutf SDK and the release lockfile were used unchanged.
 
+## Production predicate machine edges
+
+A separate PGO run instruments the unchanged production renderer and all four
+real ownership tests. The compiler-generated `Iterator::any::check` calls the
+exact native comparison closure, then branches on its returned Boolean. The
+checked-in IR excerpt shows `br i1 %_4, label %bb2, label %bb3`: counter 1 in
+`bb2` records true; counter 0 in `bb3` records false. The raw PGO counters are
+**false 8 / true 1: 2/2 predicate machine outcomes, 100%**. The report retains
+all related raw counters, including zero exception/FFI guard counts. It makes
+no claim that every machine edge in those unrelated guards is covered.
+
+This is source-bound machine-edge evidence. The source hash, complete emitted
+IR hash, exact closure/check symbols, raw profile hash and two counter indexes
+bind it to this production predicate. The real tests assert behavior for
+empty, peer-only and matching queues. No release source was rewritten to
+create a branch. LLVM's separate source branch report remains **0/0**.
+
 ## Checks
 
 All 32 tests passed across `realtime_timers`, `window_message_order`,

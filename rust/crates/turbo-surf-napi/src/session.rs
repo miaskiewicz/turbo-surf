@@ -216,8 +216,7 @@ use tokio::sync::mpsc::UnboundedSender as MpscSender;
 use turbo_surf_render::{
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryHostServices, AuxiliaryPageEventLog,
     DocumentHandle, KeyboardCommand, MouseCommand, PageSession, PageSessionOptions,
-    WindowTimerMode,
-    DEFAULT_RENDER_BUDGET_MS,
+    WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
 };
 
 /// One typed native trusted-input request delivered over the live actor (#538): the

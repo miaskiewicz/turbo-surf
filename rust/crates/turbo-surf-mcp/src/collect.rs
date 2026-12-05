@@ -333,6 +333,134 @@ async fn step(session: &mut Session, args: &Value, config: &Config) -> Result<()
     Ok(())
 }
 
+/// Running dedup state for one collection run: the set guards duplicates while the
+/// ordered vector preserves first-seen order for the resume cursor.
+struct Collected {
+    seen: HashSet<String>,
+    seen_order: Vec<String>,
+    items: Vec<(String, String)>,
+    steps: u64,
+}
+
+impl Collected {
+    /// Seed from an optional resume cursor, replaying its already-seen keys and step
+    /// count so a resumed run never re-emits earlier items.
+    fn seed(resume: Option<&Cursor>) -> Self {
+        let mut state = Collected {
+            seen: HashSet::new(),
+            seen_order: Vec::new(),
+            items: Vec::new(),
+            steps: 0,
+        };
+        if let Some(cursor) = resume {
+            state.steps = cursor.steps;
+            for key in &cursor.seen {
+                if state.seen.insert(key.clone()) {
+                    state.seen_order.push(key.clone());
+                }
+            }
+        }
+        state
+    }
+
+    /// Fold one read's items in, honoring the item cap. Returns how many were newly
+    /// added and whether the cap cut the read short (more items remained).
+    fn absorb(&mut self, items: Vec<(String, String)>, max_items: usize) -> (usize, bool) {
+        let mut added = 0_usize;
+        for (key, text) in items {
+            if self.items.len() >= max_items {
+                return (added, true);
+            }
+            if self.seen.insert(key.clone()) {
+                self.seen_order.push(key.clone());
+                self.items.push((key, text));
+                added += 1;
+            }
+        }
+        (added, false)
+    }
+
+    /// Build the final reply; a resumable stop embeds a fresh cursor.
+    fn into_reply(self, reason: StopReason, url: &str) -> Value {
+        let items: Vec<Value> = self
+            .items
+            .into_iter()
+            .map(|(key, text)| json!({ "key": key, "text": text }))
+            .collect();
+        let cursor = if reason.resumable() {
+            Cursor::encode(url, &self.seen_order, self.steps)
+        } else {
+            Value::Null
+        };
+        json!({
+            "items": items,
+            "count": items.len(),
+            "stop_reason": reason.as_str(),
+            "steps": self.steps,
+            "total_collected": self.seen_order.len(),
+            "cursor": cursor,
+        })
+    }
+}
+
+/// Reject a resume whose cursor was scoped to a different page than the live one.
+/// Only checked on the first read (before any advance), matching the original.
+fn check_scope(advanced: bool, resume: Option<&Cursor>, url: &str) -> Result<(), String> {
+    if advanced {
+        return Ok(());
+    }
+    if let Some(cursor) = resume {
+        if cursor.scope != url {
+            return Err(format!(
+                "cursor is scoped to {:?}, but the live Page is at {url:?}; \
+                 resume against the same page",
+                cursor.scope
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a scroll advance moved the window since the previous read. Paginate
+/// advances never count as scroll movement.
+fn scroll_moved(advance: &Advance, prev_scroll: Option<f64>, scroll_y: f64) -> bool {
+    match advance {
+        Advance::Scroll { .. } => {
+            prev_scroll.is_none_or(|previous| (scroll_y - previous).abs() > 0.5)
+        }
+        Advance::Paginate { .. } => false,
+    }
+}
+
+/// Per-read signals the synchronous stop decision weighs against the configured caps.
+struct StepSignals {
+    collected_len: usize,
+    added: usize,
+    hit_items: bool,
+    advanced: bool,
+    moved: bool,
+    steps: u64,
+    elapsed_ms: u128,
+}
+
+/// The synchronous stop decision after absorbing a read: everything except the async
+/// pagination-exhaustion probe, which the caller runs only when this yields `None`.
+fn stop_reason(config: &Config, signals: &StepSignals) -> Option<StopReason> {
+    if signals.hit_items || signals.collected_len >= config.max_items {
+        return Some(StopReason::MaxItems);
+    }
+    if signals.advanced && signals.added == 0 && !signals.moved {
+        return Some(StopReason::NoProgress);
+    }
+    if signals.steps >= config.max_steps {
+        return Some(StopReason::MaxSteps);
+    }
+    if signals.elapsed_ms >= config.max_ms {
+        return Some(StopReason::MaxTime);
+    }
+    None
+}
+
 pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, String> {
     let config = Config::parse(args)?;
     let resume = match args.get("cursor") {
@@ -340,19 +468,7 @@ pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, St
         Some(value) => Some(Cursor::decode(value)?),
     };
 
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut seen_order: Vec<String> = Vec::new();
-    let mut steps = 0_u64;
-    if let Some(cursor) = &resume {
-        steps = cursor.steps;
-        for key in &cursor.seen {
-            if seen.insert(key.clone()) {
-                seen_order.push(key.clone());
-            }
-        }
-    }
-
-    let mut collected: Vec<(String, String)> = Vec::new();
+    let mut state = Collected::seed(resume.as_ref());
     let mut advanced = false;
     let mut prev_scroll: Option<f64> = None;
     // Assigned on the first (always-executed) loop iteration before any read.
@@ -362,49 +478,21 @@ pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, St
     let reason = loop {
         let reading = read_items(session, args, &config).await?;
         url = reading.url;
-        if !advanced {
-            if let Some(cursor) = &resume {
-                if cursor.scope != url {
-                    return Err(format!(
-                        "cursor is scoped to {:?}, but the live Page is at {url:?}; \
-                         resume against the same page",
-                        cursor.scope
-                    ));
-                }
-            }
-        }
+        check_scope(advanced, resume.as_ref(), &url)?;
 
-        let mut added = 0_usize;
-        let mut hit_items = false;
-        for (key, text) in reading.items {
-            if collected.len() >= config.max_items {
-                hit_items = true;
-                break;
-            }
-            if seen.insert(key.clone()) {
-                seen_order.push(key.clone());
-                collected.push((key, text));
-                added += 1;
-            }
-        }
-        if hit_items || collected.len() >= config.max_items {
-            break StopReason::MaxItems;
-        }
-
-        let moved = match &config.advance {
-            Advance::Scroll { .. } => {
-                prev_scroll.is_none_or(|previous| (reading.scroll_y - previous).abs() > 0.5)
-            }
-            Advance::Paginate { .. } => false,
+        let (added, hit_items) = state.absorb(reading.items, config.max_items);
+        let moved = scroll_moved(&config.advance, prev_scroll, reading.scroll_y);
+        let signals = StepSignals {
+            collected_len: state.items.len(),
+            added,
+            hit_items,
+            advanced,
+            moved,
+            steps: state.steps,
+            elapsed_ms: start.elapsed().as_millis(),
         };
-        if advanced && added == 0 && !moved {
-            break StopReason::NoProgress;
-        }
-        if steps >= config.max_steps {
-            break StopReason::MaxSteps;
-        }
-        if start.elapsed().as_millis() >= config.max_ms {
-            break StopReason::MaxTime;
+        if let Some(reason) = stop_reason(&config, &signals) {
+            break reason;
         }
 
         if let Advance::Paginate { selector } = &config.advance {
@@ -415,26 +503,10 @@ pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, St
         prev_scroll = Some(reading.scroll_y);
         step(session, args, &config).await?;
         advanced = true;
-        steps += 1;
+        state.steps += 1;
     };
 
-    let items: Vec<Value> = collected
-        .into_iter()
-        .map(|(key, text)| json!({ "key": key, "text": text }))
-        .collect();
-    let cursor = if reason.resumable() {
-        Cursor::encode(&url, &seen_order, steps)
-    } else {
-        Value::Null
-    };
-    Ok(json!({
-        "items": items,
-        "count": items.len(),
-        "stop_reason": reason.as_str(),
-        "steps": steps,
-        "total_collected": seen_order.len(),
-        "cursor": cursor,
-    }))
+    Ok(state.into_reply(reason, &url))
 }
 
 #[cfg(test)]

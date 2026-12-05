@@ -359,13 +359,7 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== wait_for (#567) =====
         "wait_for_text"|"wait_for_element_stable" => wait(session,name,args).await,
         // ===== end wait_for (#567) =====
-        "set_viewport" => {
-            check_dimensions(name,args)?;
-            let width=arg_u32(args,"width").ok_or("width must be positive")?;
-            let height=arg_u32(args,"height").ok_or("height must be positive")?;
-            let result=session.live_command(args,LiveCommand::Resize(width,height)).await?;
-            session.set_viewport(args)?; Ok(result)
-        }
+        "set_viewport" => set_viewport_command(session, name, args).await,
         "run_playwright" => Err("run_playwright is a separate lightweight static contract; use retained evaluate/actions/waits instead".into()),
         // ===== frame_map (#563) =====
         "frame_map" => crate::frame_map::run(session, args).await,
@@ -421,6 +415,23 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== end storage_inspect frame addressing (#578) =====
         _ => observe(session,name,args).await,
     }
+}
+
+/// `set_viewport`: validate the dimensions, resize the live target, then record the
+/// new viewport on the session. Lifted verbatim from the dispatch arm.
+async fn set_viewport_command(
+    session: &mut Session,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    check_dimensions(name, args)?;
+    let width = arg_u32(args, "width").ok_or("width must be positive")?;
+    let height = arg_u32(args, "height").ok_or("height must be positive")?;
+    let result = session
+        .live_command(args, LiveCommand::Resize(width, height))
+        .await?;
+    session.set_viewport(args)?;
+    Ok(result)
 }
 
 async fn set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {

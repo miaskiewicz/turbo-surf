@@ -522,6 +522,13 @@ async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Valu
     if let Some(source) = live_read(name, args)? {
         return session.live_command(args, LiveCommand::Read(source)).await;
     }
+    // ===== frame addressability (#564) =====
+    // A `frame`-addressed read targets a child document, not the selected page.
+    // `latest_dom` is the raw rendered-HTML accessor and keeps its own semantics.
+    if name != "latest_dom" && args.get("frame").is_some() {
+        return frame_read(session, name, args).await;
+    }
+    // ===== end frame addressability (#564) =====
     let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
     session.accept_live_snapshot(&snapshot)?;
     if name == "screenshot" {
@@ -532,6 +539,82 @@ async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Valu
     }
     call_read_tool(session, name, args)
 }
+
+// ===== frame addressability (#564) =====
+// Run a static read / screenshot against the addressed child-frame document
+// without disturbing the selected page. The `frame` id resolves to the child
+// document through the same retained resolver the input/DOM-snapshot tools use
+// (frame id + document_generation honored; an unknown or cross-origin frame that
+// the engine exposes no document for rejects there, rather than fabricating a
+// read). The child document's serialized HTML, paint controls and canvases are
+// projected onto the session for the duration of the read, then restored — so
+// `html`/`markdown`/`extract`/`snapshot`/`screenshot` observe the frame while the
+// main-frame retained state the call borrowed is left exactly as it was found.
+async fn frame_read(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "screenshot" && args.get("snapshot").is_some() {
+        return Err(
+            "frame screenshots capture the live frame; omit the 'snapshot' history index".into(),
+        );
+    }
+    let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
+    let projected = ProjectedFrame::enter(session, &snapshot)?;
+    let result = if name == "screenshot" {
+        session.screenshot(args).await
+    } else {
+        call_read_tool(session, name, args)
+    };
+    projected.restore(session);
+    result
+}
+
+// The selected-page read state displaced while a frame read runs over the child
+// document, restored verbatim once the read returns (ok or err).
+struct ProjectedFrame {
+    url: String,
+    tree: Option<Tree>,
+    live_paint_html: Option<String>,
+    canvases: std::sync::Arc<raster::CanvasContents>,
+    indeterminate: Vec<usize>,
+}
+
+impl ProjectedFrame {
+    fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
+        let html = snapshot["html"]
+            .as_str()
+            .ok_or("Frame snapshot is missing HTML")?;
+        let canvases = session.capture_canvas_values(
+            snapshot["_canvas_frames"]
+                .as_str()
+                .ok_or("Frame snapshot is missing canvas frames")?,
+            &std::sync::Arc::new(raster::CanvasContents::new()),
+        )?;
+        let (paint_html, indeterminate) = paint_projection(html, &snapshot["_paint_controls"])?;
+        let url = snapshot["url"]
+            .as_str()
+            .ok_or("Frame snapshot is missing URL")?
+            .to_owned();
+        // Every fallible step is done; swap the session onto the child document.
+        Ok(Self {
+            url: std::mem::replace(&mut session.url, url),
+            tree: session.tree.replace(Tree::parse(html)),
+            live_paint_html: session.live_paint_html.replace(paint_html),
+            canvases: std::mem::replace(&mut session.canvases, canvases),
+            indeterminate: std::mem::replace(
+                &mut session.indeterminate_input_indices,
+                indeterminate,
+            ),
+        })
+    }
+
+    fn restore(self, session: &mut Session) {
+        session.url = self.url;
+        session.tree = self.tree;
+        session.live_paint_html = self.live_paint_html;
+        session.canvases = self.canvases;
+        session.indeterminate_input_indices = self.indeterminate;
+    }
+}
+// ===== end frame addressability (#564) =====
 
 fn live_read(name: &str, args: &Value) -> Result<Option<String>, String> {
     let property = match name {
@@ -1138,4 +1221,154 @@ mod coverage_tests {
         }
     }
     // ===== end mcp native mouse (#539) =====
+
+    // ===== frame addressability (#564) =====
+    #[test]
+    fn projected_frame_rejects_malformed_snapshots_and_round_trips_main_state() {
+        // Each fallible step surfaces its own error before anything is swapped.
+        assert!(ProjectedFrame::enter(&mut Session::new(), &json!({}))
+            .err()
+            .unwrap()
+            .contains("missing HTML"));
+        assert!(
+            ProjectedFrame::enter(&mut Session::new(), &json!({"html":"<p>x</p>"}))
+                .err()
+                .unwrap()
+                .contains("canvas frames")
+        );
+        assert!(ProjectedFrame::enter(
+            &mut Session::new(),
+            &json!({"html":"<input>","_canvas_frames":"{}","_paint_controls":[]})
+        )
+        .err()
+        .unwrap()
+        .contains("match"));
+        assert!(ProjectedFrame::enter(
+            &mut Session::new(),
+            &json!({"html":"<p>x</p>","_canvas_frames":"{}","_paint_controls":[]})
+        )
+        .err()
+        .unwrap()
+        .contains("missing URL"));
+
+        // A successful enter swaps the read state onto the child document and
+        // restore puts the borrowed main-frame state back verbatim.
+        let mut session = Session::new();
+        session.load("https://main.test/", "<p>main</p>");
+        session.live_paint_html = Some("main-paint".into());
+        session.indeterminate_input_indices = vec![9];
+        let snapshot = json!({
+            "html":"<p>child</p>","url":"https://child.test/",
+            "_canvas_frames":"{}","_paint_controls":[]
+        });
+        let saved = ProjectedFrame::enter(&mut session, &snapshot).unwrap();
+        assert_eq!(session.url, "https://child.test/");
+        assert!(serialize_doc(session.tree.as_ref().unwrap()).contains("child"));
+        assert!(session.live_paint_html.as_ref().unwrap().contains("child"));
+        assert!(session.indeterminate_input_indices.is_empty());
+        saved.restore(&mut session);
+        assert_eq!(session.url, "https://main.test/");
+        assert!(serialize_doc(session.tree.as_ref().unwrap()).contains("main"));
+        assert_eq!(session.live_paint_html.as_deref(), Some("main-paint"));
+        assert_eq!(session.indeterminate_input_indices, vec![9]);
+    }
+
+    const FRAME_APP: &str = r#"<main><h1>Parent page</h1><a href="/parent">parent link</a></main>
+<iframe srcdoc="<main><h2>First child</h2><a href='/child-a'>child-a link</a><input name=who></main>"></iframe>
+<iframe srcdoc="<main><h2>Second child</h2></main>"></iframe>"#;
+
+    async fn frame_children(session: &mut Session) -> Vec<Value> {
+        let opened = call_tool(
+            session,
+            "create_page",
+            &json!({"url":"https://host.test/","html":FRAME_APP}),
+        )
+        .await
+        .unwrap();
+        opened["targets"][0]["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame["main"] == false)
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn frame_reads_route_through_the_addressed_child_without_disturbing_main() {
+        let mut session = Session::new();
+        let children = frame_children(&mut session).await;
+        assert_eq!(children.len(), 2);
+        let first = children[0]["id"].as_str().unwrap().to_owned();
+
+        // html + markdown + text read the addressed child, never the parent.
+        let html = call_tool(&mut session, "html", &json!({"frame":first}))
+            .await
+            .unwrap();
+        assert!(html.as_str().unwrap().contains("First child"));
+        assert!(!html.as_str().unwrap().contains("Parent page"));
+        let markdown = call_tool(&mut session, "markdown", &json!({"frame":first}))
+            .await
+            .unwrap();
+        assert!(markdown.as_str().unwrap().contains("First child"));
+
+        // extract and the combined snapshot (no `view`) reflect the child doc.
+        let extract = call_tool(
+            &mut session,
+            "extract",
+            &json!({"frame":first,"schema":{"heading":{"selector":"h2"}}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(extract["heading"], json!("First child"));
+        let snapshot = call_tool(&mut session, "snapshot", &json!({"frame":first}))
+            .await
+            .unwrap();
+        let snapshot_text = serde_json::to_string(&snapshot).unwrap();
+        assert!(snapshot_text.contains("child-a"));
+        assert!(!snapshot_text.contains("parent link"));
+
+        // screenshot rasters the child paint; the history-index combo is refused.
+        let shot = call_tool(
+            &mut session,
+            "screenshot",
+            &json!({"frame":first,"width":40,"height":40}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(shot["format"], "png");
+        assert!(call_tool(
+            &mut session,
+            "screenshot",
+            &json!({"frame":first,"snapshot":0})
+        )
+        .await
+        .unwrap_err()
+        .contains("history index"));
+
+        // An unknown frame id rejects honestly; a read whose args are invalid still
+        // restores the borrowed main state before returning the error.
+        assert!(
+            call_tool(&mut session, "html", &json!({"frame":"frame-missing"}))
+                .await
+                .is_err()
+        );
+        assert!(call_tool(
+            &mut session,
+            "get_attribute",
+            &json!({"frame":first,"selector":"input"})
+        )
+        .await
+        .unwrap_err()
+        .contains("name"));
+
+        // The selected page is untouched: a frame-less read still sees the parent.
+        let main = call_tool(&mut session, "html", &json!({})).await.unwrap();
+        assert!(main.as_str().unwrap().contains("Parent page"));
+        assert_eq!(session.url, "https://host.test/");
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+    // ===== end frame addressability (#564) =====
 }

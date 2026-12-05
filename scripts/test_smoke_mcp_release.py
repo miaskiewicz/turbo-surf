@@ -52,6 +52,11 @@ rows = [json.loads(line) for line in sys.stdin if line.strip()]
 url = rows[1]["params"]["arguments"]["url"]
 with urllib.request.urlopen(url, timeout=5) as response:
     assert response.status == 200 and b"portable-runtime" in response.read()
+if mode == "favicon":
+    try:
+        urllib.request.urlopen(url.rsplit('/', 1)[0] + '/favicon.ico', timeout=5)
+    except urllib.error.HTTPError as error:
+        assert error.code == 404
 def tool(number, value):
     return {"jsonrpc": "2.0", "id": number, "result": {"content": [{"type": "text", "text": json.dumps(value)}]}}
 result = {"text":"portable-runtime", "sum":42, "crypto":True, "streams":True, "private":True}
@@ -67,6 +72,17 @@ for answer in answers:
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_fixture_accepts_only_one_page_and_optional_favicon(self):
+        page = {"method": "GET", "path": "/portable"}
+        favicon = {"method": "GET", "path": "/favicon.ico"}
+        for events in ([page], [page, favicon], [favicon, page]):
+            SMOKE.verify_fixture_requests(events)
+        for events in ([], [favicon], [page, page], [page, favicon, favicon],
+                       [page, {"method": "GET", "path": "/other"}],
+                       [page, {"method": "POST", "path": "/favicon.ico"}]):
+            with self.subTest(events=events), self.assertRaises(ValueError):
+                SMOKE.verify_fixture_requests(events)
+
     def test_actual_three_request_contract(self):
         validate(replies())
 
@@ -149,6 +165,12 @@ class ProcessTests(unittest.TestCase):
         self.assertTrue(result["initializeVerified"])
         self.assertEqual(result["verifiedRequests"], 3)
         self.assertEqual(result["offlineFixtureRequests"], 1)
+
+    def test_fake_favicon_is_recorded_without_hiding_other_requests(self):
+        result = self.run_fake("favicon")
+        self.assertTrue(result["javascriptVerified"], result)
+        self.assertEqual(result["offlineFixtureRequests"], 2)
+        self.assertEqual(result["faviconRequests"], 1)
 
     def test_initialize_success_and_javascript_failure_stays_failure(self):
         result = self.run_fake("js-error")

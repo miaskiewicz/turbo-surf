@@ -130,16 +130,17 @@ release PR before tagging.
    hash-verified before any npm publication. The aggregate job extracts the exact
    launcher and Linux platform tarballs into a private consumer directory, runs
    that extracted CLI and addon, and retains their receipts. Publish jobs consume
-   only those verified tarballs and require an actual push of the exact release
-   tag; a manual workflow dispatch cannot return a publishable artifact.
+   only those verified tarballs. A tag push publishes normally; a manual recovery
+   requires `publish=true`, the exact `vX.Y.Z` tag, and its full source commit.
+   Both release tags and the checked-out source must resolve to that commit.
    Before publication, npm packs the assembled package, verifies its integrity,
    all four binaries, launchers and license files, extracts that exact tarball
    outside the checkout and repeats the same three-request JavaScript smoke through
    its packaged Node CLI using `scripts/smoke-mcp-release.py`.
-   Only a tag-push event passes the verified tarball to `npm publish`; receipts
-   retain hashes, actual artifact paths and subprocess results. Manual dispatch
-   runs the same four builds and assembled-tarball smoke without publishing,
-   including when dispatched against a tag. The Rust crates workflow instead
+   Receipts retain hashes, actual artifact paths and subprocess results. Manual
+   dispatch defaults to a dry run and runs the same four builds and assembled
+   tarball smoke; explicit guarded recovery can publish those verified tarballs.
+   The Rust crates workflow instead
    treats manual dispatch as publication: select the exact matching `v*` tag;
    it checks release metadata and uses `cargo publish --locked` for all five crates.
    Do not dispatch that workflow as a dry run. Every Python platform job installs its

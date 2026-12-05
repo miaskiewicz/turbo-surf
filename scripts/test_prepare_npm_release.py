@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('prepare_npm_release', Path(__file__).with_name('prepare-npm-release.py'))
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -280,7 +281,7 @@ class ArchiveRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'MCP artifact'):
             MODULE.verify_build(artifact, platform, VERSION, COMMIT)
 
-    def test_manual_dispatch_never_supplies_a_publishable_artifact(self):
+    def test_manual_dispatch_without_recovery_proof_cannot_publish(self):
         for event, ref in [('workflow_dispatch', 'refs/heads/release/v0.8.4'), ('workflow_dispatch', 'refs/tags/v0.8.4'), ('push', 'refs/heads/release/v0.8.4'), ('push', 'refs/tags/v0.8.3')]:
             with self.subTest(event=event, ref=ref), self.assertRaisesRegex(ValueError, 'actual push of the exact'):
                 MODULE.publication_archive(self.root / 'absent.json', 'thin', event, ref, VERSION, COMMIT)
@@ -295,6 +296,13 @@ class ArchiveRoutingTests(unittest.TestCase):
         path = self.root / 'FINAL.json'
         path.write_text(json.dumps(receipt))
         self.assertEqual(MODULE.publication_archive(path, 'thin', 'push', 'refs/tags/v' + VERSION, VERSION, COMMIT), self.root / 'thin.tgz')
+        with patch.object(MODULE.subprocess, 'check_output', return_value=COMMIT + '\n'):
+            self.assertEqual(MODULE.publication_archive(path, 'thin', 'workflow_dispatch', 'refs/heads/recovery', VERSION, COMMIT, 'v' + VERSION, COMMIT), self.root / 'thin.tgz')
+        with patch.object(MODULE.subprocess, 'check_output', return_value='b' * 40 + '\n'):
+            with self.assertRaisesRegex(ValueError, 'both release tags must match'):
+                MODULE.publication_archive(path, 'thin', 'workflow_dispatch', 'refs/heads/recovery', VERSION, COMMIT, 'v' + VERSION, COMMIT)
+        with self.assertRaisesRegex(ValueError, 'verified recovery'):
+            MODULE.publication_archive(path, 'thin', 'workflow_dispatch', 'refs/heads/recovery', VERSION, COMMIT, 'v0.0.0', COMMIT)
         (self.root / 'win32-x64.tgz').write_bytes(b'tampered')
         with self.assertRaisesRegex(ValueError, 'archive changed'):
             MODULE.publication_archive(path, 'thin', 'push', 'refs/tags/v' + VERSION, VERSION, COMMIT)
@@ -316,7 +324,8 @@ class WorkflowGuards(unittest.TestCase):
         self.assertIn('scripts/prepare-npm-release.py', proof)
         for name in ('publish-platform', 'publish'):
             job = '\n'.join(jobs[name])
-            self.assertIn("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", job)
+            self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", job)
+            self.assertIn("github.event_name == 'workflow_dispatch' && inputs.publish", job)
             self.assertIn('prepare-packages', job)
             self.assertIn('--publication-receipt', job)
             self.assertIn('npm publish "$RELEASE_TARBALL"', job)

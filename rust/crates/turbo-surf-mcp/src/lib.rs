@@ -40,6 +40,9 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+// ===== frame_map (#563) =====
+mod frame_map;
+// ===== end frame_map (#563) =====
 mod human_input;
 mod render_policy;
 mod retained;
@@ -3916,6 +3919,18 @@ pub fn tools() -> Value {
         // bulk
         ("crawl", "Crawl a site (BFS) → page records"),
         ("batch", "Fetch + parse a list of URLs concurrently"),
+        // ===== frame_map (#563) =====
+        (
+            "frame_map",
+            "Enumerate the live iframe tree (nested frames, parent/child/depth) \
+             with per-frame resolved src, same/cross-origin, sandbox, allow, \
+             allowfullscreen, loading, name, live-layout geometry + \
+             visibility/occlusion, loaded state and an ad/tracker/embed \
+             classification. Requires create_page retained mode; honors \
+             target/frame addressing (#537) and descends only into same-origin \
+             content the engine holds",
+        ),
+        // ===== end frame_map (#563) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()

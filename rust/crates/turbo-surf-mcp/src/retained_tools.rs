@@ -153,6 +153,13 @@ async fn call_inner(
         _ => {}
     }
     if session.live.is_none() {
+        // ===== frame_map (#563) =====
+        if name == "frame_map" {
+            return Some(Err(
+                "frame_map requires an opt-in retained Page; call create_page first".into(),
+            ));
+        }
+        // ===== end frame_map (#563) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -304,6 +311,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
             session.set_viewport(args)?; Ok(result)
         }
         "run_playwright" => Err("run_playwright is a separate lightweight static contract; use retained evaluate/actions/waits instead".into()),
+        // ===== frame_map (#563) =====
+        "frame_map" => crate::frame_map::run(session, args).await,
+        // ===== end frame_map (#563) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -477,6 +487,25 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
     }
+    // ===== frame_map (#563) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "frame_map") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("frame_map properties");
+        properties.insert(
+            "max_depth".into(),
+            json!({"type":"integer","minimum":1,"maximum":64,"default":16,"description":"Maximum browsing-context depth to descend into same-origin frame content."}),
+        );
+        properties.insert(
+            "classify_overrides".into(),
+            json!({"type":"object","additionalProperties":{"type":"string"},"description":"Host-suffix → category overrides, checked before the built-in ad/tracker/embed table."}),
+        );
+        let description = tool["description"].as_str().unwrap_or_default();
+        tool["description"] = json!(format!(
+            "{description} Returns {{page_url,page_origin,frame_count,loaded_count,depth,frames:[{{path,depth,name,src,src_attr,origin,same_origin,sandbox,allow,allowfullscreen,loading,width,height,rect:{{x,y,width,height}},visible,occluded,loaded,content_accessible,classification,children:[…]}}]}}."
+        ));
+    }
+    // ===== end frame_map (#563) =====
     crate::retained_schemas::extend(list);
 }
 

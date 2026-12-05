@@ -142,6 +142,7 @@ async fn call_inner(
         }
         "close_session" => {
             session.live.take();
+            session.gesture_profile = None; // ===== mcp keyboard+gestures (#543) =====
             session.tree = None;
             session.live_paint_html = None;
             session.dom_history.clear();
@@ -160,6 +161,13 @@ async fn call_inner(
             ));
         }
         // ===== end frame_map (#563) =====
+        // ===== mcp keyboard+gestures (#543) =====
+        if matches!(name, "keyboard" | "gestures" | "input_profile") {
+            return Some(Err(format!(
+                "{name} requires an opt-in retained Page; call create_page first"
+            )));
+        }
+        // ===== end mcp keyboard+gestures (#543) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -315,6 +323,22 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== frame_map (#563) =====
         "frame_map" => crate::frame_map::run(session, args).await,
         // ===== end frame_map (#563) =====
+        // ===== mcp keyboard+gestures (#543) =====
+        "keyboard" => input(session, args, crate::retained_keyboard::keyboard_steps(args)?).await,
+        "gestures" => {
+            let viewport = [
+                f64::from(session.viewport.width),
+                f64::from(session.viewport.height),
+            ];
+            let steps = crate::retained_keyboard::gesture_steps(
+                session.gesture_profile.as_ref(),
+                args,
+                viewport,
+            )?;
+            input(session, args, steps).await
+        }
+        "input_profile" => crate::retained_keyboard::run_input_profile(session, args),
+        // ===== end mcp keyboard+gestures (#543) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -507,6 +531,7 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         ));
     }
     // ===== end frame_map (#563) =====
+    crate::retained_keyboard::schemas(list); // ===== mcp keyboard+gestures (#543) =====
     crate::retained_schemas::extend(list);
 }
 

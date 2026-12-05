@@ -72,6 +72,11 @@
     checkInput();
   };
   const pointer = (command) => ops.op_host_pointer(document, command);
+  // The one native CSS :hover commit. Trusted, driven off host geometry, it replaces
+  // the retired shim data-tc-hover attribute rewrite. The chain is this document's own
+  // inclusive ancestors, so admission always accepts; boundary listeners observe the
+  // committed :hover first.
+  const commitHover = (chain) => ops.op_host_hover_commit(document, chain);
   const parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
   const nodeTypeOf = Object.getOwnPropertyDescriptor(Node.prototype, "nodeType").get;
   const shadowHost = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "host").get;
@@ -384,6 +389,10 @@
       left[left.length - 1 - shared] === entered[entered.length - 1 - shared]
     )
       shared++;
+    // CSS :hover follows the pointer boundary target. Commit the new inclusive hover
+    // chain before any listener runs, so listener-side matches(':hover')/computed
+    // style agree. The compatibility mouse boundary mirrors it without recommitting.
+    if (kind === "pointer") commitHover(entered);
     if (from) {
       fire(from, type, out, { ...init, relatedTarget: to });
       for (let index = 0; index < left.length - shared; index++)
@@ -765,6 +774,9 @@
   }
   let activeChild = null;
   let activeFrame = null;
+  // Real pointer input has engaged this Page, so stationary maintenance may run.
+  // The seeded start cursor alone never engages it: no hover is fabricated.
+  let engaged = false;
   function localHit(point) {
     const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
     const hits = ops.op_live_elements_at_point(document, local[0], local[1]);
@@ -795,6 +807,24 @@
       button: 0,
     });
   }
+  // Stationary hover maintenance: re-hit-test the current cursor and update only the
+  // boundary/CSS-hover state, never a pointermove. Routing mirrors a move's hit path
+  // (into the child frame under the cursor) but acquires no capture and plans no
+  // pointer event, so an unchanged chain emits nothing (boundary() no-ops).
+  function reconcileAt(point, command) {
+    const hit = localHit(point);
+    const child = ops.op_host_child_pointer(document, hit);
+    if (activeChild && activeChild !== child) activeChild("leave", point, command);
+    activeChild = child;
+    if (child) {
+      activeFrame = hit;
+      boundaryAt(activeFrame, point, command);
+      child("reconcile", point, command);
+      return;
+    }
+    activeFrame = null;
+    boundaryAt(hit, point, command);
+  }
   function cancelPointerState(point) {
     if (activeChild) activeChild("cancel", point);
     device = pointerDevice();
@@ -819,6 +849,11 @@
       boundaryAt(null, point, command);
       return;
     }
+    if (kind === "reconcile") {
+      reconcileAt(point, command);
+      return;
+    }
+    engaged = true;
     const hit = localHit(point);
     const childCaptured = activeChild && activeChild("capture");
     const capturedHere = captureHere();
@@ -1018,6 +1053,18 @@
       throw new TypeError("Unsupported input step");
     }
   }
+  // One owner-scoped maintenance pass. The host registers a fresh maintenance
+  // authority before this runs. A held button, active capture or pointer lock pins
+  // the hover target, and an unengaged Page has no hover to maintain, so each is a
+  // no-op. Otherwise re-hit-test the stationary cursor and report whether the
+  // pointer-hover chain changed (boundary events fired, native :hover recommitted).
+  function reconcile() {
+    const state = pointerDevice();
+    if (!engaged || state.pressed || pointer("locked") !== null) return false;
+    const before = hovered;
+    sendPointer("reconcile", [state.cursorX, state.cursorY]);
+    return hovered !== before;
+  }
   // The shim retains its existing untrusted event contract; only the Rust input
   // capability above uses trusted dispatch. Neither callback is a page global.
   __G.implicitSubmit = (target) => submit(target, untrustedSubmitter);
@@ -1034,5 +1081,6 @@
       ops.op_host_pointer_position(document, x, y);
     },
     pagePointer,
+    reconcile,
   );
 })();

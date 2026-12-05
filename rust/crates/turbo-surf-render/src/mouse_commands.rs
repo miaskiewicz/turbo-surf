@@ -22,6 +22,25 @@ pub enum MouseModifier {
     Shift,
 }
 
+/// Outcome of one owner-scoped native hover reconciliation pass.
+///
+/// `mouse.move`, `Locator.hover` and this stationary maintenance pass all commit
+/// the native CSS `:hover` chain through the single boundary path in
+/// `host_input.js`. A reconcile pass re-hit-tests the stationary cursor and, when
+/// the hovered chain changed under a layout/DOM mutation, recommits the native
+/// hover state and fires the pointer/mouse boundary events before listeners read
+/// `matches(':hover')` or computed style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HoverReconcile {
+    /// Whether the hovered chain changed, so boundary events were dispatched and
+    /// the native `:hover` chain was recommitted. An unchanged chain emits nothing.
+    pub changed: bool,
+    /// The physical document's live-selector-state style revision observed after
+    /// the pass, so a read sees exactly the reconciled hover state.
+    pub revision: u64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum MouseCommand {

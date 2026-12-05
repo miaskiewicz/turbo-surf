@@ -22,7 +22,7 @@ fn interrupted_registration_preserves_the_previous_driver_and_can_recover() {
     let callbacks = runtime
         .execute_script(
             "callbacks.js",
-            "[() => 'input', () => 'cancel', () => 'cursor', () => 'pointer']",
+            "[() => 'input', () => 'cancel', () => 'cursor', () => 'pointer', () => 'reconcile']",
         )
         .unwrap();
     deno_core::scope!(scope, runtime);
@@ -42,43 +42,45 @@ fn interrupted_registration_preserves_the_previous_driver_and_can_recover() {
         scope,
         &original,
         callbacks,
-        ["input", "cancel", "cursor", "pointer"],
+        ["input", "cancel", "cursor", "pointer", "reconcile"],
     );
+    let reversed = [
+        callbacks[4],
+        callbacks[3],
+        callbacks[2],
+        callbacks[1],
+        callbacks[0],
+    ];
     scope.terminate_execution();
-    register_host_input_driver(
-        scope,
-        [callbacks[3], callbacks[2], callbacks[1], callbacks[0]],
-    );
+    register_host_input_driver(scope, reversed);
     assert!(Rc::ptr_eq(
         &original,
         &context.get_slot::<HostInputDriver>().unwrap()
     ));
     scope.cancel_terminate_execution();
-    register_host_input_driver(
-        scope,
-        [callbacks[3], callbacks[2], callbacks[1], callbacks[0]],
-    );
+    register_host_input_driver(scope, reversed);
     let replacement = context.get_slot::<HostInputDriver>().unwrap();
     assert!(!Rc::ptr_eq(&original, &replacement));
     assert_driver(
         scope,
         &replacement,
-        [callbacks[3], callbacks[2], callbacks[1], callbacks[0]],
-        ["pointer", "cursor", "cancel", "input"],
+        reversed,
+        ["reconcile", "pointer", "cursor", "cancel", "input"],
     );
 }
 
 fn assert_driver<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     driver: &HostInputDriver,
-    expected: [v8::Local<'s, v8::Function>; 4],
-    outputs: [&str; 4],
+    expected: [v8::Local<'s, v8::Function>; 5],
+    outputs: [&str; 5],
 ) {
     let callbacks = [
         &driver.input,
         &driver.cancel,
         &driver.initialize_cursor,
         &driver.pointer,
+        &driver.reconcile,
     ];
     for ((callback, expected), output) in callbacks.into_iter().zip(expected).zip(outputs) {
         let callback = callback.to_local(scope).unwrap();

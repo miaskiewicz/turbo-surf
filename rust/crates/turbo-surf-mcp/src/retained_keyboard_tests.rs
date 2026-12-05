@@ -646,9 +646,13 @@ fn numeric_and_optional_helpers_reject_wrong_json_types() {
 async fn call_tool_routes_keyboard_gestures_and_profile() {
     let mut session = Session::new();
     for name in ["keyboard", "gestures", "input_profile"] {
-        let error = crate::call_tool(&mut session, name, &json!({"action":"down","code":"KeyA","actions":[]}))
-            .await
-            .unwrap_err();
+        let error = crate::call_tool(
+            &mut session,
+            name,
+            &json!({"action":"down","code":"KeyA","actions":[]}),
+        )
+        .await
+        .unwrap_err();
         assert!(error.contains("create_page first"), "{name}: {error}");
     }
     crate::call_tool(
@@ -658,12 +662,20 @@ async fn call_tool_routes_keyboard_gestures_and_profile() {
     )
     .await
     .unwrap();
-    crate::call_tool(&mut session, "click", &json!({"selector":"#f"})).await.unwrap();
-    crate::call_tool(&mut session, "keyboard", &json!({"action":"type","text":"hi"}))
+    crate::call_tool(&mut session, "click", &json!({"selector":"#f"}))
         .await
         .unwrap();
+    crate::call_tool(
+        &mut session,
+        "keyboard",
+        &json!({"action":"type","text":"hi"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        crate::call_tool(&mut session, "input_value", &json!({"selector":"#f"})).await.unwrap(),
+        crate::call_tool(&mut session, "input_value", &json!({"selector":"#f"}))
+            .await
+            .unwrap(),
         json!("hi")
     );
     crate::call_tool(
@@ -682,10 +694,14 @@ async fn call_tool_routes_keyboard_gestures_and_profile() {
     .await
     .unwrap();
     assert_eq!(
-        crate::call_tool(&mut session, "input_value", &json!({"selector":"#f"})).await.unwrap(),
+        crate::call_tool(&mut session, "input_value", &json!({"selector":"#f"}))
+            .await
+            .unwrap(),
         json!("hix")
     );
-    crate::call_tool(&mut session, "close_session", &json!({})).await.unwrap();
+    crate::call_tool(&mut session, "close_session", &json!({}))
+        .await
+        .unwrap();
     assert!(session.gesture_profile.is_none());
 }
 

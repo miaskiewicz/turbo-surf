@@ -326,6 +326,82 @@ mod tests {
         );
     }
 
+    // Accept one connection, read the request, and reply with a canned response.
+    async fn serve_once(listener: tokio::net::TcpListener, response: Vec<u8>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = socket.read(&mut buf).await;
+                let _ = socket.write_all(&response).await;
+                let _ = socket.flush().await;
+            }
+        });
+    }
+
+    fn http_response(status_line: &str, content_type: &str, body: &[u8]) -> Vec<u8> {
+        let mut out = format!(
+            "{status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[tokio::test]
+    async fn a_valid_icon_response_stops_before_later_candidates() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/icon.png", listener.local_addr().unwrap());
+        // A second candidate whose server must never be contacted once the first wins.
+        let later = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let later_url = format!("http://{}/later.png", later.local_addr().unwrap());
+        let png = include_bytes!("favicon-fixture.png");
+        serve_once(listener, http_response("HTTP/1.1 200 OK", "image/png", png)).await;
+        let request = icon_request(vec![url, later_url]);
+        assert_eq!(super::run(request).await.size(), 0);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), later.accept())
+                .await
+                .is_err(),
+            "the winning icon must stop the candidate loop"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_404_icon_is_remembered_as_missing() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/icon.png", listener.local_addr().unwrap());
+        serve_once(
+            listener,
+            http_response("HTTP/1.1 404 Not Found", "text/plain", b""),
+        )
+        .await;
+        let request = icon_request(vec![url.clone()]);
+        let cache = request.cache.clone();
+        let site = turbo_surf_core::request_context::schemeful_site(&request.document).unwrap();
+        let partition = format!("{site}\n{site}\n0\n0");
+        assert_eq!(super::run(request).await.size(), 0);
+        assert!(cache.missing_favicon(&partition, &url));
+    }
+
+    #[tokio::test]
+    async fn a_valid_status_with_a_non_image_body_is_not_remembered() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/icon.png", listener.local_addr().unwrap());
+        serve_once(
+            listener,
+            http_response("HTTP/1.1 200 OK", "image/png", b"not an image"),
+        )
+        .await;
+        let request = icon_request(vec![url.clone()]);
+        let cache = request.cache.clone();
+        let site = turbo_surf_core::request_context::schemeful_site(&request.document).unwrap();
+        let partition = format!("{site}\n{site}\n0\n0");
+        assert_eq!(super::run(request).await.size(), 0);
+        assert!(!cache.missing_favicon(&partition, &url));
+    }
+
     #[tokio::test]
     async fn background_task_reports_pending_and_completed_state() {
         let mut task = super::start(icon_request(vec![]));
@@ -333,6 +409,23 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(task.finished());
         assert_eq!(task.try_finish().unwrap().size(), 0);
+    }
+
+    #[tokio::test]
+    async fn finish_awaits_the_completed_jar() {
+        let task = super::start(icon_request(vec![]));
+        assert_eq!(task.finish().await.unwrap().size(), 0);
+    }
+
+    #[tokio::test]
+    async fn dropping_a_task_aborts_its_pending_work() {
+        // A reachable server that never answers keeps the fetch pending, so the
+        // task is still live when it is dropped and the abort path runs.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/icon.png", listener.local_addr().unwrap());
+        let task = super::start(icon_request(vec![url]));
+        assert!(!task.finished());
+        drop(task);
     }
 
     #[test]

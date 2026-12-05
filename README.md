@@ -546,7 +546,7 @@ Native WebCrypto uses a reproducibly hardened Deno provider and genuine Rust
 X-Wing keys for Chrome 155's `MLKEM768-X25519`. Key permissions and private native
 cloning have adversarial regression coverage; the covered localhost algorithm
 queries and KEM roundtrips match Chrome 155. The render crate's `deno_crypto`
-alias resolves `turbo-surf-deno-crypto` 0.273.4 (upstream 0.273.0 plus the reviewed
+alias resolves `turbo-surf-deno-crypto` 0.273.7 (upstream 0.273.0 plus the reviewed
 patch), preserving the reviewed hardening and native clone API through its
 matching Deno/V8 registry graph. See the
 [provider provenance](rust/release-deps/deno/DENO_CRYPTO.md) and the
@@ -561,7 +561,7 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The release/v0.8.8 render tier selects `turbo-surf-deno-core` 0.412.6 and
+The release/v0.8.8 render tier selects `turbo-surf-deno-core` 0.412.7 and
 `turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
 with `turbo-dom-browser-env` 0.8.8. Source builds require the matching patched
 V8 158 SDK archive and binding with verified SHA-256 values; see the

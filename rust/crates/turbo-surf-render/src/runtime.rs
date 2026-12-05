@@ -4933,7 +4933,12 @@ pub enum WindowTimerMode {
 }
 
 /// Host-owned policy installed before any document or frame script executes.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+///
+/// Not `Copy`: the optional gesture defaults are boxed so this struct stays one
+/// pointer wider than before rather than embedding the whole profile patch, keeping
+/// it cheap on the deep Page-initialization stack (the V8 isolate bring-up recurses
+/// close to the thread stack limit).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageSessionOptions {
     /// Enable browser-style top-level icon requests for this retained Page.
     pub fetch_favicons: bool,
@@ -4946,6 +4951,10 @@ pub struct PageSessionOptions {
     pub viewport: Option<[u32; 2]>,
     /// Resolve once before the new Page's scripts; later navigation retains position.
     pub initial_cursor: Option<InitialCursorPolicy>,
+    /// Page-layer gesture-profile override (issue #541). Retained across navigation
+    /// like the other session options; the request/action layers merge on top of it
+    /// when a gesture is planned. `None` leaves the library `human-v1` baseline.
+    pub gesture_defaults: Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
     pub window_timer_mode: WindowTimerMode,
@@ -4953,6 +4962,12 @@ pub struct PageSessionOptions {
     /// Consumed on open; later document navigations retain the other session options.
     pub initial_hydration_budget_ms: Option<u64>,
 }
+
+/// Retained Page-layer gesture-profile override, stored on the owner at creation and
+/// kept across navigation (issue #541). Consumed by the gesture planner layering.
+struct GestureDefaults(
+    #[allow(dead_code)] Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
+);
 
 struct ResourceBudget(Option<usize>);
 
@@ -16865,6 +16880,7 @@ fn make_runtime_with_storage_and_options(
     state.put(FrameContexts::default());
     state.put(auxiliary_pages::Pages::default());
     state.put(input_documents::InitialCursor(options.initial_cursor));
+    state.put(GestureDefaults(options.gesture_defaults.clone()));
     state.put(auxiliary_navigation::State::default());
     state.put(crate::document_facts::AgentClusters::default());
     state.put(crate::live_layout_backend::InitialViewport(
@@ -20083,7 +20099,7 @@ impl PageSession {
             ua,
             client_hints,
             storage,
-            options,
+            options.clone(),
         );
         if let Some(event_log) = event_log {
             if event_log.is_closed() {

@@ -263,7 +263,7 @@
     }
     return state;
   }
-  const keyboard = _createHostKeyboardModifiers(pointerDevice, fire, () =>
+  const keyboard = createHostKeyboardModifiers(pointerDevice, fire, () =>
     apply(activeElement, document, []),
   );
   function fire(target, name, type, init = {}) {
@@ -1067,6 +1067,336 @@
     if (dwell !== null && dwell !== undefined) return delayedKeyup(target, init, dwell, run);
     fire(target, "KeyboardEvent", "keyup", init);
   }
+  // === #542 native keyboard: BEGIN (owned by #542; keep contiguous, never fold into the
+  // pointer/mouse/drag path) ===============================================================
+  // Granular native keyboard: explicit key down/up/repeat, press/chords, fixed down-anchored
+  // holds and keyup->next-keydown cadence, and the admitted canonical editing defaults. It
+  // drives the real event timeline (keydown -> keypress -> cancelable beforeinput -> canonical
+  // edit -> input -> remaining hold -> keyup) over the M0-proven native seams and shares the
+  // single physical-key tracker (`keyboard`) with the mouse path. Blocked canonical editing
+  // raises a typed capability error; it is never a silent no-op or a guest-script value edit.
+  // Key text never appears in a thrown error string.
+  const isContentEditable = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "isContentEditable",
+  ).get;
+  const hasAttribute = Element.prototype.hasAttribute;
+  const lowerCase = String.prototype.toLowerCase;
+  const selectMethods = {
+    __proto__: null,
+    INPUT: HTMLInputElement.prototype.select,
+    TEXTAREA: HTMLTextAreaElement.prototype.select,
+  };
+  const buttonTypes = { __proto__: null, button: true, submit: true, reset: true };
+  const checkTypes = { __proto__: null, checkbox: true, radio: true };
+  const ownEnterTypes = { __proto__: null, image: true, file: true, color: true };
+  const caretEdits = {
+    __proto__: null,
+    caretLeft: true,
+    caretRight: true,
+    caretUp: true,
+    caretDown: true,
+    home: true,
+    end: true,
+  };
+  const caretOp = ops.op_host_caret_selection;
+  const focusStep = ops.op_host_sequential_focus;
+  function safeTag(target) {
+    try {
+      return apply(controlTag, target, []);
+    } catch {
+      return null;
+    }
+  }
+  function safeContentEditable(target) {
+    try {
+      return apply(isContentEditable, target, []) === true;
+    } catch {
+      return false;
+    }
+  }
+  // A KeyboardEvent init for a resolved key descriptor under the current modifier state.
+  // A printable key's `key` follows the held Shift; a named/typed key carries a fixed `key`.
+  function keyboardInit(kd, repeat) {
+    const flags = keyboard.flags();
+    const key = kd.unshifted !== undefined ? (flags.shiftKey ? kd.shifted : kd.unshifted) : kd.key;
+    return {
+      __proto__: null,
+      ...flags,
+      key,
+      code: kd.code,
+      keyCode: kd.keyCode,
+      location: kd.location,
+      repeat,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+  }
+  // The connected, enabled editable text control at `target`, or null (not editable here).
+  function keyboardEditable(target) {
+    const getters = editingControl(target);
+    if (!getters || apply(getters.disabled, target, [])) return null;
+    return getters;
+  }
+  function rejectUnsupportedEditable(target) {
+    if (!editingControl(target) && safeContentEditable(target))
+      throw new Error("Native keyboard editing of contenteditable is not supported");
+  }
+  // beforeinput -> native control edit -> input. Re-reads focus/connection after beforeinput.
+  function editDefault(target, getters, text, inputType, data) {
+    const init = { data, inputType, bubbles: true, composed: true };
+    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+    if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+      throw new Error("Native keyboard target changed during beforeinput");
+    replaceSelection(target, getters, text);
+    fire(target, "InputEvent", "input", init);
+  }
+  function insertDefault(target, text, inputType, data) {
+    const getters = keyboardEditable(target);
+    if (!getters) {
+      rejectUnsupportedEditable(target);
+      return;
+    }
+    if (apply(getters.readOnly, target, [])) return;
+    editDefault(target, getters, text, inputType, data);
+  }
+  // Backspace/Delete. A selection (noncollapsed) deletes through the canonical seam; a
+  // collapsed caret has no exposed single-key deletion seam and raises a typed capability
+  // error rather than a divergent select-event or a value-string edit.
+  function deleteDefault(target, forward) {
+    const getters = keyboardEditable(target);
+    if (!getters) {
+      rejectUnsupportedEditable(target);
+      return;
+    }
+    if (apply(getters.readOnly, target, [])) return;
+    const start = apply(getters.selectionStart, target, []);
+    const end = apply(getters.selectionEnd, target, []);
+    if (start === null || end === null)
+      throw new Error("Native keyboard deletion requires a text control with a selection range");
+    if (start === end)
+      throw new Error(
+        "Native keyboard collapsed-caret deletion is unsupported: no canonical single-key deletion seam is exposed (see #542 editing blocker)",
+      );
+    editDefault(target, getters, "", forward ? "deleteContentForward" : "deleteContentBackward", null);
+  }
+  // Arrow/Home/End caret movement default over the focused text control. Vertical moves with
+  // no rendered-line geometry are explicitly unsupported (never an invented caret).
+  function caretDefault(target, editKind, extend) {
+    if (caretOp(target, editKind, extend === true) === 3)
+      throw new Error("Native keyboard vertical caret movement has no rendered-line geometry");
+  }
+  function selectAllDefault(target) {
+    const getters = editingControl(target);
+    if (getters && !apply(getters.disabled, target, [])) {
+      apply(selectMethods[apply(controlTag, target, [])], target, []);
+      return;
+    }
+    if (safeContentEditable(target))
+      throw new Error("Native keyboard select-all of contenteditable is not supported");
+  }
+  // Tab / Shift+Tab sequential focus within the addressed document, wrapping once at the
+  // document edge. A child-frame boundary is not descended into on the raw route.
+  function tabDefault(backward) {
+    if (focusStep(document, backward, false) === 2) focusStep(document, backward, true);
+  }
+  function enterDefault(target) {
+    const tag = safeTag(target);
+    if (tag === "INPUT") {
+      submit(target);
+      return;
+    }
+    if (tag === "TEXTAREA") insertDefault(target, "\n", "insertLineBreak", null);
+  }
+  function activationKinds(target) {
+    const tag = safeTag(target);
+    const state = controlState(target);
+    const type = state && state.kind === 0 ? state.type : null;
+    const isInput = tag === "INPUT";
+    const button = tag === "BUTTON" || (isInput && buttonTypes[type] === true);
+    return {
+      __proto__: null,
+      tag,
+      input: isInput,
+      type,
+      button,
+      space: button || (isInput && checkTypes[type] === true),
+    };
+  }
+  function enterActivates(kinds, target, init) {
+    if (kinds.button) return true;
+    if (kinds.tag === "A" && apply(hasAttribute, target, ["href"])) return true;
+    return (
+      kinds.input &&
+      ownEnterTypes[kinds.type] === true &&
+      !init.ctrlKey &&
+      !init.metaKey &&
+      !init.altKey
+    );
+  }
+  // Keyboard activation of a control: Enter on a button/link at keydown, Space on a
+  // button/checkbox/radio at keyup. A disabled control is frozen against activation.
+  function keyboardActivate(kd, init, target, phase) {
+    if (apply(matches, target, [":disabled"])) return;
+    const kinds = activationKinds(target);
+    if (phase === "down" && kd.edit === "enter" && enterActivates(kinds, target, init))
+      trustedSubmitter(target);
+    else if (phase === "up" && kd.unshifted === " " && kinds.space) trustedSubmitter(target);
+  }
+  function isSelectAll(init) {
+    return (init.ctrlKey || init.metaKey) && apply(lowerCase, init.key, []) === "a" && !init.altKey;
+  }
+  // The uncanceled keydown default: keypress for printable/Enter, then activation and the
+  // canonical editing/navigation default.
+  function keydownDefault(kd, init, target) {
+    const printable = kd.unshifted !== undefined;
+    const enter = kd.edit === "enter";
+    if (printable || enter) {
+      const charPoint = enter ? 13 : apply(codePointAt, init.key, [0]);
+      if (!fire(target, "KeyboardEvent", "keypress", { ...init, charCode: charPoint, keyCode: charPoint }))
+        return;
+    }
+    keyboardActivate(kd, init, target, "down");
+    if (printable && isSelectAll(init)) {
+      selectAllDefault(target);
+      return;
+    }
+    if (init.ctrlKey || init.metaKey || init.altKey) return;
+    if (enter) enterDefault(target);
+    else if (kd.edit === "deleteBackward") deleteDefault(target, false);
+    else if (kd.edit === "deleteForward") deleteDefault(target, true);
+    else if (printable) insertDefault(target, init.key, "insertText", init.key);
+    else if (kd.edit === "tab") tabDefault(init.shiftKey === true);
+    else if (kd.edit === "escape") closeRequest(document);
+    else if (caretEdits[kd.edit]) caretDefault(target, kd.edit, init.shiftKey);
+  }
+  // Down-anchored hold: the elapsed synchronous handler/default time counts toward the hold.
+  async function holdRemaining(downTime, holdMs) {
+    const remaining = holdMs - (ops.op_now_perf() - downTime);
+    if (remaining > 0) await wait(remaining);
+  }
+  function assertRepeat(kd, assertion) {
+    const wasHeld = keyboard.isHeld(kd.code);
+    if (assertion !== null && assertion !== undefined && assertion !== wasHeld)
+      throw new Error("Native keyboard repeat assertion did not match the held key state");
+    return wasHeld;
+  }
+  function keyboardDown(kd, repeatAssertion) {
+    if (kd.modifier) {
+      assertRepeat(kd, repeatAssertion);
+      keyboard.transition({ kind: "down", key: kd.name, code: kd.code });
+      return;
+    }
+    const repeat = assertRepeat(kd, repeatAssertion);
+    keyboard.hold(kd.code);
+    const target = apply(activeElement, document, []);
+    const init = keyboardInit(kd, repeat);
+    if (fire(target, "KeyboardEvent", "keydown", init)) keydownDefault(kd, init, target);
+  }
+  function keyboardUp(kd) {
+    if (kd.modifier) {
+      keyboard.transition({ kind: "up", key: kd.name, code: kd.code });
+      return;
+    }
+    keyboard.release(kd.code);
+    const target = apply(activeElement, document, []);
+    const init = keyboardInit(kd, false);
+    if (fire(target, "KeyboardEvent", "keyup", init)) keyboardActivate(kd, init, target, "up");
+  }
+  async function keyboardPress(command, run) {
+    const introduced = [];
+    for (let index = 0; index < command.chord.length; index++) {
+      const mod = command.chord[index];
+      if (!keyboard.isHeld(mod.code)) {
+        keyboard.transition({ kind: "down", key: mod.name, code: mod.code });
+        defineProperty(introduced, introduced.length, {
+          __proto__: null,
+          value: mod,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    }
+    const kd = command.main;
+    const repeat = keyboard.isHeld(kd.code);
+    keyboard.hold(kd.code);
+    const init = keyboardInit(kd, repeat);
+    const down = ops.op_now_perf();
+    const target = apply(activeElement, document, []);
+    if (fire(target, "KeyboardEvent", "keydown", init)) keydownDefault(kd, init, target);
+    await holdRemaining(down, command.holdMs);
+    if (run !== activeRun) return;
+    keyboard.release(kd.code);
+    const releaseTarget = apply(activeElement, document, []);
+    const upInit = keyboardInit(kd, false);
+    if (fire(releaseTarget, "KeyboardEvent", "keyup", upInit))
+      keyboardActivate(kd, upInit, releaseTarget, "up");
+    for (let index = introduced.length - 1; index >= 0; index--)
+      keyboard.transition({ kind: "up", key: introduced[index].name, code: introduced[index].code });
+  }
+  // Reject the whole admitted batch before any dispatch when the live held state is
+  // incompatible: pre-held Control/Meta/Alt, a held Shift against any unshifted character,
+  // or a physically held main key being typed again.
+  function admitType(command) {
+    const flags = keyboard.flags();
+    if (flags.ctrlKey || flags.metaKey || flags.altKey)
+      throw new Error("Native keyboard typing cannot run while Control, Meta or Alt is held");
+    for (let index = 0; index < command.keys.length; index++) {
+      const key = command.keys[index];
+      if (flags.shiftKey && !key.shift)
+        throw new Error(
+          "Native keyboard typing with Shift held requires every character to be a shifted key",
+        );
+      if (keyboard.isHeld(key.code))
+        throw new Error("Native keyboard typing cannot repeat a physically held key");
+    }
+  }
+  async function typeOneKey(key, holdMs, run) {
+    const target = apply(activeElement, document, []);
+    keyboard.hold(key.code);
+    const init = keyboardInit(key, false);
+    const down = ops.op_now_perf();
+    if (fire(target, "KeyboardEvent", "keydown", init)) {
+      const charPoint = apply(codePointAt, key.key, [0]);
+      if (fire(target, "KeyboardEvent", "keypress", { ...init, charCode: charPoint, keyCode: charPoint }))
+        insertDefault(target, key.key, "insertText", key.key);
+    }
+    await holdRemaining(down, holdMs);
+    if (run !== activeRun) return;
+    keyboard.release(key.code);
+    fire(apply(activeElement, document, []), "KeyboardEvent", "keyup", keyboardInit(key, false));
+  }
+  async function keyboardType(command, run) {
+    admitType(command);
+    let tempShift = false;
+    for (let index = 0; index < command.keys.length; index++) {
+      if (run !== activeRun) return;
+      if (index > 0 && command.intervalMs > 0) {
+        await wait(command.intervalMs);
+        if (run !== activeRun) return;
+      }
+      const key = command.keys[index];
+      if (key.shift && !keyboard.flags().shiftKey) {
+        keyboard.transition({ kind: "down", key: "Shift", code: "ShiftLeft" });
+        tempShift = true;
+      } else if (!key.shift && tempShift) {
+        keyboard.transition({ kind: "up", key: "Shift", code: "ShiftLeft" });
+        tempShift = false;
+      }
+      await typeOneKey(key, command.holdMs, run);
+      if (run !== activeRun) return;
+    }
+    if (tempShift) keyboard.transition({ kind: "up", key: "Shift", code: "ShiftLeft" });
+  }
+  async function keyboardCommand(command, run) {
+    if (command.op === "down") keyboardDown(command.kd, command.repeat);
+    else if (command.op === "up") keyboardUp(command.kd);
+    else if (command.op === "press") await keyboardPress(command, run);
+    else await keyboardType(command, run);
+  }
+  // === #542 native keyboard: END =========================================================
   async function input(steps) {
     // Rust admits the complete request before entering this private callback.
     const run = ++activeRun;
@@ -1091,6 +1421,11 @@
       }
       if (step.wait !== null && step.wait !== undefined) {
         await wait(max(0, hostNumber(step.wait)));
+        continue;
+      }
+      // #542 granular native keyboard commands (resolved and admitted in Rust).
+      if (step.keyboard !== null && step.keyboard !== undefined) {
+        await keyboardCommand(step.keyboard, run);
         continue;
       }
       if (immediateStep(step)) continue;

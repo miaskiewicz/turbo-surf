@@ -53,6 +53,9 @@ pub use initial_cursor::InitialCursorPolicy;
 #[path = "keyboard_modifiers.rs"]
 mod keyboard_modifiers;
 pub use keyboard_modifiers::ModifierCommand;
+#[path = "keyboard_commands.rs"]
+mod keyboard_commands;
+pub use keyboard_commands::KeyboardCommand;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -10135,6 +10138,8 @@ deno_core::extension!(
         op_dispatch_host_event,
         op_host_pointer,
         native_hover::op_host_hover_commit,
+        keyboard_commands::op_host_caret_selection,
+        keyboard_commands::op_host_sequential_focus,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,
@@ -20640,7 +20645,8 @@ impl PageSession {
         selected: v8::Global<v8::Context>,
     ) -> Result<(), String> {
         keyboard_modifiers::validated_steps(steps)?;
-        let admitted_steps = mouse_commands::validated_steps(steps)?;
+        let resolved_steps = keyboard_commands::validated_steps(steps)?;
+        let admitted_steps = mouse_commands::validated_steps(&resolved_steps)?;
         let steps = &admitted_steps;
         let owner = {
             deno_core::scope!(scope, self.rt);

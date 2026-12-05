@@ -170,6 +170,15 @@ async fn call_inner(
             ));
         }
         // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        if name == "ad_refresh_watch" {
+            return Some(Err(
+                "ad_refresh_watch requires an opt-in retained Page (no static tier \
+                 holds a live frame tree); call create_page first"
+                    .into(),
+            ));
+        }
+        // ===== end ad_refresh_watch (#579) =====
         // ===== mcp native mouse (#539) =====
         if matches!(name, "mouse" | "mouse_actions" | "drag") {
             return Some(Err(format!(
@@ -364,6 +373,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== mcp collection (#550) =====
         "collect" => crate::collect::run(session, args).await,
         // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        "ad_refresh_watch" => crate::ad_refresh_watch::run(session, args).await,
+        // ===== end ad_refresh_watch (#579) =====
         // ===== scan_affordances (#560) =====
         "scan_affordances" => crate::scan_affordances::run(session, args).await,
         "element_handlers" => crate::scan_affordances::handlers(session, args).await,
@@ -809,6 +821,29 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         tool["inputSchema"]["additionalProperties"] = json!(false);
     }
     // ===== end mcp collection (#550) =====
+    // ===== ad_refresh_watch (#579) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "ad_refresh_watch")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("ad_refresh_watch properties");
+        properties.insert(
+            "interval_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":10000,"default":100,"description":"Delay between frame-tree samples in milliseconds; the owner keeps polling the page across it."}),
+        );
+        properties.insert(
+            "max_samples".into(),
+            json!({"type":"integer","minimum":2,"maximum":1000,"default":20,"description":"Cap on frame-tree samples; at least two are needed to diff."}),
+        );
+        properties.insert(
+            "max_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":60000,"default":10000,"description":"Wall-clock budget for the whole watch in milliseconds."}),
+        );
+        tool["inputSchema"]["additionalProperties"] = json!(false);
+    }
+    // ===== end ad_refresh_watch (#579) =====
     // ===== set_of_mark_screenshot (#561) =====
     for tool in list
         .iter_mut()

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
-use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
+use turbo_surf_render::{MouseCommand, PageSession, PageSessionOptions, WindowTimerMode};
 
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
 const MAX_QUEUE: usize = 32;
@@ -16,9 +16,18 @@ pub(crate) enum LiveCommand {
     Eval(String),
     Read(String),
     Input(Value),
+    // ===== mcp native mouse (#539) =====
+    /// Typed native mouse primitives routed through `mouse_input_in_document`.
+    Mouse(Vec<MouseCommand>),
+    /// One native HTML5 `drag` input step (a `[{"drag":{..}}]` sequence).
+    Drag(Value),
+    // ===== end mcp native mouse (#539) =====
     Snapshot,
     Cookie(Value),
-    Navigate { url: String, history: String },
+    Navigate {
+        url: String,
+        history: String,
+    },
     List,
     Close,
     Wait(Wait),
@@ -364,7 +373,7 @@ impl Owner {
 
     async fn run_job(&mut self, job: Job) {
         self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
-        let input_document = if matches!(&job.command, LiveCommand::Input(_)) {
+        let input_document = if holds_device_input(&job.command) {
             match self.document(&job.address) {
                 Ok(document) => Some(document),
                 Err(error) => {
@@ -470,6 +479,18 @@ impl Owner {
                 self.page.input_in_document(&document, &steps).await?;
                 self.snapshot(target)
             }
+            // ===== mcp native mouse (#539) =====
+            LiveCommand::Mouse(commands) => {
+                self.page
+                    .mouse_input_in_document(&document, &commands)
+                    .await?;
+                self.snapshot(target)
+            }
+            LiveCommand::Drag(steps) => {
+                self.page.input_in_document(&document, &steps).await?;
+                self.snapshot(target)
+            }
+            // ===== end mcp native mouse (#539) =====
             LiveCommand::Snapshot => {
                 let document = self.progress(document, follow, deadline).await?;
                 self.document_snapshot(&document)
@@ -762,11 +783,27 @@ fn validate_page_scope(
     Ok(())
 }
 
+// ===== mcp native mouse (#539) =====
+/// A command that leaves held native device state (pressed buttons, capture, an
+/// open drag) must get the same lost-reply cleanup as the legacy input step.
+fn holds_device_input(command: &LiveCommand) -> bool {
+    matches!(
+        command,
+        LiveCommand::Input(_) | LiveCommand::Mouse(_) | LiveCommand::Drag(_)
+    )
+}
+// ===== end mcp native mouse (#539) =====
+
 fn validate_command(command: &LiveCommand) -> Result<(), String> {
     match command {
         LiveCommand::Eval(source) | LiveCommand::Read(source) if source.len() > 1024 * 1024 => {
             Err("Retained script exceeds 1 MiB".into())
         }
+        // ===== mcp native mouse (#539) =====
+        LiveCommand::Mouse(commands) if commands.len() > 256 => {
+            Err("Retained mouse batch exceeds 256 actions".into())
+        }
+        // ===== end mcp native mouse (#539) =====
         LiveCommand::Cookie(args) => {
             if args.to_string().len() > MAX_HTML {
                 return Err("Retained cookie state exceeds 16 MiB".into());
@@ -814,6 +851,34 @@ mod tests {
         assert!(parse("not-json".into()).is_err());
         assert_eq!(parse("null".into()).unwrap(), Value::Null);
     }
+
+    // ===== mcp native mouse (#539) =====
+    #[test]
+    fn mouse_batch_bound_and_device_input_classification() {
+        let one = vec![MouseCommand::Up {
+            button: Default::default(),
+            click_count: 1,
+            modifiers: None,
+        }];
+        assert!(validate_command(&LiveCommand::Mouse(one.clone())).is_ok());
+        let over = std::iter::repeat_with(|| MouseCommand::Up {
+            button: Default::default(),
+            click_count: 1,
+            modifiers: None,
+        })
+        .take(257)
+        .collect::<Vec<_>>();
+        assert_eq!(
+            validate_command(&LiveCommand::Mouse(over)).unwrap_err(),
+            "Retained mouse batch exceeds 256 actions"
+        );
+        assert!(validate_command(&LiveCommand::Drag(json!([]))).is_ok());
+        assert!(holds_device_input(&LiveCommand::Input(json!([]))));
+        assert!(holds_device_input(&LiveCommand::Mouse(one)));
+        assert!(holds_device_input(&LiveCommand::Drag(json!([]))));
+        assert!(!holds_device_input(&LiveCommand::Snapshot));
+    }
+    // ===== end mcp native mouse (#539) =====
 }
 
 #[cfg(test)]
@@ -1102,6 +1167,123 @@ mod lifecycle_tests {
         }
         owner.page.close();
     }
+
+    // ===== mcp native mouse (#539) =====
+    const MOUSE_PAGE: &str = "<div id=src draggable=true style='position:absolute;left:0;top:0;width:60px;height:60px'></div><div id=dst style='position:absolute;left:120px;top:0;width:60px;height:60px'></div><script>window.log=[];for(const t of['pointerdown','pointerup','pointermove','click'])document.addEventListener(t,e=>log.push([t,e.button,e.buttons,e.isTrusted]));window.drops=[];dst.addEventListener('dragover',e=>e.preventDefault());dst.addEventListener('drop',e=>drops.push(e.dataTransfer.getData('text/plain')))</script>";
+
+    fn mouse_options() -> Open {
+        Open {
+            html: MOUSE_PAGE.into(),
+            ..options()
+        }
+    }
+
+    #[tokio::test]
+    async fn typed_mouse_and_drag_commands_drive_the_live_document() {
+        let (actor, _) = LiveActor::open(mouse_options()).await.unwrap();
+        actor
+            .command(
+                Address::default(),
+                LiveCommand::Mouse(vec![
+                    MouseCommand::Move {
+                        x: 20.0,
+                        y: 20.0,
+                        steps: 1,
+                        modifiers: None,
+                    },
+                    MouseCommand::Down {
+                        button: Default::default(),
+                        click_count: 1,
+                        modifiers: None,
+                    },
+                    MouseCommand::Up {
+                        button: Default::default(),
+                        click_count: 1,
+                        modifiers: None,
+                    },
+                ]),
+                5000,
+            )
+            .await
+            .unwrap();
+        let log = actor
+            .command(
+                Address::default(),
+                LiveCommand::Eval("window.log".into()),
+                5000,
+            )
+            .await
+            .unwrap();
+        let kinds = log
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry[0].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&"pointerdown".to_owned()));
+        assert!(kinds.contains(&"pointerup".to_owned()));
+        // The native device dispatches trusted events, never guest-synthesized ones.
+        assert!(log.as_array().unwrap().iter().all(|entry| entry[3] == true));
+        actor
+            .command(
+                Address::default(),
+                LiveCommand::Drag(json!([{"drag":{"source":"#src","target":"#dst",
+                    "data":[{"type":"text/plain","value":"payload"}]}}])),
+                5000,
+            )
+            .await
+            .unwrap();
+        let drops = actor
+            .command(
+                Address::default(),
+                LiveCommand::Eval("window.drops".into()),
+                5000,
+            )
+            .await
+            .unwrap();
+        assert_eq!(drops, json!(["payload"]));
+    }
+
+    #[tokio::test]
+    async fn lost_reply_during_held_mouse_input_cleans_device_state() {
+        let mut owner = Owner::open(mouse_options(), "mouse-".into()).await.unwrap();
+        let (reply, receiver) = oneshot::channel();
+        // Dropping the receiver makes reply.closed() ready, so run_job takes the
+        // lost-caller branch and must release the held pointer before returning.
+        drop(receiver);
+        owner
+            .run_job(Job {
+                address: Address {
+                    target: Some(owner.id(owner.root)),
+                    ..Default::default()
+                },
+                command: LiveCommand::Mouse(vec![MouseCommand::Down {
+                    button: Default::default(),
+                    click_count: 1,
+                    modifiers: None,
+                }]),
+                deadline: Instant::now() + Duration::from_secs(5),
+                reply,
+                canceled: Arc::new(AtomicBool::new(false)),
+            })
+            .await;
+        // The owner stays usable: a fresh command resolves on a clean device.
+        let document = owner
+            .document(&Address {
+                target: Some(owner.id(owner.root)),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            owner
+                .page
+                .read_in_document(&document, "return 'ok';")
+                .unwrap(),
+            "\"ok\""
+        );
+        owner.page.close();
+    }
+    // ===== end mcp native mouse (#539) =====
 }
 
 fn parse_transfer(value: String, limit: usize) -> Result<Value, String> {

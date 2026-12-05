@@ -160,6 +160,13 @@ async fn call_inner(
             ));
         }
         // ===== end frame_map (#563) =====
+        // ===== mcp native mouse (#539) =====
+        if matches!(name, "mouse" | "mouse_actions" | "drag") {
+            return Some(Err(format!(
+                "{name} needs a retained Page with the native input device; call create_page first (static sessions have no trusted mouse)"
+            )));
+        }
+        // ===== end mcp native mouse (#539) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -303,6 +310,11 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         },
         "keyboard_press" => input(session,args,json!([{"press":required(args,"key")?}])).await,
         "human_interact" => input(session,args,resolve_interaction_steps(args)?.0).await,
+        // ===== mcp native mouse (#539) =====
+        "mouse" => mouse(session,args,crate::retained_mouse::single(args)?).await,
+        "mouse_actions" => mouse(session,args,crate::retained_mouse::batch(args)?).await,
+        "drag" => drag(session,args,crate::retained_mouse::drag_steps(args)?).await,
+        // ===== end mcp native mouse (#539) =====
         "wait_for_selector"|"wait_for_url"|"wait_for_load_state" => wait(session,name,args).await,
         "set_viewport" => {
             check_dimensions(name,args)?;
@@ -378,6 +390,26 @@ async fn input(session: &mut Session, args: &Value, steps: Value) -> Result<Valu
     session.accept_live_snapshot(&result)?;
     Ok(public_snapshot(result))
 }
+
+// ===== mcp native mouse (#539) =====
+async fn mouse(
+    session: &mut Session,
+    args: &Value,
+    commands: Vec<turbo_surf_render::MouseCommand>,
+) -> Result<Value, String> {
+    let result = session
+        .live_command(args, LiveCommand::Mouse(commands))
+        .await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+
+async fn drag(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
+    let result = session.live_command(args, LiveCommand::Drag(steps)).await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+// ===== end mcp native mouse (#539) =====
 
 async fn fill(session: &mut Session, args: &Value) -> Result<Value, String> {
     input(
@@ -534,6 +566,9 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         );
     }
     // ===== end scan_affordances (#560) =====
+    // ===== mcp native mouse (#539) =====
+    crate::retained_mouse::schemas(list, &address);
+    // ===== end mcp native mouse (#539) =====
     // ===== frame_map (#563) =====
     for tool in list.iter_mut().filter(|tool| tool["name"] == "frame_map") {
         let properties = tool["inputSchema"]["properties"]
@@ -837,4 +872,102 @@ mod coverage_tests {
         assert_eq!(serialize_doc(session.tree.as_ref().unwrap()), before);
         assert!(session.live.is_none());
     }
+
+    // ===== mcp native mouse (#539) =====
+    const MOUSE_APP: &str = "<div id=src draggable=true style='position:absolute;left:0;top:0;width:80px;height:80px'></div><div id=dst style='position:absolute;left:160px;top:0;width:80px;height:80px'></div><script>window.log=[];for(const t of['pointerdown','pointerup','pointermove','wheel'])document.addEventListener(t,e=>log.push(t),{passive:true});window.drops=[];dst.addEventListener('dragover',e=>e.preventDefault());dst.addEventListener('drop',e=>drops.push(e.dataTransfer.getData('text/plain')))</script>";
+
+    async fn read_json(session: &mut Session, script: &str) -> Value {
+        call_tool(session, "evaluate", &json!({ "script": script }))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn mouse_drag_tools_route_through_the_retained_native_device() {
+        let mut session = Session::new();
+        // Static sessions have no trusted device: every mouse tool rejects actionably.
+        for name in ["mouse", "mouse_actions", "drag"] {
+            let error = call_tool(&mut session, name, &json!({"action":"down","source":"#x"}))
+                .await
+                .unwrap_err();
+            assert!(error.contains("create_page first"), "{name}: {error}");
+        }
+        call_tool(&mut session, "create_page", &json!({ "html": MOUSE_APP }))
+            .await
+            .unwrap();
+        let moved = call_tool(
+            &mut session,
+            "mouse",
+            &json!({"action":"move","x":10,"y":10}),
+        )
+        .await
+        .unwrap();
+        // The receipt is the owner-addressed live snapshot, never guest JSON.
+        assert!(moved["target"].as_str().unwrap().starts_with("page-"));
+        assert!(moved.get("cookies").is_none());
+        call_tool(
+            &mut session,
+            "mouse_actions",
+            &json!({"actions":[{"action":"down"},{"action":"up"},{"action":"wheel","delta_x":0,"delta_y":40}]}),
+        )
+        .await
+        .unwrap();
+        let log = read_json(&mut session, "window.log").await;
+        let kinds = log
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&"pointerdown"));
+        assert!(kinds.contains(&"pointerup"));
+        assert!(kinds.contains(&"wheel"));
+        call_tool(
+            &mut session,
+            "drag",
+            &json!({"source":"#src","destination":"#dst","data":[{"type":"text/plain","value":"carried"}]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read_json(&mut session, "window.drops").await,
+            json!(["carried"])
+        );
+        // Admission errors dispatch no input and surface before the native device.
+        assert!(
+            call_tool(&mut session, "mouse", &json!({"action":"move","x":1}))
+                .await
+                .is_err()
+        );
+        assert!(
+            call_tool(&mut session, "drag", &json!({"destination":"#dst"}))
+                .await
+                .is_err()
+        );
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn native_mouse_tools_are_listed_with_strict_schemas() {
+        let listing = tools();
+        let tools = listing["tools"].as_array().unwrap();
+        for name in ["mouse", "mouse_actions", "drag"] {
+            let tool = tools
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+            assert_eq!(
+                tool["inputSchema"]["properties"]["session_name"]["type"],
+                "string"
+            );
+            assert_eq!(
+                tool["inputSchema"]["properties"]["timeout_ms"]["maximum"],
+                MAX_COMMAND_MS
+            );
+        }
+    }
+    // ===== end mcp native mouse (#539) =====
 }

@@ -50,6 +50,9 @@ mod list_scripts;
 mod render_policy;
 mod retained;
 mod retained_cursor;
+// ===== mcp native mouse (#539) =====
+mod retained_mouse;
+// ===== end mcp native mouse (#539) =====
 mod retained_schemas;
 mod retained_tools;
 mod root_navigation;

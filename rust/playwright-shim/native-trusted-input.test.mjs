@@ -58,6 +58,12 @@ test("page.mouse and native helpers are clean no-ops without a live session", as
   assert.equal(await page._mouseInput([{ kind: "move", x: 0, y: 0, steps: 1 }]), undefined);
   assert.equal(await page._nativeDrag({ source: "#x" }), undefined);
   assert.equal(await page._reconcileHover(), null);
+  // The frame-addressed paths (#570) hit the same session==null guards.
+  assert.equal(
+    await page._frameMouseInput([0], [{ kind: "move", x: 0, y: 0, steps: 1 }]),
+    undefined,
+  );
+  assert.equal(await page._frameReconcileHover([0]), null);
 });
 
 test("page.mouse.move honors the documented steps option with intermediate moves", async () => {
@@ -128,22 +134,78 @@ test("Locator.hover throws for a hidden target instead of a silent miss", async 
   });
 });
 
-test("frame-owned Locator.hover keeps the synthetic path and still fires hover handlers", async () => {
+test("frame-owned Locator.hover routes natively to the child document (#570)", async () => {
+  // The iframe is offset (left:40,top:60) and the child target sits at the frame
+  // origin; the shim composes the element's top-level-viewport point, the host converts
+  // it into frame-local coordinates, and the child receives a trusted mouseover there.
   await withPage(
-    `<!doctype html><body><iframe name="inner" srcdoc='<!doctype html><div id="fh" style="width:60px;height:60px">fh</div><script>window.parent.__frameOver=false;document.getElementById("fh").addEventListener("mouseover",()=>window.parent.__frameOver=true);</script>'></iframe></body>`,
+    `<!doctype html><body style="margin:0">
+     <iframe name="inner" style="position:absolute;left:40px;top:60px;border:0;width:120px;height:120px"
+       srcdoc='<!doctype html><body style="margin:0"><div id="fh" style="position:absolute;left:0;top:0;width:60px;height:60px">fh</div><script>window.seen=[];document.getElementById("fh").addEventListener("mouseover",e=>window.seen.push([e.clientX,e.clientY,e.isTrusted]));</script></body>'></iframe></body>`,
     async (page) => {
       const frame = page.frame({ name: "inner" });
-      await frame.locator("#fh").hover();
+      await frame.locator("#fh").hover({ position: { x: 10, y: 12 } });
+      const seen = await frame.evaluate(() => window.seen);
+      assert.equal(seen.length >= 1, true, "frame hover fired a mouseover");
+      assert.deepEqual(
+        seen.at(-1),
+        [10, 12, true],
+        "trusted event lands at the frame-local position",
+      );
       assert.equal(
-        await page.evaluate(() => window.__frameOver),
+        await frame.evaluate(() => document.getElementById("fh").matches(":hover")),
         true,
-        "frame hover handler fired",
+        "native shared :hover committed inside the frame",
       );
     },
   );
 });
 
-test("dragTo rejects frame and cross-page locators (same-document contract)", async () => {
+test("frame-owned Locator.hover throws for a hidden target instead of a silent miss", async () => {
+  await withPage(
+    `<!doctype html><body><iframe name="inner" srcdoc='<!doctype html><div id="h" style="display:none">hidden</div>'></iframe></body>`,
+    async (page) => {
+      const frame = page.frame({ name: "inner" });
+      await assert.rejects(frame.locator("#h").hover(), /matched no elements/);
+    },
+  );
+});
+
+test("frame-addressed hover reconcile pass returns a typed receipt (#570)", async () => {
+  await withPage(
+    `<!doctype html><body style="margin:0">
+     <iframe name="inner" style="position:absolute;left:0;top:0;border:0;width:120px;height:120px"
+       srcdoc='<!doctype html><body style="margin:0"><div id="fh" style="width:60px;height:60px">fh</div></body>'></iframe></body>`,
+    async (page) => {
+      const frame = page.frame({ name: "inner" });
+      await frame.locator("#fh").hover();
+      // The frame-addressed reconcile sibling of page._reconcileHover drives the
+      // ReconcileHoverInFrame native path over the child document.
+      const receipt = await page._frameReconcileHover(frame._path);
+      assert.equal(typeof receipt.changed, "boolean");
+      assert.equal(typeof receipt.revision, "number");
+    },
+  );
+});
+
+test("frame-owned Locator.dragTo runs the native lifecycle inside the child document (#570)", async () => {
+  await withPage(
+    `<!doctype html><body><iframe name="inner" srcdoc='<!doctype html><body><div id="src" draggable="true">drag</div><div id="dst">drop</div><script>window.log=[];const s=document.getElementById("src"),d=document.getElementById("dst");s.addEventListener("dragstart",e=>{window.log.push("start");e.dataTransfer.setData("text/plain","p");});d.addEventListener("dragover",e=>e.preventDefault());d.addEventListener("drop",e=>{window.log.push("drop:"+e.dataTransfer.getData("text/plain"));d.textContent="moved";});s.addEventListener("dragend",()=>window.log.push("end"));</script></body>'></iframe></body>`,
+    async (page) => {
+      const frame = page.frame({ name: "inner" });
+      await frame.locator("#src").dragTo(frame.locator("#dst"));
+      assert.deepEqual(await frame.evaluate(() => window.log), ["start", "drop:p", "end"]);
+      assert.equal(await frame.locator("#dst").textContent(), "moved");
+      // Element-identity markers are cleared in the frame document afterward.
+      assert.equal(
+        await frame.evaluate(() => document.querySelectorAll("[data-ts-drag]").length),
+        0,
+      );
+    },
+  );
+});
+
+test("dragTo rejects cross-document locators (same-document contract)", async () => {
   await withPage(
     `<!doctype html><body>
      <div id="a" draggable="true">a</div><div id="b">b</div>
@@ -153,14 +215,14 @@ test("dragTo rejects frame and cross-page locators (same-document contract)", as
       try {
         await assert.rejects(
           page.locator("#a").dragTo(other.locator("#b")),
-          /same page document/,
+          /same document/,
           "cross-page drag is rejected",
         );
         const frame = page.frame({ name: "inner" });
         await assert.rejects(
           frame.locator("#c").dragTo(page.locator("#b")),
-          /same page document/,
-          "frame-owned source is rejected",
+          /same document/,
+          "a frame source with a host target is rejected",
         );
       } finally {
         await other.close();
@@ -176,6 +238,16 @@ test("dragTo throws when the source locator matches nothing", async () => {
       /matched no elements/,
     );
   });
+});
+
+test("frame drag by index rejects when the stamped element is gone (#570)", async () => {
+  await withPage(
+    `<!doctype html><body><iframe name="inner" srcdoc='<!doctype html><div id="only">only</div>'></iframe></body>`,
+    async (page) => {
+      const frame = page.frame({ name: "inner" });
+      await assert.rejects(page._frameNativeDragByIndex(frame, 9999, 9998), /matched no elements/);
+    },
+  );
 });
 
 test("native drag by index rejects when the stamped element is gone", async () => {

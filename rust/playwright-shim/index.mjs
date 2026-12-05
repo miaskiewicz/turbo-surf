@@ -1727,20 +1727,70 @@ class Locator {
   // Hover (#538): resolve an actionable point with the same scroll-into-view/visibility
   // contract as click, then drive the trusted native pointer move — which commits the
   // merged shared CSS `:hover` chain and fires real pointer/mouse boundary events — in
-  // place of the retired `shimHoverTarget`/`tcApplyHover` attribute rewrite. A
-  // frame-owned locator keeps the legacy synthetic hover: a native hover needs a
-  // top-level-viewport point, which only the host derives across frame transforms.
+  // place of the retired `shimHoverTarget`/`tcApplyHover` attribute rewrite.
+  //
+  // A frame-owned locator now routes natively too (#570): the host pointer device is
+  // top-level, so the point is composed to top-level-viewport coordinates and the move
+  // is addressed to the owning child-frame document via `mouse_input_in_document` (#537),
+  // which converts it back into the frame's local coordinates. This replaces the legacy
+  // synthetic `_driveLive("hover")`.
   async hover(opts = {}) {
     await this._prepareQuery();
     await this._page._ensureLive();
     if (!this._page._live) return;
-    if (this._page instanceof Frame) return void (await this._driveLive("hover"));
+    if (this._page instanceof Frame) {
+      const box = await this._frameViewportRect();
+      if (!box) throw new InteractionTargetMissing();
+      const x = box.x + (opts.position?.x ?? box.width / 2);
+      const y = box.y + (opts.position?.y ?? box.height / 2);
+      await this._page._parentPage._frameMouseInput(this._page._path, [
+        { kind: "move", x, y, steps: 1 },
+      ]);
+      return;
+    }
     await this.scrollIntoViewIfNeeded();
     const box = await this.boundingBox();
     if (!box) throw new InteractionTargetMissing();
     const x = box.x + (opts.position?.x ?? box.width / 2);
     const y = box.y + (opts.position?.y ?? box.height / 2);
     await this.page().mouse.move(x, y);
+  }
+
+  // The element's box in top-level-viewport coordinates for native frame input (#570).
+  // The host pointer device lives in top-level coordinates, so a frame-owned mouse move
+  // is expressed there: resolve the element's box in its own (frame) realm, then add
+  // each ancestor iframe's content-box origin (border + padding included) up to the top
+  // document. The caller applies the Playwright `position`/center math exactly as the
+  // main-document hover does over `boundingBox`. Exact for untransformed frames; a CSS
+  // transform on an ancestor iframe is the one approximation — the same geometry the
+  // retired synthetic hover could not model either. Returns null for an unrendered
+  // element (same visibility contract as `boundingBox`). The reader runs in the frame
+  // realm with no captured closure, so it reads only `element` and DOM globals.
+  async _frameViewportRect() {
+    return this._readElement((element) => {
+      for (let ancestor = element; ancestor; ancestor = __tsNs.tcLocatorParent(ancestor)) {
+        if (ancestor.hasAttribute("hidden") || getComputedStyle(ancestor).display === "none")
+          return null;
+      }
+      const style = getComputedStyle(element);
+      if (
+        style.visibility === "hidden" ||
+        style.visibility === "collapse" ||
+        !element.getClientRects().length
+      )
+        return null;
+      const rect = element.getBoundingClientRect();
+      let x = rect.x;
+      let y = rect.y;
+      for (let win = element.ownerDocument.defaultView; win && win.frameElement; win = win.parent) {
+        const host = win.frameElement;
+        const hostRect = host.getBoundingClientRect();
+        const hostStyle = host.ownerDocument.defaultView.getComputedStyle(host);
+        x += hostRect.x + parseFloat(hostStyle.borderLeftWidth) + parseFloat(hostStyle.paddingLeft);
+        y += hostRect.y + parseFloat(hostStyle.borderTopWidth) + parseFloat(hostStyle.paddingTop);
+      }
+      return { x, y, width: rect.width, height: rect.height };
+    });
   }
 
   // dispatchEvent(type) — fire a named DOM event into the live app (e.g. a row
@@ -1771,12 +1821,17 @@ class Locator {
     await this._prepareQuery();
     await this._page._ensureLive();
     if (!this._page._live) return;
-    if (this._page instanceof Frame || target._page !== this._page)
-      throw new Error("turbo-surf: native dragTo requires both locators in the same page document");
+    // Both ends must share one document. For a frame-owned drag that is the same Frame
+    // instance (its selectors resolve inside the child document); #570 routes it through
+    // the frame-addressed native lifecycle instead of throwing as it did before.
+    if (target._page !== this._page)
+      throw new Error("turbo-surf: native dragTo requires both locators in the same document");
     const src = await this._resolveLiveIdx();
     const dst = await target._resolveLiveIdx();
     if (src == null || dst == null) throw new Error("turbo-surf: locator matched no elements");
-    await this._page._nativeDragByIndex(src, dst);
+    if (this._page instanceof Frame)
+      await this._page._parentPage._frameNativeDragByIndex(this._page, src, dst);
+    else await this._page._nativeDragByIndex(src, dst);
   }
 
   // Resolve against the same trusted open-shadow index used by input dispatch.
@@ -3909,6 +3964,30 @@ return String(globalThis.__RESULT ?? ""); })()`,
     await this._afterNativeInput();
     return receipt;
   }
+  // Frame-addressed native pointer input (#570): same merged host stack, but delivered
+  // to the child document named by `framePath` (the shim's DOM iframe-index path). The
+  // commands carry top-level-viewport coordinates; the host converts them into the
+  // frame's local coordinates. Refreshes the page snapshot/bindings like `_mouseInput`.
+  async _frameMouseInput(framePath, commands) {
+    if (this._session == null) return;
+    await native.liveMouseInputInFrame(
+      this._session,
+      JSON.stringify(framePath),
+      JSON.stringify(commands),
+    );
+    await this._afterNativeInput();
+  }
+  // Owner-scoped hover reconciliation over the child document named by `framePath`
+  // (#570): the frame-addressed sibling of `_reconcileHover`, recommitting the shared
+  // CSS `:hover` chain after a mutation inside the frame.
+  async _frameReconcileHover(framePath) {
+    if (this._session == null) return null;
+    const receipt = JSON.parse(
+      await native.liveReconcileHoverInFrame(this._session, JSON.stringify(framePath)),
+    );
+    await this._afterNativeInput();
+    return receipt;
+  }
   // Native HTML5 drag between two resolved trusted-index elements. The host's drag
   // `source`/`target` resolve by `document.querySelector`, so the shim marks the exact
   // matched nodes with a unique `data-ts-drag` attribute (element identity only — the
@@ -3949,6 +4028,42 @@ return String(globalThis.__RESULT ?? ""); })()`,
     if (this._session == null) return;
     await native.liveSelectText(this._session, index);
     await this._afterNativeInput();
+  }
+
+  // Same element-identity-marking native HTML5 drag as `_nativeDragByIndex`, but both
+  // ends live inside `frame`'s document (#570): the markers are stamped and cleared in
+  // the frame realm (`frame._sessionEval`) and the lifecycle is addressed to that child
+  // document via the frame-addressed drag binding.
+  async _frameNativeDragByIndex(frame, srcIdx, dstIdx) {
+    const token = "ts-drag-" + randomUUID();
+    const sMark = `${token}-s`;
+    const dMark = `${token}-d`;
+    const stamped = await frame._sessionEval(`(() => {
+      const all = __tsNs.tcLocatorAll();
+      const s = all[${srcIdx}], d = all[${dstIdx}];
+      if (!s || !d) { globalThis.__RESULT = "NO_MATCH"; return; }
+      s.setAttribute("data-ts-drag", ${JSON.stringify(sMark)});
+      d.setAttribute("data-ts-drag", ${JSON.stringify(dMark)});
+      globalThis.__RESULT = "OK";
+    })();`);
+    if (stamped === "NO_MATCH") throw new Error("turbo-surf: locator matched no elements");
+    try {
+      await native.liveDragInFrame(
+        this._session,
+        JSON.stringify(frame._path),
+        JSON.stringify({
+          source: `[data-ts-drag=${JSON.stringify(sMark)}]`,
+          target: `[data-ts-drag=${JSON.stringify(dMark)}]`,
+        }),
+      );
+      await this._afterNativeInput();
+    } finally {
+      await frame._sessionEval(`(() => {
+        const sel = ${JSON.stringify(`[data-ts-drag="${sMark}"],[data-ts-drag="${dMark}"]`)};
+        for (const el of document.querySelectorAll(sel)) el.removeAttribute("data-ts-drag");
+        globalThis.__RESULT = "OK";
+      })();`);
+    }
   }
   get _cookies() {
     return this._context._cookies;

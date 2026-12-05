@@ -506,9 +506,9 @@ block/table layout residuals already filed there. Measurement history:
 JA3/JA4 + Akamai HTTP-2 fingerprint. The default MCP build uses BoringSSL
 (`wreq`) with the [upstream Chrome 154 profile](https://github.com/0x676e67/wreq-util/blob/5715529002738f46eea86a7271f918f9374d3582/src/emulate/profile/chrome/tls.rs)
 and the measured Chrome 156 navigation identity. Registry packages
-`turbo-surf-wreq` 0.16.5 and `turbo-surf-wreq-util` 0.2.1 retain the Rust aliases
-`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.20,
-`turbo-surf-wreq-proto` 0.2.6 and `turbo-surf-wreq-rt` 0.2.2-rc.5. BoringSSL
+`turbo-surf-wreq` 0.16.7 and `turbo-surf-wreq-util` 0.2.3 retain the Rust aliases
+`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.22,
+`turbo-surf-wreq-proto` 0.2.8 and `turbo-surf-wreq-rt` 0.2.2-rc.7. BoringSSL
 remains `turbo-surf-btls`, `turbo-surf-btls-sys` and `turbo-surf-tokio-btls` 0.5.6.
 The wreq base is upstream 0.16.5 (`bb52ee29`), with checksum-pinned patches for
 Chromium TLS capabilities, public connection metadata, post-ALPN HTTP/1 header
@@ -723,7 +723,7 @@ Fatal faults (malformed schema JSON, a render-tier failure) raise
 
 Current release performance has not been established by the historical benchmarks.
 The 0.6.0 consolidation and subsequent engine changes invalidate using those numbers
-as a v0.8.3 speed claim. Current same-workload validation and profiling must identify
+as a v0.8.8 speed claim. Current same-workload validation and profiling must identify
 the exact source, build profile, workload, passing case counts and timing conditions. The last measured (pre-consolidation) runs
 — the Playwright-routine comparison against Chromium/Firefox/WebKit and the
 crawler-vs-crawler races — are kept in
@@ -774,7 +774,7 @@ PR CI (`.github/workflows/ci.yml`) runs on ubuntu:
 - **Coverage, blocking**: a sharded `cargo tarpaulin` (`coverage-shard` matrix: render,
   mcp, and core+view+page+transform), merged by the `coverage` job, which fails below the
   workspace `fail-under` (93.0, `rust/tarpaulin.toml`) or any per-crate floor in
-  `rust/coverage-floors.json` — render 95.0, core 99.4, mcp 99.6, view 99.9, page and
+  `rust/coverage-floors.json` — render 93.7, core 99.4, mcp 99.6, view 99.9, page and
   transform 100; the napi/py bindings are excluded.
 - **Complexity, blocking**: `complexity / rust` and `complexity / js` (cc <= 15 per function)
   gate the workflow; one limit for the whole repo, no allow-list.

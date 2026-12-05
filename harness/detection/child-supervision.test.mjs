@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { superviseChild, superviseTestChild } from "./child-supervision.mjs";
+
+// A detached collector writes its cleanup receipt from its own SIGTERM handler,
+// which can finish after the supervised `--test` process has already exited, so a
+// bare read of that receipt can hit ENOENT under load. Wait (bounded) for it first.
+const waitForFile = async (path, timeoutMs = 5000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (!existsSync(path)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return true;
+};
 
 test("child supervision preserves exit status and bounded output", async () => {
   const streamed = { stdout: "", stderr: "" };
@@ -317,6 +329,13 @@ test(
           bodyFinished: withHook,
           descendantGone: withHook,
         });
+        // The collector always writes its cleanup receipt from its SIGTERM handler
+        // (independent of the test hook); without the hook it can land after the
+        // inner `--test` process exits, so wait for it rather than racing the read.
+        assert.ok(
+          await waitForFile(cleanup),
+          `the collector cleanup receipt was never written: ${result.stdout}${result.stderr}`,
+        );
         assert.deepEqual(JSON.parse(readFileSync(cleanup, "utf8")), {
           captureComplete: false,
           descendantExited: true,

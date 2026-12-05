@@ -44,9 +44,11 @@ use dedicated_workers::{
 
 #[path = "mouse_commands.rs"]
 mod mouse_commands;
-pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+pub use mouse_commands::{HoverReconcile, MouseButton, MouseCommand, MouseModifier};
 #[path = "initial_cursor.rs"]
 mod initial_cursor;
+#[path = "native_hover.rs"]
+mod native_hover;
 pub use initial_cursor::InitialCursorPolicy;
 #[path = "keyboard_modifiers.rs"]
 mod keyboard_modifiers;
@@ -9943,6 +9945,7 @@ struct HostInputDriver {
     initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
+    reconcile: v8::Weak<v8::Function>,
 }
 
 #[op2(fast)]
@@ -9952,18 +9955,22 @@ fn op_set_host_input_driver<'s>(
     cancel: v8::Local<'s, v8::Function>,
     initialize_cursor: v8::Local<'s, v8::Function>,
     pointer: v8::Local<'s, v8::Function>,
+    reconcile: v8::Local<'s, v8::Function>,
 ) {
-    register_host_input_driver(scope, [callback, cancel, initialize_cursor, pointer]);
+    register_host_input_driver(
+        scope,
+        [callback, cancel, initialize_cursor, pointer, reconcile],
+    );
 }
 
 fn register_host_input_driver<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    callbacks: [v8::Local<'s, v8::Function>; 4],
+    callbacks: [v8::Local<'s, v8::Function>; 5],
 ) {
     let context = callbacks[0]
         .get_creation_context(scope)
         .expect("host input callback realm");
-    let Some([input, cancel, initialize_cursor, pointer]) =
+    let Some([input, cancel, initialize_cursor, pointer, reconcile]) =
         crate::context_ownership::functions(scope, callbacks)
     else {
         return;
@@ -9973,6 +9980,7 @@ fn register_host_input_driver<'s>(
         input,
         cancel,
         initialize_cursor,
+        reconcile,
     }));
 }
 
@@ -10126,6 +10134,7 @@ deno_core::extension!(
         op_storage_id,
         op_dispatch_host_event,
         op_host_pointer,
+        native_hover::op_host_hover_commit,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,
@@ -20634,7 +20643,7 @@ impl PageSession {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, &selected);
                         let scope = &mut v8::ContextScope::new(scope, context);
-                        let callback = v8::Local::new(scope, &run.input);
+                        let callback = v8::Local::new(scope, &run.callback);
                         let arguments = deno_core::serde_v8::to_v8(scope, steps)
                             .map_err(|error| error.to_string())?;
                         let receiver = v8::undefined(scope).into();

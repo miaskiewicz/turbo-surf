@@ -44,9 +44,12 @@ mod enid;
 mod frame_map;
 // ===== end frame_map (#563) =====
 mod human_input;
+// ===== list_scripts (#562) =====
+mod list_scripts;
+// ===== end list_scripts (#562) =====
 // ===== network_inventory (#565) =====
 mod network_inventory;
-mod list_scripts;
+// ===== end network_inventory (#565) =====
 mod render_policy;
 mod retained;
 mod retained_cursor;
@@ -61,10 +64,11 @@ mod scan_affordances;
 // ===== end scan_affordances (#560) =====
 mod snapshot_dom;
 mod snapshot_pixels;
-// ===== storage_inspect (#566) =====
 mod snapshot_tools;
 mod snapshot_views;
+// ===== storage_inspect (#566) =====
 mod storage_inspect;
+// ===== end storage_inspect (#566) =====
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

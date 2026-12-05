@@ -266,7 +266,7 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `boundingBox` | ⚠️ | Reads live native layout geometry; hidden or boxless elements return null. Unsupported geometry rejects rather than fabricating browser values. |
 | `screenshot` | ❌ | Throws — pixels. |
 | `dragTo` | ✅ | Live app only: runs the **trusted native** HTML5 drag-and-drop lifecycle (dragstart → drag/dragenter/dragover/dragleave → drop/dragend) with one operation-owned DataTransfer (#538/#536). Requires a draggable source (real-browser rule); both locators must be in the same page document. Static snapshot: no-op. |
-| `selectText` | ❌ | Throws — input hardware. |
+| `selectText` | ✅ | Live app only: selects the element's text through the **native DOM selection seam** (#569) — `<input>`/`<textarea>` use the native `select()`, any other element gets a `Range` over its node contents committed to the document `Selection` (not a synthetic `selectionchange`/event recreation). Honors strict mode. A frame-owned locator rejects (the top-level native binding cannot address the frame realm). Static snapshot: no-op. |
 
 ## expect (5 assertion classes)
 

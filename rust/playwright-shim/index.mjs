@@ -80,7 +80,6 @@ const UNSUPPORTED = (api, why) => async () => {
   throw new Error(`turbo-surf: ${api} unavailable — ${why}`);
 };
 const PIXEL = "no-browser engine (no rendering surface)";
-const INPUT = "no synthetic input devices (static DOM, no pointer/keyboard hardware)";
 const NETIO = "no in-process network interception";
 const nativeResponseIds = new WeakMap();
 
@@ -1794,9 +1793,28 @@ class Locator {
     return indices[0] ?? null;
   }
 
+  // selectText (#569): select the matched element's text through the native DOM
+  // selection seam, not a synthetic selectionchange/event recreation. The napi
+  // `liveSelectText` binding runs the real `<input>`/`<textarea>` `select()` or a
+  // `Range` over the element's node contents committed to the document `Selection`
+  // (the #542 selection subsystem). Strict mode is honored by the shared trusted-index
+  // resolver. A frame-owned locator needs the frame realm, which the top-level native
+  // binding cannot address, so it rejects (same top-level-only rule family as dragTo).
+  // Static snapshot has no live window `Selection`, so it is a no-op like the other
+  // live-only interactions.
+  async selectText(_options = {}) {
+    await this._prepareQuery();
+    await this._page._ensureLive();
+    if (!this._page._live) return;
+    if (this._page instanceof Frame)
+      throw new Error("turbo-surf: native selectText requires a top-level document locator");
+    const index = await this._resolveLiveIdx();
+    if (index == null) throw new InteractionTargetMissing();
+    await this._page._nativeSelectText(index);
+  }
+
   // --- unsupported (no rendering surface / no input hardware) → honest throws ---
   screenshot = UNSUPPORTED("locator.screenshot", PIXEL);
-  selectText = UNSUPPORTED("locator.selectText", INPUT);
 }
 
 // filter({ hasText, has, hasNot, hasNotText }) → JS predicate over a match.
@@ -3921,6 +3939,16 @@ return String(globalThis.__RESULT ?? ""); })()`,
         globalThis.__RESULT = "OK";
       })();`);
     }
+  }
+  // Native text selection (#569): drive the addressed document's native DOM selection
+  // control for the trusted-index element through the `liveSelectText` binding, then
+  // refresh the session snapshot + drain bindings so a following read sees the
+  // post-selection state and any `selectionchange` handler has run (same contract as
+  // the other native-input helpers). Backs `Locator.selectText`.
+  async _nativeSelectText(index) {
+    if (this._session == null) return;
+    await native.liveSelectText(this._session, index);
+    await this._afterNativeInput();
   }
   get _cookies() {
     return this._context._cookies;

@@ -24,3 +24,14 @@ repository = "https://github.com/miaskiewicz/turbo-surf"
 [profile.release]
 opt-level = 3
 lto = "thin"
+
+# RC scaffolding for the v0.8.9 release: turbo-dom 0.8.9 is a frozen release
+# candidate not yet published to crates.io, so its crates are pinned via path
+# overrides to the local turbo-dom `release/0.8.9` worktree. turbo-dom-v8 stays
+# at the published 158.0.0 (no patch). Drop this section and repin to the
+# published 0.8.9 crates before tagging (see PUBLISHING.md).
+[patch.crates-io]
+turbo-dom = { path = "/Users/grzegorz/github-flux/turbo-dom/.worktrees/release-089/crates/turbo-dom" }
+turbo-dom-browser-env = { path = "/Users/grzegorz/github-flux/turbo-dom/.worktrees/release-089/crates/turbo-dom-browser-env" }
+turbo-dom-layout = { path = "/Users/grzegorz/github-flux/turbo-dom/.worktrees/release-089/crates/turbo-dom-layout" }
+turbo-dom-raster = { path = "/Users/grzegorz/github-flux/turbo-dom/.worktrees/release-089/crates/turbo-dom-raster" }

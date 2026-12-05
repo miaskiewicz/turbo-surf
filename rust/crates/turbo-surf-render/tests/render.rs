@@ -1063,8 +1063,26 @@ async fn navigator_is_a_prototype_backed_instance() {
             uaGetterNative: ua && ua.get ? Function.prototype.toString.call(ua.get).indexOf('[native code]') >= 0 : false,
             // A member we stub must still be present + object-shaped (React reads scheduling.isInputPending).
             hasScheduling: typeof navigator.scheduling === 'object' && typeof navigator.scheduling.isInputPending === 'function',
+            // Chrome 158 install surface (turbo-surf#556): navigator.install is present as a
+            // prototype method but honestly unsupported (no embedder install service) — it must
+            // reject, never resolve. The 13 ad-auction / Protected-Audience members Chrome 158
+            // dropped must be gone from the prototype and `in` navigator.
+            hasInstall: typeof navigator.install === 'function'
+                && Object.getOwnPropertyDescriptor(Navigator.prototype, 'install') !== undefined,
+            installOnInstance: Object.prototype.hasOwnProperty.call(navigator, 'install'),
+            adAuctionGone: ['adAuctionComponents','canLoadAdAuctionFencedFrame',
+                'clearOriginJoinedAdInterestGroups','createAuctionNonce','deprecatedReplaceInURN',
+                'deprecatedRunAdAuctionEnforcesKAnonymity','deprecatedURNToURL',
+                'getInterestGroupAdAuctionData','joinAdInterestGroup','leaveAdInterestGroup',
+                'protectedAudience','runAdAuction','updateAdInterestGroups']
+                .every(function(n){ return !(n in navigator) && !(n in Navigator.prototype); }),
         };
         document.body.setAttribute('data-nav', JSON.stringify(out));
+        // navigator.install must reject (honest unsupported) — recorded after the promise settles.
+        navigator.install().then(
+            function(){ document.body.setAttribute('data-install', 'resolved'); },
+            function(e){ document.body.setAttribute('data-install', e && e.name); }
+        );
     "#;
     let out = render_page("<body></body>", "https://x.test/", script)
         .await
@@ -1081,9 +1099,10 @@ async fn navigator_is_a_prototype_backed_instance() {
         v["instOwn"], 0,
         "navigator has zero own properties (a real instance): {v}"
     );
-    assert!(
-        v["protoCount"].as_i64().unwrap() >= 80,
-        "Navigator.prototype has ~84 members: {v}"
+    assert_eq!(
+        v["protoCount"].as_i64().unwrap(),
+        72,
+        "Navigator.prototype has the branded Chrome 158 member count (71 + constructor): {v}"
     );
     assert_eq!(v["isInstance"], true, "navigator instanceof Navigator: {v}");
     assert_eq!(
@@ -1107,6 +1126,107 @@ async fn navigator_is_a_prototype_backed_instance() {
     assert_eq!(
         v["hasScheduling"], true,
         "navigator.scheduling.isInputPending present (React): {v}"
+    );
+    // Chrome 158 install surface (turbo-surf#556): navigator.install is a prototype method, carries
+    // no own property on the instance, and the dropped ad-auction members are gone.
+    assert_eq!(
+        v["hasInstall"], true,
+        "navigator.install is a Navigator.prototype method (Chrome 158): {v}"
+    );
+    assert_eq!(
+        v["installOnInstance"], false,
+        "navigator.install lives on the prototype, not the instance: {v}"
+    );
+    assert_eq!(
+        v["adAuctionGone"], true,
+        "Chrome 158 dropped the 13 ad-auction / Protected-Audience Navigator members: {v}"
+    );
+    // navigator.install() is honestly unsupported: it rejects with NotSupportedError, never resolves.
+    assert!(
+        out.contains(r#"data-install="NotSupportedError""#),
+        "navigator.install() rejects (no embedder install service): {out}"
+    );
+}
+
+// Chrome 158 global interface inventory (turbo-surf#556): the window must drop the XSLTProcessor
+// constructor (removed in branded 158.0.8127.107) and expose the install surface the producer
+// (turbo-dom browser-env, turbo-dom#598/#599/#600) now provides for real — HTMLInstallElement,
+// InstallResultEvent, CanvasPaintEvent, ElementGeometryUpdateEvent, ElementImage,
+// TrustedHTMLParserOptions and the `oninstallresult` handler slot — never surf-side name-only
+// stubs. The ProtectedAudience interface constructor stays (only the Navigator members went).
+#[tokio::test]
+async fn chrome158_global_interface_inventory() {
+    let script = r#"
+        var present = function(n){ return typeof globalThis[n] === 'function'; };
+        // ElementImage is host-produced: `new ElementImage()` must throw (honest, not a bare stub).
+        var elementImageThrows = false;
+        try { new ElementImage(); } catch (e) { elementImageThrows = true; }
+        // InstallResultEvent is a real constructable Event subclass with a readonly `result`.
+        var installEvent = null;
+        try {
+            var ev = new InstallResultEvent('installresult', { result: 'success' });
+            installEvent = (ev instanceof Event) + ':' + ev.result;
+        } catch (e) { installEvent = 'threw:' + e.name; }
+        var out = {
+            xsltGone: typeof globalThis.XSLTProcessor === 'undefined' && !('XSLTProcessor' in globalThis),
+            htmlInstall: present('HTMLInstallElement'),
+            installResult: present('InstallResultEvent'),
+            canvasPaint: present('CanvasPaintEvent'),
+            elementGeometry: present('ElementGeometryUpdateEvent'),
+            elementImage: present('ElementImage'),
+            trustedParserOptions: present('TrustedHTMLParserOptions'),
+            onInstallResult: 'oninstallresult' in globalThis,
+            // The Protected-Audience INTERFACE (capital) survives Chrome 158; only the Navigator
+            // members were dropped.
+            protectedAudienceIface: present('ProtectedAudience'),
+            elementImageThrows: elementImageThrows,
+            installEvent: installEvent,
+        };
+        document.body.setAttribute('data-iface', JSON.stringify(out));
+    "#;
+    let out = render_page("<body></body>", "https://x.test/", script)
+        .await
+        .unwrap();
+    let s = out
+        .split("data-iface=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&s.replace("&quot;", "\"")).unwrap();
+    assert_eq!(
+        v["xsltGone"], true,
+        "Chrome 158 dropped window.XSLTProcessor: {v}"
+    );
+    for (key, name) in [
+        ("htmlInstall", "HTMLInstallElement"),
+        ("installResult", "InstallResultEvent"),
+        ("canvasPaint", "CanvasPaintEvent"),
+        ("elementGeometry", "ElementGeometryUpdateEvent"),
+        ("elementImage", "ElementImage"),
+        ("trustedParserOptions", "TrustedHTMLParserOptions"),
+    ] {
+        assert_eq!(
+            v[key], true,
+            "{name} is exposed by the producer browser-env: {v}"
+        );
+    }
+    assert_eq!(
+        v["onInstallResult"], true,
+        "the oninstallresult handler slot is present: {v}"
+    );
+    assert_eq!(
+        v["protectedAudienceIface"], true,
+        "the ProtectedAudience interface constructor survives Chrome 158: {v}"
+    );
+    assert_eq!(
+        v["elementImageThrows"], true,
+        "ElementImage is host-produced and non-constructable (honest): {v}"
+    );
+    assert_eq!(
+        v["installEvent"], "true:success",
+        "InstallResultEvent constructs as an Event with a readonly result: {v}"
     );
 }
 

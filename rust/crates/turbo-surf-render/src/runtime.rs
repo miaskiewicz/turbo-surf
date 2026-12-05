@@ -10770,24 +10770,31 @@ const __navData = {
     };
   })(),
 };
-// Build a real `Navigator` interface: `window.Navigator` + a prototype holding all 84 members
+// Build a real `Navigator` interface: `window.Navigator` + a prototype holding every member
 // Chrome exposes (getters for data props, functions for methods), then a zero-own-property
 // instance. Members we implement use __navData; the rest get plausible stubs so presence/`in`/
 // typeof checks + the member count match Chrome. Getters/methods are arrows (no own `prototype`)
-// and get native-masked in the toString IIFE. The exact 84-name list is from a live Chrome 154.
+// and get native-masked in the toString IIFE. The name list tracks branded Chrome 158
+// (158.0.8127.107, macOS ARM64): 71 members + `constructor` = 72 own prototype names. Chrome 158
+// dropped the 13 ad-auction / Protected-Audience Navigator members present through Chrome 156
+// (adAuctionComponents, canLoadAdAuctionFencedFrame, clearOriginJoinedAdInterestGroups,
+// createAuctionNonce, deprecatedReplaceInURN, deprecatedRunAdAuctionEnforcesKAnonymity,
+// deprecatedURNToURL, getInterestGroupAdAuctionData, joinAdInterestGroup, leaveAdInterestGroup,
+// protectedAudience, runAdAuction, updateAdInterestGroups) and added `install` (the Web Install
+// API; honestly rejected here — see FN_IMPL — since surf has no embedder install service,
+// turbo-surf#556). The ProtectedAudience *interface* constructor stays on the global.
 (() => {
   const GET = ("appCodeName appName appVersion bluetooth clipboard connection cookieEnabled cpuPerformance " +
-    "credentials deprecatedRunAdAuctionEnforcesKAnonymity deviceMemory devicePosture doNotTrack geolocation gpu " +
+    "credentials deviceMemory devicePosture doNotTrack geolocation gpu " +
     "hardwareConcurrency hid ink keyboard language languages locks login managed maxTouchPoints mediaCapabilities " +
     "mediaDevices mediaSession mimeTypes onLine pdfViewerEnabled permissions platform plugins presentation product " +
-    "productSub protectedAudience scheduling serial serviceWorker storage storageBuckets usb userActivation " +
+    "productSub scheduling serial serviceWorker storage storageBuckets usb userActivation " +
     "userAgent userAgentData vendor vendorSub virtualKeyboard wakeLock webdriver webkitPersistentStorage " +
     "webkitTemporaryStorage windowControlsOverlay xr").split(/\s+/);
-  const FN = ("adAuctionComponents canLoadAdAuctionFencedFrame canShare clearAppBadge clearOriginJoinedAdInterestGroups " +
-    "createAuctionNonce deprecatedReplaceInURN deprecatedURNToURL getBattery getGamepads getInstalledRelatedApps " +
-    "getInterestGroupAdAuctionData getUserMedia javaEnabled joinAdInterestGroup leaveAdInterestGroup " +
-    "registerProtocolHandler requestMIDIAccess requestMediaKeySystemAccess runAdAuction sendBeacon setAppBadge share " +
-    "unregisterProtocolHandler updateAdInterestGroups vibrate webkitGetUserMedia").split(/\s+/);
+  const FN = ("canShare clearAppBadge getBattery getGamepads getInstalledRelatedApps " +
+    "getUserMedia install javaEnabled registerProtocolHandler requestMIDIAccess " +
+    "requestMediaKeySystemAccess sendBeacon setAppBadge share " +
+    "unregisterProtocolHandler vibrate webkitGetUserMedia").split(/\s+/);
   // Plausible stubs for members we don't back with real data (presence/shape checks pass).
   const P = () => Promise.resolve();
   const REJ = () => Promise.reject(new DOMException("Not supported", "NotSupportedError"));
@@ -10832,15 +10839,19 @@ const __navData = {
     getInstalledRelatedApps: () => Promise.resolve([]),
     requestMIDIAccess: REJ,
     requestMediaKeySystemAccess: REJ,
+    // navigator.install (Web Install API, Chrome 158 install surface, turbo-surf#556): the DOM/
+    // event portion ships in turbo-dom's browser-env, but the install itself is an embedder host
+    // service surf has none of — so it is honestly unsupported, rejecting rather than faking a
+    // resolved install. The <install> element's own validation state (HTMLInstallElement) is
+    // likewise never valid in the producer binding.
+    install: () => Promise.reject(new DOMException("Web Install is not supported", "NotSupportedError")),
     getUserMedia: (_c, _ok, err) => { try { if (err) err(new DOMException("Permission denied", "NotAllowedError")); } catch (e) {} },
     webkitGetUserMedia: (_c, _ok, err) => { try { if (err) err(new DOMException("Permission denied", "NotAllowedError")); } catch (e) {} },
     setAppBadge: P, clearAppBadge: P,
     registerProtocolHandler: () => {}, unregisterProtocolHandler: () => {},
   };
-  const FN_LENGTH = { adAuctionComponents: 1, clearOriginJoinedAdInterestGroups: 1, deprecatedReplaceInURN: 2,
-    deprecatedURNToURL: 1, getInterestGroupAdAuctionData: 1, getUserMedia: 3, joinAdInterestGroup: 1,
-    registerProtocolHandler: 2, requestMediaKeySystemAccess: 2, runAdAuction: 1, sendBeacon: 1,
-    unregisterProtocolHandler: 2, vibrate: 1, webkitGetUserMedia: 3 };
+  const FN_LENGTH = { getUserMedia: 3, registerProtocolHandler: 2, requestMediaKeySystemAccess: 2,
+    sendBeacon: 1, unregisterProtocolHandler: 2, vibrate: 1, webkitGetUserMedia: 3 };
   for (const name of FN) {
     const impl = Object.prototype.hasOwnProperty.call(__navData, name) && typeof __navData[name] === "function"
       ? __navData[name]
@@ -16310,7 +16321,12 @@ __G.domSig = (() => {
   // ~527) so `X in window` / `typeof window.X` presence checks pass for the ~740 globals we lacked.
   // Three groups from a Chrome-vs-turbo-surf diff: interface constructors (stub fns), on* event-
   // handler slots (null, like Chrome until assigned), and misc methods/props/bar objects. Weak
-  // corroborating surface (BotGuard reads presence), not load-bearing.
+  // corroborating surface (BotGuard reads presence), not load-bearing. Chrome 158 dropped the
+  // XSLTProcessor constructor (gone from branded 158.0.8127.107), so it is no longer stubbed here;
+  // the Chrome 158 install surface (HTMLInstallElement / InstallResultEvent / CanvasPaintEvent /
+  // ElementGeometryUpdateEvent / ElementImage / TrustedHTMLParserOptions / the `oninstallresult`
+  // handler) is provided for real by turbo-dom's browser-env, so the guard below skips those names
+  // and surf never name-only-stubs them (turbo-surf#556, turbo-dom#598/#599/#600).
   guard(() => {
     const IFACES = ("AbsoluteOrientationSensor Accelerometer AnimationTrigger AudioDecoder AudioEncoder AudioListener " +
       "AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AuthenticatorAssertionResponse " +
@@ -16412,7 +16428,7 @@ __G.domSig = (() => {
       "XRReferenceSpace XRReferenceSpaceEvent XRRenderState XRRigidTransform XRSession XRSessionEvent " +
       "XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource XRView " +
       "XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation " +
-      "XRWebGLLayer XRWebGLSubImage XSLTProcessor").split(/\s+/);
+      "XRWebGLLayer XRWebGLSubImage").split(/\s+/);
     for (const n of IFACES) { if (n && typeof G[n] === "undefined") { const c = function () {}; try { Object.defineProperty(c, "name", { value: n, configurable: true }); } catch (e) {} G[n] = c; mark(c, n); } }
     const ON = ("onabort onafterprint onanimationcancel onanimationend onanimationiteration onanimationstart " +
       "onappinstalled onauxclick onbeforeinput onbeforeinstallprompt onbeforematch onbeforeprint " +

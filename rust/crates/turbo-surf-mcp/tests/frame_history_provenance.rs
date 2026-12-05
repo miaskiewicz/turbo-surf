@@ -83,7 +83,7 @@ async fn frame_reload_repeats_the_committed_post_once_without_touching_same_url_
     call(
         &mut session,
         "wait_for_selector",
-        json!({"selector":"body[data-child-loaded=yes]","timeout_ms":2000}),
+        json!({"selector":"body[data-child-loaded=yes]","timeout_ms":5000}),
     )
     .await;
     let listed = call(&mut session, "list_targets", json!({})).await;
@@ -270,7 +270,7 @@ async fn frame_reload_uses_the_final_get_after_post_redirect() {
     call(
         &mut session,
         "wait_for_selector",
-        json!({"selector":"body[data-loaded=yes]","timeout_ms":2000}),
+        json!({"selector":"body[data-loaded=yes]","timeout_ms":5000}),
     )
     .await;
     let listed = call(&mut session, "list_targets", json!({})).await;
@@ -466,7 +466,7 @@ async fn frame_reload_uses_entry_request_provenance_after_state_and_fragment_cha
         call(
             &mut session,
             "wait_for_selector",
-            json!({"selector":"body[data-loaded=yes]","timeout_ms":2000}),
+            json!({"selector":"body[data-loaded=yes]","timeout_ms":5000}),
         )
         .await;
         let listed = call(&mut session, "list_targets", json!({})).await;

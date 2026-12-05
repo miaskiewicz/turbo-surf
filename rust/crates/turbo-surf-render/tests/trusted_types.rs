@@ -4,7 +4,7 @@ use turbo_surf_render::PageSession;
 
 const CASES: &str = include_str!("../../../../harness/detection/trusted-types-cases.json");
 const PROBE: &str = include_str!("../../../../harness/detection/trusted-types-probe.js");
-const CONTROL: &str = include_str!("../../../../harness/detection/trusted-types-chrome155.json");
+const CONTROL: &str = include_str!("../../../../harness/detection/trusted-types-chrome158.json");
 const SINK_CASES: &str =
     include_str!("../../../../harness/detection/trusted-types-sinks-cases.json");
 const SINK_PROBE: &str = include_str!("../../../../harness/detection/trusted-types-sinks-probe.js");
@@ -35,7 +35,8 @@ async fn compare_collector(cases: &str, probe: &str, control: &str, collector: &
         );
     }
     assert_eq!(oracle["errors"], serde_json::json!([]));
-    // trusted-types-chrome155.json's values oracle was re-grounded to Chrome 158.0.8127.107
+    // The trusted-types values oracle (trusted-types-chrome158.json, formerly the
+    // chrome155-named file) is grounded on Chrome 158.0.8127.107
     // (the turbo-dom 0.8.9 engine target): the sole 156->158 trusted-types delta is
     // TrustedTypePolicy.prototype.createParserOptions, verified against a real Chrome 158 CDP
     // control. The sinks/code/lifecycle oracles stay on the frozen Chrome 156 headless shell (#154).

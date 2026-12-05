@@ -3,10 +3,6 @@
   "ignore": ["**/*-LAST-RUN.json", "**/engine-154/profiles/**"],
   "allowlist": [
     {
-      "pattern": "**/trusted-types-chrome155.json",
-      "reason": "Mid-158-update: the main trusted-types oracle is being re-grounded from the frozen Chrome 156 headless shell to Chrome 158 in a parallel change (TrustedTypePolicy.createParserOptions). Allowlisted so this scan does not fail on a file another change is fixing; remove this entry once it lands at 158."
-    },
-    {
       "pattern": "**/trusted-types-sinks-chrome*.json",
       "reason": "Intentionally frozen on the Chrome 156 headless shell per #154 (the trusted-types sink oracle; see rust/crates/turbo-surf-render/tests/trusted_types.rs)."
     },

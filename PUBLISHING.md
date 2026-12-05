@@ -12,8 +12,11 @@ packages also include the NAPI addon used by the Playwright facade.
 
 The `v*` tag fires npm + crates; the **PyPI wheel ships on a SEPARATE `pyv*` tag**
 (e.g. `pyv0.6.0`) so it never fires on the npm/crates release. A tagged PyPI
-release fails if `PYPI_TOKEN` is absent; manual dispatch builds and tests without
-publishing. Cut BOTH tags at the same version for a full release.
+release fails if `PYPI_TOKEN` is absent; manual dispatch defaults to a dry run.
+For recovery, set `publish=true`, `release_tag=pyvX.Y.Z`, and `source_commit` to
+the full tagged commit. Both release tags must point at that commit; the workflow
+checks out that tag, repeats all build and consumer gates, then publishes. Never
+move a published tag. Cut BOTH tags at the same version for a full release.
 (The `turbo-surf-napi` + `turbo-surf-transform` crates are not published to
 crates.io. The napi addon ships as a prebuilt `.node` in each matching optional
 platform package — see [Per-platform packages](#per-platform-packages-replaces-turbo-surf288-bundled-model) below —

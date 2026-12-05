@@ -7,7 +7,7 @@
 # PyPI on a `pyv*` tag.
 #
 # Its `pyv*` tag must match the release metadata. A real publication requires
-# PYPI_TOKEN; workflow_dispatch builds and tests artifacts without publishing.
+# PYPI_TOKEN; manual publication requires an exact tag and commit.
 #
 # Wheels are built from rust/crates/turbo-surf-py/ (manifest + pyproject there).
 # =============================================================================
@@ -17,7 +17,20 @@ name: Release (PyPI)
 on:
   push:
     tags: ['pyv*'] # Tag the same final merge as the matching v* release.
-  workflow_dispatch: # Allow a manual dry-run build with no publish.
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish artifacts built from the specified immutable tag
+        type: boolean
+        default: false
+      release_tag:
+        description: Exact pyv tag to build when publishing
+        type: string
+        required: false
+      source_commit:
+        description: Full expected commit for both release tags
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -30,25 +43,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Check release versions and exact tag
         shell: bash
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+          REQUESTED_COMMIT: ${{ inputs.source_commit }}
+          REQUESTED_PUBLISH: ${{ inputs.publish }}
         run: |
           python3 scripts/check-versions.py
           python3 - <<'PYCODE'
-          import json, os
+          import json, os, re, subprocess
           from pathlib import Path
           version = json.loads(Path('package.json').read_text())['version']
           if os.environ['GITHUB_EVENT_NAME'] == 'push':
               expected = 'pyv' + version
               if os.environ['GITHUB_REF'] != 'refs/tags/' + expected:
                   raise SystemExit('Release tag must exactly match ' + expected)
-          print('Release source:', os.environ['GITHUB_SHA'], 'version:', version)
+          head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch' and os.environ['REQUESTED_PUBLISH'] == 'true':
+              if os.environ['REQUESTED_TAG'] != 'pyv' + version or not re.fullmatch('[0-9a-f]{40}', os.environ['REQUESTED_COMMIT']):
+                  raise SystemExit('Publication requires the exact pyv tag and full source commit')
+              if head != os.environ['REQUESTED_COMMIT']:
+                  raise SystemExit('Tagged source does not match the requested commit')
+              for tag in ('v' + version, 'pyv' + version):
+                  commit = subprocess.check_output(['git', 'rev-parse', tag + '^{commit}'], text=True).strip()
+                  if commit != head:
+                      raise SystemExit('Both release tags must point at the same source commit')
+          print('Release source:', head, 'version:', version)
           PYCODE
       - name: Release guard (no [patch] table, no git sources, prerequisites on crates.io)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.publish
         working-directory: rust
         run: python3 -B release-deps/release_guard.py
 
@@ -73,6 +103,8 @@ jobs:
           - { os: windows-latest, target: x64, rust_target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -97,6 +129,7 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           before-script-linux: |
+            dnf install -y clang-libs
             GITHUB_ENV=/tmp/turbo-surf-v8.env /opt/python/cp312-cp312/bin/python scripts/prepare-v8-sdk.py --target '${{ matrix.rust_target }}' --directory /tmp/turbo-surf-v8-sdk
             set -a
             . /tmp/turbo-surf-v8.env
@@ -112,7 +145,7 @@ jobs:
           from pathlib import Path, PurePosixPath
           root = Path.cwd().resolve()
           output = root / 'dist' / 'linux-elf.json'
-          evidence = {'passed': False, 'sourceCommit': os.environ['GITHUB_SHA'], 'expectedManylinux': 'manylinux_2_28', 'libraries': []}
+          evidence = {'passed': False, 'sourceCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'expectedManylinux': 'manylinux_2_28', 'libraries': []}
           def sha(path):
               with path.open('rb') as stream:
                   return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -237,7 +270,7 @@ jobs:
           cases = list(ET.parse(report).iter('testcase'))
           if len(cases) != 14 or any(case.find(kind) is not None for case in cases for kind in ('failure', 'error', 'skipped')):
               raise SystemExit('Expected all fourteen offline installed-wheel tests to pass without skips')
-          receipt = {'sourceCommit': os.environ['GITHUB_SHA'], 'wheel': str(wheel), 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest(), 'version': version, 'passed': len(cases), 'testSha256': hashlib.sha256((smoke / 'test_smoke.py').read_bytes()).hexdigest(), 'screenshotTestSha256': hashlib.sha256((smoke / 'test_screenshots.py').read_bytes()).hexdigest(), 'fullProjectMitAndNoticesEqual': True, 'licensePayloadSha256': payload_hashes}
+          receipt = {'sourceCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'wheel': str(wheel), 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest(), 'version': version, 'passed': len(cases), 'testSha256': hashlib.sha256((smoke / 'test_smoke.py').read_bytes()).hexdigest(), 'screenshotTestSha256': hashlib.sha256((smoke / 'test_screenshots.py').read_bytes()).hexdigest(), 'fullProjectMitAndNoticesEqual': True, 'licensePayloadSha256': payload_hashes}
           (root / 'dist' / 'installed-wheel.json').write_text(json.dumps(receipt, indent=2) + '\n')
           shutil.copy2(report, root / 'dist' / 'pytest.xml')
           print(json.dumps(receipt, indent=2))
@@ -267,6 +300,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -312,7 +347,7 @@ jobs:
           env['CARGO_TARGET_DIR'] = str(work / 'target')
           env['PYO3_PYTHON'] = str(python)
           subprocess.run([str(python), '-m', 'pip', 'wheel', '--no-deps', str(archive), '--wheel-dir', str(output)], cwd=work, env=env, check=True)
-          receipt = {'sourceCommit': os.environ['GITHUB_SHA'], 'sdist': str(archive), 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'cargoHome': env['CARGO_HOME'], 'wheelDirectory': str(output)}
+          receipt = {'sourceCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'sdist': str(archive), 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'cargoHome': env['CARGO_HOME'], 'wheelDirectory': str(output)}
           (output / 'sdist-build.json').write_text(json.dumps(receipt, indent=2) + '\n')
           print(json.dumps(receipt, indent=2))
           PYCODE
@@ -372,7 +407,7 @@ jobs:
           cases = list(ET.parse(report).iter('testcase'))
           if len(cases) != 14 or any(case.find(kind) is not None for case in cases for kind in ('failure', 'error', 'skipped')):
               raise SystemExit('Expected all fourteen offline installed-wheel tests to pass without skips')
-          receipt = {'sourceCommit': os.environ['GITHUB_SHA'], 'wheel': str(wheel), 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest(), 'version': version, 'passed': len(cases), 'testSha256': hashlib.sha256((smoke / 'test_smoke.py').read_bytes()).hexdigest(), 'screenshotTestSha256': hashlib.sha256((smoke / 'test_screenshots.py').read_bytes()).hexdigest(), 'fullProjectMitAndNoticesEqual': True, 'licensePayloadSha256': payload_hashes}
+          receipt = {'sourceCommit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'wheel': str(wheel), 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest(), 'version': version, 'passed': len(cases), 'testSha256': hashlib.sha256((smoke / 'test_smoke.py').read_bytes()).hexdigest(), 'screenshotTestSha256': hashlib.sha256((smoke / 'test_screenshots.py').read_bytes()).hexdigest(), 'fullProjectMitAndNoticesEqual': True, 'licensePayloadSha256': payload_hashes}
           (root / 'sdist-wheels' / 'installed-wheel.json').write_text(json.dumps(receipt, indent=2) + '\n')
           shutil.copy2(report, root / 'sdist-wheels' / 'pytest.xml')
           print(json.dumps(receipt, indent=2))
@@ -399,7 +434,7 @@ jobs:
     name: publish to PyPI
     needs: [build, sdist]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/pyv')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/pyv')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     steps:
       - uses: actions/download-artifact@v4
         with:

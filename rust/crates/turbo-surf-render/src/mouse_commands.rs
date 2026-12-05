@@ -98,6 +98,20 @@ pub enum MouseCommand {
         )]
         modifiers: Option<Vec<MouseModifier>>,
     },
+    /// A trusted `wheel` at the current pointer target, with `deltaMode=0` CSS-pixel
+    /// deltas. `deny_unknown_fields` rejects `button`/`count`/`steps`/units; the
+    /// default-scroll admission (Ctrl/Meta zoom, missing target) lives in the native
+    /// driver, after this schema admission.
+    Wheel {
+        delta_x: f64,
+        delta_y: f64,
+        #[serde(
+            default,
+            deserialize_with = "modifier_override",
+            skip_serializing_if = "Option::is_none"
+        )]
+        modifiers: Option<Vec<MouseModifier>>,
+    },
 }
 
 fn modifier_override<'de, D: serde::Deserializer<'de>>(
@@ -169,6 +183,16 @@ impl MouseCommand {
                 count(*click_count)?;
                 if *delay_ms > 10_000 {
                     return Err("Mouse delay_ms must not exceed 10000".into());
+                }
+                modifiers(values.as_deref().unwrap_or(&[]))
+            }
+            Self::Wheel {
+                delta_x,
+                delta_y,
+                modifiers: values,
+            } => {
+                if !delta_x.is_finite() || !delta_y.is_finite() {
+                    return Err("Mouse wheel deltas must be finite CSS pixels".into());
                 }
                 modifiers(values.as_deref().unwrap_or(&[]))
             }

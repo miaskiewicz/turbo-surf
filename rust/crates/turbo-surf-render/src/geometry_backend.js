@@ -631,6 +631,10 @@
     if (result.changed === 1) notify(element);
     else if (result.changed === 2) notify(apply(ownerDocument, element, []), true);
   }
+  // The native wheel default action (#535) commits offsets through the canonical
+  // scroll model and then schedules each moved scroller's `scroll`/`scrollend` here,
+  // so wheel and programmatic scroll share one Chrome-ordered event queue.
+  ns.scheduleScroll = notify;
 
   // A newer scroll of the same box interrupts its pending smooth scroll.
   const smooth = [];

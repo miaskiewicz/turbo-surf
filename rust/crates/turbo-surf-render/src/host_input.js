@@ -59,7 +59,7 @@
     ),
   );
   const events = Object.fromEntries(
-    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "KeyboardEvent", "InputEvent"].map(
+    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "InputEvent"].map(
       (name) => [name, globalThis[name]],
     ),
   );
@@ -807,6 +807,50 @@
       button: 0,
     });
   }
+  // The trusted wheel default action. Capture/lock do not retarget a wheel: it goes
+  // to the element under the cursor. A preventDefault on a non-passive listener blocks
+  // the default scroll; a passive listener cannot. Ctrl/Meta browser-zoom combinations
+  // are rejected before dispatch, never silently turned into a scroll.
+  function wheelAction(hit, point, command) {
+    if (!hit) throw new Error("Native wheel requires an element under the cursor");
+    device = pointerDevice();
+    const flags = eventModifiers(command);
+    if (flags.ctrlKey || flags.metaKey)
+      throw new Error("Native wheel does not support Ctrl/Meta browser zoom");
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    const event = trusted(hit, "WheelEvent", "wheel", {
+      ...flags,
+      clientX: floor(local[0]),
+      clientY: floor(local[1]),
+      deltaX: command.delta_x,
+      deltaY: command.delta_y,
+      deltaZ: 0,
+      deltaMode: 0,
+      buttons: device.pressed,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    // A canceled default or a target the handlers detached commits no offsets; no
+    // stale plan is applied after listeners mutate the page.
+    if (apply(canceled, event, []) || !apply(connected, hit, [])) return;
+    const moved = ops.op_live_wheel_scroll(hit, command.delta_x, command.delta_y);
+    const scheduleScroll = __G.scheduleScroll;
+    for (let index = 0; index < moved.elements.length; index++)
+      scheduleScroll(moved.elements[index], false);
+    if (moved.viewport) scheduleScroll(document, true);
+  }
+  // Route a wheel to the element under the cursor, descending into the child frame
+  // there (that frame owns its own default scroll), without disturbing hover state.
+  function wheelPointer(point, command) {
+    const hit = localHit(point);
+    const child = ops.op_host_child_pointer(document, hit);
+    if (child) {
+      child("wheel", point, command);
+      return;
+    }
+    wheelAction(hit, point, command);
+  }
   // Stationary hover maintenance: re-hit-test the current cursor and update only the
   // boundary/CSS-hover state, never a pointermove. Routing mirrors a move's hit path
   // (into the child frame under the cursor) but acquires no capture and plans no
@@ -853,6 +897,11 @@
       reconcileAt(point, command);
       return;
     }
+    if (kind === "wheel") {
+      engaged = true;
+      wheelPointer(point, command);
+      return;
+    }
     engaged = true;
     const hit = localHit(point);
     const childCaptured = activeChild && activeChild("capture");
@@ -895,6 +944,11 @@
   async function mouseCommand(command, run) {
     if (command.kind === "move") {
       coordinateMove(command);
+      return;
+    }
+    if (command.kind === "wheel") {
+      const state = pointerDevice();
+      sendPointer("wheel", [state.cursorX, state.cursorY], command);
       return;
     }
     if (command.kind !== "click") {

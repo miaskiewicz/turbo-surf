@@ -48,6 +48,8 @@
   const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
   const requestSubmit = HTMLFormElement.prototype.requestSubmit;
   const click = HTMLElement.prototype.click;
+  // The draggable eligibility getter: true, img, or a[href] (unless draggable="false").
+  const draggable = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "draggable").get;
   const controls = document.querySelectorAll.bind(document);
   const matches = Element.prototype.matches;
   const controlGetters = [HTMLInputElement, HTMLButtonElement].map((Constructor) =>
@@ -59,7 +61,7 @@
     ),
   );
   const events = Object.fromEntries(
-    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "WheelEvent", "KeyboardEvent", "InputEvent"].map(
+    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "WheelEvent", "DragEvent", "KeyboardEvent", "InputEvent"].map(
       (name) => [name, globalThis[name]],
     ),
   );
@@ -926,6 +928,104 @@
     const root = ops.op_host_page_pointer(document);
     apply(root, undefined, [kind, point, command]);
   }
+  // ===================== #536 native HTML5 drag-and-drop lifecycle =====================
+  // A trusted dragstart → drag/dragenter/dragover/dragleave → drop/dragend sequence with one
+  // operation-owned DataTransfer, distinct from the held-pointer drag above (down/move/up
+  // fabricate no drag events). Source and the optional drop target resolve in this one
+  // document; the path never descends into a child frame, so the drag stays in its owning
+  // document. The operation handle is host-only: a guest observes its event's data, never a
+  // trusted handle. The Rust admission already bounded the step; these services own lifecycle
+  // ordering, stage access and cleanup.
+  const dragBegin = (data) => ops.op_host_drag_begin(document, data);
+  const dragAssociate = (stage) => ops.op_host_drag_associate(document, stage);
+  const dragDisassociate = () => ops.op_host_drag_disassociate(document);
+  const dragFinish = (accepted) => ops.op_host_drag_finish(document, accepted);
+  const dragDispose = () => ops.op_host_drag_dispose(document);
+  // Each drag event carries the mouse coordinate surface (DragEvent extends MouseEvent) at the
+  // current point, with no pressed buttons (the HTML5 drag supersedes the pointer stream).
+  function dragInit(point) {
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    return {
+      ...keyboard.flags(),
+      clientX: floor(local[0]),
+      clientY: floor(local[1]),
+      button: 0,
+      buttons: 0,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+  }
+  // One trusted drag event: associate the operation-owned DataTransfer for just this dispatch,
+  // then disassociate it in a finally so a saved wrapper can never act in a later event.
+  // Returns false when the handler called preventDefault.
+  function dragDispatch(type, target, point, stage) {
+    const transfer = dragAssociate(stage);
+    try {
+      return fire(target, "DragEvent", type, { ...dragInit(point), dataTransfer: transfer });
+    } finally {
+      dragDisassociate();
+    }
+  }
+  function dragSamplePoint(from, to, index, steps) {
+    if (index === steps) return to;
+    return [
+      from[0] + ((to[0] - from[0]) * index) / steps,
+      from[1] + ((to[1] - from[1]) * index) / steps,
+    ];
+  }
+  // Walk the bounded path from source to target. Each sample fires drag on the source, the
+  // boundary dragleave/dragenter when the hit element changes, and dragover on the current
+  // target; a canceled dragover accepts the drop there. A source a handler detaches ends the
+  // move honestly with whatever was negotiated so far.
+  function dragMove(command, source, from, to) {
+    let over = null,
+      accepted = false;
+    for (let index = 1; index <= command.steps; index++) {
+      const point = dragSamplePoint(from, to, index, command.steps);
+      const hit = localHit(point);
+      dragDispatch("drag", source, point, "protected");
+      if (!apply(connected, source, [])) return { over, accepted };
+      if (hit !== over) {
+        if (over) dragDispatch("dragleave", over, point, "protected");
+        dragDispatch("dragenter", hit, point, "protected");
+        over = hit;
+      }
+      accepted = !dragDispatch("dragover", over, point, "protected");
+    }
+    return { over, accepted };
+  }
+  // The drop/dragend tail. An accepted drop over a still-connected target reads the store
+  // (read-only); dragFinish commits the negotiated effect (or none when nothing accepted), and
+  // a still-connected source gets dragend. A detached source/target skips its own event.
+  function dragComplete(command, source, from, to) {
+    const result = dragMove(command, source, from, to);
+    if (result.accepted && apply(connected, result.over, []))
+      dragDispatch("drop", result.over, centerPoint(result.over), "readOnly");
+    dragFinish(result.accepted);
+    if (apply(connected, source, []))
+      dragDispatch("dragend", source, centerPoint(source), "protected");
+  }
+  function dragLifecycle(command) {
+    const source = element(command.source);
+    if (!apply(draggable, source, []))
+      throw new Error("HTML5 drag source is not draggable");
+    if (pointerDevice().pressed)
+      throw new Error("HTML5 drag requires a released pointer button");
+    const target = command.target ? element(command.target) : source;
+    const from = centerPoint(source);
+    const to = centerPoint(target);
+    try {
+      dragBegin(command.data);
+      // A canceled dragstart (or a start handler that detaches the source) ends the drag with
+      // no drop and no dragend, exactly as HTML's drag-and-drop defines.
+      if (dragDispatch("dragstart", source, from, "readWrite") && apply(connected, source, []))
+        dragComplete(command, source, from, to);
+    } finally {
+      dragDispose();
+    }
+  }
+  // =================== end #536 native HTML5 drag-and-drop lifecycle ===================
   function coordinateMove(command) {
     const state = pointerDevice();
     const start = state.position;
@@ -1083,6 +1183,10 @@
       }
       if (step.mouse) {
         await mouseCommand(step.mouse, run);
+        continue;
+      }
+      if (step.drag) {
+        dragLifecycle(step.drag);
         continue;
       }
       if (step.inputGuard !== null && step.inputGuard !== undefined) {

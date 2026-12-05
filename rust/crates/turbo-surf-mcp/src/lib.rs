@@ -53,6 +53,9 @@ mod network_inventory;
 mod render_policy;
 mod retained;
 mod retained_cursor;
+// ===== mcp keyboard+gestures (#543) =====
+mod retained_keyboard;
+// ===== end mcp keyboard+gestures (#543) =====
 // ===== mcp native mouse (#539) =====
 mod retained_mouse;
 // ===== end mcp native mouse (#539) =====
@@ -270,6 +273,12 @@ pub struct Session {
     download_captures: downloads::Captures,
     download_artifacts: BTreeMap<String, downloads::Owner>,
     live: Option<retained::LiveActor>,
+    // ===== mcp keyboard+gestures (#543) =====
+    /// Session-default gesture profile (the Page precedence layer for the `gestures`
+    /// tool), set atomically by `input_profile`. `None` leaves the `human-v1` library
+    /// baseline. Cleared on `close_session`.
+    gesture_profile: Option<turbo_surf_render::GestureProfilePatch>,
+    // ===== end mcp keyboard+gestures (#543) =====
     snapshots: snapshot_views::SnapshotStore,
     snapshot_document_generation: u64,
     named_sessions: BTreeMap<String, Session>,

@@ -918,3 +918,50 @@ async fn keyboard_input_in_document_targets_a_named_document() {
     })
     .await
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn canonical_insert_rejects_when_a_beforeinput_listener_detaches_the_control() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        // A beforeinput listener that removes the focused control leaves the editing seam with no
+        // live editable target: the canonical insert default is unreachable and surfaced as an
+        // honest error rather than a silent no-op.
+        page.eval(
+            "document.querySelector('#i').addEventListener('beforeinput',()=>document.querySelector('#i').remove())",
+        )
+        .await
+        .unwrap();
+        let error = kb(&mut page, json!({"op":"down","code":"KeyA"}))
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("Native keyboard target changed during beforeinput"),
+            "{error}"
+        );
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn legacy_typing_rejects_when_a_beforeinput_listener_detaches_without_leaking_text() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        page.eval(
+            "document.querySelector('#i').addEventListener('beforeinput',()=>document.querySelector('#i').remove())",
+        )
+        .await
+        .unwrap();
+        // The legacy per-character typing path routes through the same editing seam; a detached
+        // control makes the edit unreachable, and the error never carries the typed text.
+        let secret = "s3cr3tText";
+        let error = page.input(&json!([{"type":secret}])).await.unwrap_err();
+        assert!(
+            error.contains("Trusted typing requires native text control editing"),
+            "{error}"
+        );
+        assert!(!error.contains("s3cr3t"), "error leaked typed text: {error}");
+    })
+    .await
+}

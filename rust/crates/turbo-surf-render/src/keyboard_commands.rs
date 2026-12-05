@@ -10,7 +10,8 @@ use serde_json::{json, Value};
 
 use super::*;
 use turbo_dom_browser_env::browser_env::{
-    keyboard_control_selection, keyboard_delete_content, CaretKey,
+    editing_user_input_outcome, keyboard_control_selection, keyboard_delete_content, CaretKey,
+    EditingInputOutcome,
 };
 use turbo_dom_browser_env::host_internals::{
     sequential_focus_navigation, SequentialFocusOrigin, SequentialFocusStep,
@@ -603,6 +604,30 @@ pub(super) fn op_host_keyboard_delete<'s>(
         Canceled, Mutated, Unreachable,
     };
     match keyboard_delete_content(scope, control, forward) {
+        Unreachable => 0,
+        Mutated => 1,
+        Canceled => 2,
+    }
+}
+
+/// Apply the canonical trusted text-input default through the binding's editing seam: a
+/// cancelable `beforeinput`, then — with the live focused control re-resolved after any
+/// `beforeinput` listener ran — the native value edit and a trusted `input`. This is the
+/// printable-insert, textarea line-break and whole-selection delete path.
+/// `edit` is one of `insertText`, `insertLineBreak`, `deleteContentBackward` or
+/// `deleteContentForward`; `data` carries the inserted text for `insertText` (absent for the
+/// deletion and line-break kinds). The seam owns the focus/connection/editability guard that
+/// the host JS used to re-check by hand. Returns `0` unreachable (nothing editable, or the
+/// control went stale after `beforeinput`), `1` edited, `2` guest-canceled `beforeinput`.
+#[op2(reentrant)]
+pub(super) fn op_host_editing_input<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    control: v8::Local<'s, v8::Object>,
+    #[string] edit: &str,
+    #[string] data: Option<String>,
+) -> i32 {
+    use EditingInputOutcome::{Canceled, Mutated, Unreachable};
+    match editing_user_input_outcome(scope, control, edit, data.as_deref()) {
         Unreachable => 0,
         Mutated => 1,
         Canceled => 2,

@@ -317,12 +317,6 @@
     if (!apply(connected, result, [])) throw new Error("Input target is detached");
     return result;
   }
-  // Native editing owns caret, live value ranges and selectionchange bookkeeping.
-  const replaceControlSelection = __G.replaceControlSelection;
-  function replaceSelection(target, _getters, text) {
-    if (!replaceControlSelection(target, text))
-      throw new Error("Trusted typing requires native text control editing");
-  }
   // The driver installs before public geometry methods; use the captured native op.
   function centerPoint(target) {
     const box = elementGeometry(target, true).bounds;
@@ -648,19 +642,24 @@
     apply(focus, target, []);
     const previous = apply(getters.value.get, target, []);
     const selection = apply(getters.selectionStart, target, []);
-    if (selection !== null) apply(getters.setSelectionRange, target, [0, previous.length, "none"]);
-    const init = {
-      data: text || null,
-      inputType: text ? "insertText" : "deleteContentBackward",
-      bubbles: true,
-      composed: true,
-    };
-    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
-    if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+    const inputType = text ? "insertText" : "deleteContentBackward";
+    // A control with no text selection (e.g. number) has no editable range for the native seam;
+    // it edits the value directly after its own cancelable beforeinput.
+    if (selection === null) {
+      const init = { data: text || null, inputType, bubbles: true, composed: true };
+      if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+      if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+        throw new Error("Fill target changed during beforeinput");
+      apply(getters.value.set, target, [text]);
+      fire(target, "InputEvent", "input", init);
+      return;
+    }
+    // Selection-based controls replace the whole value through the binding's editing seam:
+    // beforeinput -> native value edit -> input, with the live focused control re-resolved
+    // (an empty fill maps to a non-collapsed deleteContentBackward over the selected range).
+    apply(getters.setSelectionRange, target, [0, previous.length, "none"]);
+    if (editingInput(target, inputType, text || null) === 0)
       throw new Error("Fill target changed during beforeinput");
-    if (selection === null) apply(getters.value.set, target, [text]);
-    else replaceSelection(target, getters, text);
-    fire(target, "InputEvent", "input", init);
   }
   function physicalKey(char, ascii, upper) {
     if ((ascii >= 65 && ascii <= 90) || (ascii >= 97 && ascii <= 122)) return "Key" + upper;
@@ -698,11 +697,11 @@
           keyCode: ascii,
         })
       ) {
-        const init = { data: char, inputType: "insertText", bubbles: true, composed: true };
-        if (fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) {
-          replaceSelection(target, getters, char);
-          fire(target, "InputEvent", "input", init);
-        }
+        // The binding's editing seam owns beforeinput -> native value edit -> input, with the
+        // live focused control re-resolved after beforeinput. A guest-canceled beforeinput edits
+        // nothing; an unreachable control means typing could not reach editable text.
+        if (editingInput(target, "insertText", char) === 0)
+          throw new Error("Trusted typing requires native text control editing");
       }
       await wait(cadence ? cadence.dwell : 110);
       if (run !== activeRun) return;
@@ -1202,6 +1201,7 @@
   const caretOp = ops.op_host_caret_selection;
   const focusStep = ops.op_host_sequential_focus;
   const deleteOp = ops.op_host_keyboard_delete;
+  const editingInput = ops.op_host_editing_input;
   function safeTag(target) {
     try {
       return apply(controlTag, target, []);
@@ -1244,23 +1244,21 @@
     if (!editingControl(target) && safeContentEditable(target))
       throw new Error("Native keyboard editing of contenteditable is not supported");
   }
-  // beforeinput -> native control edit -> input. Re-reads focus/connection after beforeinput.
-  function editDefault(target, getters, text, inputType, data) {
-    const init = { data, inputType, bubbles: true, composed: true };
-    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
-    if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+  // The binding's editing seam owns beforeinput -> native value edit -> input, re-resolving the
+  // live focused control after any beforeinput listener ran. 0 unreachable (the control went
+  // stale after beforeinput), 1 edited, 2 guest-canceled beforeinput (nothing edited).
+  function editDefault(target, inputType, data) {
+    if (editingInput(target, inputType, data) === 0)
       throw new Error("Native keyboard target changed during beforeinput");
-    replaceSelection(target, getters, text);
-    fire(target, "InputEvent", "input", init);
   }
-  function insertDefault(target, text, inputType, data) {
+  function insertDefault(target, inputType, data) {
     const getters = keyboardEditable(target);
     if (!getters) {
       rejectUnsupportedEditable(target);
       return;
     }
     if (apply(getters.readOnly, target, [])) return;
-    editDefault(target, getters, text, inputType, data);
+    editDefault(target, inputType, data);
   }
   // Backspace/Delete. A noncollapsed selection deletes whole through the canonical select-free
   // replace seam; a collapsed caret removes one grapheme through the dedicated deletion seam
@@ -1278,8 +1276,7 @@
     if (start === null || end === null)
       throw new Error("Native keyboard deletion requires a text control with a selection range");
     if (start === end) deleteOp(target, forward);
-    else
-      editDefault(target, getters, "", forward ? "deleteContentForward" : "deleteContentBackward", null);
+    else editDefault(target, forward ? "deleteContentForward" : "deleteContentBackward", null);
   }
   // Arrow/Home/End caret movement default over the focused text control. Vertical moves with
   // no rendered-line geometry are explicitly unsupported (never an invented caret).
@@ -1307,7 +1304,7 @@
       submit(target);
       return;
     }
-    if (tag === "TEXTAREA") insertDefault(target, "\n", "insertLineBreak", null);
+    if (tag === "TEXTAREA") insertDefault(target, "insertLineBreak", null);
   }
   function activationKinds(target) {
     const tag = safeTag(target);
@@ -1366,7 +1363,7 @@
     if (enter) enterDefault(target);
     else if (kd.edit === "deleteBackward") deleteDefault(target, false);
     else if (kd.edit === "deleteForward") deleteDefault(target, true);
-    else if (printable) insertDefault(target, init.key, "insertText", init.key);
+    else if (printable) insertDefault(target, "insertText", init.key);
     else if (kd.edit === "tab") tabDefault(init.shiftKey === true);
     else if (kd.edit === "escape") closeRequest(document);
     else if (caretEdits[kd.edit]) caretDefault(target, kd.edit, init.shiftKey);
@@ -1461,7 +1458,7 @@
     if (fire(target, "KeyboardEvent", "keydown", init)) {
       const charPoint = apply(codePointAt, key.key, [0]);
       if (fire(target, "KeyboardEvent", "keypress", { ...init, charCode: charPoint, keyCode: charPoint }))
-        insertDefault(target, key.key, "insertText", key.key);
+        insertDefault(target, "insertText", key.key);
     }
     await holdRemaining(down, holdMs);
     if (run !== activeRun) return;

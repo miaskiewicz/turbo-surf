@@ -10167,6 +10167,7 @@ deno_core::extension!(
         keyboard_commands::op_host_caret_selection,
         keyboard_commands::op_host_sequential_focus,
         keyboard_commands::op_host_keyboard_delete,
+        keyboard_commands::op_host_editing_input,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,

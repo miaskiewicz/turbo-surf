@@ -20332,6 +20332,15 @@ impl PageSession {
         self.eval_engine("").await.map(|_| ())
     }
 
+    /// Committed IndexedDB summary (#566): database names/versions, their
+    /// object-store names and an approximate per-store record count. Read-only;
+    /// never advances timers, network work or navigation. An empty array when
+    /// the session holds no databases.
+    pub fn indexeddb_summary(&mut self) -> serde_json::Value {
+        let _activation = self.rt.activation_key().enter();
+        indexeddb_store::summary(&mut self.rt)
+    }
+
     /// Read the live realm without advancing timers, network work or navigation.
     /// Driver-only scripts return a JSON value synchronously under the session budget.
     pub fn read_engine(&mut self, script: &str) -> Result<String, String> {

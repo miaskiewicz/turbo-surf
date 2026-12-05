@@ -548,3 +548,201 @@ pub(super) fn diagnostics(rt: &JsRuntime) -> serde_json::Value {
         });
     serde_json::json!({"pendingContinuations":tasks})
 }
+
+// ===== storage_inspect (#566) =====
+// A read-only summary of committed IndexedDB state: database names/versions,
+// their object-store names and an approximate per-store record count. No full
+// record dumps — only the metadata a state-aware agent needs. Record counts are
+// read by deserializing each store's committed structured-clone snapshot (its
+// `records` array); a store that has never been written, or a snapshot that
+// cannot be decoded, reports `null`.
+struct StoreMeta {
+    name: Name,
+    snapshot: Option<Snapshot>,
+}
+
+struct DatabaseMeta {
+    name: Name,
+    version: f64,
+    stores: Vec<StoreMeta>,
+}
+
+fn name_string(name: &[u16]) -> String {
+    String::from_utf16_lossy(name)
+}
+
+fn collect_metadata(backing: &Backing) -> Vec<DatabaseMeta> {
+    let store = backing.0.borrow();
+    let mut databases = Vec::new();
+    for partition in store.databases.values() {
+        for (name, db) in partition {
+            let stores = db
+                .names
+                .iter()
+                .map(|store_name| StoreMeta {
+                    name: store_name.clone(),
+                    snapshot: db.stores.get(store_name).cloned(),
+                })
+                .collect();
+            databases.push(DatabaseMeta {
+                name: name.clone(),
+                version: db.version,
+                stores,
+            });
+        }
+    }
+    databases
+}
+
+fn record_count(scope: &mut v8::PinScope, snapshot: &Snapshot) -> Option<usize> {
+    let value = crate::crypto_clone::deserialize(scope, snapshot).ok()?;
+    let object = v8::Local::<v8::Object>::try_from(value).ok()?;
+    let key = v8::String::new(scope, "records")?;
+    let records = object.get(scope, key.into())?;
+    let array = v8::Local::<v8::Array>::try_from(records).ok()?;
+    Some(array.length() as usize)
+}
+
+// One shared deserialization scope fills every store's record count. The
+// snapshots hold plain structured-clone data, so they decode in the main
+// context; a store with no committed snapshot keeps a `null` count. A record
+// value whose decode throws is caught and also reported as `null`.
+fn count_records(rt: &mut JsRuntime, metadata: &[DatabaseMeta]) -> Vec<Vec<Option<usize>>> {
+    let context = rt.main_context();
+    deno_core::scope!(scope, rt);
+    let context = v8::Local::new(scope, context);
+    let scope = &mut v8::ContextScope::new(scope, context);
+    v8::tc_scope!(let scope, scope);
+    let mut counts = Vec::with_capacity(metadata.len());
+    for db in metadata {
+        let mut db_counts = Vec::with_capacity(db.stores.len());
+        for store in &db.stores {
+            db_counts.push(store.snapshot.as_ref().and_then(|s| record_count(scope, s)));
+        }
+        counts.push(db_counts);
+    }
+    counts
+}
+
+fn render_summary(metadata: &[DatabaseMeta], counts: &[Vec<Option<usize>>]) -> serde_json::Value {
+    let databases = metadata
+        .iter()
+        .zip(counts)
+        .map(|(db, db_counts)| {
+            let stores = db
+                .stores
+                .iter()
+                .zip(db_counts)
+                .map(|(store, count)| {
+                    serde_json::json!({
+                        "name": name_string(&store.name),
+                        "recordCount": count,
+                    })
+                })
+                .collect::<Vec<_>>();
+            serde_json::json!({
+                "name": name_string(&db.name),
+                "version": db.version,
+                "objectStores": stores,
+            })
+        })
+        .collect::<Vec<_>>();
+    serde_json::Value::Array(databases)
+}
+
+/// Committed IndexedDB summary across every storage partition this runtime holds:
+/// `[{ name, version, objectStores: [{ name, recordCount }] }]`.
+pub(super) fn summary(rt: &mut JsRuntime) -> serde_json::Value {
+    let Some(backing) = rt.op_state().borrow().try_borrow::<Backing>().cloned() else {
+        return serde_json::Value::Array(Vec::new());
+    };
+    let metadata = collect_metadata(&backing);
+    let counts = count_records(rt, &metadata);
+    render_summary(&metadata, &counts)
+}
+
+#[cfg(test)]
+mod storage_inspect_tests {
+    use super::*;
+
+    fn units_of(text: &str) -> Name {
+        text.encode_utf16().collect()
+    }
+
+    fn database(version: f64, stores: &[&str]) -> Database {
+        Database {
+            version,
+            names: stores.iter().map(|name| units_of(name)).collect(),
+            stores: HashMap::new(),
+        }
+    }
+
+    fn backing_with(partitions: Vec<(u32, Vec<(&str, Database)>)>) -> Backing {
+        let mut store = Store::default();
+        for (partition, dbs) in partitions {
+            store.databases.insert(
+                partition,
+                dbs.into_iter()
+                    .map(|(name, db)| (units_of(name), db))
+                    .collect(),
+            );
+        }
+        Backing(Rc::new(RefCell::new(store)))
+    }
+
+    #[test]
+    fn name_string_decodes_utf16_and_replaces_lone_surrogates() {
+        assert_eq!(name_string(&units_of("café")), "café");
+        // A lone high surrogate becomes U+FFFD instead of panicking.
+        assert_eq!(name_string(&[0xD800]), "\u{FFFD}");
+    }
+
+    #[test]
+    fn collect_metadata_lists_every_partition_database_and_store_name() {
+        let backing = backing_with(vec![
+            (0, vec![("one", database(1.0, &["s1", "s2"]))]),
+            (1, vec![("two", database(3.0, &[]))]),
+        ]);
+        let metadata = collect_metadata(&backing);
+        assert_eq!(metadata.len(), 2);
+        let names: Vec<_> = metadata.iter().map(|db| name_string(&db.name)).collect();
+        assert!(names.contains(&"one".to_string()));
+        assert!(names.contains(&"two".to_string()));
+        let one = metadata
+            .iter()
+            .find(|db| name_string(&db.name) == "one")
+            .unwrap();
+        assert_eq!(one.version, 1.0);
+        assert_eq!(one.stores.len(), 2);
+        // No committed snapshots → every store is unwritten.
+        assert!(one.stores.iter().all(|store| store.snapshot.is_none()));
+    }
+
+    #[test]
+    fn render_summary_zips_counts_onto_object_stores() {
+        let metadata = vec![DatabaseMeta {
+            name: units_of("db"),
+            version: 4.0,
+            stores: vec![
+                StoreMeta {
+                    name: units_of("filled"),
+                    snapshot: None,
+                },
+                StoreMeta {
+                    name: units_of("unknown"),
+                    snapshot: None,
+                },
+            ],
+        }];
+        let counts = vec![vec![Some(7usize), None]];
+        let summary = render_summary(&metadata, &counts);
+        let db = &summary.as_array().unwrap()[0];
+        assert_eq!(db["name"], "db");
+        assert_eq!(db["version"], 4.0);
+        let stores = db["objectStores"].as_array().unwrap();
+        assert_eq!(stores[0]["name"], "filled");
+        assert_eq!(stores[0]["recordCount"], 7);
+        assert_eq!(stores[1]["name"], "unknown");
+        assert_eq!(stores[1]["recordCount"], serde_json::Value::Null);
+    }
+}

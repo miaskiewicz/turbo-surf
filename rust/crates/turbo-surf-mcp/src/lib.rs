@@ -40,6 +40,9 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+// ===== extraction contract (#553) =====
+mod extract_contract;
+// ===== end extraction contract (#553) =====
 // ===== frame_map (#563) =====
 mod frame_map;
 // ===== end frame_map (#563) =====
@@ -3805,6 +3808,24 @@ pub fn tools() -> Value {
             "extract",
             "Structured extraction by a selector-bound schema",
         ),
+        // ===== extraction contract (#553) =====
+        (
+            "extract_contract",
+            "Selector-bound extraction (same `schema` as `extract`) validated \
+             against an optional JSON-Schema `contract`, with per-field source \
+             evidence. Returns {status: complete|partial|error, data, evidence, \
+             source_url, document_revision, expected_revision, truncated, \
+             summary}. Each evidence entry carries the field's selector, attr, \
+             source_url, document_revision, match count, extracted value and a \
+             status: present | missing | ambiguous (scalar selector matched >1) \
+             | invalid (value fails the contract `type`) | stale. Optional args: \
+             contract (JSON Schema: properties.<field>.type + required), \
+             max_fields (cap fields evaluated), max_items (cap list length), \
+             expect_revision (document revision the caller extracted against — a \
+             mismatch marks the whole result stale/error). Additive sibling of \
+             `extract`; existing callers unaffected",
+        ),
+        // ===== end extraction contract (#553) =====
         ("detect", "Lane B (JS-required) heuristic"),
         ("detect_js", "Lane B (JS-required) heuristic (alias)"),
         ("requests", "URLs fetched this session"),
@@ -4425,6 +4446,20 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "get_by" => tool_get_by(tree, args),
         "find_text" => tool_find_text(tree, args),
         "extract" => tool_extract(tree, &base, args),
+        // ===== extraction contract (#553) =====
+        "extract_contract" => {
+            let schema = args
+                .get("schema")
+                .ok_or("extract_contract: missing 'schema'")?;
+            extract_contract::run(
+                tree,
+                &parse_schema(schema),
+                &base,
+                session.snapshot_document_generation,
+                args,
+            )
+        }
+        // ===== end extraction contract (#553) =====
         "extract_links" => Ok(json!(view::links(tree, &base))),
         "snapshot" => Ok(tool_snapshot(tree, &base)),
         "get_attribute" => tool_get_attribute(tree, args),
@@ -6621,6 +6656,34 @@ mod tests {
         );
         assert_eq!(call(&mut s, "detect", json!({})).await["js_required"], true);
     }
+
+    // ===== extraction contract (#553) =====
+    #[tokio::test]
+    async fn extract_contract_dispatch() {
+        let mut s = loaded();
+        // happy path: the h1 is extracted and validated against the contract.
+        let ok = call(
+            &mut s,
+            "extract_contract",
+            json!({
+                "schema": { "heading": { "selector": "h1" } },
+                "contract": { "properties": { "heading": { "type": "string" } },
+                              "required": ["heading"] }
+            }),
+        )
+        .await;
+        assert_eq!(ok["status"], "complete");
+        assert_eq!(ok["data"]["heading"], "Hi");
+        assert_eq!(ok["evidence"][0]["selector"], "h1");
+        assert_eq!(ok["evidence"][0]["source_url"], "https://x.test/");
+        // the read path threads the session's document revision through.
+        assert!(ok["document_revision"].is_u64());
+        // missing 'schema' is a caller error (dispatch error branch).
+        assert!(call_tool(&mut s, "extract_contract", &json!({}))
+            .await
+            .is_err());
+    }
+    // ===== end extraction contract (#553) =====
 
     #[tokio::test]
     async fn jsonrpc_envelope() {

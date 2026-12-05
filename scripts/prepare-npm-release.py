@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shutil
 import signal
@@ -195,9 +196,18 @@ def prepare(root, artifacts, output, version, commit):
     return receipt
 
 
-def publication_archive(receipt_path, platform, event, ref, version, commit):
-    if event != 'push' or ref != 'refs/tags/v' + version:
-        raise ValueError('Publication requires an actual push of the exact release tag')
+def publication_archive(receipt_path, platform, event, ref, version, commit, recovery_tag='', recovery_commit=''):
+    pushed = event == 'push' and ref == 'refs/tags/v' + version
+    recovery = event == 'workflow_dispatch' and recovery_tag == 'v' + version and recovery_commit == commit
+    if not pushed and not recovery:
+        raise ValueError('Publication requires an actual push of the exact release tag or a verified recovery')
+    if recovery:
+        if not re.fullmatch(r'[0-9a-f]{40}', commit):
+            raise ValueError('Recovery requires the full tagged commit')
+        for revision in ('HEAD', 'v' + version + '^{commit}', 'pyv' + version + '^{commit}'):
+            actual = subprocess.check_output(['git', 'rev-parse', revision], text=True).strip()
+            if actual != commit:
+                raise ValueError('Recovery source and both release tags must match')
     receipt = json.loads(receipt_path.read_text())
     if receipt.get('passed') is not True or receipt.get('allNativeBuildsVerified') is not True or receipt.get('sourceCommit') != commit or receipt.get('version') != version or set(receipt.get('platforms', {})) != set(PLATFORMS):
         raise ValueError('Complete matching release artifact proof is required')
@@ -222,9 +232,11 @@ def main():
     parser.add_argument('--platform', choices=['thin', *PLATFORMS])
     parser.add_argument('--event')
     parser.add_argument('--ref')
+    parser.add_argument('--recovery-tag', default='')
+    parser.add_argument('--recovery-commit', default='')
     args = parser.parse_args()
     if args.publication_receipt:
-        archive = publication_archive(args.publication_receipt.resolve(), args.platform, args.event, args.ref, args.version, args.source_commit)
+        archive = publication_archive(args.publication_receipt.resolve(), args.platform, args.event, args.ref, args.version, args.source_commit, args.recovery_tag, args.recovery_commit)
         with Path(os.environ['GITHUB_ENV']).open('a') as stream:
             stream.write('RELEASE_TARBALL=' + str(archive) + '\n')
     else:

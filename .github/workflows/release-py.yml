@@ -129,7 +129,7 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           before-script-linux: |
-            dnf install -y clang-libs
+            dnf install -y clang clang-libs
             GITHUB_ENV=/tmp/turbo-surf-v8.env /opt/python/cp312-cp312/bin/python scripts/prepare-v8-sdk.py --target '${{ matrix.rust_target }}' --directory /tmp/turbo-surf-v8-sdk
             set -a
             . /tmp/turbo-surf-v8.env

@@ -8,6 +8,19 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish artifacts built from the specified immutable tag
+        type: boolean
+        default: false
+      release_tag:
+        description: Exact v tag to build when publishing
+        type: string
+        required: false
+      source_commit:
+        description: Full expected commit for both release tags
+        type: string
+        required: false
   push:
     tags: ["v*"]
 
@@ -15,11 +28,25 @@ permissions:
   contents: read
   id-token: write # npm provenance
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  RELEASE_COMMIT: ${{ inputs.source_commit }}
+  RELEASE_PUBLISH: ${{ inputs.publish }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Load reviewed recovery helpers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -38,14 +65,23 @@ jobs:
         run: |
           python3 scripts/check-versions.py
           python3 - <<'PYCODE'
-          import json, os
+          import json, os, re, subprocess
           from pathlib import Path
           version = json.loads(Path('package.json').read_text())['version']
           if os.environ['GITHUB_EVENT_NAME'] == 'push':
               expected = 'v' + version
               if os.environ['GITHUB_REF'] != 'refs/tags/' + expected:
                   raise SystemExit('Release tag must exactly match ' + expected)
-          print('Release source:', os.environ['GITHUB_SHA'], 'version:', version)
+          head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch' and os.environ.get('RELEASE_PUBLISH') == 'true':
+              if os.environ['RELEASE_TAG'] != 'v' + version or not re.fullmatch('[0-9a-f]{40}', os.environ['RELEASE_COMMIT']):
+                  raise SystemExit('Recovery requires the exact v tag and full source commit')
+              if head != os.environ['RELEASE_COMMIT']:
+                  raise SystemExit('Tagged source does not match the requested commit')
+              for tag in ('v' + version, 'pyv' + version):
+                  if subprocess.check_output(['git', 'rev-parse', tag + '^{commit}'], text=True).strip() != head:
+                      raise SystemExit('Both release tags must point at the same source commit')
+          print('Release source:', head, 'version:', version)
           PYCODE
       - name: Release guard (no [patch] table, no git sources, prerequisites on crates.io)
         working-directory: rust
@@ -65,6 +101,15 @@ jobs:
           - { host: windows-latest, target: x86_64-pc-windows-msvc, node: win32-x64, ext: .exe, napi: win32-x64-msvc, cdylib: turbo_surf_napi.dll, npm_dir: win32-x64 }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Load reviewed recovery helpers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -111,7 +156,7 @@ jobs:
           version=$(python -c "import json; print(json.load(open('package.json'))['version'])")
           python scripts/smoke-mcp-release.py \
             --binary "$PWD/out/$STAGED_BINARY" --expected-version "$version" \
-            --source-commit "$GITHUB_SHA" --work "$RUNNER_TEMP/staged-mcp-smoke" \
+            --source-commit "$(git rev-parse HEAD)" --work "$RUNNER_TEMP/staged-mcp-smoke" \
             --output "$PWD/smoke-proof"
           cp "$PWD/smoke-proof/initialize.json" "$PWD/out/mcp-smoke.json"
       - name: Load and exercise the actual staged Node addon
@@ -119,7 +164,7 @@ jobs:
         run: |
           version=$(python -c "import json; print(json.load(open('package.json'))['version'])")
           node scripts/smoke-napi-release.mjs \
-            "$PWD/out/turbo-surf.${{ matrix.napi }}.node" "$version" "$GITHUB_SHA" \
+            "$PWD/out/turbo-surf.${{ matrix.napi }}.node" "$version" "$(git rev-parse HEAD)" \
             "$PWD/out/napi-smoke.json"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -140,6 +185,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Load reviewed recovery helpers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-python@v5
@@ -154,7 +208,7 @@ jobs:
           version=$(python -c "import json; print(json.load(open('package.json'))['version'])")
           python scripts/prepare-npm-release.py --root "$PWD" \
             --artifacts "$PWD/artifacts" --output "$RUNNER_TEMP/npm-release-package" \
-            --version "$version" --source-commit "$GITHUB_SHA"
+            --version "$version" --source-commit "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -164,7 +218,7 @@ jobs:
 
   publish-platform:
     needs: prepare-packages
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -172,6 +226,15 @@ jobs:
         platform: [darwin-arm64, linux-x64, linux-arm64, win32-x64]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Load reviewed recovery helpers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
       - uses: actions/setup-python@v5
@@ -186,8 +249,9 @@ jobs:
           version=$(python -c "import json; print(json.load(open('package.json'))['version'])")
           python scripts/prepare-npm-release.py \
             --publication-receipt "$PWD/verified/FINAL.json" --platform '${{ matrix.platform }}' \
-            --version "$version" --source-commit "$GITHUB_SHA" \
-            --event '${{ github.event_name }}' --ref "$GITHUB_REF"
+            --version "$version" --source-commit "$(git rev-parse HEAD)" \
+            --event '${{ github.event_name }}' --ref "$GITHUB_REF" \
+            --recovery-tag "$RELEASE_TAG" --recovery-commit "$RELEASE_COMMIT"
       - name: Publish verified platform tarball
         run: npm publish "$RELEASE_TARBALL" --provenance --access public
         env:
@@ -195,10 +259,19 @@ jobs:
 
   publish:
     needs: [prepare-packages, publish-platform]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.publish && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Load reviewed recovery helpers
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
       - uses: actions/setup-python@v5
@@ -213,8 +286,9 @@ jobs:
           version=$(python -c "import json; print(json.load(open('package.json'))['version'])")
           python scripts/prepare-npm-release.py \
             --publication-receipt "$PWD/verified/FINAL.json" --platform thin \
-            --version "$version" --source-commit "$GITHUB_SHA" \
-            --event '${{ github.event_name }}' --ref "$GITHUB_REF"
+            --version "$version" --source-commit "$(git rev-parse HEAD)" \
+            --event '${{ github.event_name }}' --ref "$GITHUB_REF" \
+            --recovery-tag "$RELEASE_TAG" --recovery-commit "$RELEASE_COMMIT"
       - name: Publish verified thin launcher tarball
         run: npm publish "$RELEASE_TARBALL" --provenance --access public
         env:

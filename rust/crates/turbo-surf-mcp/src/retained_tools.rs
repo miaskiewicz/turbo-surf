@@ -175,6 +175,13 @@ async fn call_inner(
             )));
         }
         // ===== end mcp keyboard+gestures (#543) =====
+        // ===== workflows (#549) =====
+        if name == "workflow" {
+            return Some(Err(
+                "workflow requires an opt-in retained Page; call create_page first".into(),
+            ));
+        }
+        // ===== end workflows (#549) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -358,6 +365,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         }
         "input_profile" => crate::retained_keyboard::run_input_profile(session, args),
         // ===== end mcp keyboard+gestures (#543) =====
+        // ===== workflows (#549) =====
+        "workflow" => crate::workflows::run(session, args).await,
+        // ===== end workflows (#549) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -640,6 +650,50 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
     // ===== mcp keyboard+gestures (#543) =====
     crate::retained_keyboard::schemas(list);
     // ===== end mcp keyboard+gestures (#543) =====
+    // ===== workflows (#549) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "workflow") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("workflow properties");
+        properties.insert(
+            "steps".into(),
+            json!({
+                "type":"array","minItems":1,"maxItems":50,
+                "description":"Ordered steps; each runs a composable retained tool in turn.",
+                "items":{
+                    "type":"object","required":["tool"],
+                    "properties":{
+                        "tool":{"type":"string","description":"A composable retained tool (navigation, wait, read/extraction, form-value setter, or mutating action)."},
+                        "args":{"type":"object","description":"Arguments passed to the tool (session_name is not allowed here)."},
+                        "label":{"type":"string","description":"Optional human label echoed in the receipt."},
+                        "approve":{"type":"boolean","default":false,"description":"Approve this one non-idempotent step."},
+                        "expect":{
+                            "type":"object",
+                            "description":"Declared postcondition checked after the step: url_contains, or selector + present.",
+                            "properties":{
+                                "url_contains":{"type":"string"},
+                                "selector":{"type":"string"},
+                                "present":{"type":"boolean","default":true}
+                            }
+                        }
+                    }
+                }
+            }),
+        );
+        properties.insert(
+            "approve_side_effects".into(),
+            json!({"type":"boolean","default":false,"description":"Approve every non-idempotent step in the run at once."}),
+        );
+        properties.insert(
+            "deadline_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":600000,"description":"Total wall-clock budget; steps not reached before it elapses are cancelled."}),
+        );
+        properties.insert(
+            "max_bytes".into(),
+            json!({"type":"integer","minimum":1,"maximum":4194304,"default":262144,"description":"Cap on the serialized response; largest per-step results are shed (newest first) to fit."}),
+        );
+    }
+    // ===== end workflows (#549) =====
     crate::retained_schemas::extend(list);
 }
 

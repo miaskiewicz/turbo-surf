@@ -191,6 +191,7 @@ fn passive(name: &str) -> bool {
             | "batch"
             | "crawl"
             | "requests"
+            | "network_inventory" // ===== network_inventory (#565) =====
             | "dom_history"
     )
 }

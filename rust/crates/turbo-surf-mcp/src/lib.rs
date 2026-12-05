@@ -41,6 +41,8 @@ pub use artifacts::{
 };
 mod enid;
 mod human_input;
+// ===== network_inventory (#565) =====
+mod network_inventory;
 mod render_policy;
 mod retained;
 mod retained_cursor;
@@ -3916,6 +3918,21 @@ pub fn tools() -> Value {
         // bulk
         ("crawl", "Crawl a site (BFS) → page records"),
         ("batch", "Fetch + parse a list of URLs concurrently"),
+        // ===== network_inventory (#565) =====
+        (
+            "network_inventory",
+            "Structured inventory of the requests the page made → {requests: \
+             [{url,method,status,ok,type,resourceType,target,phase,size,\
+             observedAtSecs,redirectFrom,provenance,downloadName,error}], \
+             count, overflow, fields, relatedTool}. The structured network half \
+             of events_read (#524): it reads the same captured network events \
+             (never drains), rolling each response into one record. type is \
+             xhr|fetch|document|script|img|other. method/url/status/type are \
+             exact; size (Content-Length header only), timing (coarse \
+             observedAtSecs) and initiator (resourceType + navigation) are \
+             best-effort — see the `fields` map. Optional filters: target \
+             (opaque Page id), type",
+        ),
     ];
     let mut list: Vec<Value> = specs
         .iter()
@@ -4005,6 +4022,8 @@ fn call_sync_session_tool(
         "latest_dom" => json!(session.dom_history.last()),
         "dom_history" => json!(session.dom_history),
         "requests" => json!(session.requests),
+        // ===== network_inventory (#565) =====
+        "network_inventory" => network_inventory::inventory(session, args),
         "list_targets" => json!({ "targets": session.list_targets() }),
         "close_target" => match arg_str(args, "id") {
             None => return Some(Err("close_target: missing 'id'".into())),
@@ -6674,6 +6693,187 @@ mod tests {
             .collect();
         assert_eq!(*sequences.first().unwrap(), 5);
         assert_eq!(*sequences.last().unwrap(), (MAX_EVENTS + 4) as u64);
+    }
+
+    // ===== network_inventory (#565) =====
+    #[tokio::test]
+    async fn network_inventory_rolls_up_captured_requests_and_tags_provenance() {
+        // End to end through call_tool over the SAME capture path events_read
+        // uses: one render snapshot carrying a document, a script, an xhr, an
+        // img, a redirect hop and a separately-emitted request/response pair,
+        // then the structured rollup with its filters.
+        let mut s = Session::new();
+        s.load("https://x.test/", PAGE);
+        let snapshot = serde_json::json!([
+            {"event": "console", "level": "log", "args": []},
+            {"event": "response", "url": "https://x.test/app.js", "method": "GET",
+             "status": 200, "ok": true, "statusText": "OK",
+             "headers": {"content-length": "2048", "content-type": "text/javascript"},
+             "context": {"resourceType": "script"}, "body": "code", "bodyBytes": 4},
+            {"event": "response", "url": "https://x.test/api", "method": "POST",
+             "status": 201, "ok": true, "provenance": "intercepted",
+             "headers": {"content-length": "11"},
+             "context": {"resourceType": "xhr"}, "body": "{}"},
+            {"event": "response", "url": "https://x.test/pixel.png", "method": "GET",
+             "status": 200, "ok": true, "headers": {},
+             "context": {"resourceType": "image"}},
+            {"event": "response", "url": "https://x.test/old", "method": "GET",
+             "status": 302, "ok": false, "redirectFrom": 3,
+             "context": {"resourceType": "document"}},
+            // A request event whose response (same id) is present: deduped.
+            {"event": "request", "id": 9, "url": "https://x.test/app.js"},
+            {"event": "response", "id": 9, "url": "https://x.test/app.js",
+             "status": 200, "ok": true, "context": {"resourceType": "fetch"}},
+            // A request with no matching response: surfaced as pending.
+            {"event": "request", "url": "https://x.test/never"},
+        ])
+        .to_string();
+        s.capture_network_events(&snapshot);
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        // console filtered out; app.js request deduped against its response;
+        // the never-answered request survives as pending.
+        assert_eq!(out["count"], 6, "{out}");
+        assert_eq!(out["overflow"], false);
+        assert_eq!(out["relatedTool"], "events_read");
+        assert_eq!(out["fields"]["url"], "exact");
+        let rows = out["requests"].as_array().unwrap();
+        let script = &rows[0];
+        assert_eq!(script["url"], "https://x.test/app.js");
+        assert_eq!(script["type"], "script");
+        assert_eq!(script["status"], 200);
+        assert_eq!(
+            script["size"],
+            json!({"bytes": 2048, "source": "content-length"})
+        );
+        assert_eq!(script["bodyPresent"], true);
+        let xhr = &rows[1];
+        assert_eq!(xhr["type"], "xhr");
+        assert_eq!(xhr["method"], "POST");
+        assert_eq!(xhr["provenance"], "intercepted");
+        assert_eq!(rows[2]["type"], "img");
+        assert_eq!(
+            rows[2]["size"],
+            json!({"bytes": Value::Null, "source": "unavailable"})
+        );
+        assert_eq!(rows[3]["type"], "document");
+        assert_eq!(rows[3]["redirectFrom"], 3);
+        let pending = rows
+            .iter()
+            .find(|r| r["url"] == "https://x.test/never")
+            .unwrap();
+        assert_eq!(pending["phase"], "pending");
+        assert_eq!(pending["status"], Value::Null);
+        // The deduped fetch response for app.js is still in the list (by id 9),
+        // but the separate `request` for it is gone — no double count.
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r["url"] == "https://x.test/app.js")
+                .count(),
+            2
+        );
+
+        // type filter narrows to one coarse class.
+        let scripts = call(&mut s, "network_inventory", json!({ "type": "img" })).await;
+        assert_eq!(scripts["count"], 1);
+        assert_eq!(scripts["requests"][0]["type"], "img");
+        // Inventory never disagrees with the raw events_read network rows.
+        let events = call(&mut s, "events_read", json!({})).await;
+        let response_rows = events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "response")
+            .count();
+        assert_eq!(response_rows, 5);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn network_inventory_reflects_a_live_render_subresource_fetch() {
+        // A localhost origin serving a document plus script / image / fetch /
+        // xhr subresources; a secure-tier render fetches them and the capture
+        // lands in the inventory with honest coarse types.
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let paths = Arc::new(Mutex::new(Vec::<String>::new()));
+        let wire = paths.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let wire = wire.clone();
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let mut bytes = [0; 1024];
+                        let n = match socket.read(&mut bytes).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => n,
+                        };
+                        request.extend_from_slice(&bytes[..n]);
+                    }
+                    let line = String::from_utf8_lossy(&request);
+                    let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    wire.lock().unwrap().push(path.clone());
+                    let (ctype, body): (&str, &[u8]) = match path.as_str() {
+                        "/app.js" => ("text/javascript", b"void 0;"),
+                        "/pixel.png" => ("image/png", b"\x89PNG\r\n"),
+                        "/data" => ("application/json", b"{\"ok\":true}"),
+                        _ => ("text/html", b"<!doctype html>"),
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.write_all(body).await;
+                });
+            }
+        });
+        let base = format!("http://{addr}/");
+        let html = "<html><head><script src=\"/app.js\"></script></head>\
+            <body><img src=\"/pixel.png\">\
+            <script>fetch('/data');</script></body></html>";
+        let mut s = Session::new();
+        s.load_response(
+            &base,
+            html,
+            Vec::new(),
+            turbo_surf_render::DocumentResponseMetadata::default(),
+        );
+        s.mode = "secure".into();
+        s.render_current().await.unwrap();
+        server.abort();
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        let rows = out["requests"].as_array().unwrap();
+        // The document itself was supplied (not fetched), so every record is a
+        // render-fetched subresource. The script is fetched + executed first.
+        assert!(out["count"].as_u64().unwrap() >= 1, "{out}");
+        let types: std::collections::BTreeSet<&str> =
+            rows.iter().map(|r| r["type"].as_str().unwrap()).collect();
+        assert!(
+            types.contains("script"),
+            "expected a script subresource: {out}"
+        );
+        for row in rows {
+            assert!(row["url"].as_str().unwrap().starts_with("http://"));
+            assert_eq!(row["phase"], "complete");
+            // Honest per-field provenance always rides along.
+            assert!(out["fields"]["size"]
+                .as_str()
+                .unwrap()
+                .starts_with("best-effort"));
+        }
+        // The inventory agrees with the raw response stream events_read exposes.
+        let events = call(&mut s, "events_read", json!({})).await;
+        let responses = events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "response")
+            .count();
+        assert_eq!(responses, rows.len());
     }
 
     #[tokio::test]

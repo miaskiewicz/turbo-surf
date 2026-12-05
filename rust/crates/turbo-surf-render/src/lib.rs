@@ -116,8 +116,8 @@ pub use runtime::{
     AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
     DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics, HydrationPhase,
     HydrationProgress, InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal,
-    InitialHydrationOutcome, ModifierCommand, MouseButton, MouseCommand, MouseModifier,
-    NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
+    InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton, MouseCommand,
+    MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
     DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};

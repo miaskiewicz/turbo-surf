@@ -315,6 +315,10 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== frame_map (#563) =====
         "frame_map" => crate::frame_map::run(session, args).await,
         // ===== end frame_map (#563) =====
+        // ===== scan_affordances (#560) =====
+        "scan_affordances" => crate::scan_affordances::run(session, args).await,
+        "element_handlers" => crate::scan_affordances::handlers(session, args).await,
+        // ===== end scan_affordances (#560) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -488,6 +492,48 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
     }
+    // ===== scan_affordances (#560) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "scan_affordances")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("scan_affordances properties");
+        properties.insert(
+            "view".into(),
+            json!({"type":"string","enum":["all","forms","controls","widgets","links"],"default":"all","description":"Which groups to return."}),
+        );
+        properties.insert(
+            "include_handlers".into(),
+            json!({"type":"boolean","default":false,"description":"Add each element's live listeners (event types, counts, capture/passive, source). Live tier only."}),
+        );
+        properties.insert(
+            "include_geometry".into(),
+            json!({"type":"boolean","default":false,"description":"Add live-layout geometry (rect + visibility) per element. Live tier only."}),
+        );
+        properties.insert(
+            "max_items".into(),
+            json!({"type":"integer","minimum":1,"maximum":2000,"default":200,"description":"Cap on affordance entries (document order); total/returned/truncated are always reported."}),
+        );
+        properties.insert(
+            "max_bytes".into(),
+            json!({"type":"integer","minimum":1,"maximum":4194304,"default":262144,"description":"Cap on the serialized payload; trailing entries are dropped to fit."}),
+        );
+    }
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "element_handlers")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("element_handlers properties");
+        properties.insert(
+            "selector".into(),
+            json!({"type":"string","description":"CSS selector for the element whose listeners to list."}),
+        );
+    }
+    // ===== end scan_affordances (#560) =====
     // ===== frame_map (#563) =====
     for tool in list.iter_mut().filter(|tool| tool["name"] == "frame_map") {
         let properties = tool["inputSchema"]["properties"]

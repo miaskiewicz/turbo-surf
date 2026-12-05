@@ -1930,6 +1930,25 @@ fn visibility<'s>(
     };
     turbo_dom_layout::cssom_view::visibility::check(&view.styles, current.id, flags, relevant)
 }
+// ===== scan_affordances (#560) =====
+// Host-only geometry/visibility for a resolved element (no op2 dispatch), used
+// by the affordance scan to attach live-layout facts per node.
+pub(crate) fn element_border_box<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> Option<[f32; 4]> {
+    measure(scope, receiver, false, true)
+        .ok()
+        .map(|box_| box_.bounds)
+}
+pub(crate) fn element_is_visible<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> bool {
+    visibility(scope, receiver, 0).unwrap_or(false)
+}
+// ===== end scan_affordances (#560) =====
+
 pub(crate) struct InitialViewport(pub Option<[u32; 2]>);
 
 pub(crate) fn set_viewport(

@@ -22,6 +22,10 @@ mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
+// ===== scan_affordances (#560) =====
+#[path = "affordance_scan.rs"]
+mod affordance_scan;
+// ===== end scan_affordances (#560) =====
 #[path = "hyperlink_download.rs"]
 mod hyperlink_download;
 #[path = "input_documents.rs"]

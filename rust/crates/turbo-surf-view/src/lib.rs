@@ -15,6 +15,7 @@
 //!   graph (form serialization → GET/POST/multipart submission)
 
 pub mod actions;
+pub mod affordances;
 pub mod aria;
 pub mod aria_snapshot;
 pub mod ax;
@@ -32,6 +33,10 @@ pub mod xpath;
 
 pub use actions::{
     build_submission, click_intent, fill_value, serialize_form, ClickIntent, Submission,
+};
+pub use affordances::{
+    element_handlers, scan_affordances, Geometry, GeometryMap, Listener, ListenerMap,
+    ListenerSource, ScanOptions, View,
 };
 pub use aria::{
     accessible_description, accessible_error_message, accessible_name, implicit_role, role_of,

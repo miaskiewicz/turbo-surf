@@ -3166,6 +3166,14 @@ struct FetchEventContext {
     frame: RequestFrameMetadata,
     navigation: bool,
     resource_type: String,
+    // Net-forensics beacon/keepalive markers (#584). `keepalive` mirrors the
+    // request's `keepalive` flag; `beacon` is true only for a `navigator.send
+    // Beacon` POST (it tags its own fetch init). `kind` is the coarse
+    // classification (`beacon` > `keepalive`), absent for an ordinary request.
+    keepalive: bool,
+    beacon: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
 }
 
 impl FetchEventContext {
@@ -3184,9 +3192,27 @@ impl FetchEventContext {
                 path: None,
                 page_id: None,
             });
+        let keepalive = init
+            .get("keepalive")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let beacon = init
+            .get("beacon")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let kind = if beacon {
+            Some("beacon")
+        } else if keepalive {
+            Some("keepalive")
+        } else {
+            None
+        };
         Self {
             frame,
             navigation: destination == Destination::Iframe,
+            keepalive,
+            beacon,
+            kind,
             resource_type: match destination {
                 Destination::Empty
                     if init.get("initiator").and_then(serde_json::Value::as_str)
@@ -10703,7 +10729,7 @@ const __navData = {
       // Direct (not deferred) call so `fetch` bumps `__pendingFetchCount` synchronously and
       // the drain can't quiesce before the beacon completes. `keepalive` mirrors the real
       // beacon flag (informational here).
-      try { globalThis.fetch(String(url), { method: "POST", body, headers, keepalive: true, mode: "no-cors", credentials: "include" }); } catch (_e) {}
+      try { globalThis.fetch(String(url), { method: "POST", body, headers, keepalive: true, mode: "no-cors", credentials: "include", __beacon: true }); } catch (_e) {}
       return true;
     } catch (_e) { return true; }
   },
@@ -11936,7 +11962,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, author_header_order:o.author_header_order, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
     referrer:o.referrer,referrerPolicy:o.referrerPolicy,
     mode: o.mode, credentials: o.credentials, redirect:o.redirect, integrity:o.integrity, destination: o.destination, source, referrer_source:referrerSource,
-    opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator,
+    opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator, keepalive:o.keepalive===true?true:undefined, beacon:o.beacon===true?true:undefined,
     blob_key: __String(requestTarget).startsWith("blob:") ? ops.op_blob_url_key(__document) : undefined, csp:ops.op_csp_context(__document), nonce:o.nonce });
   // Count in-flight fetches so the hydration/interaction drain doesn't quiesce while a
   // request is outstanding — otherwise a save POST resolves AFTER the drain gives up
@@ -11992,7 +12018,10 @@ __G.shimRouteFetch = (input, init) => {
 };
 globalThis.fetch = async (input, init = undefined) => {
   const request = new __FetchRequest(input, init);
-  return __fetchFromSource(request, {...__requestInit(request), destination:"", hostRouteFetch:false}, ops.op_document_request_url());
+  // `navigator.sendBeacon` tags its fetch init with `__beacon`; read it off the
+  // raw init before Request normalization drops it (#584), then thread the
+  // marker to the net-capture context (keepalive already rides on the Request).
+  return __fetchFromSource(request, {...__requestInit(request), destination:"", hostRouteFetch:false, beacon:init&&init.__beacon===true?true:undefined}, ops.op_document_request_url());
 };
 // V8 clones preserve cycles and built-in types. Supported native keys use a
 // private host serializer; no page hook receives their material.
@@ -21035,6 +21064,98 @@ impl PageSession {
                     Err(error) => rows.push(serde_json::json!({"error":error.to_string()})),
                 },
                 None => rows.push(serde_json::json!({"error":"child interface snapshot failed"})),
+            }
+        }
+        drop(watchdog);
+        self.rt.v8_isolate().cancel_terminate_execution();
+        auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
+        rows
+    }
+
+    /// Per-resource timing (#583): each realm's `PerformanceResourceTiming`
+    /// buffer (`performance.getEntriesByType('resource')`), every entry tagged
+    /// with its owning frame path — the same dotted per-depth `iframe` index
+    /// `network_inventory`'s `frame` field and `frame_map` use, so the rows
+    /// join. The top realm's path is `""`; each child frame carries its own.
+    /// Read-only: never advances timers, network work or navigation.
+    ///
+    /// Honest limits: only parser/declarative subresources (script / img /
+    /// link / css) are in the buffer — `fetch` / XHR / `sendBeacon` are not
+    /// recorded there — and every entry's `encodedBodySize` is `0` (the engine
+    /// does not model transfer size; `network_inventory`'s Content-Length size
+    /// is the better source). So `startTime` / `duration` / `initiatorType`
+    /// are real; sizes are not.
+    pub fn resource_timing_snapshots(&mut self) -> Vec<serde_json::Value> {
+        const READER: &str = "JSON.stringify((performance.getEntriesByType('resource')||[]).map(e=>({name:e.name,startTime:e.startTime,duration:e.duration,responseEnd:e.startTime+e.duration,initiatorType:e.initiatorType,encodedBodySize:e.encodedBodySize})))";
+        let _activation = self.rt.activation_key().enter();
+        let watchdog = Watchdog::start(self.rt.v8_isolate(), self.budget_ms);
+        // The top realm is not in `FrameContexts` (which holds child frames), so
+        // read it first, then every active child frame.
+        let mut contexts = Vec::new();
+        if let Ok(main) = private_infrastructure::context(&mut self.rt) {
+            contexts.push(main);
+        }
+        contexts.extend(
+            self.rt
+                .op_state()
+                .borrow()
+                .borrow::<FrameContexts>()
+                .contexts
+                .clone(),
+        );
+        let mut rows = Vec::new();
+        for context in contexts {
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, context);
+            if context.get_slot::<FrameRetired>().is_some() {
+                continue;
+            }
+            let frame_path = request_frame_metadata(scope, context, None)
+                .path
+                .map(|path| {
+                    path.iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(".")
+                });
+            let scope = &mut v8::ContextScope::new(scope, context);
+            let scope = std::pin::pin!(v8::TryCatch::new(scope));
+            let scope = &mut scope.init();
+            let Some(code) = v8::String::new(scope, READER) else {
+                break;
+            };
+            let name = v8::String::new(scope, "<turbo-resource-timing>").unwrap();
+            let origin = v8::ScriptOrigin::new(
+                scope,
+                name.into(),
+                0,
+                0,
+                false,
+                0,
+                None,
+                false,
+                false,
+                false,
+                None,
+            );
+            let Some(value) = v8::Script::compile(scope, code, Some(&origin))
+                .and_then(|script| script.run(scope))
+            else {
+                continue;
+            };
+            let Ok(entries) =
+                serde_json::from_str::<Vec<serde_json::Value>>(&value.to_rust_string_lossy(scope))
+            else {
+                continue;
+            };
+            let frame = frame_path
+                .clone()
+                .map_or(serde_json::Value::Null, serde_json::Value::String);
+            for mut entry in entries {
+                if let Some(object) = entry.as_object_mut() {
+                    object.insert("frame".into(), frame.clone());
+                }
+                rows.push(entry);
             }
         }
         drop(watchdog);

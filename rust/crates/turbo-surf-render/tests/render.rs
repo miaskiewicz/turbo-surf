@@ -5430,6 +5430,135 @@ async fn engine_reads_are_synchronous_bounded_and_preserve_the_live_document() {
     session.close();
 }
 
+// Serves the three declarative subresource kinds the ResourceTiming buffer
+// records (#583): a script, an image and a stylesheet, each with its own
+// content-type. Replies 200 with a tiny body and closes.
+async fn spawn_resource_server() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let mut bytes = [0u8; 1024];
+                    let n = match socket.read(&mut bytes).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    request.extend_from_slice(&bytes[..n]);
+                }
+                let line = String::from_utf8_lossy(&request);
+                let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let (ctype, body): (&str, &[u8]) = match path.as_str() {
+                    "/a.js" => ("text/javascript", b"void 0;"),
+                    "/p.png" => ("image/png", b"\x89PNG\r\n\x1a\n"),
+                    "/s.css" => ("text/css", b"body{color:red}"),
+                    _ => ("text/html", b"<!doctype html>"),
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+                let _ = socket.write_all(body).await;
+                let _ = socket.flush().await;
+            });
+        }
+    });
+    port
+}
+
+// #583: the per-realm ResourceTiming readback returns real
+// startTime/duration/initiatorType for the parser/declarative subresources
+// (script/img/link/css), tagged with the owning frame path ("" = main realm).
+// Honest limits: every entry's encodedBodySize is 0 (sizes are not modeled).
+#[tokio::test(flavor = "current_thread")]
+async fn resource_timing_snapshots_reports_declarative_subresources() {
+    let port = spawn_resource_server().await;
+    let html = "<html><head><link rel=\"stylesheet\" href=\"/s.css\">\
+        <script src=\"/a.js\"></script></head><body><img src=\"/p.png\"></body></html>";
+    let mut page = PageSession::open(html, &base(port), "", "", DEFAULT_RENDER_BUDGET_MS)
+        .await
+        .unwrap();
+    // Drain the loop so the subresource fetches land and record into the buffer.
+    page.eval("globalThis.__RESULT = ''").await.unwrap();
+    let rows = page.resource_timing_snapshots();
+    assert!(
+        !rows.is_empty(),
+        "expected resource timing entries: {rows:?}"
+    );
+    let kinds: std::collections::BTreeSet<&str> = rows
+        .iter()
+        .filter_map(|row| row["initiatorType"].as_str())
+        .collect();
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| ["script", "img", "link", "css"].contains(kind)),
+        "a declarative subresource must be recorded: {rows:?}"
+    );
+    for row in &rows {
+        assert!(row["startTime"].as_f64().unwrap() >= 0.0, "{row}");
+        assert!(row["duration"].as_f64().unwrap() >= 0.0, "{row}");
+        // The main realm's frame path is "" (joins network_inventory / frame_map).
+        assert_eq!(row["frame"], "", "{row}");
+        // Honest limit: the buffer models sizes as 0.
+        assert_eq!(row["encodedBodySize"], 0, "{row}");
+    }
+    page.close();
+}
+
+// #584: a sendBeacon POST, a keepalive fetch and a plain fetch each land in the
+// net-capture log with the right markers on their context — beacon:true +
+// kind:"beacon" for the beacon, keepalive:true + kind:"keepalive" for the
+// keepalive fetch, and neither marker for the plain fetch.
+#[tokio::test(flavor = "current_thread")]
+async fn net_log_marks_beacon_and_keepalive_requests() {
+    let (port, _seen) = spawn_capture_server().await;
+    let html = "<body><script>\
+        navigator.sendBeacon('/collect', 'tok=1');\
+        fetch('/keep', { method: 'POST', body: 'x', keepalive: true });\
+        fetch('/plain');\
+        </script></body>";
+    let mut page = PageSession::open(html, &base(port), "", "", DEFAULT_RENDER_BUDGET_MS)
+        .await
+        .unwrap();
+    // Drain so the fire-and-forget requests complete and record responses.
+    page.eval("globalThis.__RESULT = ''").await.unwrap();
+    let snapshot = page.drain_network_log();
+    let events: Vec<serde_json::Value> = serde_json::from_str(&snapshot).unwrap();
+    let find = |suffix: &str| -> serde_json::Value {
+        events
+            .iter()
+            .find(|entry| {
+                entry["event"] == "response"
+                    && entry["url"]
+                        .as_str()
+                        .is_some_and(|url| url.ends_with(suffix))
+            })
+            .unwrap_or_else(|| panic!("no response for {suffix}: {snapshot}"))
+            .clone()
+    };
+    let beacon = find("/collect");
+    assert_eq!(beacon["context"]["beacon"], true, "{beacon}");
+    assert_eq!(beacon["context"]["keepalive"], true, "{beacon}");
+    assert_eq!(beacon["context"]["kind"], "beacon", "{beacon}");
+    assert_eq!(beacon["method"], "POST");
+    let keep = find("/keep");
+    assert_eq!(keep["context"]["keepalive"], true, "{keep}");
+    assert_eq!(keep["context"]["beacon"], false, "{keep}");
+    assert_eq!(keep["context"]["kind"], "keepalive", "{keep}");
+    let plain = find("/plain");
+    assert_eq!(plain["context"]["keepalive"], false, "{plain}");
+    assert_eq!(plain["context"]["beacon"], false, "{plain}");
+    // kind is skipped when absent (serde skip_serializing_if), so it is null here.
+    assert_eq!(plain["context"]["kind"], serde_json::Value::Null, "{plain}");
+    page.close();
+}
+
 #[test]
 fn scoped_css_nesting_in_shadow_styles_preserves_document_visibility_and_cssom() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {

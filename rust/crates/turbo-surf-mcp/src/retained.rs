@@ -323,8 +323,14 @@ impl Owner {
             let frames = documents
                 .iter()
                 .map(|document| {
+                    // `parent` (frame id of the owner, null for the main frame) turns the
+                    // flat id list into a cross-origin-capable frame tree; url/origin/box
+                    // carry each frame's own metadata while its DOM stays unreadable.
                     json!({"id":self.frame_id(document.token()),
-                "main":document.is_main_frame(),"document_generation":document.generation()})
+                "parent":document.parent_token().map(|token|self.frame_id(token)),
+                "main":document.is_main_frame(),"document_generation":document.generation(),
+                "url":document.url(),"origin":document.origin(),
+                "box":document.host_box().map(|box_|json!({"x":box_[0],"y":box_[1],"width":box_[2],"height":box_[3]}))})
                 })
                 .collect::<Vec<_>>();
             targets.push(json!({"id":self.id(native),"url":page.url,"closed":page.closed,

@@ -319,6 +319,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "scan_affordances" => crate::scan_affordances::run(session, args).await,
         "element_handlers" => crate::scan_affordances::handlers(session, args).await,
         // ===== end scan_affordances (#560) =====
+        // ===== set_of_mark_screenshot (#561) =====
+        "set_of_mark_screenshot" => crate::set_of_mark::run(session, args).await,
+        // ===== end set_of_mark_screenshot (#561) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -553,6 +556,28 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         ));
     }
     // ===== end frame_map (#563) =====
+    // ===== set_of_mark_screenshot (#561) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "set_of_mark_screenshot")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("set_of_mark_screenshot properties");
+        properties.insert(
+            "view".into(),
+            json!({"type":"string","enum":["affordances","forms","all"],"default":"affordances","description":"Which actionable elements to mark: affordances/all (the full set) or forms (form controls + submission points)."}),
+        );
+        properties.insert(
+            "full_page".into(),
+            json!({"type":"boolean","default":false,"description":"Capture the full content height instead of the viewport; boxes below the fold then render too."}),
+        );
+        properties.insert(
+            "max_marks".into(),
+            json!({"type":"integer","minimum":1,"maximum":200,"default":50,"description":"Cap on how many elements get a numbered box; count/truncated are always reported."}),
+        );
+    }
+    // ===== end set_of_mark_screenshot (#561) =====
     crate::retained_schemas::extend(list);
 }
 

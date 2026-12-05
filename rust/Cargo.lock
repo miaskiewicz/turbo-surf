@@ -6542,6 +6542,7 @@ dependencies = [
  "getrandom 0.4.3",
  "mime_guess",
  "percent-encoding",
+ "png 0.17.16",
  "ring",
  "serde",
  "serde_json",

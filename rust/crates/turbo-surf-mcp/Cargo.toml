@@ -60,6 +60,10 @@ turbo-dom-parser = { package = "turbo-dom", version = "0.8.9" }
 async-trait = "0.1"
 ring = "0.17"
 base64 = "0.22"
+# set_of_mark_screenshot (#561): re-encode the overlaid screenshot RGBA to PNG.
+# The decode side is turbo-dom-layout's `image::decode_png_rgba`; this is the
+# matching encoder (the same `png` crate the `image` stack already resolves).
+png = "0.17"
 mime_guess = "2.0.5"
 percent-encoding = "2"
 getrandom = "0.4"

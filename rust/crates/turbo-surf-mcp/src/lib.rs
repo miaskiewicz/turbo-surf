@@ -56,6 +56,10 @@ mod root_navigation;
 // ===== scan_affordances (#560) =====
 mod scan_affordances;
 // ===== end scan_affordances (#560) =====
+// ===== set_of_mark_screenshot (#561) =====
+mod set_of_mark;
+mod set_of_mark_overlay;
+// ===== end set_of_mark_screenshot (#561) =====
 mod snapshot_dom;
 mod snapshot_pixels;
 // ===== storage_inspect (#566) =====
@@ -4023,6 +4027,22 @@ pub fn tools() -> Value {
              never fabricated. Arg `frame?` filters by owning frame (the static \
              tier exposes only `main`)",
         ),
+        // ===== set_of_mark_screenshot (#561) =====
+        (
+            "set_of_mark_screenshot",
+            "Set-of-mark screenshot: a synthetic PNG (native layout + paint, no \
+             browser — the `screenshot` raster path) with NUMBERED boxes drawn \
+             over the actionable elements, plus a legend mapping each mark to the \
+             element's stable ref, role, name and bbox so the agent can invoke a \
+             ref next. Reuses scan_affordances (#560) for the element set + \
+             live-layout geometry; marks only what it returns and only elements \
+             it has a box for. Returns {artifact_id (the PNG), legend:[{mark,ref,\
+             role,name,bbox}], count, truncated, view, image:{width,height,\
+             mimeType}}. Requires a retained Page (create_page); geometry is \
+             viewport-relative (page at scrollY 0). Bounded by max_marks \
+             (default 50, cap 200); truncated reports when the set was larger",
+        ),
+        // ===== end set_of_mark_screenshot (#561) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()
@@ -4377,6 +4397,9 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "scan_affordances" => scan_affordances::static_scan(tree, &base, args),
         "element_handlers" => scan_affordances::static_handlers(tree, args),
         // ===== end scan_affordances (#560) =====
+        // ===== set_of_mark_screenshot (#561) =====
+        "set_of_mark_screenshot" => set_of_mark::static_unsupported(),
+        // ===== end set_of_mark_screenshot (#561) =====
         "accessibility_tree" => Ok(json!(view::accessibility_tree(tree))),
         "aria_snapshot" => Ok(json!(aria_snapshot_body(tree))),
         "hydration_state" => Ok(json!(view::extract_hydration_state(tree))),

@@ -25,6 +25,10 @@ pub(crate) enum LiveCommand {
     Resize(u32, u32),
     NetworkEvents,
     DownloadEvents,
+    // ===== scan_affordances (#560) =====
+    Affordances(turbo_surf_view::ScanOptions),
+    ElementHandlers(String),
+    // ===== end scan_affordances (#560) =====
 }
 
 pub(crate) enum Wait {
@@ -492,8 +496,34 @@ impl Owner {
             }
             LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
+            // ===== scan_affordances (#560) =====
+            LiveCommand::Affordances(opts) => {
+                let document = self.progress(document, follow, deadline).await?;
+                let base = self.document_url(&document)?;
+                self.page
+                    .scan_affordances_in_document(&document, &base, opts)
+            }
+            LiveCommand::ElementHandlers(selector) => {
+                let document = self.progress(document, follow, deadline).await?;
+                self.page.element_handlers_in_document(&document, &selector)
+            } // ===== end scan_affordances (#560) =====
         }
     }
+
+    // ===== scan_affordances (#560) =====
+    // The live document's own URL, used as the base for affordance link
+    // resolution (the same host-only engine read `document_snapshot` uses).
+    fn document_url(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+    ) -> Result<String, String> {
+        let url = parse(
+            self.page
+                .read_in_document(document, "return __tsNs.mcp.url();")?,
+        )?;
+        Ok(url.as_str().unwrap_or_default().to_owned())
+    }
+    // ===== end scan_affordances (#560) =====
 
     fn network_events(&mut self) -> Result<Value, String> {
         let mut events = parse_transfer(

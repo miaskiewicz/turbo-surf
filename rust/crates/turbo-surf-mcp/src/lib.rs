@@ -52,6 +52,9 @@ mod retained_cursor;
 mod retained_schemas;
 mod retained_tools;
 mod root_navigation;
+// ===== scan_affordances (#560) =====
+mod scan_affordances;
+// ===== end scan_affordances (#560) =====
 mod snapshot_dom;
 mod snapshot_pixels;
 // ===== storage_inspect (#566) =====
@@ -3958,6 +3961,26 @@ pub fn tools() -> Value {
              best-effort — see the `fields` map. Optional filters: target \
              (opaque Page id), type",
         ),
+        // ===== scan_affordances (#560) =====
+        (
+            "scan_affordances",
+            "Grouped actionable-element taxonomy for the page/frame: form controls \
+             (by owning form), submission points, links (internal/external/anchor/\
+             mailto), buttons & click-handler elements, ARIA widgets, overlays/\
+             consent banners and load-more triggers. Each entry carries a stable \
+             ref, the native invoke verb and an effect honesty tag (exact via \
+             native nav/submit/control or a real tracked listener; heuristic via \
+             the onclick attribute). On a retained Page listeners are read live \
+             (include_handlers) with delegated-ancestor attribution and optional \
+             live-layout geometry (include_geometry); the static tier is heuristic",
+        ),
+        (
+            "element_handlers",
+            "Registered event listeners for one element (by selector): per event \
+             type a count and capture/passive flags plus the source \
+             (addEventListener | property). Live on a retained Page; null off it",
+        ),
+        // ===== end scan_affordances (#560) =====
         // ===== frame_map (#563) =====
         (
             "frame_map",
@@ -4320,6 +4343,10 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "html" => Ok(json!(serialize_inner(tree, root))),
         "links" => Ok(json!(view::links(tree, &base))),
         "interactive_elements" => Ok(json!(view::interactive_elements(tree, &base, true))),
+        // ===== scan_affordances (#560) =====
+        "scan_affordances" => scan_affordances::static_scan(tree, &base, args),
+        "element_handlers" => scan_affordances::static_handlers(tree, args),
+        // ===== end scan_affordances (#560) =====
         "accessibility_tree" => Ok(json!(view::accessibility_tree(tree))),
         "aria_snapshot" => Ok(json!(aria_snapshot_body(tree))),
         "hydration_state" => Ok(json!(view::extract_hydration_state(tree))),

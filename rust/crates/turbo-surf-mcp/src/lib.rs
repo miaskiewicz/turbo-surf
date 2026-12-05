@@ -40,6 +40,9 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+// ===== ad_refresh_watch (#579) =====
+mod ad_refresh_watch;
+// ===== end ad_refresh_watch (#579) =====
 // ===== mcp collection (#550) =====
 mod collect;
 // ===== end mcp collection (#550) =====
@@ -4173,6 +4176,25 @@ pub fn tools() -> Value {
              is no static tier",
         ),
         // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        (
+            "ad_refresh_watch",
+            "Detect ad-slot refresh/reload over time by sampling the live frame \
+             tree (#577) and diffing each frame id across samples. A same-origin \
+             reload bumps the frame's document_generation (its url usually stays); \
+             a cross-origin creative swap changes the frame's url, while the \
+             generation is NOT observable across the origin boundary. The diff \
+             checks the generation bump first (reported as a reload, even when the \
+             url also moved) and falls back to a url change (url_change); frames \
+             that only appear or disappear are not refreshes. Returns {events:\
+             [{frame, kind (reload|url_change), old_generation, new_generation, \
+             old_url, new_url, sample, elapsed_ms}], refresh_count, samples, \
+             frames_tracked, stop_reason (max_samples|max_time)}. Bounded by \
+             max_samples and a max_ms wall-clock budget. Requires create_page \
+             retained mode; there is no static tier (the no-JS path holds no live \
+             frame tree)",
+        ),
+        // ===== end ad_refresh_watch (#579) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()

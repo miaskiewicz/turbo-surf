@@ -26,6 +26,7 @@ pub mod locator;
 pub mod markdown;
 pub mod query;
 pub mod schema;
+pub mod scripts;
 pub mod text;
 pub mod visible;
 pub mod xpath;
@@ -49,6 +50,7 @@ pub use locator::{by_attr_text, by_label, by_role, by_text, text_match, TextMode
 pub use markdown::markdown;
 pub use query::{query, query_first, Match, QueryType};
 pub use schema::{extract_schema, Field, FieldType};
+pub use scripts::{builtin_classifiers, list_scripts, Classification, Classifier, ScriptRecord};
 pub use text::text;
 pub use visible::is_visible;
 pub use xpath::{evaluate as evaluate_xpath, XPath};

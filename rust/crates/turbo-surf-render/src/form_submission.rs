@@ -906,7 +906,7 @@ impl PageSession {
                 storage,
                 metadata,
                 Some(activation),
-                self.options,
+                self.options.clone(),
                 &engine_init_script,
                 Some(network),
                 auxiliary,

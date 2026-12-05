@@ -34,6 +34,17 @@ pub use dialog_broker::{DialogBroker, DialogKind, DialogReply, DialogRequest};
 mod fetch_cors;
 mod geolocation_config;
 mod geometry_backend;
+mod gesture_plan;
+pub use gesture_plan::{
+    plan_move, ExpansionBudget, GestureEntropy, GesturePlan, GestureSample, SplitMix64,
+    GESTURE_PRNG_VERSION,
+};
+mod gesture_profiles;
+pub use gesture_profiles::{
+    resolve_profile, DelayRange, Distribution, EaseFractions, GestureError, GestureMode,
+    GestureProfilePatch, MotionBudget, PathShape, ResolvedProfile, TemporalFactor, VelocityShape,
+    GESTURE_PROFILE_VERSION,
+};
 mod indexed_db;
 mod integrity;
 mod layout_profile;

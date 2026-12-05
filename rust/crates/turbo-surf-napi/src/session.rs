@@ -1355,6 +1355,7 @@ impl Task for LiveOpenTask {
                         viewport,
                         window_timer_mode,
                         initial_cursor: None,
+                        gesture_defaults: None,
                     },
                     &engine_init_script,
                     Some(worker_network.clone()),

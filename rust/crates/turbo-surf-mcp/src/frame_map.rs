@@ -42,9 +42,15 @@ const YOUTUBE: &[&str] = &["youtube.com", "youtube-nocookie.com", "youtu.be"];
 pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, String> {
     let max_depth = max_depth(args)?;
     let overrides = overrides(args)?;
-    let source = JS
-        .replace("__MAX_DEPTH__", &max_depth.to_string())
-        .replace("__MAX_FRAMES__", &MAX_FRAMES.to_string());
+    // `frame_map.js` is kept free of a top-level `return` so biome can parse and
+    // format it as an ordinary script; the host read convention needs the function
+    // body to return, so the result is returned here.
+    let source = format!(
+        "{body}\nreturn frameMap;",
+        body = JS
+            .replace("__MAX_DEPTH__", &max_depth.to_string())
+            .replace("__MAX_FRAMES__", &MAX_FRAMES.to_string())
+    );
     let raw = session
         .live_command(args, LiveCommand::Read(source))
         .await?;

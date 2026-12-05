@@ -493,8 +493,7 @@ impl Owner {
                 parse(self.page.eval_in_document(&document, &expression).await?)
             }
             LiveCommand::Read(source) => {
-                let document = self.progress(document, follow, deadline).await?;
-                parse(self.page.read_in_document(&document, &source)?)
+                self.read_document(document, source, follow, deadline).await
             }
             LiveCommand::Input(steps) => {
                 self.page.input_in_document(&document, &steps).await?;
@@ -540,16 +539,41 @@ impl Owner {
             LiveCommand::List => self.targets(),
             // ===== scan_affordances (#560) =====
             LiveCommand::Affordances(opts) => {
-                let document = self.progress(document, follow, deadline).await?;
-                let base = self.document_url(&document)?;
-                self.page
-                    .scan_affordances_in_document(&document, &base, opts)
+                self.scan_affordances(document, opts, follow, deadline)
+                    .await
             }
             LiveCommand::ElementHandlers(selector) => {
                 let document = self.progress(document, follow, deadline).await?;
                 self.page.element_handlers_in_document(&document, &selector)
             } // ===== end scan_affordances (#560) =====
         }
+    }
+
+    /// `LiveCommand::Read`: progress deferred work, then project the native read.
+    async fn read_document(
+        &mut self,
+        document: turbo_surf_render::DocumentHandle,
+        source: String,
+        follow: bool,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let document = self.progress(document, follow, deadline).await?;
+        parse(self.page.read_in_document(&document, &source)?)
+    }
+
+    /// `LiveCommand::Affordances`: progress deferred work, then scan over the
+    /// document's own URL base (#560), exactly as the inline arm did.
+    async fn scan_affordances(
+        &mut self,
+        document: turbo_surf_render::DocumentHandle,
+        opts: turbo_surf_view::ScanOptions,
+        follow: bool,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let document = self.progress(document, follow, deadline).await?;
+        let base = self.document_url(&document)?;
+        self.page
+            .scan_affordances_in_document(&document, &base, opts)
     }
 
     // ===== scan_affordances (#560) =====

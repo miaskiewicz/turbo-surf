@@ -26,9 +26,7 @@ const rectOf = (el) => {
 const visibleOf = (el, rect) => {
   if (rect.width <= 0 || rect.height <= 0) return false;
   const css = style(el);
-  return (
-    css.visibility !== "hidden" && css.visibility !== "collapse" && css.display !== "none"
-  );
+  return css.visibility !== "hidden" && css.visibility !== "collapse" && css.display !== "none";
 };
 
 const occludedOf = (doc, el, rect) => {
@@ -85,4 +83,7 @@ const collect = (doc, depth, prefix) => {
   return frames;
 };
 
-return { page_url: location.href, frames: collect(document, 1, "") };
+// The host read wrapper appends `return frameMap;` so this module stays a
+// biome-parseable script (no top-level return) while the engine still returns it.
+// eslint-disable-next-line no-unused-vars -- Returned by the host read wrapper after concatenation.
+const frameMap = { page_url: location.href, frames: collect(document, 1, "") };

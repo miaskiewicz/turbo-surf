@@ -311,30 +311,54 @@ fn apply_motion(
     mut patch: GestureProfilePatch,
     object: &serde_json::Map<String, Value>,
 ) -> Result<GestureProfilePatch, String> {
-    if let Some(curvature) = object.get("curvature") {
-        patch = fail(patch.with_curvature(number(curvature, "curvature")?))?;
-    }
-    if let Some(cadence) = object.get("cadence_ms") {
-        patch = fail(patch.with_cadence_ms(number(cadence, "cadence_ms")?))?;
-    }
-    if let Some(samples) = object.get("max_samples") {
-        patch = fail(patch.with_max_samples(integer(samples, "max_samples")?))?;
-    }
-    if let Some(amplitude) = object.get("jitter_amplitude") {
-        patch = fail(patch.with_jitter_amplitude(number(amplitude, "jitter_amplitude")?))?;
-    }
-    if let Some(length) = object.get("correlation_length") {
-        patch = fail(patch.with_correlation_length(integer(length, "correlation_length")?))?;
-    }
-    if let Some(overshoot) = object.get("overshoot_px") {
-        patch = fail(patch.with_overshoot_px(number(overshoot, "overshoot_px")?))?;
-    }
-    if let Some(speed) = object.get("max_speed") {
-        patch = fail(patch.with_max_speed(number(speed, "max_speed")?))?;
-    }
-    if let Some(accel) = object.get("max_accel") {
-        patch = fail(patch.with_max_accel(number(accel, "max_accel")?))?;
-    }
+    patch = apply_number(
+        patch,
+        object,
+        "curvature",
+        GestureProfilePatch::with_curvature,
+    )?;
+    patch = apply_number(
+        patch,
+        object,
+        "cadence_ms",
+        GestureProfilePatch::with_cadence_ms,
+    )?;
+    patch = apply_integer(
+        patch,
+        object,
+        "max_samples",
+        GestureProfilePatch::with_max_samples,
+    )?;
+    patch = apply_number(
+        patch,
+        object,
+        "jitter_amplitude",
+        GestureProfilePatch::with_jitter_amplitude,
+    )?;
+    patch = apply_integer(
+        patch,
+        object,
+        "correlation_length",
+        GestureProfilePatch::with_correlation_length,
+    )?;
+    patch = apply_number(
+        patch,
+        object,
+        "overshoot_px",
+        GestureProfilePatch::with_overshoot_px,
+    )?;
+    patch = apply_number(
+        patch,
+        object,
+        "max_speed",
+        GestureProfilePatch::with_max_speed,
+    )?;
+    patch = apply_number(
+        patch,
+        object,
+        "max_accel",
+        GestureProfilePatch::with_max_accel,
+    )?;
     if let Some(budget) = object.get("motion_budget") {
         patch = patch.with_motion_budget(parse_budget(budget)?);
     }
@@ -342,6 +366,45 @@ fn apply_motion(
         patch = patch.with_temporal_factor(parse_factor(factor)?);
     }
     Ok(patch)
+}
+
+/// Apply one optional `f64` profile field through its range-checked setter. The
+/// JSON key doubles as the error label, matching the original inline parsing.
+fn apply_number<F>(
+    patch: GestureProfilePatch,
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    setter: F,
+) -> Result<GestureProfilePatch, String>
+where
+    F: FnOnce(
+        GestureProfilePatch,
+        f64,
+    ) -> Result<GestureProfilePatch, turbo_surf_render::GestureError>,
+{
+    match object.get(key) {
+        Some(value) => fail(setter(patch, number(value, key)?)),
+        None => Ok(patch),
+    }
+}
+
+/// Apply one optional `u32` profile field through its range-checked setter.
+fn apply_integer<F>(
+    patch: GestureProfilePatch,
+    object: &serde_json::Map<String, Value>,
+    key: &str,
+    setter: F,
+) -> Result<GestureProfilePatch, String>
+where
+    F: FnOnce(
+        GestureProfilePatch,
+        u32,
+    ) -> Result<GestureProfilePatch, turbo_surf_render::GestureError>,
+{
+    match object.get(key) {
+        Some(value) => fail(setter(patch, integer(value, key)?)),
+        None => Ok(patch),
+    }
 }
 
 fn apply_delays(

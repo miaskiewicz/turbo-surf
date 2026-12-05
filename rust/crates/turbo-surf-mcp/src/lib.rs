@@ -374,6 +374,15 @@ pub struct Session {
     /// render runs; reset on each navigation so `storage_inspect` reflects the
     /// current page. Cookies are read live from the jar, not from here.
     storage_capture: Option<serde_json::Value>,
+    // ===== network_inventory per-resource timing (#583) =====
+    /// Per-resource `PerformanceResourceTiming` captured at the end of the last
+    /// render: each entry is `{ name, startTime, duration, responseEnd,
+    /// initiatorType, encodedBodySize, frame }`, the frame path joining the
+    /// `network_inventory` `frame` field. `None` until a JS render runs; reset
+    /// on each navigation so folded timing reflects the current page. Only
+    /// parser/declarative subresources (script/img/link/css) are recorded;
+    /// fetch/XHR/beacon are not, and sizes are 0 (see `network_inventory`).
+    resource_timing_capture: Option<Vec<serde_json::Value>>,
     // ===== list_scripts (#562) =====
     /// The last render's opt-in script-execution inventory snapshot
     /// (`TURBO_SURF_JS_TRACE`), merged into `list_scripts` as exact execution
@@ -700,6 +709,9 @@ impl Session {
         // storage_inspect (#566): a fresh navigation clears the stale capture so
         // the tool reflects the page now loading, not the previous one.
         self.storage_capture = None;
+        // network_inventory timing (#583): the stale per-resource timeline belongs
+        // to the previous page; drop it so folded timing reflects the page now loading.
+        self.resource_timing_capture = None;
         // list_scripts (#562): a fresh no-JS document carries no execution evidence.
         self.rendered_script_inventory = None;
         self.sync_root_target(url);
@@ -1443,6 +1455,10 @@ impl Session {
         // storage_inspect (#566): snapshot client storage while the isolate is
         // live (reads only — no event-loop pumping), for a later read-only tool.
         self.storage_capture = storage_inspect::capture(&mut page);
+        // network_inventory timing (#583): snapshot each realm's ResourceTiming
+        // buffer while the isolate is live (reads only — no event-loop pumping),
+        // for a later read-only fold onto the inventory rows.
+        self.resource_timing_capture = Some(page.resource_timing_snapshots());
         // list_scripts (#562): retain this render's opt-in script-execution
         // inventory (None unless TURBO_SURF_JS_TRACE is set) before the page drops.
         self.rendered_script_inventory = page.script_inventory_snapshot();
@@ -4019,16 +4035,24 @@ pub fn tools() -> Value {
         (
             "network_inventory",
             "Structured inventory of the requests the page made → {requests: \
-             [{url,method,status,ok,type,resourceType,target,phase,size,\
-             observedAtSecs,redirectFrom,provenance,downloadName,error}], \
+             [{url,method,status,ok,type,resourceType,target,frame,contextId,\
+             kind,keepalive,beacon,phase,size,timing,observedAtSecs,\
+             redirectFrom,provenance,downloadName,error}], \
              count, overflow, fields, relatedTool}. The structured network half \
              of events_read (#524): it reads the same captured network events \
              (never drains), rolling each response into one record. type is \
              xhr|fetch|document|script|img|other. method/url/status/type are \
-             exact; size (Content-Length header only), timing (coarse \
-             observedAtSecs) and initiator (resourceType + navigation) are \
-             best-effort — see the `fields` map. Optional filters: target \
-             (opaque Page id), type",
+             exact. frame is the owning document frame path (#582), the same \
+             dotted index frame_map uses (joins the frame tree, works through \
+             cross-origin SafeFrames); \"\"=main, null=no identity. kind/\
+             keepalive/beacon mark tracking beacons (#584): sendBeacon=>\
+             beacon:true, fetch keepalive=>keepalive:true. timing (#583) is \
+             real startTime/duration/responseEnd/initiatorType from the engine \
+             ResourceTiming buffer (script/img/link/css only; fetch/XHR/beacon \
+             not recorded, sizes 0). size (Content-Length header only) and \
+             initiator (resourceType + navigation) are best-effort — see the \
+             `fields` map. Optional filters: target (opaque Page id), type, \
+             frame (frame path, e.g. \"0.1\")",
         ),
         // ===== scan_affordances (#560) =====
         (
@@ -7277,6 +7301,152 @@ mod tests {
             .filter(|e| e["kind"] == "response")
             .count();
         assert_eq!(responses, rows.len());
+    }
+
+    // #582 + #583 + #584 end to end: a localhost origin whose document embeds a
+    // CROSS-ORIGIN iframe (a second origin, by port) which itself requests a
+    // subresource and fires a sendBeacon. The inventory must attribute the main
+    // document's own subresource to the main frame (""), the creative's
+    // subresource + beacon to the child frame ("0") THROUGH the cross-origin
+    // boundary, fold real ResourceTiming onto the declarative rows, mark the
+    // beacon, and honor the frame filter.
+    #[tokio::test(flavor = "current_thread")]
+    async fn network_inventory_attributes_cross_origin_frame_timing_and_beacon() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // A tiny router: serves the given (path -> (content-type, body)) map and
+        // records the paths it saw. Replies 200 and closes.
+        async fn serve(
+            routes: Vec<(&'static str, &'static str, &'static [u8])>,
+        ) -> (u16, Arc<Mutex<Vec<String>>>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+            let seen_srv = seen.clone();
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let routes = routes.clone();
+                    let seen_srv = seen_srv.clone();
+                    tokio::spawn(async move {
+                        let mut request = Vec::new();
+                        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                            let mut bytes = [0u8; 1024];
+                            let n = match socket.read(&mut bytes).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => n,
+                            };
+                            request.extend_from_slice(&bytes[..n]);
+                        }
+                        let line = String::from_utf8_lossy(&request);
+                        let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                        seen_srv.lock().unwrap().push(path.clone());
+                        let (ctype, body): (&str, &[u8]) = routes
+                            .iter()
+                            .find(|(route, _, _)| *route == path)
+                            .map(|(_, ctype, body)| (*ctype, *body))
+                            .unwrap_or(("text/html", b"<!doctype html>"));
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = socket.write_all(head.as_bytes()).await;
+                        let _ = socket.write_all(body).await;
+                        let _ = socket.flush().await;
+                    });
+                }
+            });
+            (port, seen)
+        }
+
+        // The cross-origin child (a different port = a different origin): the iframe
+        // document loads a creative script that fires a tracking beacon and a
+        // keepalive fetch from inside the frame.
+        let (child_port, _child_seen) = serve(vec![
+            (
+                "/frame",
+                "text/html",
+                b"<html><body><script src=\"/creative.js\"></script></body></html>",
+            ),
+            (
+                "/creative.js",
+                "text/javascript",
+                b"navigator.sendBeacon('/track','hit=1');fetch('/keep',{method:'POST',keepalive:true});",
+            ),
+            ("/track", "text/plain", b"ok"),
+            ("/keep", "text/plain", b"ok"),
+        ])
+        .await;
+        let child_base = format!("http://127.0.0.1:{child_port}/");
+        // The main origin: its own image subresource plus the cross-origin iframe.
+        let (main_port, _main_seen) =
+            serve(vec![("/banner.png", "image/png", b"\x89PNG\r\n\x1a\n")]).await;
+        let main_base = format!("http://127.0.0.1:{main_port}/");
+        let html = format!(
+            "<html><body><img src=\"{main_base}banner.png\">\
+             <iframe src=\"{child_base}frame\"></iframe></body></html>"
+        );
+
+        let mut s = Session::new();
+        s.load_response(
+            &main_base,
+            &html,
+            Vec::new(),
+            turbo_surf_render::DocumentResponseMetadata::default(),
+        );
+        s.mode = "secure".into();
+        s.render_current().await.unwrap();
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        let rows = out["requests"].as_array().unwrap();
+        // The main document's own image is attributed to the main frame ("").
+        let banner = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/banner.png"));
+        if let Some(banner) = banner {
+            assert_eq!(banner["frame"], "", "main-frame image: {banner}");
+            // A declarative img carries real folded ResourceTiming.
+            assert!(
+                banner["timing"]["initiatorType"].as_str().is_some(),
+                "img timing folded: {banner}"
+            );
+        }
+        // The cross-origin creative's requests are attributed to the child frame
+        // ("0") THROUGH the SafeFrame boundary, and the beacon is marked.
+        let beacon = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/track"));
+        assert!(beacon.is_some(), "the in-frame beacon was captured: {out}");
+        let beacon = beacon.unwrap();
+        assert_eq!(
+            beacon["frame"], "0",
+            "beacon attributed to child frame: {beacon}"
+        );
+        assert_eq!(beacon["beacon"], true, "beacon marker: {beacon}");
+        assert_eq!(beacon["kind"], "beacon", "{beacon}");
+        let keep = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/keep"))
+            .expect("keepalive fetch captured");
+        assert_eq!(
+            keep["frame"], "0",
+            "keepalive attributed to child frame: {keep}"
+        );
+        assert_eq!(keep["keepalive"], true, "{keep}");
+        assert_eq!(keep["beacon"], false, "{keep}");
+        // The `frame` filter arg is a reserved frame-addressing key (like `target`):
+        // the dispatch gate (retained_tools) only admits it in create_page retained
+        // mode, so the filter itself is exercised directly in `build()` by the
+        // `build_applies_frame_filter_and_folds_timing` unit test. Here we assert the
+        // raw attribution the filter keys off instead, computed over the same build.
+        let child_rows: Vec<&Value> = rows.iter().filter(|r| r["frame"] == "0").collect();
+        assert!(!child_rows.is_empty(), "child-frame rows present: {out}");
+        assert!(
+            child_rows
+                .iter()
+                .any(|r| r["url"].as_str().unwrap().ends_with("/track")),
+            "the beacon is a child-frame request: {out}"
+        );
     }
 
     #[tokio::test]

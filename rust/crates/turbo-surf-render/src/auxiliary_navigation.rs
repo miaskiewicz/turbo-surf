@@ -412,6 +412,10 @@ fn fetch_job(
             frame,
             navigation: true,
             resource_type: "document".into(),
+            // A navigation document load is neither a beacon nor a keepalive request.
+            keepalive: false,
+            beacon: false,
+            kind: None,
         };
         let mut completion = RequestCompletion {
             log: log.clone(),

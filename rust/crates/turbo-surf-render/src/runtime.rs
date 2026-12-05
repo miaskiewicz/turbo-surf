@@ -10162,6 +10162,7 @@ deno_core::extension!(
         native_drag::op_host_drag_dispose,
         keyboard_commands::op_host_caret_selection,
         keyboard_commands::op_host_sequential_focus,
+        keyboard_commands::op_host_keyboard_delete,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,

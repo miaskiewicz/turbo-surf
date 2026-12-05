@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::*;
-use turbo_dom_browser_env::browser_env::{keyboard_control_selection, CaretKey};
+use turbo_dom_browser_env::browser_env::{
+    keyboard_control_selection, keyboard_delete_content, CaretKey,
+};
 use turbo_dom_browser_env::host_internals::{
     sequential_focus_navigation, SequentialFocusOrigin, SequentialFocusStep,
 };
@@ -583,6 +585,27 @@ pub(super) fn op_host_sequential_focus<'s>(
         SequentialFocusStep::LeaveDocument => 2,
         SequentialFocusStep::EnterFrame(_) => 3,
         SequentialFocusStep::Rejected => 0,
+    }
+}
+
+/// Apply the uncanceled Backspace/Delete default at a collapsed caret (or over a selection) via
+/// the select-event-free deletion seam: a cancelable `beforeinput`, then the native edit, `input`
+/// and `selectionchange`, never a `select`. `forward` is Delete; the seam re-resolves the live
+/// focused control after `beforeinput`. Returns `0` unreachable/boundary no-op (nothing
+/// dispatched), `1` edited, `2` guest-canceled `beforeinput`.
+#[op2(nofast, reentrant)]
+pub(super) fn op_host_keyboard_delete<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    control: v8::Local<'s, v8::Object>,
+    forward: bool,
+) -> i32 {
+    use turbo_dom_browser_env::browser_env::KeyboardDeleteOutcome::{
+        Canceled, Mutated, Unreachable,
+    };
+    match keyboard_delete_content(scope, control, forward) {
+        Unreachable => 0,
+        Mutated => 1,
+        Canceled => 2,
     }
 }
 

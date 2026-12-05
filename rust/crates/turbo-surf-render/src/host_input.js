@@ -1201,6 +1201,7 @@
   };
   const caretOp = ops.op_host_caret_selection;
   const focusStep = ops.op_host_sequential_focus;
+  const deleteOp = ops.op_host_keyboard_delete;
   function safeTag(target) {
     try {
       return apply(controlTag, target, []);
@@ -1261,9 +1262,10 @@
     if (apply(getters.readOnly, target, [])) return;
     editDefault(target, getters, text, inputType, data);
   }
-  // Backspace/Delete. A selection (noncollapsed) deletes through the canonical seam; a
-  // collapsed caret has no exposed single-key deletion seam and raises a typed capability
-  // error rather than a divergent select-event or a value-string edit.
+  // Backspace/Delete. A noncollapsed selection deletes whole through the canonical select-free
+  // replace seam; a collapsed caret removes one grapheme through the dedicated deletion seam
+  // (cancelable beforeinput -> native edit -> input -> selectionchange, never a `select`), or
+  // no-ops at a value boundary. Neither path is a guest-script value-string edit.
   function deleteDefault(target, forward) {
     const getters = keyboardEditable(target);
     if (!getters) {
@@ -1275,11 +1277,9 @@
     const end = apply(getters.selectionEnd, target, []);
     if (start === null || end === null)
       throw new Error("Native keyboard deletion requires a text control with a selection range");
-    if (start === end)
-      throw new Error(
-        "Native keyboard collapsed-caret deletion is unsupported: no canonical single-key deletion seam is exposed (see #542 editing blocker)",
-      );
-    editDefault(target, getters, "", forward ? "deleteContentForward" : "deleteContentBackward", null);
+    if (start === end) deleteOp(target, forward);
+    else
+      editDefault(target, getters, "", forward ? "deleteContentForward" : "deleteContentBackward", null);
   }
   // Arrow/Home/End caret movement default over the focused text control. Vertical moves with
   // no rendered-line geometry are explicitly unsupported (never an invented caret).

@@ -61,6 +61,9 @@ test("hex escapes and quoted pseudo arguments preserve opaque native atoms", () 
   assert.ok(atoms.includes(':is([title="x,y"])'));
 });
 
+// A child frame keeps the guest `KeyboardEvent` dispatch (native input is main-page only,
+// #538/#568), so the frame keyboard is exercised through a fake parent + frame page whose
+// `_keyboardSessionEval` runs the emitted guest script in a vm realm.
 function keyboardTransport() {
   const events = [];
   const body = new EventTarget();
@@ -77,10 +80,15 @@ function keyboardTransport() {
       events.push([name, event.key, event.code, event.location]),
     );
   const realm = vm.createContext({ document: { activeElement: body }, KeyboardEvent, __tsNs: {} });
-  const page = {
+  const parent = {
     _ensureLive: async () => {},
-    _sessionEval: async (source, options) => {
-      assert.deepEqual(options, { waitForBindings: false });
+    _readEngine: () => 1,
+    _requestContextId: 1,
+  };
+  const page = {
+    _parentPage: parent,
+    _assertAttached() {},
+    _keyboardSessionEval: async (source) => {
       vm.runInContext(source, realm);
       return realm.__RESULT;
     },

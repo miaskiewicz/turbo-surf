@@ -82,13 +82,23 @@ surfaces remain unavailable or approximate:
   synthetic/untrusted by design.
   `touchscreen` still dispatches synthetic pointer/touch events at
   `elementFromPoint(x, y)`.
-  Without a live session every input call is a clean no-op. `keyboard` dispatches
-  key events when a live session exists and is a no-op otherwise; it provides
-  a subset of text-editing defaults, not full browser editing behavior. Enter
-  and printable keypress events expose legacy character codes used by React
-  `onKeyPress`; canceling keydown suppresses keypress, and canceling keypress
-  suppresses the editing default while preserving keyup. Control/Meta command
-  chords omit keypress and preserve the select-all editing default.
+  Without a live session every input call is a clean no-op. On the **main page**,
+  `page.keyboard` (down/up/press/type) and `Locator.press` route through the
+  **trusted native** keyboard stack (#568 over #542): the host dispatches
+  `isTrusted` key events, owns held-key/modifier/selection state shared with the
+  native mouse, and applies the canonical editing/caret/submit defaults — not a
+  guest-script `KeyboardEvent` recreation. A whole `keyboard.type(text)` string is
+  **one** native call (its per-key cadence is `interval_ms`, its press hold is
+  `hold_ms`), not one isolate round-trip per character. Only the admitted US-QWERTY
+  layout is mapped; a key or glyph outside it is rejected with a clear error rather
+  than silently dropped. `keyboard.insertText` has no native key-event equivalent
+  (it inserts text without key events), so it stays on the faithful guest edit path.
+  A **frame-owned** `page.keyboard` keeps the legacy synthetic guest dispatch (native
+  input is main-page only, as with `Locator.hover`): Enter and printable keypress
+  events expose the legacy character codes React `onKeyPress` reads, canceling
+  keydown suppresses keypress, canceling keypress suppresses the editing default
+  while preserving keyup, and Control/Meta command chords omit keypress and preserve
+  the select-all editing default.
 - **Network interception** — page-scoped fetch/XHR routes run host callbacks,
   including fulfill, continue/fallback overrides, abort and `route.fetch()`.
   Registration updates current and future sessions. General document/resource
@@ -116,6 +126,25 @@ MCP/Rust input path. Consequences a suite may observe:
 - `page.mouse` has no Playwright modifiers option; modifier state for a
   modifier+click comes from the held native keyboard (#542) via `Locator.click`,
   not from `page.mouse`.
+
+### Migration note (v0.8.9): trusted native keyboard
+
+`page.keyboard.{down,up,press,type}` and `Locator.press` on the **main page** moved
+from the earlier **synthetic guest-event** dispatch to the **trusted native**
+keyboard stack (#568, over the #542 native keyboard). The deliberate behavioural
+change is that the key events these entry points deliver now report **`isTrusted ===
+true`** and share held-key/modifier/selection state with `page.mouse` — matching a
+real browser and the MCP/Rust input path. Consequences a suite may observe:
+
+- A listener that gated on `event.isTrusted` now runs for keyboard input too.
+- `keyboard.type(longString)` is a single native call (large speedup) rather than
+  one isolate round-trip per character; its `delay` becomes the native `interval_ms`.
+- A key or glyph outside the admitted US-QWERTY layout now throws a clear error
+  instead of dispatching a best-effort guest event.
+- `keyboard.insertText` is unchanged: it still inserts text without key events on the
+  guest edit path (the native key protocol has no text-insert equivalent).
+- A **frame-owned** `page.keyboard` is unchanged — still the synthetic guest dispatch,
+  since native input is main-page only (as with `Locator.hover`).
 
 Live `PageSession` calls retain the app's V8 isolate and drain timers, microtasks and
 network work when driven. Shim sessions use wall-clock timer deadlines, so driving
@@ -239,7 +268,7 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `hover` | ✅ | Live app only: resolves an actionable point, then drives the **trusted native** pointer move, which commits the shared CSS `:hover` chain and fires real pointer/mouse boundary events (#538). Static snapshot: no-op. |
 | `dragAndDrop`, `mouse.*` | ✅ | Live app only, **trusted native** input (#538): `page.mouse` move/down/up/click/dblclick/wheel dispatch `isTrusted` pointer/mouse/wheel events through the host device (cross-call cursor, button chords and `:hover` owned natively; real scroll defaults); `dragAndDrop` runs the native HTML5 drag lifecycle with one operation-owned DataTransfer and requires a draggable source. `page.mouse` inherits native held-keyboard modifiers (#542); it has no Playwright modifiers option. Static snapshot: no-op. |
 | `touchscreen.*` | Partial | Live app only: dispatches pointer / touch events into the isolate at `(x, y)`. Touch taps require genuine constructible native `Touch` and populated `TouchEvent` lists; unsupported bindings reject before dispatch instead of losing payloads ([turbo-dom#499](https://github.com/miaskiewicz/turbo-dom/issues/499)). Supported taps honor cancellation before compatibility mouse activation. Static snapshot: no-op. Not hardware input. |
-| `keyboard.*` | ⚠️ | Key events plus partial input/contenteditable editing defaults in a live session; incomplete browser editing behavior. |
+| `keyboard.*` | ✅ | Live app only. Main page: **trusted native** keyboard (#568) — `down`/`up`/`press`/`type` dispatch `isTrusted` key events through the host executor with shared modifier/hold/selection state and the canonical editing/caret/submit defaults; `type(text)` is one native call (cadence `interval_ms`, hold `hold_ms`). Admitted US-QWERTY layout only; off-layout keys throw. `insertText` stays on the guest edit path (no native key-event equivalent). Frame-owned `keyboard` keeps the synthetic guest dispatch (native input is main-page only). Static snapshot: no-op. |
 | `route`, `unroute` | ⚠️ | Page fetch/XHR interception supports glob, RegExp and host URL predicates (including function-identity unroute), and runs actual Node callbacks with closure state, async host work, fulfillment (including response/raw bytes), continue/fallback overrides, abort and `route.fetch()`. Uses the originating realm's native fetch/cookie/policy services; unsupported `route.fetch` options reject explicitly. Registration updates current and future sessions. Fulfilled and rewritten fetch/XHR responses feed native response/body events; internal `route.fetch()` traffic is private, and continued requests retain native observations. General document/resource interception remains unsupported. |
 | `routeFromHAR` | ⚠️ | Playback-only. Each `log.entries[].request.url` is registered as a shim-side route returning that entry's response body / status / content-type via the init-script `fetch`/XHR wrapper; registration updates current and future sessions. `options.url` filters entries (RegExp or substring). Record mode and strict `notFound: 'abort'` are not implemented. |
 | `exposeBinding`, `exposeFunction` | ⚠️ | Bindings persist across navigations and settle guest promises with serialized host results or errors. Circular/non-JSON host results reject. |

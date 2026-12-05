@@ -61,9 +61,16 @@
     ),
   );
   const events = Object.fromEntries(
-    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "WheelEvent", "DragEvent", "KeyboardEvent", "InputEvent"].map(
-      (name) => [name, globalThis[name]],
-    ),
+    [
+      "Event",
+      "SubmitEvent",
+      "MouseEvent",
+      "PointerEvent",
+      "WheelEvent",
+      "DragEvent",
+      "KeyboardEvent",
+      "InputEvent",
+    ].map((name) => [name, globalThis[name]]),
   );
   for (const name of Object.keys(events))
     eventAccessors[name] = capturedEventAccessors(events[name]);
@@ -1007,10 +1014,8 @@
   }
   function dragLifecycle(command) {
     const source = element(command.source);
-    if (!apply(draggable, source, []))
-      throw new Error("HTML5 drag source is not draggable");
-    if (pointerDevice().pressed)
-      throw new Error("HTML5 drag requires a released pointer button");
+    if (!apply(draggable, source, [])) throw new Error("HTML5 drag source is not draggable");
+    if (pointerDevice().pressed) throw new Error("HTML5 drag requires a released pointer button");
     const target = command.target ? element(command.target) : source;
     const from = centerPoint(source);
     const to = centerPoint(target);
@@ -1345,13 +1350,21 @@
     return (init.ctrlKey || init.metaKey) && apply(lowerCase, init.key, []) === "a" && !init.altKey;
   }
   // The uncanceled keydown default: keypress for printable/Enter, then activation and the
-  // canonical editing/navigation default.
+  // canonical editing/navigation default. A Control/Meta command chord produces no
+  // character, so (like Chrome) it fires no keypress — the select-all and other command
+  // defaults below still run.
   function keydownDefault(kd, init, target) {
     const printable = kd.unshifted !== undefined;
     const enter = kd.edit === "enter";
-    if (printable || enter) {
+    if ((printable || enter) && !init.ctrlKey && !init.metaKey) {
       const charPoint = enter ? 13 : apply(codePointAt, init.key, [0]);
-      if (!fire(target, "KeyboardEvent", "keypress", { ...init, charCode: charPoint, keyCode: charPoint }))
+      if (
+        !fire(target, "KeyboardEvent", "keypress", {
+          ...init,
+          charCode: charPoint,
+          keyCode: charPoint,
+        })
+      )
         return;
     }
     keyboardActivate(kd, init, target, "down");
@@ -1431,7 +1444,11 @@
     if (fire(releaseTarget, "KeyboardEvent", "keyup", upInit))
       keyboardActivate(kd, upInit, releaseTarget, "up");
     for (let index = introduced.length - 1; index >= 0; index--)
-      keyboard.transition({ kind: "up", key: introduced[index].name, code: introduced[index].code });
+      keyboard.transition({
+        kind: "up",
+        key: introduced[index].name,
+        code: introduced[index].code,
+      });
   }
   // Reject the whole admitted batch before any dispatch when the live held state is
   // incompatible: pre-held Control/Meta/Alt, a held Shift against any unshifted character,
@@ -1457,7 +1474,13 @@
     const down = ops.op_now_perf();
     if (fire(target, "KeyboardEvent", "keydown", init)) {
       const charPoint = apply(codePointAt, key.key, [0]);
-      if (fire(target, "KeyboardEvent", "keypress", { ...init, charCode: charPoint, keyCode: charPoint }))
+      if (
+        fire(target, "KeyboardEvent", "keypress", {
+          ...init,
+          charCode: charPoint,
+          keyCode: charPoint,
+        })
+      )
         insertDefault(target, "insertText", key.key);
     }
     await holdRemaining(down, holdMs);

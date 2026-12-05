@@ -366,7 +366,7 @@ async fn readonly_suppresses_edit_but_disabled_and_number_behave_honestly() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn noncollapsed_deletion_handles_astral_content_and_collapsed_is_unsupported() {
+async fn noncollapsed_deletion_handles_astral_selection_content() {
     let mut page = open_page().await;
     Box::pin(async move {
         page.eval("document.querySelector('#i').value='a\u{1F600}b'").await.unwrap();
@@ -378,16 +378,161 @@ async fn noncollapsed_deletion_handles_astral_content_and_collapsed_is_unsupport
         assert_eq!(value(&mut page, "i").await, "ab");
         assert!(types(&log(&mut page).await).contains(&"beforeinput".to_string()));
 
-        // Collapsed caret deletion is the named #542 seam blocker: a typed capability error.
-        page.eval("document.querySelector('#i').setSelectionRange(2,2)").await.unwrap();
-        assert!(kb(&mut page, json!({"op":"press","code":"Backspace"}))
-            .await
-            .unwrap_err()
-            .contains("collapsed-caret deletion is unsupported"));
         // Forward delete over a selection also works.
         page.eval("document.querySelector('#i').value='xyz';document.querySelector('#i').setSelectionRange(0,2)").await.unwrap();
         kb(&mut page, json!({"op":"press","code":"Delete"})).await.unwrap();
         assert_eq!(value(&mut page, "i").await, "z");
+    })
+    .await
+}
+
+// True when the log holds a `select` event: the collapsed-caret deletion seam must never
+// dispatch one (only beforeinput -> input -> selectionchange).
+fn has_select(entries: &Value) -> bool {
+    entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["type"] == "select")
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn collapsed_backspace_deletes_one_grapheme_at_each_offset() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.eval("document.querySelector('#i').value='abcd'")
+            .await
+            .unwrap();
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        // A collapsed caret mid-value removes the preceding grapheme and leaves the caret there.
+        page.eval("document.querySelector('#i').setSelectionRange(2,2)")
+            .await
+            .unwrap();
+        clear(&mut page).await;
+        kb(&mut page, json!({"op":"press","code":"Backspace"}))
+            .await
+            .unwrap();
+        assert_eq!(value(&mut page, "i").await, "acd");
+        assert_eq!(selection(&mut page, "i").await, (1, 1));
+        let raw = log(&mut page).await;
+        // The seam dispatches beforeinput -> input, never a `select`.
+        assert_eq!(types(&raw), ["keydown", "beforeinput", "input", "keyup"]);
+        assert!(!has_select(&raw));
+
+        // Deleting at the value end (offset == length) removes the last grapheme.
+        page.eval("document.querySelector('#i').setSelectionRange(3,3)")
+            .await
+            .unwrap();
+        kb(&mut page, json!({"op":"press","code":"Backspace"}))
+            .await
+            .unwrap();
+        assert_eq!(value(&mut page, "i").await, "ac");
+        assert_eq!(selection(&mut page, "i").await, (2, 2));
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn collapsed_delete_removes_the_following_grapheme() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.eval("document.querySelector('#i').value='abcd'")
+            .await
+            .unwrap();
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        page.eval("document.querySelector('#i').setSelectionRange(1,1)")
+            .await
+            .unwrap();
+        clear(&mut page).await;
+        kb(&mut page, json!({"op":"press","code":"Delete"}))
+            .await
+            .unwrap();
+        assert_eq!(value(&mut page, "i").await, "acd");
+        assert_eq!(selection(&mut page, "i").await, (1, 1));
+        assert!(!has_select(&log(&mut page).await));
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn collapsed_deletion_boundary_noop_edits_and_dispatches_nothing() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.eval("document.querySelector('#i').value='ab'")
+            .await
+            .unwrap();
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        // Backspace at offset 0: nothing to remove before the caret.
+        page.eval("document.querySelector('#i').setSelectionRange(0,0)")
+            .await
+            .unwrap();
+        clear(&mut page).await;
+        kb(&mut page, json!({"op":"press","code":"Backspace"}))
+            .await
+            .unwrap();
+        assert_eq!(value(&mut page, "i").await, "ab");
+        // The boundary no-op fires no beforeinput/input; only the raw key events deliver.
+        assert_eq!(types(&log(&mut page).await), ["keydown", "keyup"]);
+
+        // Delete at the value end: nothing to remove after the caret.
+        page.eval("document.querySelector('#i').setSelectionRange(2,2)")
+            .await
+            .unwrap();
+        clear(&mut page).await;
+        kb(&mut page, json!({"op":"press","code":"Delete"}))
+            .await
+            .unwrap();
+        assert_eq!(value(&mut page, "i").await, "ab");
+        assert_eq!(types(&log(&mut page).await), ["keydown", "keyup"]);
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn collapsed_deletion_removes_an_astral_grapheme_as_one_unit() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        // "x👍🏽y": the thumbs-up + skin-tone modifier is one grapheme (four UTF-16 units).
+        page.eval("document.querySelector('#i').value='x\u{1F44D}\u{1F3FD}y'").await.unwrap();
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        // Backspace over the trailing emoji cluster (caret at UTF-16 offset 5).
+        page.eval("document.querySelector('#i').setSelectionRange(5,5)").await.unwrap();
+        kb(&mut page, json!({"op":"press","code":"Backspace"})).await.unwrap();
+        assert_eq!(value(&mut page, "i").await, "xy");
+        assert_eq!(selection(&mut page, "i").await, (1, 1));
+        // Delete over the leading emoji cluster (caret at offset 1).
+        page.eval("document.querySelector('#i').value='x\u{1F44D}\u{1F3FD}y';document.querySelector('#i').setSelectionRange(1,1)").await.unwrap();
+        kb(&mut page, json!({"op":"press","code":"Delete"})).await.unwrap();
+        assert_eq!(value(&mut page, "i").await, "xy");
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn collapsed_deletion_beforeinput_preventdefault_cancels_the_edit() {
+    let mut page = open_page().await;
+    Box::pin(async move {
+        page.eval("document.querySelector('#i').value='abc'")
+            .await
+            .unwrap();
+        page.input(&json!([{"focus":"#i"}])).await.unwrap();
+        page.eval(
+            "document.querySelector('#i').addEventListener('beforeinput',e=>e.preventDefault())",
+        )
+        .await
+        .unwrap();
+        page.eval("document.querySelector('#i').setSelectionRange(2,2)")
+            .await
+            .unwrap();
+        clear(&mut page).await;
+        kb(&mut page, json!({"op":"press","code":"Backspace"}))
+            .await
+            .unwrap();
+        // Canceled: the value is untouched, beforeinput fired but no input followed.
+        assert_eq!(value(&mut page, "i").await, "abc");
+        let kinds = types(&log(&mut page).await);
+        assert!(kinds.contains(&"beforeinput".to_string()));
+        assert!(!kinds.contains(&"input".to_string()));
     })
     .await
 }

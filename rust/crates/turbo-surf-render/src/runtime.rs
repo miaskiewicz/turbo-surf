@@ -20980,6 +20980,16 @@ impl PageSession {
         state.borrow::<NetworkLog>().drain_snapshot()
     }
 
+    /// Read the opt-in native debugger script inventory (`TURBO_SURF_JS_TRACE`)
+    /// captured in this session — per-script loaded/errored/url/source-hash
+    /// execution evidence — or `None` when tracing was not enabled (#562). The
+    /// on-disk evidence this same inventory flushes on drop is unaffected.
+    pub fn script_inventory_snapshot(&mut self) -> Option<serde_json::Value> {
+        self.script_inventory
+            .as_mut()
+            .map(crate::script_inventory::ScriptInventory::captured)
+    }
+
     /// Snapshot the opt-in interface tracer inside each active native child context.
     pub fn frame_interface_snapshots(&mut self) -> Vec<serde_json::Value> {
         let _activation = self.rt.activation_key().enter();

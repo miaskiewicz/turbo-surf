@@ -19,6 +19,10 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 #[derive(Default)]
 struct Records {
     scripts: BTreeMap<String, Value>,
+    /// Script ids whose compile event was `Debugger.scriptFailedToParse` — the
+    /// errored set the public read accessor reports (#562). Kept out of the
+    /// on-disk `scripts` payload so disk evidence is unchanged.
+    failed: BTreeSet<String>,
     requested: BTreeSet<String>,
     requests: BTreeMap<i32, String>,
     failures: Vec<String>,
@@ -66,10 +70,45 @@ fn record_script_event(records: &mut Records, value: &Value) {
         return;
     };
     if records.scripts.len() < SCRIPT_LIMIT {
+        if value["method"] == "Debugger.scriptFailedToParse" {
+            records.failed.insert(id.to_owned());
+        }
         records.scripts.insert(id.to_owned(), params.clone());
     } else {
         records.dropped += 1;
     }
+}
+
+/// Structured per-script execution evidence (#562): the public read over what
+/// the inspector observed, independent of the on-disk payload. `executed` is an
+/// honest `null` — a `scriptParsed` event proves the program was compiled
+/// (`loaded`) but not that it ran to completion; a `scriptFailedToParse` event
+/// is reported as `errored`.
+fn captured_scripts(records: &Records) -> Value {
+    let scripts: Vec<Value> = records
+        .scripts
+        .iter()
+        .map(|(id, params)| {
+            let errored = records.failed.contains(id);
+            json!({
+                "scriptId": id,
+                "url": params.get("url").cloned().unwrap_or(Value::Null),
+                "isModule": params.get("isModule").cloned().unwrap_or(Value::Null),
+                "loaded": !errored,
+                "errored": errored,
+                "executed": Value::Null,
+                "sourceHash": params.get("sourceHash").cloned().unwrap_or(Value::Null),
+                "sourceBytes": params.get("sourceBytes").cloned().unwrap_or(Value::Null),
+                "sourceError": params.get("sourceError").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    json!({
+        "backend": "native V8 Inspector",
+        "scripts": scripts,
+        "dropped": records.dropped,
+        "pendingSources": records.requests.len(),
+    })
 }
 
 fn record_response(records: &mut Records, id: i32, value: &Value, directory: &Path) {
@@ -281,7 +320,9 @@ impl ScriptInventory {
         }
     }
 
-    pub(crate) fn flush(&mut self) {
+    // Request `getScriptSource` for every parsed script not yet requested, so the
+    // records carry each program's content hash and byte length.
+    fn drain_sources(&mut self) {
         loop {
             let pending: Vec<_> = {
                 let records = self.records.borrow();
@@ -311,6 +352,17 @@ impl ScriptInventory {
                 );
             }
         }
+    }
+
+    /// Public read over the captured inspector evidence (#562): per-script
+    /// loaded/errored/url/source-hash, without touching the on-disk payload.
+    pub(crate) fn captured(&mut self) -> Value {
+        self.drain_sources();
+        captured_scripts(&self.records.borrow())
+    }
+
+    pub(crate) fn flush(&mut self) {
+        self.drain_sources();
         let records = self.records.borrow();
         let value = json!({"backend":"native V8 Inspector", "intrusive":true, "scripts":records.scripts.values().collect::<Vec<_>>(), "dropped":records.dropped,"sourceBytes":records.bytes,"pendingSources":records.requests.len(),"cpuProfileSaved":records.profile_saved,"cpuProfilePending":records.profile_request.is_some(),"cpuProfileSetup":{"requestedIntervalMicroseconds":(!records.profile_setup.is_empty()).then_some(1000),"commands":records.profile_setup.values().map(|(method,acknowledged)| json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()},"errors":records.failures,"coverage":"infrastructure and registered guest V8 contexts; registered dedicated worker contexts included"});
         if let Err(error) = save(
@@ -358,6 +410,52 @@ mod tests {
     }
     fn parsed(id: &str) -> InspectorMsg {
         message(json!({"method":"Debugger.scriptParsed","params":{"scriptId":id,"url":"x.js"}}))
+    }
+
+    #[test]
+    fn captured_scripts_reports_loaded_errored_and_pending_evidence() {
+        let directory = std::env::temp_dir().join(format!("surf-captured-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let records = RefCell::new(Records::default());
+        record(parsed("1"), &records, &directory);
+        record(
+            message(json!({"method":"Debugger.scriptFailedToParse",
+                "params":{"scriptId":"2","url":"broken.js","isModule":true}})),
+            &records,
+            &directory,
+        );
+        {
+            let mut records = records.borrow_mut();
+            records.requests.insert(10, "1".into());
+            records.dropped = 3;
+        }
+        let source = "console.log(1)";
+        record(
+            message(json!({"id":10,"result":{"scriptSource":source}})),
+            &records,
+            &directory,
+        );
+        let value = captured_scripts(&records.borrow());
+        assert_eq!(value["backend"], "native V8 Inspector");
+        assert_eq!(value["dropped"], 3);
+        assert_eq!(value["pendingSources"], 0);
+        let scripts = value["scripts"].as_array().unwrap();
+        assert_eq!(scripts.len(), 2);
+        let first = &scripts[0];
+        assert_eq!(first["scriptId"], "1");
+        assert_eq!(first["url"], "x.js");
+        assert_eq!(first["loaded"], true);
+        assert_eq!(first["errored"], false);
+        assert_eq!(first["executed"], Value::Null);
+        assert!(first["sourceHash"].is_string());
+        assert_eq!(first["sourceBytes"], 14);
+        let second = &scripts[1];
+        assert_eq!(second["scriptId"], "2");
+        assert_eq!(second["isModule"], true);
+        assert_eq!(second["loaded"], false);
+        assert_eq!(second["errored"], true);
+        assert_eq!(second["sourceHash"], Value::Null);
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

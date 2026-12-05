@@ -46,6 +46,7 @@ mod frame_map;
 mod human_input;
 // ===== network_inventory (#565) =====
 mod network_inventory;
+mod list_scripts;
 mod render_policy;
 mod retained;
 mod retained_cursor;
@@ -341,6 +342,11 @@ pub struct Session {
     /// render runs; reset on each navigation so `storage_inspect` reflects the
     /// current page. Cookies are read live from the jar, not from here.
     storage_capture: Option<serde_json::Value>,
+    // ===== list_scripts (#562) =====
+    /// The last render's opt-in script-execution inventory snapshot
+    /// (`TURBO_SURF_JS_TRACE`), merged into `list_scripts` as exact execution
+    /// evidence. `None` on the no-JS tier or when tracing was not enabled.
+    rendered_script_inventory: Option<Value>,
 }
 
 #[cfg(test)]
@@ -654,6 +660,8 @@ impl Session {
         // storage_inspect (#566): a fresh navigation clears the stale capture so
         // the tool reflects the page now loading, not the previous one.
         self.storage_capture = None;
+        // list_scripts (#562): a fresh no-JS document carries no execution evidence.
+        self.rendered_script_inventory = None;
         self.sync_root_target(url);
     }
 
@@ -1395,6 +1403,9 @@ impl Session {
         // storage_inspect (#566): snapshot client storage while the isolate is
         // live (reads only — no event-loop pumping), for a later read-only tool.
         self.storage_capture = storage_inspect::capture(&mut page);
+        // list_scripts (#562): retain this render's opt-in script-execution
+        // inventory (None unless TURBO_SURF_JS_TRACE is set) before the page drops.
+        self.rendered_script_inventory = page.script_inventory_snapshot();
         page.close();
         self.capture_network_events(&network_snapshot);
         let html = html?;
@@ -3993,6 +4004,25 @@ pub fn tools() -> Value {
              content the engine holds",
         ),
         // ===== end frame_map (#563) =====
+        // ===== list_scripts (#562) =====
+        (
+            "list_scripts",
+            "Page-wide <script> inventory with full per-script metadata in one \
+             call → {tier, count, scripts:[...], fieldExactness}. Each script: \
+             resolved src (or inline content_sha256 + content_length), type \
+             (classic|module|importmap|speculationrules|data), is_module, \
+             is_async, defer, nomodule, crossorigin, integrity, referrerpolicy, \
+             fetchpriority, the full attribute map (every data-* and other attr), \
+             DOM index, owning frame, static_in_html, an ad/tracker/analytics \
+             classification hint, and execution evidence. Attrs / src / order / \
+             type are EXACT; classification is a HEURISTIC over an overridable \
+             table (arg `classifiers`: [{pattern, category, vendor?}], highest \
+             precedence). Execution (loaded/errored/executed, sourceHash/Bytes) \
+             is EXACT on the render tier when the opt-in script inventory \
+             (TURBO_SURF_JS_TRACE) captured it, and null on the no-JS tier — \
+             never fabricated. Arg `frame?` filters by owning frame (the static \
+             tier exposes only `main`)",
+        ),
     ];
     let mut list: Vec<Value> = specs
         .iter()
@@ -4379,6 +4409,13 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "is_empty" => Ok(json!(bool_accessor(tree, args, view::is_empty)?)),
         // no focus state on a static parsed DOM — honest constant.
         "is_focused" => Ok(json!(false)),
+        // ===== list_scripts (#562) =====
+        "list_scripts" => list_scripts::tool_list_scripts(
+            tree,
+            &base,
+            session.rendered_script_inventory.as_ref(),
+            args,
+        ),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
@@ -4838,6 +4875,30 @@ mod tests {
             .iter()
             .any(|tool| tool["name"] == "storage_inspect");
         assert!(found, "storage_inspect is advertised in tools()");
+    // list_scripts (#562): the no-JS tier returns exact static metadata and null
+    // execution evidence; a retained render inventory merges as exact evidence.
+    #[tokio::test(flavor = "current_thread")]
+    async fn list_scripts_no_js_tier_then_merges_render_inventory() {
+        let mut s = loaded();
+        let out = call(&mut s, "list_scripts", json!({})).await;
+        assert_eq!(out["tier"], "no-js");
+        assert_eq!(out["count"], 2);
+        assert_eq!(out["scripts"][0]["src"], "https://x.test/a.js");
+        assert_eq!(out["scripts"][0]["execution"], Value::Null);
+        assert_eq!(out["scripts"][1]["type"], "data");
+        // A retained inventory (as a trace render would capture) is merged exactly.
+        s.rendered_script_inventory = Some(json!({
+            "scripts": [{"url": "https://x.test/a.js", "loaded": true, "errored": false,
+                         "executed": Value::Null, "sourceHash": "h", "sourceBytes": 3}]
+        }));
+        let merged = call(&mut s, "list_scripts", json!({})).await;
+        assert_eq!(merged["tier"], "render");
+        assert_eq!(merged["scripts"][0]["execution"]["evidence"], "exact");
+        assert_eq!(merged["scripts"][0]["execution"]["loaded"], true);
+        assert_eq!(
+            merged["scripts"][1]["execution"]["evidence"],
+            "not-observed"
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]

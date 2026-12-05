@@ -215,7 +215,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use tokio::sync::mpsc::UnboundedSender as MpscSender;
 use turbo_surf_render::{
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryHostServices, AuxiliaryPageEventLog,
-    MouseCommand, PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
+    KeyboardCommand, MouseCommand, PageSession, PageSessionOptions, WindowTimerMode,
+    DEFAULT_RENDER_BUDGET_MS,
 };
 
 /// One typed native trusted-input request delivered over the live actor (#538): the
@@ -236,6 +237,12 @@ enum NativeInput {
     /// One owner-scoped native hover reconciliation pass (#544): re-hit-test the
     /// stationary cursor and recommit the shared CSS `:hover` chain after a mutation.
     ReconcileHover,
+    /// Granular native trusted keyboard (#542): the merged [`KeyboardCommand`] protocol
+    /// (down/up/press/type) driving the one host keyboard executor — shared modifier/hold
+    /// state with the mouse, real `isTrusted` events, chords, repeat, canceled-keydown
+    /// editing defaults, UTF-16 selection and configurable cadence. The Playwright-shim's
+    /// `page.keyboard` routes here instead of a guest-script `KeyboardEvent` recreation.
+    Keyboard(Vec<KeyboardCommand>),
 }
 
 enum LiveJob {
@@ -969,6 +976,13 @@ impl TargetWorker<'_> {
                             serde_json::to_string(&reconcile).map_err(|error| error.to_string())
                         })
                 }
+                NativeInput::Keyboard(commands) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session
+                        .keyboard_input_in_document(&document, &commands),
+                )
+                .map(|()| String::from("null")),
             }
         })
     }
@@ -1868,6 +1882,15 @@ fn mouse_request(commands: &str) -> std::result::Result<NativeInput, String> {
         .map_err(|error| format!("Invalid mouse commands: {error}"))
 }
 
+/// Parse a JSON `KeyboardCommand` array into a typed native keyboard request. Admission
+/// (layout mapping, assertions, bounds) runs render-side at dispatch; here we only decode
+/// the wire shape. Key text never appears in a decode error (serde names the field/op).
+fn keyboard_request(commands: &str) -> std::result::Result<NativeInput, String> {
+    serde_json::from_str::<Vec<KeyboardCommand>>(commands)
+        .map(NativeInput::Keyboard)
+        .map_err(|error| format!("Invalid keyboard commands: {error}"))
+}
+
 /// Parse a JSON `DragCommand` object into a single `{"drag": …}` native input step.
 fn drag_request(command: &str) -> std::result::Result<NativeInput, String> {
     let value: serde_json::Value =
@@ -1894,6 +1917,21 @@ pub fn live_mouse_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativ
 #[napi]
 pub fn live_drag(id: u32, command: String) -> Result<AsyncTask<LiveNativeInputTask>> {
     let request = drag_request(&command).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Deliver trusted native keyboard input to the live session's addressed document (#568,
+/// over the #542 keyboard stack). `commands` is a JSON array of merged `KeyboardCommand`
+/// objects (`{"op":"down","code":"KeyA"}`, `{"op":"press","code":"KeyA","modifiers":["Control"]}`,
+/// `{"op":"type","text":"…"}`, …). A whole `type` string travels as one command — one
+/// native call, not one round-trip per character. The executor owns held-key, modifier
+/// and selection state, shared with the native mouse.
+#[napi]
+pub fn live_keyboard_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = keyboard_request(&commands).map_err(Error::from_reason)?;
     Ok(AsyncTask::new(LiveNativeInputTask {
         id,
         request: Some(request),
@@ -2892,6 +2930,26 @@ mod native_input_tests {
     }
 
     #[test]
+    fn keyboard_request_admits_valid_commands_and_rejects_malformed_json() {
+        assert!(matches!(
+            keyboard_request(r#"[{"op":"down","code":"KeyA"}]"#).unwrap(),
+            NativeInput::Keyboard(_)
+        ));
+        assert!(matches!(
+            keyboard_request(r#"[{"op":"type","text":"hi"}]"#).unwrap(),
+            NativeInput::Keyboard(_)
+        ));
+        // Decode failure names the serde problem, never the key text.
+        let error = keyboard_request(r#"[{"op":"bogus"}]"#).unwrap_err();
+        assert!(error.contains("Invalid keyboard commands"), "{error}");
+        assert!(keyboard_request("not json")
+            .unwrap_err()
+            .contains("Invalid keyboard commands"));
+        assert!(live_keyboard_input(1, r#"[{"op":"up","code":"KeyA"}]"#.into()).is_ok());
+        assert!(live_keyboard_input(1, "oops".into()).is_err());
+    }
+
+    #[test]
     fn drag_request_wraps_the_command_and_rejects_malformed_json() {
         match drag_request(r##"{"source":"#a","target":"#b","steps":2}"##).unwrap() {
             NativeInput::Drag(step) => assert_eq!(
@@ -2961,6 +3019,7 @@ mod native_input_tests {
             NativeInput::Mouse(vec![]),
             NativeInput::Drag(serde_json::json!([])),
             NativeInput::ReconcileHover,
+            NativeInput::Keyboard(vec![]),
         ] {
             let error = worker.native_input(input).unwrap_err();
             assert!(

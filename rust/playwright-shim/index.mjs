@@ -3880,6 +3880,27 @@ return String(globalThis.__RESULT ?? ""); })()`,
     await native.liveMouseInput(this._session, JSON.stringify(commands));
     await this._afterNativeInput();
   }
+  // Native trusted keyboard (#568): route page.keyboard (down/up/press/type) through the
+  // merged host keyboard executor over the live actor — `isTrusted` events, shared
+  // modifier/hold/selection state with the mouse, one call for a whole `type` string. A
+  // dead session no-ops cleanly, same shape as `_mouseInput`. Unlike the pointer stack,
+  // the keyboard keeps the non-blocking binding drain the guest path always used
+  // (`waitForBindings:false`): a key dispatch completes on its own key events and must not
+  // stall on an unrelated held host callback, so the drain is scheduled, not awaited.
+  async _keyboardInput(commands) {
+    if (this._session == null) return;
+    try {
+      await native.liveKeyboardInput(this._session, JSON.stringify(commands));
+    } catch (error) {
+      // A key can trigger a navigation (Enter submitting a form); the shared native input
+      // path follows it and reports a failed navigation as an error. Playwright's keyboard
+      // never surfaces navigation errors through the key call — the page simply stays — so
+      // a failed own navigation releases cleanly here; other errors propagate.
+      if (!String(error?.message).includes("Native target navigation failed")) throw error;
+    }
+    await this._refreshFromSession(true);
+    scheduleBindingDrain(this);
+  }
   async _nativeDrag(command) {
     if (this._session == null) return;
     await native.liveDrag(this._session, JSON.stringify(command));

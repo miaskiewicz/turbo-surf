@@ -151,24 +151,35 @@ test(
   },
 );
 
-// keyboard and touchscreen stay on the synthetic guest path, so a raw press/tap
-// returns before the replacement HTML it triggers commits.
-for (const kind of ["keyboard", "touch"]) {
-  test(`raw ${kind} returns before replacement HTML commit`, { timeout: 10000 }, async () => {
-    await fixture(async ({ page, held, htmlRequested }) => {
-      await page.locator("#q").focus();
-      const box = await page.locator("button").boundingBox();
-      const action =
-        kind === "keyboard"
-          ? page.keyboard.press("Enter")
-          : page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      await bounded(action, `raw ${kind} incorrectly waited for replacement EOF`);
-      await bounded(htmlRequested.promise, `raw ${kind} navigation did not progress`);
-      held.get("html").end("</p>");
-      await page.waitForURL(/\/held-html/, { timeout: 1500 });
-    });
+// touchscreen stays on the synthetic guest path, so a raw tap returns before the
+// replacement HTML it triggers commits.
+test("raw touch returns before replacement HTML commit", { timeout: 10000 }, async () => {
+  await fixture(async ({ page, held, htmlRequested }) => {
+    await page.locator("#q").focus();
+    const box = await page.locator("button").boundingBox();
+    const action = page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await bounded(action, "raw touch incorrectly waited for replacement EOF");
+    await bounded(htmlRequested.promise, "raw touch navigation did not progress");
+    held.get("html").end("</p>");
+    await page.waitForURL(/\/held-html/, { timeout: 1500 });
   });
-}
+});
+
+// page.keyboard is the trusted native keyboard (#568): an Enter that submits a form drives
+// the host input path, which follows the admitted navigation to its commit (the engine's
+// input contract, matching the Rust/MCP and native page.mouse path) rather than returning
+// before commit like the retired guest dispatch.
+test("raw keyboard follows its admitted navigation to commit", { timeout: 10000 }, async () => {
+  await fixture(async ({ page, held, htmlRequested }) => {
+    await page.locator("#q").focus();
+    const action = page.keyboard.press("Enter");
+    // The navigation is admitted (request reached the server) before the key press resolves.
+    await bounded(htmlRequested.promise, "raw keyboard did not admit its navigation");
+    held.get("html").end("</p>");
+    await bounded(action, "raw keyboard did not complete after its navigation commit");
+    await page.waitForURL(/\/held-html/, { timeout: 1500 });
+  });
+});
 
 // page.mouse is now the trusted native pointer device (#538): a click that submits a
 // form drives the host input path, which follows the admitted navigation to its commit

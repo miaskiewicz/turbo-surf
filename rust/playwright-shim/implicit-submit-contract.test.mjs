@@ -79,8 +79,8 @@ for (const item of cases) {
       assert.deepEqual(actual.clicks, item.clicks);
       assert.deepEqual(actual.submits, item.submits);
       assert.ok(
-        actual.trusted.every((trusted) => trusted === false),
-        "shim input must not forge trusted events",
+        actual.trusted.every((trusted) => trusted === true),
+        "native keyboard (#568) delivers a trusted implicit-submit activation",
       );
     } finally {
       await page.close();

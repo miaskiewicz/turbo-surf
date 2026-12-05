@@ -4008,7 +4008,12 @@ pub fn tools() -> Value {
              sessionStorage, indexedDB_summary }. Cookies always reflect the jar; \
              the JS stores are captured from the last render (null on the no-JS \
              tier). indexedDB_summary lists each database's name/version, object \
-             store names and an approximate per-store record count (no full dumps)",
+             store names and an approximate per-store record count (no full dumps). \
+             On a retained Page the JS stores are read live; arg `frame?` (#578) \
+             addresses a child document and reports that frame's own-origin \
+             localStorage/sessionStorage (a frame with no held document rejects, \
+             same as other frame reads; indexedDB_summary is the static-render \
+             surface, null on the live read)",
         ),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
@@ -4181,6 +4186,7 @@ pub fn tools() -> Value {
         .collect();
     retained_tools::schemas(&mut list);
     artifact_tools::schemas(&mut list);
+    storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
     json!({ "tools": list })
 }
 
@@ -4489,7 +4495,7 @@ async fn call_network_or_read_tool(
             serde_json::from_str(&session.jar.storage_state()).map_err(|e| e.to_string())
         }
         // ===== storage_inspect (#566) =====
-        "storage_inspect" => storage_inspect::inspect(session),
+        "storage_inspect" => storage_inspect::inspect(session, args).await,
         "set_cookie" => tool_set_cookie(session, args),
         "fetch_raw" => session
             .fetch_body(arg_str(args, "url").ok_or("fetch_raw: missing 'url'")?)
@@ -5044,15 +5050,112 @@ mod tests {
         assert_eq!(out["indexedDB_summary"], Value::Null, "{out}");
     }
 
+    // storage_inspect frame addressing (#578): on a retained Page the JS stores
+    // are read live, and `frame` runs WEB_STORAGE_READER in the addressed child
+    // document's realm (#564's resolver) instead of the top realm. A same-origin
+    // child shares its origin's storage area with the parent (correct web
+    // behaviour); a frame on an opaque origin (sandboxed) can't reach storage, so
+    // the reader reports null honestly; an unaddressable frame rejects exactly as
+    // every other frame-addressed read does.
+    const FRAME_STORAGE_APP: &str = "<main><h1>Parent</h1>\
+<script>localStorage.setItem('top_ls','parent');sessionStorage.setItem('top_ss','parent');</script></main>\
+<iframe srcdoc=\"<main><h2>Same origin</h2>\
+<script>localStorage.setItem('child_ls','child');sessionStorage.setItem('child_ss','child');</script></main>\"></iframe>\
+<iframe sandbox srcdoc=\"<main><h2>Opaque</h2>\
+<script>try{localStorage.setItem('blocked','1')}catch(e){}</script></main>\"></iframe>";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn storage_inspect_reads_the_addressed_frame_realm() {
+        let mut s = Session::new();
+        let opened = call_tool(
+            &mut s,
+            "create_page",
+            &json!({"url":"https://host.test/","html":FRAME_STORAGE_APP}),
+        )
+        .await
+        .unwrap();
+        let frames = opened["targets"][0]["frames"].as_array().unwrap();
+        let child = frames[1]["id"].as_str().unwrap().to_owned();
+        let opaque = frames[2]["id"].as_str().unwrap().to_owned();
+
+        // No `frame`: the selected page's top realm, read live on the retained Page.
+        let top = call_tool(&mut s, "storage_inspect", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(top["localStorage"]["top_ls"], "parent", "top realm: {top}");
+        assert_eq!(
+            top["sessionStorage"]["top_ss"], "parent",
+            "top realm: {top}"
+        );
+        assert!(top["cookies"].is_array(), "cookies still reported: {top}");
+        // indexedDB_summary is the static-render surface; the live read nulls it.
+        assert_eq!(top["indexedDB_summary"], Value::Null, "{top}");
+
+        // `frame`: the same-origin child's realm. It shares the parent's origin
+        // storage area, so the child's own write is visible through the frame read.
+        let in_child = call_tool(&mut s, "storage_inspect", &json!({"frame":child}))
+            .await
+            .unwrap();
+        assert_eq!(
+            in_child["localStorage"]["child_ls"], "child",
+            "child: {in_child}"
+        );
+        assert_eq!(
+            in_child["sessionStorage"]["child_ss"], "child",
+            "child: {in_child}"
+        );
+
+        // An opaque-origin (sandboxed) frame can't reach Web Storage: the reader
+        // reports null honestly rather than fabricating or leaking the top realm's.
+        let in_opaque = call_tool(&mut s, "storage_inspect", &json!({"frame":opaque}))
+            .await
+            .unwrap();
+        assert_eq!(
+            in_opaque["localStorage"],
+            Value::Null,
+            "opaque: {in_opaque}"
+        );
+        assert_eq!(
+            in_opaque["sessionStorage"],
+            Value::Null,
+            "opaque: {in_opaque}"
+        );
+
+        // An unaddressable frame (detached, unknown, or a cross-origin document the
+        // engine holds no handle for) rejects exactly as other frame reads do.
+        let rejected =
+            call_tool(&mut s, "storage_inspect", &json!({"frame":"frame-missing"})).await;
+        assert_eq!(rejected.unwrap_err(), "Unknown or detached frame ID");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_frame_in_static_mode_is_rejected_before_dispatch() {
+        // Off a retained Page a `frame` arg never reaches the storage read: the
+        // retained router refuses target addressing without create_page.
+        let mut s = loaded();
+        let err = call_tool(&mut s, "storage_inspect", &json!({"frame":"frame-1"}))
+            .await
+            .unwrap_err();
+        assert!(err.contains("retained mode"), "{err}");
+    }
+
     #[test]
     fn storage_inspect_tool_is_registered_with_a_schema() {
         let tools = tools();
-        let found = tools["tools"]
+        let tool = tools["tools"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|tool| tool["name"] == "storage_inspect");
-        assert!(found, "storage_inspect is advertised in tools()");
+            .find(|tool| tool["name"] == "storage_inspect")
+            .expect("storage_inspect is advertised in tools()");
+        // #578: the optional retained-Page addressing args are advertised.
+        let props = &tool["inputSchema"]["properties"];
+        assert_eq!(props["frame"]["type"], "string", "frame arg: {tool}");
+        assert_eq!(props["target"]["type"], "string", "target arg: {tool}");
+        assert_eq!(
+            props["document_generation"]["type"], "integer",
+            "document_generation arg: {tool}"
+        );
     }
 
     // list_scripts (#562): the no-JS tier returns exact static metadata and null

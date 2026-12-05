@@ -61,6 +61,9 @@ fn contracts() -> Vec<(&'static str, Value, &'static str)> {
         ("find_text", json!({"text":{"type":"string"}}), "matching text node records."),
         ("set_viewport", json!({"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1}}), "{width,height} after resizing the selected Page. Existing cursor position is preserved; explicit initial positions must be inside the initial viewport."),
         ("create_page|wait_for_selector|wait_for_url|wait_for_load_state|keyboard_press", json!({}), "a live document snapshot {target,frame,document_generation,url,html,network,targets}. IDs are opaque and deadlines include queued time."),
+        // ===== wait_for (#567) =====
+        ("wait_for_text|wait_for_element_stable", json!({}), "a live document snapshot {target,frame,document_generation,url,html,network,targets}. IDs are opaque and deadlines include queued time."),
+        // ===== end wait_for (#567) =====
         ("snapshot", json!({"view":{"type":"string","enum":["interactive","forms"]},"max_controls":{"type":"integer","minimum":1,"maximum":256,"default":100},"max_bytes":{"type":"integer","minimum":512,"maximum":65536,"default":32768}}), "the legacy page snapshot when view is omitted, or a bounded scoped semantic snapshot with opaque ID, controls, refs, total and truncation metadata."),
         ("snapshot_diff", json!({"baseline":{"type":"string"},"current":{"type":"string"},"max_bytes":{"type":"integer","minimum":512,"maximum":65536,"default":32768}}), "{baseline,current,changed,added,removed,complete}; incomplete captures never claim absent controls were removed."),
         ("snapshot_compare", json!({"before":{"type":"string"},"after":{"type":"string"}}), "decoded image dimensions and changed_pixels for two retained PNG artifacts."),

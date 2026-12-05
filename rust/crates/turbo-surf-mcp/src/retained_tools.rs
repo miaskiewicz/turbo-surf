@@ -347,6 +347,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "drag" => drag(session,args,crate::retained_mouse::drag_steps(args)?).await,
         // ===== end mcp native mouse (#539) =====
         "wait_for_selector"|"wait_for_url"|"wait_for_load_state" => wait(session,name,args).await,
+        // ===== wait_for (#567) =====
+        "wait_for_text"|"wait_for_element_stable" => wait(session,name,args).await,
+        // ===== end wait_for (#567) =====
         "set_viewport" => {
             check_dimensions(name,args)?;
             let width=arg_u32(args,"width").ok_or("width must be positive")?;
@@ -505,6 +508,19 @@ async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, 
             }
         }
         "wait_for_url" => Wait::Url(required(args, "url")?.into()),
+        // ===== wait_for (#567) =====
+        "wait_for_text" => Wait::Text {
+            selector: args
+                .get("selector")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            text: required(args, "text")?.into(),
+        },
+        "wait_for_element_stable" => Wait::ElementStable {
+            selector: required(args, "selector")?.into(),
+            stable_ms: wait_stable_ms(args)?,
+        },
+        // ===== end wait_for (#567) =====
         _ => {
             let state = optional_string(args, "state", "load")?;
             if !matches!(state, "load" | "domcontentloaded" | "networkidle") {
@@ -517,6 +533,22 @@ async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, 
     session.accept_live_snapshot(&snapshot)?;
     Ok(public_snapshot(snapshot))
 }
+
+// ===== wait_for (#567) =====
+/// Parse the optional `stable_ms` dwell (default 100ms) for wait_for_element_stable.
+fn wait_stable_ms(args: &Value) -> Result<u64, String> {
+    let Some(value) = args.get("stable_ms") else {
+        return Ok(100);
+    };
+    let ms = value
+        .as_u64()
+        .ok_or("stable_ms must be a non-negative integer")?;
+    if ms == 0 || ms > MAX_COMMAND_MS {
+        return Err("stable_ms must be between 1 and the command budget".into());
+    }
+    Ok(ms)
+}
+// ===== end wait_for (#567) =====
 
 async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     if let Some(source) = live_read(name, args)? {
@@ -584,6 +616,16 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
     }
+    // ===== wait_for (#567) =====
+    for (name,description,extra,required) in [
+        ("wait_for_text","Wait in real time until text appears on the page, or inside selector's text when given; timeout rejects.",json!({"text":{"type":"string"},"selector":{"type":"string"}}),json!(["text"])),
+        ("wait_for_element_stable","Wait until selector's live-layout geometry is unchanged for stable_ms (default 100); timeout rejects.",json!({"selector":{"type":"string"},"stable_ms":{"type":"integer","minimum":1,"maximum":MAX_COMMAND_MS,"default":100}}),json!(["selector"])),
+    ] {
+        let mut properties=address.clone();
+        properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
+    }
+    // ===== end wait_for (#567) =====
     // ===== scan_affordances (#560) =====
     for tool in list
         .iter_mut()
@@ -935,6 +977,97 @@ mod coverage_tests {
         assert!(session.live.is_none());
         assert!(session.live_paint_html.is_none());
     }
+
+    // ===== wait_for (#567) =====
+    #[tokio::test]
+    async fn wait_for_text_and_element_stable_observe_live_state_and_time_out() {
+        let mut session = Session::new();
+        call_tool(
+            &mut session,
+            "create_page",
+            &json!({"url":"https://retained.test/","html":"<main><p id=\"msg\">loading</p></main>"}),
+        )
+        .await
+        .unwrap();
+        // The target text is injected a tick later, so the wait must observe live.
+        call_tool(
+            &mut session,
+            "evaluate",
+            &json!({"script":"setTimeout(()=>document.getElementById('msg').textContent='ready now',40);true"}),
+        )
+        .await
+        .unwrap();
+        call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"ready now","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // Selector-scoped variant resolves against the now-updated node.
+        call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"ready","selector":"#msg","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        let error = call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"never-appears","timeout_ms":30}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        // A static element's box settles within an explicit dwell.
+        call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#msg","stable_ms":20,"timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // Default dwell (stable_ms omitted) also settles for a static element.
+        call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#msg","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // A selector that never matches yields null geometry forever, so it times out.
+        let error = call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#absent","stable_ms":20,"timeout_ms":40}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        // Argument validation for both tools.
+        assert!(call_tool(&mut session, "wait_for_text", &json!({}))
+            .await
+            .is_err());
+        assert!(
+            call_tool(&mut session, "wait_for_element_stable", &json!({}))
+                .await
+                .is_err()
+        );
+        for stable in [json!(0), json!("soon"), json!(999_999_999u64)] {
+            assert!(call_tool(
+                &mut session,
+                "wait_for_element_stable",
+                &json!({"selector":"#msg","stable_ms":stable}),
+            )
+            .await
+            .is_err());
+        }
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+    // ===== end wait_for (#567) =====
 
     #[test]
     fn strict_live_schemas_include_named_session_routing() {

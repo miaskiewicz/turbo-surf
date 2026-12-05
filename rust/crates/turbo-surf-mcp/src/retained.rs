@@ -41,9 +41,24 @@ pub(crate) enum LiveCommand {
 }
 
 pub(crate) enum Wait {
-    Selector { selector: String, state: String },
+    Selector {
+        selector: String,
+        state: String,
+    },
     Url(String),
     Load(String),
+    // ===== wait_for (#567) =====
+    /// Resolve once `text` is a substring of the page (or of `selector`'s text).
+    Text {
+        selector: Option<String>,
+        text: String,
+    },
+    /// Resolve once `selector`'s live-layout box is unchanged for `stable_ms`.
+    ElementStable {
+        selector: String,
+        stable_ms: u64,
+    },
+    // ===== end wait_for (#567) =====
 }
 
 #[derive(Clone, Default)]
@@ -727,6 +742,17 @@ impl Owner {
                 )
             }
             Wait::Load(state) => format!("return __tsNs.mcp.loadState({});", json!(state)),
+            // ===== wait_for (#567) =====
+            Wait::Text { selector, text } => text_predicate(selector.as_deref(), text),
+            Wait::ElementStable {
+                selector,
+                stable_ms,
+            } => {
+                let geometry = self
+                    .page
+                    .read_in_document(document, &element_box(selector))?;
+                return geometry_settled(&geometry, *stable_ms, idle_since);
+            } // ===== end wait_for (#567) =====
         };
         parse(self.page.read_in_document(document, &expression)?)?
             .as_bool()
@@ -763,6 +789,46 @@ fn network_idle(state: &Value, idle: &mut IdleState) -> Result<bool, String> {
     }
     Ok(idle.since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500))
 }
+
+// ===== wait_for (#567) =====
+/// A read expression that is true once `text` appears in the live document.
+fn text_predicate(selector: Option<&str>, text: &str) -> String {
+    match selector {
+        Some(selector) => format!(
+            "return (()=>{{const el=document.querySelector({});return !!el&&(el.textContent||\"\").includes({});}})();",
+            json!(selector),
+            json!(text)
+        ),
+        None => format!(
+            "return ((document.body&&document.body.textContent)||\"\").includes({});",
+            json!(text)
+        ),
+    }
+}
+
+/// A read expression returning `selector`'s live-layout box, or null when absent.
+fn element_box(selector: &str) -> String {
+    format!(
+        "return (()=>{{const el=document.querySelector({});if(!el)return null;const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}})();",
+        json!(selector)
+    )
+}
+
+/// True once the serialized box has been unchanged for at least `stable_ms`.
+/// Reuses the idle tracker: `revision` holds the last box, `since` when it was first seen.
+fn geometry_settled(current: &str, stable_ms: u64, state: &mut IdleState) -> Result<bool, String> {
+    if current == "null" {
+        state.since = None;
+        state.revision = None;
+        return Ok(false);
+    }
+    if state.revision.as_deref() != Some(current) {
+        state.since = None;
+        state.revision = Some(current.into());
+    }
+    Ok(state.since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(stable_ms))
+}
+// ===== end wait_for (#567) =====
 
 fn parse(value: String) -> Result<Value, String> {
     if value.len() > MAX_HTML {
@@ -1077,6 +1143,37 @@ mod lifecycle_tests {
             "body read failed"
         );
     }
+
+    // ===== wait_for (#567) =====
+    #[test]
+    fn text_and_box_predicates_emit_scoped_reads() {
+        let scoped = text_predicate(Some("#out"), "done");
+        assert!(scoped.contains("querySelector(\"#out\")"));
+        assert!(scoped.contains(".includes(\"done\")"));
+        let page = text_predicate(None, "done");
+        assert!(page.contains("document.body"));
+        assert!(page.contains(".includes(\"done\")"));
+        assert!(element_box(".card").contains("getBoundingClientRect"));
+    }
+
+    #[tokio::test]
+    async fn geometry_settled_resets_on_change_and_settles_after_dwell() {
+        // A missing element clears any prior tracking and never settles.
+        let mut state = IdleState {
+            since: Some(Instant::now()),
+            revision: Some("[0.0,0.0,1.0,1.0]".into()),
+        };
+        assert!(!geometry_settled("null", 100, &mut state).unwrap());
+        assert!(state.since.is_none() && state.revision.is_none());
+        // First box sighting arms the dwell window but has not elapsed yet.
+        assert!(!geometry_settled("[0.0,0.0,10.0,4.0]", 10_000, &mut state).unwrap());
+        // A changed box restarts the dwell window (revision-differs branch).
+        assert!(!geometry_settled("[1.0,0.0,10.0,4.0]", 10_000, &mut state).unwrap());
+        // Unchanged box, long enough: settles (revision-equal branch + dwell met).
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        assert!(geometry_settled("[1.0,0.0,10.0,4.0]", 10, &mut state).unwrap());
+    }
+    // ===== end wait_for (#567) =====
     #[tokio::test]
     async fn expired_target_observation_leaves_owner_usable() {
         let mut owner = Owner::open(options(), "observe-".into()).await.unwrap();

@@ -13,10 +13,26 @@ pub struct DocumentHandle {
     main: bool,
     parent: Option<u64>,
     request_context: u32,
+    url: Option<String>,
+    origin: Option<String>,
+    host_box: Option<[f64; 4]>,
 }
 impl DocumentHandle {
     pub fn token(&self) -> u64 {
         self.token
+    }
+    /// The frame document's current URL (the native Location seed), when known.
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+    /// The frame's tuple origin from its security token; `None` for an opaque origin.
+    pub fn origin(&self) -> Option<&str> {
+        self.origin.as_deref()
+    }
+    /// The frame's host rect in its parent document, `[x, y, width, height]` in CSS
+    /// px; `None` for the main frame or a host element with no admitted layout box.
+    pub fn host_box(&self) -> Option<[f64; 4]> {
+        self.host_box
     }
     pub fn page_id(&self) -> u64 {
         self.page
@@ -63,6 +79,19 @@ pub(super) fn describe<'s>(
         .and_then(|parent| parent.0.to_local(scope))
         .map(|parent| describe(scope, parent, page).map(|handle| handle.token))
         .transpose()?;
+    // Cross-origin DOM stays unreadable; this is only the frame's own metadata,
+    // taken from host-set state (the Location seed, the security token, and the
+    // host element's admitted layout box in its parent document).
+    let url = window_proxy::location_url(context);
+    let origin = match window_origin(scope, context) {
+        origin if origin == "null" => None,
+        origin => Some(origin),
+    };
+    let host_box = context
+        .get_slot::<FrameHost>()
+        .and_then(|host| host.0.to_local(scope))
+        .and_then(|host| crate::live_layout_backend::element_border_box(scope, host))
+        .map(|bounds| bounds.map(f64::from));
     Ok(DocumentHandle {
         token,
         page,
@@ -72,6 +101,9 @@ pub(super) fn describe<'s>(
         request_context: context
             .get_slot::<CspHandle>()
             .map_or(0, |handle| handle.id),
+        url,
+        origin,
+        host_box,
     })
 }
 

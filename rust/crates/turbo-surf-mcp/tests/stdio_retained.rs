@@ -206,6 +206,61 @@ fn stdio_same_url_targets_frames_and_stale_ids_do_not_alias() {
     rpc.finish();
 }
 
+// #577: list_targets emits a cross-origin-capable frame tree — each frame node
+// carries its parent edge plus its own url/origin/host box — while frame DOM stays
+// unreadable across origins.
+#[test]
+fn stdio_targets_surface_the_frame_tree_with_parent_url_origin_and_box() {
+    let mut rpc = Rpc::open();
+    let page = rpc
+        .call(
+            "create_page",
+            json!({"html":"<style>iframe{position:absolute;left:30px;top:50px;width:100px;height:80px;border:0}</style>\
+             <iframe srcdoc='<button id=a>a</button>'></iframe>\
+             <iframe sandbox srcdoc='<p>b</p>'></iframe>"}),
+        )
+        .unwrap();
+    let frames = page["targets"][0]["frames"].as_array().unwrap().clone();
+
+    let main = frames.iter().find(|frame| frame["main"] == true).unwrap();
+    // Main frame: the parent edge is null and there is no host box.
+    assert_eq!(main["parent"], Value::Null);
+    assert_eq!(main["box"], Value::Null);
+    assert!(main["url"].is_string());
+    assert!(main.get("origin").is_some());
+
+    let children = frames
+        .iter()
+        .filter(|frame| frame["main"] == false)
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 2);
+    for child in &children {
+        // The tree reconstructs purely from the parent edges.
+        assert_eq!(child["parent"], main["id"]);
+        assert_eq!(child["url"], "about:srcdoc");
+        // Each child frame carries its host rect in the parent document.
+        assert_eq!(
+            child["box"],
+            json!({"x":30.0,"y":50.0,"width":100.0,"height":80.0})
+        );
+    }
+    assert_ne!(children[0]["id"], children[1]["id"]);
+
+    // list_targets reports the same tree outside the create snapshot.
+    let listed = rpc.call("list_targets", json!({})).unwrap();
+    let main_id = &main["id"];
+    let listed_child = listed["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|frame| &frame["parent"] == main_id)
+        .unwrap()
+        .clone();
+    assert_eq!(listed_child["url"], "about:srcdoc");
+    rpc.call("close_session", json!({})).unwrap();
+    rpc.finish();
+}
+
 #[test]
 fn stdio_navigation_retires_old_generation_and_advertises_owner_fields() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

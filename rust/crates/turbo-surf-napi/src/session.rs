@@ -1010,8 +1010,9 @@ impl TargetWorker<'_> {
         true
     }
     /// Drive one typed native trusted-input request against the addressed target's main
-    /// document. Mouse/drag run through the owning actor's async input path (navigation
-    /// draining included); hover reconciliation runs its own bounded maintenance pass.
+    /// document. Mouse dispatches non-waiting (#576) and the actor loop drains any
+    /// navigation it admits; drag follows its admitted navigation to commit; hover
+    /// reconciliation runs its own bounded maintenance pass.
     /// A legacy root with no auxiliary document rejects explicitly rather than claiming
     /// an action occurred.
     fn native_input(&mut self, input: NativeInput) -> std::result::Result<String, String> {
@@ -1023,10 +1024,14 @@ impl TargetWorker<'_> {
                 .next()
                 .ok_or("Native Page has no document")?;
             match input {
+                // page.mouse is non-waiting in Playwright (#576): dispatch the trusted
+                // pointer events and return, leaving any admitted navigation for the
+                // actor loop below to drain. Drag keeps the follow-navigation default.
                 NativeInput::Mouse(commands) => run_target_job(
                     self.rt,
                     self.cancellation.clone(),
-                    self.session.mouse_input_in_document(&document, &commands),
+                    self.session
+                        .mouse_input_in_document_no_follow(&document, &commands),
                 )
                 .map(|()| String::from("null")),
                 NativeInput::Drag(step) => run_target_job(

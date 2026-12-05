@@ -275,4 +275,16 @@ impl super::PageSession {
         self.input_in_document(document, &command_steps(commands)?)
             .await
     }
+    /// Dispatch-only native pointer input (#576): return after the trusted events are
+    /// dispatched, leaving any admitted navigation for the background actor loop to
+    /// drain. This is the entry the Playwright-shim `page.mouse` uses so it keeps
+    /// Playwright's non-waiting timing (wait-for-navigation stays the caller's step).
+    pub async fn mouse_input_in_document_no_follow(
+        &mut self,
+        document: &super::DocumentHandle,
+        commands: &[MouseCommand],
+    ) -> Result<(), String> {
+        self.input_in_document_no_follow(document, &command_steps(commands)?)
+            .await
+    }
 }

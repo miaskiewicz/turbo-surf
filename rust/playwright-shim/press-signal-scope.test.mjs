@@ -181,24 +181,36 @@ test("raw keyboard follows its admitted navigation to commit", { timeout: 10000 
   });
 });
 
-// page.mouse is now the trusted native pointer device (#538): a click that submits a
-// form drives the host input path, which follows the admitted navigation to its commit
-// (the engine's input contract, matching the Rust/MCP path) rather than returning before
-// commit like the retired guest dispatch. The click still owns exactly that navigation
-// and never waits for resource loading beyond it.
+// page.mouse is the trusted native pointer device (#538) with Playwright's non-waiting
+// timing (#576): a click that submits a form dispatches the trusted events and RETURNS
+// without awaiting the navigation it admits — unlike `Locator.press`, which follows its
+// admitted navigation to commit. The background actor loop drains the admitted navigation,
+// and an explicit wait-for-navigation (the caller's step) resolves once it commits.
 test(
-  "native page.mouse click follows its own admitted navigation to commit",
+  "native page.mouse click returns before its admitted navigation commits, then the actor loop drains it",
   { timeout: 10000 },
   async () => {
-    await fixture(async ({ page, held, htmlRequested }) => {
+    await fixture(async ({ page, origin, held, htmlRequested }) => {
       await page.locator("#q").focus();
       const box = await page.locator("button").boundingBox();
-      const action = page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      // The navigation is admitted (request reached the server) before the click resolves.
+      // The click resolves promptly even though its destination HTML is held open: it
+      // does not wait for the navigation to commit (the #538 follow timing would block
+      // here until EOF).
+      await bounded(
+        page.mouse.click(box.x + box.width / 2, box.y + box.height / 2),
+        "native page.mouse click waited for its navigation commit",
+      );
+      // The navigation is admitted (request reached the server) and drained by the actor
+      // loop, but has not committed while the destination HTML is held: the page still
+      // shows the pre-click document.
       await bounded(htmlRequested.promise, "native mouse click did not admit its navigation");
+      assert.equal(page.url(), `${origin}/`);
+      // Wait-for-navigation is the caller's explicit step; it resolves once the held HTML
+      // completes and the admitted navigation commits.
+      const navigation = page.waitForURL(/\/held-html/, { timeout: 2000 });
       held.get("html").end("</p>");
-      await bounded(action, "native mouse click did not complete after its navigation commit");
-      await page.waitForURL(/\/held-html/, { timeout: 1500 });
+      await bounded(navigation, "admitted navigation never committed via the actor loop");
+      assert.match(await page.content(), /id="replacement"/);
     });
   },
 );

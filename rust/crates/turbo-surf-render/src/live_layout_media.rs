@@ -8,13 +8,14 @@ use lightningcss::media_query::{
 use lightningcss::stylesheet::ParserOptions;
 use lightningcss::values::length::{Length, LengthValue};
 
-/// An immutable native environment, captured before guest scripts. None denotes
-/// an unavailable platform capability, never an inferred negative answer.
+/// Native capabilities captured before guest scripts. Appearance refreshes at
+/// media reads. None means unavailable, never an inferred negative answer.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct HostMedia {
     forced_colors: Option<bool>,
     increased_contrast: Option<bool>,
     dark_scheme: Option<bool>,
+    follows_host_scheme: bool,
     reduced_motion: Option<bool>,
     reduced_transparency: Option<bool>,
     pointer: Option<bool>,
@@ -29,12 +30,24 @@ impl HostMedia {
         // This browserless view implements mouse input and hit testing through
         // its installed native driver, independently of attached OS devices.
         Self {
+            dark_scheme: Some(turbo_surf_core::host_preferences::color_scheme() == "dark"),
+            follows_host_scheme: true,
             pointer: native_pointer.then_some(true),
             hover: native_pointer.then_some(true),
             ..value
         }
     }
-    pub(crate) fn emulated(mut self, options: &crate::browser_emulation::BrowserEmulation) -> Self {
+    pub(crate) fn emulated(self, options: &crate::browser_emulation::BrowserEmulation) -> Self {
+        self.with_preferences(options, turbo_surf_core::host_preferences::color_scheme)
+    }
+    fn with_preferences(
+        mut self,
+        options: &crate::browser_emulation::BrowserEmulation,
+        host_scheme: impl FnOnce() -> &'static str,
+    ) -> Self {
+        if self.follows_host_scheme {
+            self.dark_scheme = Some(host_scheme() == "dark");
+        }
         if let Some(scheme) = options.color_scheme.as_deref() {
             self.dark_scheme = Some(scheme == "dark");
         }
@@ -108,43 +121,6 @@ mod macos {
             std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
         Some(call(receiver, method))
     }
-    unsafe fn string(value: &[u8]) -> Id {
-        let class = objc_getClass(c"NSString".as_ptr());
-        let call: unsafe extern "C" fn(Id, Id, *const c_char) -> Id =
-            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-        call(
-            class,
-            selector(b"stringWithUTF8String:\0"),
-            value.as_ptr().cast(),
-        )
-    }
-    unsafe fn dark_scheme() -> Option<bool> {
-        let class = objc_getClass(c"NSUserDefaults".as_ptr());
-        if class.is_null() {
-            return None;
-        }
-        let defaults = object(class, b"standardUserDefaults\0");
-        if defaults.is_null() {
-            return None;
-        }
-        let call: unsafe extern "C" fn(Id, Id, Id) -> Id =
-            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-        let style = call(
-            defaults,
-            selector(b"stringForKey:\0"),
-            string(b"AppleInterfaceStyle\0"),
-        );
-        if style.is_null() {
-            return Some(false);
-        }
-        let equal: unsafe extern "C" fn(Id, Id, Id) -> bool =
-            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-        Some(equal(
-            style,
-            selector(b"isEqualToString:\0"),
-            string(b"Dark\0"),
-        ))
-    }
     pub(super) fn capture() -> HostMedia {
         unsafe {
             let _pool = Pool(objc_autoreleasePoolPush());
@@ -162,7 +138,8 @@ mod macos {
                     workspace,
                     b"accessibilityDisplayShouldIncreaseContrast\0",
                 ),
-                dark_scheme: dark_scheme(),
+                dark_scheme: Some(turbo_surf_core::host_preferences::color_scheme() == "dark"),
+                follows_host_scheme: true,
                 reduced_motion: flag(workspace, b"accessibilityDisplayShouldReduceMotion\0"),
                 reduced_transparency: flag(
                     workspace,
@@ -400,6 +377,47 @@ fn compare(left: f64, right: f64, operator: Compare) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn appearance_refreshes_on_existing_media_and_explicit_preferences_win() {
+        let host = HostMedia::capture(true);
+        assert!(host.follows_host_scheme);
+        assert_eq!(
+            host.emulated(&Default::default())
+                .keyword(Feature::PrefersColorScheme)
+                .unwrap(),
+            Some((turbo_surf_core::host_preferences::color_scheme(), true))
+        );
+        let captured = HostMedia {
+            dark_scheme: Some(false),
+            follows_host_scheme: true,
+            ..Default::default()
+        };
+        for host in ["dark", "light", "dark"] {
+            let current = captured.with_preferences(&Default::default(), || host);
+            assert_eq!(
+                current.keyword(Feature::PrefersColorScheme).unwrap(),
+                Some((host, true))
+            );
+            for explicit in ["dark", "light", "no-preference"] {
+                let options = crate::browser_emulation::BrowserEmulation {
+                    color_scheme: Some(explicit.into()),
+                    ..Default::default()
+                };
+                let expected = if explicit == "dark" { "dark" } else { "light" };
+                assert_eq!(
+                    captured
+                        .with_preferences(&options, || host)
+                        .keyword(Feature::PrefersColorScheme)
+                        .unwrap(),
+                    Some((expected, true))
+                );
+            }
+        }
+        let unavailable = HostMedia::default().with_preferences(&Default::default(), || {
+            panic!("unsupported hosts have no reader")
+        });
+        assert!(unavailable.keyword(Feature::PrefersColorScheme).is_err());
+    }
+    #[test]
     fn emulation_overrides_native_media_preferences_without_changing_defaults() {
         let base = HostMedia {
             dark_scheme: Some(false),
@@ -612,6 +630,7 @@ mod tests {
             forced_colors: Some(true),
             increased_contrast: Some(true),
             dark_scheme: Some(true),
+            follows_host_scheme: false,
             reduced_motion: Some(true),
             reduced_transparency: Some(true),
             pointer: Some(true),
@@ -653,6 +672,7 @@ mod tests {
                 forced_colors: Some(false),
                 increased_contrast: Some(false),
                 dark_scheme: Some(false),
+                follows_host_scheme: false,
                 reduced_motion: Some(false),
                 reduced_transparency: Some(false),
                 pointer: Some(false),

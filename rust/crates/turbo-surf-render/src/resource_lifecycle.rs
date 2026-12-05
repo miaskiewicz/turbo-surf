@@ -97,6 +97,8 @@ fn consume_with_lease(
         async_owner::task_failure(scope, "Resource consumer document is unavailable".into());
         return;
     };
+    // Keep the mutating caller for module lifecycle dispatch before entering the target.
+    let _initiator = async_owner::resource_initiator(scope);
     let values: Vec<_> = (0..args.length()).map(|index| args.get(index)).collect();
     // The producer invokes its consumer with an undefined receiver.
     let receiver = v8::undefined(scope);
@@ -158,6 +160,12 @@ pub(super) fn op_retire_resource_document(
         || !crate::browser_env::set_document_resource_active(scope, document, false)
     {
         return false;
+    }
+    if let Some(policy) = document
+        .get_creation_context(scope)
+        .and_then(|context| context.get_slot::<CspHandle>())
+    {
+        policy.module_preloads.retire();
     }
     crate::browser_env::remove_mutation_consumer(scope, document);
     // Retained Documents still update their base; this captured passive consumer

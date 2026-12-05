@@ -43,6 +43,10 @@ test(
     let documents = 0;
     const requests = [];
     const server = createServer((request, response) => {
+      if (request.url === "/favicon.ico") {
+        response.writeHead(404).end();
+        return;
+      }
       const url = new URL(request.url, "http://fixture.test");
       requests.push({
         method: request.method,

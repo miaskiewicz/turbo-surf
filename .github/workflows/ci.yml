@@ -91,6 +91,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       - uses: Swatinem/rust-cache@v2
@@ -113,7 +115,7 @@ jobs:
     name: test (rust)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -128,6 +130,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       - uses: Swatinem/rust-cache@v2
@@ -168,6 +172,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Install BoringSSL toolchain (nasm/cmake)
         run: sudo apt-get update && sudo apt-get install -y nasm cmake
       # Separate cache for the napi release build (different profile than the
@@ -257,6 +263,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
       CARGO_BUILD_JOBS: 2
+      # Instrumented V8 setup and async tests need more than libtest's default stack.
+      RUST_MIN_STACK: 8388608
     steps:
       - name: Free runner disk
         run: |
@@ -274,6 +282,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned V8 158 SDK
+        run: python3 scripts/prepare-v8-sdk.py --target x86_64-unknown-linux-gnu --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-tarpaulin@0.37.5

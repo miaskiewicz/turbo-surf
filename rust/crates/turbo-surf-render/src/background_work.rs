@@ -109,13 +109,26 @@ impl BackgroundTurn {
     }
 }
 
+struct BackgroundCommand<'a>(&'a mut PageSession);
+
+impl Drop for BackgroundCommand<'_> {
+    fn drop(&mut self) {
+        // An actor command can win select! after a poll was terminated. Its
+        // dropped future joins all guards before the next command may enter V8.
+        auxiliary_navigation::finish_canceled_execution(&mut self.0.rt);
+    }
+}
+
 impl PageSession {
     /// Wait for one actual native task, without awaiting unrelated page quiescence.
     /// Dropping the future releases its borrow so another target or Close can run.
     pub async fn poll_background_work(&mut self) -> Result<String, String> {
-        if self.closed {
-            return Err("Page session is closed".into());
-        }
+        let command = BackgroundCommand(self);
+        command.0.poll_background_work_active().await
+    }
+
+    async fn poll_background_work_active(&mut self) -> Result<String, String> {
+        // close() consumes self; this live borrow cannot observe its teardown flag.
         self.admit_actor_form_navigations()?;
         if self.has_pending_auxiliary_work() {
             return self

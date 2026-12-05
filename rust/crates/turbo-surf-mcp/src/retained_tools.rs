@@ -1,0 +1,764 @@
+//! Opt-in live tool routing. Static calls retain their existing fast path.
+use super::*;
+use crate::retained::{Address, LiveActor, LiveCommand, Open, Wait, MAX_COMMAND_MS};
+
+impl Session {
+    pub(crate) async fn live_command(
+        &mut self,
+        args: &Value,
+        command: LiveCommand,
+    ) -> Result<Value, String> {
+        let address = address(args)?;
+        let timeout = timeout(args)?;
+        self.live
+            .as_ref()
+            .ok_or("No retained Page; call create_page first")?
+            .command(address, command, timeout)
+            .await
+    }
+
+    pub(crate) async fn refresh_live_state(&mut self) -> Result<(), String> {
+        if self.live.is_none() {
+            return Ok(());
+        }
+        let targets = self.live_command(&json!({}), LiveCommand::List).await?;
+        let target = targets["targets"]
+            .as_array()
+            .and_then(|targets| targets.iter().find(|target| target["closed"] == false))
+            .and_then(|target| target["id"].as_str())
+            .ok_or("No live Page remains for state capture")?;
+        let snapshot = self
+            .live_command(&json!({"target":target}), LiveCommand::Snapshot)
+            .await?;
+        self.accept_live_snapshot(&snapshot)
+    }
+
+    fn accept_live_snapshot(&mut self, snapshot: &Value) -> Result<(), String> {
+        let html = snapshot["html"]
+            .as_str()
+            .ok_or("Native snapshot is missing HTML")?;
+        let canvases = self.capture_canvas_values(
+            snapshot["_canvas_frames"]
+                .as_str()
+                .ok_or("Native canvas frames missing")?,
+            &self.canvases,
+        )?;
+        let (paint_html, indeterminate) = paint_projection(html, &snapshot["_paint_controls"])?;
+        let changed = self
+            .dom_history
+            .last()
+            .is_none_or(|previous| previous != html)
+            || self
+                .canvas_history
+                .last()
+                .is_none_or(|previous| previous.as_ref() != canvases.as_ref());
+        if changed
+            && (self.dom_history.len() >= 256
+                || self
+                    .dom_history
+                    .iter()
+                    .map(String::len)
+                    .sum::<usize>()
+                    .saturating_add(html.len())
+                    > 32 * 1024 * 1024)
+        {
+            return Err("Retained DOM history exceeds 256 snapshots or 32 MiB; clear_dom_history releases snapshots".into());
+        }
+        self.live_paint_html = Some(paint_html);
+        self.indeterminate_input_indices = indeterminate;
+        self.canvases = canvases;
+        if changed {
+            self.record_rendered_snapshot(html);
+        }
+        self.url = snapshot["url"]
+            .as_str()
+            .ok_or("Native snapshot is missing URL")?
+            .into();
+        self.tree = Some(Tree::parse(html));
+        self.jar = CookieJar::from_storage_state(
+            snapshot["cookies"]
+                .as_str()
+                .ok_or("Native snapshot is missing cookies")?,
+        );
+        Ok(())
+    }
+}
+
+fn address(args: &Value) -> Result<Address, String> {
+    let string = |key| match args.get(key) {
+        None => Ok(None),
+        Some(value) => value
+            .as_str()
+            .map(|value| Some(value.to_owned()))
+            .ok_or_else(|| format!("{key} must be a string")),
+    };
+    let document_generation = match args.get("document_generation") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or("document_generation must be an unsigned integer")?,
+        ),
+    };
+    Ok(Address {
+        target: string("target")?,
+        frame: string("frame")?,
+        document_generation,
+    })
+}
+
+fn timeout(args: &Value) -> Result<u64, String> {
+    let value = match args.get("timeout_ms") {
+        None => 5_000,
+        Some(value) => value
+            .as_u64()
+            .ok_or("timeout_ms must be an unsigned integer")?,
+    };
+    if !(1..=MAX_COMMAND_MS).contains(&value) {
+        return Err(format!("timeout_ms must be between 1 and {MAX_COMMAND_MS}"));
+    }
+    Ok(value)
+}
+
+pub(super) fn call<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Option<Result<Value, String>>> + 'a>> {
+    Box::pin(call_inner(session, name, args))
+}
+
+async fn call_inner(
+    session: &mut Session,
+    name: &str,
+    args: &Value,
+) -> Option<Result<Value, String>> {
+    match name {
+        "create_page" => return Some(create_page(session, args).await),
+        "clear_dom_history" => {
+            session.dom_history.clear();
+            session.canvas_history.clear();
+            return Some(Ok(json!({"cleared":true})));
+        }
+        "close_session" => {
+            session.live.take();
+            session.tree = None;
+            session.live_paint_html = None;
+            session.dom_history.clear();
+            session.canvas_history.clear();
+            session.canvases = Arc::default();
+            session.indeterminate_input_indices.clear();
+            return Some(Ok(json!({"closed":true})));
+        }
+        _ => {}
+    }
+    if session.live.is_none() {
+        if ["target", "frame", "document_generation"]
+            .iter()
+            .any(|key| args.get(key).is_some())
+        {
+            return Some(Err(
+                "Target addressing requires create_page retained mode".into()
+            ));
+        }
+        return None;
+    }
+    if passive(name) {
+        return None;
+    }
+    Some(dispatch(session, name, args).await)
+}
+
+fn passive(name: &str) -> bool {
+    matches!(
+        name,
+        "set_extra_headers"
+            | "artifact_create"
+            | "artifact_read"
+            | "artifact_list"
+            | "artifact_delete"
+            | "events_read"
+            | "events_clear"
+            | "web_search"
+            | "web_search_set_engine"
+            | "web_search_strategies"
+            | "web_search_load_strategy"
+            | "web_search_reset_strategy"
+            | "web_search_setup_browser"
+            | "fetch_json"
+            | "fetch_raw"
+            | "robots_check"
+            | "batch"
+            | "crawl"
+            | "requests"
+            | "dom_history"
+    )
+}
+
+async fn create_page(session: &mut Session, args: &Value) -> Result<Value, String> {
+    if session.live.is_some() {
+        return Err(
+            "A retained Page owner already exists; use its popup targets or close_session first"
+                .into(),
+        );
+    }
+    let budget_ms = timeout(args)?;
+    let initial_cursor = crate::retained_cursor::parse(
+        args,
+        [
+            f64::from(session.viewport.width),
+            f64::from(session.viewport.height),
+        ],
+    )?;
+    let url = optional_string(args, "url", "about:blank")?;
+    if let Some(html) = args.get("html") {
+        let html = html.as_str().ok_or("html must be a string")?;
+        if html.len() > crate::retained::MAX_HTML {
+            return Err("Retained Page HTML exceeds 16 MiB".into());
+        }
+        session.load(url, html);
+    } else if url == "about:blank" {
+        session.load(url, "<!doctype html><html><body></body></html>");
+    } else {
+        let mode = std::mem::replace(&mut session.mode, "no-js".into());
+        let result = session.goto(url).await;
+        session.mode = mode;
+        result?;
+    }
+    let html = session
+        .tree
+        .as_ref()
+        .map(serialize_doc)
+        .ok_or("Page has no HTML")?;
+    session
+        .browsing_storage
+        .context_emulation_handle()
+        .set_extra_http_headers(session.headers.clone())?;
+    let (actor, snapshot) = LiveActor::open(Open {
+        html,
+        budget_ms,
+        url: session.url.clone(),
+        cookies: session.jar.storage_state(),
+        user_agent: session.ua.clone().unwrap_or_default(),
+        client_hints: session.client_hints.clone(),
+        headers: session.response_headers.clone(),
+        storage: session.browsing_storage.clone(),
+        response: session.response_metadata.clone(),
+        viewport: [session.viewport.width, session.viewport.height],
+        initial_cursor,
+    })
+    .await?;
+    session.accept_live_snapshot(&snapshot)?;
+    session.live = Some(actor);
+    Ok(public_snapshot(snapshot))
+}
+
+fn public_snapshot(mut snapshot: Value) -> Value {
+    // Every caller supplies the host-built document snapshot, never guest JSON.
+    let object = snapshot
+        .as_object_mut()
+        .expect("native snapshot is an object");
+    object.remove("cookies");
+    object.remove("_canvas_frames");
+    object.remove("_paint_controls");
+    snapshot
+}
+
+async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "list_targets" => session.live_command(args,LiveCommand::List).await,
+        "set_cookie" => set_cookie(session,args).await,
+        "get_cookies" => {
+            session.refresh_live_state().await?;
+            serde_json::from_str(&session.jar.storage_state()).map_err(|error|error.to_string())
+        },
+        "select_target" => select_target(session,args).await,
+        "close_target" => {
+            let mut args=args.clone();
+            args["target"]=args.get("id").cloned().ok_or("close_target: missing id")?;
+            session.live_command(&args,LiveCommand::Close).await
+        }
+        "eval_js"|"evaluate"|"inject_js" => session.live_command(args,LiveCommand::Eval(required(args,"script")?.into())).await,
+        "goto" => navigate(session,args,required(args,"url")?,"push").await,
+        "reload" => navigate(session,args,"","reload").await,
+        "go_back" => navigate(session,args,"","back").await,
+        "go_forward" => navigate(session,args,"","forward").await,
+        "click"|"click_selector" => input(session,args,json!([{"click":input_target(args)?}])).await,
+        "fill"|"fill_selector" => fill(session,args).await,
+        "fill_many" => fill_many(session,args).await,
+        "check"|"uncheck" => input(session,args,json!([{"check":{"selector":input_target(args)?,"checked":name=="check"}}])).await,
+        "select_option" => input(session,args,json!([{"select":{"selector":input_target(args)?,"value":required(args,"value")?}}])).await,
+        "submit"=>input(session,args,json!([{"submit":arg_str(args,"selector").unwrap_or("form")}])).await,
+        "render"=> match arg_str(args,"script") {
+            Some(script)=>session.live_command(args,LiveCommand::Eval(script.into())).await,
+            None=>session.live_command(args,LiveCommand::Snapshot).await.map(public_snapshot),
+        },
+        "keyboard_press" => input(session,args,json!([{"press":required(args,"key")?}])).await,
+        "human_interact" => input(session,args,resolve_interaction_steps(args)?.0).await,
+        "wait_for_selector"|"wait_for_url"|"wait_for_load_state" => wait(session,name,args).await,
+        "set_viewport" => {
+            check_dimensions(name,args)?;
+            let width=arg_u32(args,"width").ok_or("width must be positive")?;
+            let height=arg_u32(args,"height").ok_or("height must be positive")?;
+            let result=session.live_command(args,LiveCommand::Resize(width,height)).await?;
+            session.set_viewport(args)?; Ok(result)
+        }
+        "run_playwright" => Err("run_playwright is a separate lightweight static contract; use retained evaluate/actions/waits instead".into()),
+        _ => observe(session,name,args).await,
+    }
+}
+
+async fn set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let result = session
+        .live_command(args, LiveCommand::Cookie(args.clone()))
+        .await?;
+    session.jar =
+        CookieJar::from_storage_state(result["cookies"].as_str().expect("native cookie state"));
+    Ok(json!({"ok":true}))
+}
+
+async fn select_target(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let id = required(args, "id")?;
+    if args.get("frame").is_some() {
+        return Err(
+            "select_target selects a Page, not a child frame; pass frame on individual tools"
+                .into(),
+        );
+    }
+    let mut scoped = args.clone();
+    scoped["target"] = json!(id);
+    let snapshot = session.live_command(&scoped, LiveCommand::Snapshot).await?;
+    session.accept_live_snapshot(&snapshot)?;
+    session
+        .live
+        .as_mut()
+        .ok_or("Retained Page closed")?
+        .selected = id.into();
+    Ok(public_snapshot(snapshot))
+}
+
+async fn navigate(
+    session: &mut Session,
+    args: &Value,
+    url: &str,
+    history: &str,
+) -> Result<Value, String> {
+    let result = session
+        .live_command(
+            args,
+            LiveCommand::Navigate {
+                url: url.into(),
+                history: history.into(),
+            },
+        )
+        .await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+
+async fn input(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
+    let result = session
+        .live_command(args, LiveCommand::Input(steps))
+        .await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+
+async fn fill(session: &mut Session, args: &Value) -> Result<Value, String> {
+    input(
+        session,
+        args,
+        json!([{"fill":{"selector":input_target(args)?,"value":required(args,"value")?}}]),
+    )
+    .await
+}
+
+async fn fill_many(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let values = args
+        .get("values")
+        .and_then(Value::as_object)
+        .ok_or("fill_many: missing values object")?;
+    let mut steps = Vec::new();
+    for (selector, value) in values {
+        steps.push(json!({"fill":{"selector":selector,"value":value.as_str().ok_or("fill_many values must be strings")?}}));
+    }
+    input(session, args, json!(steps)).await
+}
+
+async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    let wait = match name {
+        "wait_for_selector" => {
+            let state = optional_string(args, "state", "visible")?;
+            if !matches!(state, "attached" | "detached" | "visible" | "hidden") {
+                return Err("state must be attached, detached, visible, or hidden".into());
+            }
+            Wait::Selector {
+                selector: required(args, "selector")?.into(),
+                state: state.into(),
+            }
+        }
+        "wait_for_url" => Wait::Url(required(args, "url")?.into()),
+        _ => {
+            let state = optional_string(args, "state", "load")?;
+            if !matches!(state, "load" | "domcontentloaded" | "networkidle") {
+                return Err("state must be load, domcontentloaded, or networkidle".into());
+            }
+            Wait::Load(state.into())
+        }
+    };
+    let snapshot = session.live_command(args, LiveCommand::Wait(wait)).await?;
+    session.accept_live_snapshot(&snapshot)?;
+    Ok(public_snapshot(snapshot))
+}
+
+async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    if let Some(source) = live_read(name, args)? {
+        return session.live_command(args, LiveCommand::Read(source)).await;
+    }
+    let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
+    session.accept_live_snapshot(&snapshot)?;
+    if name == "screenshot" {
+        return session.screenshot(args).await;
+    }
+    if name == "latest_dom" {
+        return Ok(snapshot["html"].clone());
+    }
+    call_read_tool(session, name, args)
+}
+
+fn live_read(name: &str, args: &Value) -> Result<Option<String>, String> {
+    let property = match name {
+        "text_content" => "textContent",
+        "inner_html" => "innerHTML",
+        "input_value" => "value",
+        "is_checked" => "checked",
+        "is_focused" => "focused",
+        "is_enabled" => "enabled",
+        "is_visible" => "visible",
+        "is_empty" => "empty",
+        _ => return Ok(None),
+    };
+    Ok(Some(format!(
+        "return __tsNs.mcp.read({},{});",
+        json!(required(args, "selector")?),
+        json!(property)
+    )))
+}
+
+fn optional_string<'a>(args: &'a Value, key: &str, default: &'a str) -> Result<&'a str, String> {
+    match args.get(key) {
+        None => Ok(default),
+        Some(value) => value
+            .as_str()
+            .ok_or_else(|| format!("Argument '{key}' must be a string")),
+    }
+}
+
+fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    arg_str(args, key).ok_or_else(|| format!("Missing string argument '{key}'"))
+}
+
+pub(super) fn schemas(list: &mut Vec<Value>) {
+    let address = json!({"session_name":{"type":"string","minLength":1,"maxLength":128},"target":{"type":"string"},"frame":{"type":"string"},"document_generation":{"type":"integer","minimum":1},"timeout_ms":{"type":"integer","minimum":1,"maximum":MAX_COMMAND_MS}});
+    for tool in list.iter_mut() {
+        tool["inputSchema"]["properties"] = address.clone();
+    }
+    for (name,description,extra,required) in [
+        ("create_page","Open an opt-in retained native Page. Scripts bootstrap once; calls share its live document. Owner idle limit 300 seconds.",json!({"url":{"type":"string"},"html":{"type":"string","maxLength":16777216},"initial_cursor":crate::retained_cursor::schema()}),json!([])),
+        ("clear_dom_history","Release retained HTML and canvas history without closing the live Page.",json!({}),json!([])),
+        ("close_session","Close this retained owner and all its Pages; EOF does the same.",json!({}),json!([])),
+        ("select_target","Select one actual retained Page by opaque ID.",json!({"id":{"type":"string"}}),json!(["id"])),
+        ("keyboard_press","Send a native key press to the focused element.",json!({"key":{"type":"string"}}),json!(["key"])),
+        ("wait_for_selector","Wait in real time for a selector state; timeout rejects.",json!({"selector":{"type":"string"},"state":{"enum":["attached","detached","visible","hidden"]}}),json!(["selector"])),
+        ("wait_for_url","Wait for the actual target URL to equal url.",json!({"url":{"type":"string"}}),json!(["url"])),
+        ("wait_for_load_state","Wait for real load or 500ms of native network idle.",json!({"state":{"enum":["load","domcontentloaded","networkidle"]}}),json!([])),
+    ] {
+        let mut properties=address.clone();
+        properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
+    }
+    crate::retained_schemas::extend(list);
+}
+
+fn input_target(args: &Value) -> Result<Value, String> {
+    if let Some(handle) = args.get("handle") {
+        return Ok(
+            json!({"handle":handle.as_u64().filter(|id|*id>0 && *id<=u32::MAX as u64).ok_or("handle must be a positive native control token")?}),
+        );
+    }
+    Ok(json!(required(args, "selector")?))
+}
+
+fn paint_projection(html: &str, controls: &Value) -> Result<(String, Vec<usize>), String> {
+    let records = controls.as_array().ok_or("Invalid native paint controls")?;
+    let mut tree = Tree::parse(html);
+    let nodes = tree
+        .query_selector_all("input,textarea,select")
+        .iter()
+        .copied()
+        .collect::<Vec<_>>();
+    if records.len() != nodes.len() {
+        return Err("Native paint controls do not match document snapshot".into());
+    }
+    let mut indeterminate = Vec::new();
+    let mut input_index = 0;
+    for (node, state) in nodes.into_iter().zip(records) {
+        let value = state["value"]
+            .as_str()
+            .ok_or("Missing native control value")?;
+        match tree.tag_name(node).unwrap_or_default().as_str() {
+            "INPUT" => {
+                tree.set_attribute(node, "value", value);
+                view::set_checked(
+                    &mut tree,
+                    node,
+                    state["checked"]
+                        .as_bool()
+                        .ok_or("Missing native checked state")?,
+                );
+                if state["indeterminate"] == true {
+                    indeterminate.push(input_index);
+                }
+                input_index += 1;
+            }
+            "TEXTAREA" => tree.set_text_content(node, value),
+            _ => {
+                view::select_option(&mut tree, node, value);
+            }
+        }
+    }
+    Ok((serialize_doc(&tree), indeterminate))
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+
+    #[test]
+    fn validates_cursor_bounds_and_native_handle_domain() {
+        assert_eq!(
+            crate::retained_cursor::parse(&json!({}), [10.0, 20.0]).unwrap(),
+            None
+        );
+        assert_eq!(
+            crate::retained_cursor::parse(
+                &json!({"initial_cursor":{"x":0.5,"y":19.5}}),
+                [10.0, 20.0]
+            )
+            .unwrap()
+            .unwrap()
+            .resolve([10.0, 20.0])
+            .unwrap(),
+            [0.5, 19.5]
+        );
+        for cursor in [
+            json!({"x":null,"y":0}),
+            json!({"x":0,"y":null}),
+            json!({"x":-1,"y":0}),
+            json!({"x":0,"y":-1}),
+            json!({"x":10,"y":0}),
+            json!({"x":0,"y":20}),
+        ] {
+            assert!(
+                crate::retained_cursor::parse(&json!({"initial_cursor":cursor}), [10.0, 20.0])
+                    .is_err()
+            );
+        }
+        for handle in [
+            json!(0),
+            json!(u64::from(u32::MAX) + 1),
+            json!(-1),
+            json!("bad"),
+        ] {
+            assert!(input_target(&json!({"handle":handle})).is_err());
+        }
+        assert_eq!(
+            input_target(&json!({"handle":1})).unwrap(),
+            json!({"handle":1})
+        );
+        assert_eq!(
+            input_target(&json!({"handle":u32::MAX})).unwrap(),
+            json!({"handle":u32::MAX})
+        );
+        assert!(timeout(&json!({"timeout_ms":"soon"})).is_err());
+        assert!(address(&json!({"document_generation":-1})).is_err());
+    }
+
+    #[tokio::test]
+    async fn blank_creation_validation_waits_and_static_state_remain_explicit() {
+        let mut session = Session::new();
+        session.refresh_live_state().await.unwrap();
+        assert!(session
+            .live_command(&json!({}), LiveCommand::List)
+            .await
+            .is_err());
+        let blank = call_tool(&mut session, "create_page", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(blank["url"], "about:blank");
+        let latest = call_tool(&mut session, "latest_dom", &json!({}))
+            .await
+            .unwrap();
+        assert!(latest.as_str().unwrap().contains("<body>"));
+        let history = call_tool(&mut session, "dom_history", &json!({}))
+            .await
+            .unwrap();
+        assert!(history.is_array());
+        assert!(call_tool(&mut session, "unknown_live_tool", &json!({}))
+            .await
+            .is_err());
+        assert!(call_tool(&mut session, "create_page", &json!({}))
+            .await
+            .unwrap_err()
+            .contains("already exists"));
+        for (name, args) in [
+            (
+                "wait_for_selector",
+                json!({"selector":"body","state":"unknown"}),
+            ),
+            ("wait_for_load_state", json!({"state":"unknown"})),
+            ("wait_for_url", json!({})),
+            ("fill_many", json!({"values":{"input":42}})),
+        ] {
+            assert!(call_tool(&mut session, name, &args).await.is_err());
+        }
+        call_tool(
+            &mut session,
+            "wait_for_load_state",
+            &json!({"state":"domcontentloaded","timeout_ms":1000}),
+        )
+        .await
+        .unwrap();
+        call_tool(
+            &mut session,
+            "wait_for_load_state",
+            &json!({"state":"load","timeout_ms":1000}),
+        )
+        .await
+        .unwrap();
+        let start = std::time::Instant::now();
+        call_tool(
+            &mut session,
+            "wait_for_load_state",
+            &json!({"state":"networkidle","timeout_ms":1500}),
+        )
+        .await
+        .unwrap();
+        assert!(start.elapsed() >= std::time::Duration::from_millis(490));
+        call_tool(&mut session, "clear_dom_history", &json!({}))
+            .await
+            .unwrap();
+        assert!(session.dom_history.is_empty());
+        assert!(session.live.is_some());
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+        assert!(session.live.is_none());
+        assert!(session.live_paint_html.is_none());
+    }
+
+    #[test]
+    fn strict_live_schemas_include_named_session_routing() {
+        let listing = tools();
+        for name in [
+            "create_page",
+            "select_target",
+            "close_session",
+            "clear_dom_history",
+            "keyboard_press",
+            "wait_for_selector",
+            "wait_for_url",
+            "wait_for_load_state",
+        ] {
+            let tool = listing["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap();
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+            assert_eq!(
+                tool["inputSchema"]["properties"]["session_name"]["type"], "string",
+                "{name}"
+            );
+            assert_eq!(
+                tool["inputSchema"]["properties"]["timeout_ms"]["maximum"],
+                MAX_COMMAND_MS
+            );
+        }
+    }
+    #[test]
+    fn live_snapshot_history_limits_leave_previous_paint_unchanged() {
+        let mut session = Session::new();
+        let snapshot = json!({"html":"<p>next</p>","url":"https://owned.test/",
+            "cookies":"[]","_canvas_frames":"{}","_paint_controls":[]});
+        session.live_paint_html = Some("old paint".into());
+        session.dom_history = vec!["old".into(); 256];
+        assert!(session
+            .accept_live_snapshot(&snapshot)
+            .unwrap_err()
+            .contains("256 snapshots"));
+        assert_eq!(session.live_paint_html.as_deref(), Some("old paint"));
+        session.dom_history = vec!["x".repeat(32 * 1024 * 1024)];
+        assert!(session
+            .accept_live_snapshot(&snapshot)
+            .unwrap_err()
+            .contains("32 MiB"));
+        assert_eq!(session.live_paint_html.as_deref(), Some("old paint"));
+        session.dom_history.clear();
+        session.accept_live_snapshot(&snapshot).unwrap();
+        assert_eq!(session.dom_history.len(), 1);
+        assert!(session.live_paint_html.as_ref().unwrap().contains("next"));
+    }
+
+    #[test]
+    fn paint_projection_checks_native_shape_and_preserves_live_indeterminate_state() {
+        assert!(paint_projection("<input>", &json!([]))
+            .unwrap_err()
+            .contains("match"));
+        assert!(paint_projection("", &Value::Null).is_err());
+        assert!(paint_projection("<input>", &json!([{}])).is_err());
+        assert!(paint_projection("<input>", &json!([{"value":"x"}])).is_err());
+        let (html, indices) = paint_projection(
+            "<textarea>old</textarea><input type=checkbox>",
+            &json!([{"value":"new"},{"value":"on","checked":true,"indeterminate":true}]),
+        )
+        .unwrap();
+        assert!(html.contains("new"));
+        assert!(html.contains("checked"));
+        assert_eq!(indices, vec![0]);
+    }
+    #[test]
+    fn snapshot_schemas_admit_named_session_routing() {
+        let listing = tools();
+        for name in ["snapshot", "snapshot_diff", "snapshot_compare"] {
+            let tool = listing["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap();
+            assert_eq!(
+                tool["inputSchema"]["properties"]["session_name"]["type"], "string",
+                "{name}"
+            );
+        }
+    }
+    #[tokio::test]
+    async fn oversized_create_html_rejects_before_replacing_static_state() {
+        let mut session = Session::new();
+        session.load("https://before.test/", "<p>before</p>");
+        let before = serialize_doc(session.tree.as_ref().unwrap());
+        let error = call_tool(
+            &mut session,
+            "create_page",
+            &json!({"url":"https://after.test/", "html":"x".repeat(crate::retained::MAX_HTML+1)}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("16 MiB"));
+        assert_eq!(session.url, "https://before.test/");
+        assert_eq!(serialize_doc(session.tree.as_ref().unwrap()), before);
+        assert!(session.live.is_none());
+    }
+}

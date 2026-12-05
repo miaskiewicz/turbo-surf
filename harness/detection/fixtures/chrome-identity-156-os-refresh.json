@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "kind": "composite-environment-refresh",
+  "explanation": "The default fixture combines the original branded Chrome156 capture with eight environment fields (five OS values and three color-scheme headers) from a fresh same-host branded Chrome156 capture made with the exact original executable SHA256. The full app bundle differs from the historical installation; no exact-bundle claim is made. It is not a new wholesale battery capture: original collectedAt, executable/bundle hashes, brands, transport and all other data retain their historical source. All eight refreshed values are independently corroborated by the separate same-host branded Chrome158 capture; that newer browser is not substituted for the Chrome156 identity.",
+  "historical": {
+    "fixture": "chrome-identity-156-original-2026-11-05.json",
+    "sha256": "127daa02331e41a1838067c3c65a06709232c4aa66c5b00f09da83e4a2f533fc",
+    "collectedAt": "2026-11-05T17:13:36.054Z",
+    "browserDistribution": "Google Chrome (branded)",
+    "browser": {
+      "product": "Chrome/156.0.8078.80",
+      "v8": "15.6.75.27",
+      "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+      "executableSha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93",
+      "bundleSha256": "d6a91183c237faeb55d8d51a79d85de979e9bb637b38cf2fb92db57286331c7a"
+    },
+    "environment": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "osRelease": "27.2.0"
+    }
+  },
+  "control": {
+    "fixture": "chrome-identity-156-branded-os-control-2026-12-04.capture",
+    "sha256": "495717294f4b4580abf55ddb23c347c8eace312803b896ff43578f690e1c4dec",
+    "sourcePath": "/tmp/turbo-surf-v088-branded156-os112/chrome156.json",
+    "collectedAt": "2026-12-04T02:28:12.274Z",
+    "browserDistribution": "Google Chrome (branded)",
+    "browser": {
+      "product": "Chrome/156.0.8078.80",
+      "v8": "15.6.75.27",
+      "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+      "executableSha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93"
+    },
+    "environment": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "osRelease": "27.3.0"
+    },
+    "host": {
+      "productVersion": "27.3",
+      "buildVersion": "26C5047e",
+      "architecture": "arm64"
+    },
+    "missing": [],
+    "errors": [],
+    "pageErrors": [],
+    "binaryProvenance": {
+      "fixture": "chrome-identity-156-branded-os-control-provenance.capture",
+      "sha256": "4a488fe68807879d7e917ea6312d1a5e6ee0129cd62117ad3eb9ffaa6f449e8c",
+      "executableExactHistoricalMatch": true,
+      "bundleExactHistoricalMatch": false,
+      "currentBundleSha256": "0f0d61d5b1af788597942898aad95f8e4d7e39d481e5048de8e23996c7b4825d",
+      "historicalBundleSha256": "d6a91183c237faeb55d8d51a79d85de979e9bb637b38cf2fb92db57286331c7a",
+      "signatureVerifiedUnsandboxed": true,
+      "independentlyReverified": true
+    }
+  },
+  "updatedFixture": {
+    "fixture": "chrome-identity-156.json",
+    "sha256": "b10abc343a7cdc4128877c8b4b81ccf416381e40c04d8f872017bf6713964f50"
+  },
+  "fields": [
+    {
+      "pointer": "/js/userAgentData/high/platformVersion",
+      "from": "27.2.0",
+      "to": "27.3.0",
+      "sourcePointer": "/js/userAgentData/high/platformVersion",
+      "corroborationPointer": "/js/userAgentData/high/platformVersion"
+    },
+    {
+      "pointer": "/requests/22/headers/24/1",
+      "from": "\"27.2.0\"",
+      "to": "\"27.3.0\"",
+      "sourcePointer": "/requests/21/headers/24/1",
+      "corroborationPointer": "/requests/21/headers/24/1"
+    },
+    {
+      "pointer": "/requests/23/headers/24/1",
+      "from": "\"27.2.0\"",
+      "to": "\"27.3.0\"",
+      "sourcePointer": "/requests/22/headers/24/1",
+      "corroborationPointer": "/requests/22/headers/24/1"
+    },
+    {
+      "pointer": "/requests/24/headers/16/1",
+      "from": "\"27.2.0\"",
+      "to": "\"27.3.0\"",
+      "sourcePointer": "/requests/23/headers/16/1",
+      "corroborationPointer": "/requests/23/headers/16/1"
+    },
+    {
+      "pointer": "/environment/osRelease",
+      "from": "27.2.0",
+      "to": "27.3.0",
+      "sourcePointer": "/environment/osRelease",
+      "corroborationPointer": "/environment/osRelease"
+    },
+    {
+      "pointer": "/requests/22/headers/21/1",
+      "from": "light",
+      "to": "dark",
+      "sourcePointer": "/requests/21/headers/21/1",
+      "corroborationPointer": "/requests/21/headers/21/1"
+    },
+    {
+      "pointer": "/requests/23/headers/21/1",
+      "from": "light",
+      "to": "dark",
+      "sourcePointer": "/requests/22/headers/21/1",
+      "corroborationPointer": "/requests/22/headers/21/1"
+    },
+    {
+      "pointer": "/requests/24/headers/22/1",
+      "from": "light",
+      "to": "dark",
+      "sourcePointer": "/requests/23/headers/22/1",
+      "corroborationPointer": "/requests/23/headers/22/1"
+    }
+  ],
+  "unchanged": "All original field values except the eight listed pointers remain identical after JSON parsing. The provenance property is new. No other header values, header order, engine or transport data are refreshed.",
+  "corroboration": {
+    "fixture": "chrome-identity-158-branded-os-control-2026-12-04.capture",
+    "sha256": "9a37d12d35e345f5c7fb56d8826f5ed0b2c3d1c53feea18f072b8428682ca089",
+    "sourcePath": "/tmp/turbo-surf-v088-full-battery-112/chrome158.json",
+    "collectedAt": "2026-12-04T02:18:53.371Z",
+    "browserDistribution": "Google Chrome (branded)",
+    "browser": {
+      "product": "Chrome/158.0.8127.107",
+      "v8": "15.8.62.84",
+      "revision": "@03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "executableSha256": "cfcdabbec617150497f8b8f5842aaec7c239754b2e3edf73f418915867e5499a"
+    },
+    "environment": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "osRelease": "27.3.0"
+    },
+    "missing": [],
+    "errors": [],
+    "pageErrors": []
+  }
+}

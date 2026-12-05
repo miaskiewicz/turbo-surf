@@ -1,0 +1,40 @@
+   Compiling brotli-decompressor v5.0.3
+   Compiling ttf-parser v0.25.1
+   Compiling turbo-surf-core v0.8.7 (/private/tmp/turbo-surf-h2-font-admission/rust/crates/turbo-surf-core)
+   Compiling yasna v0.6.0
+   Compiling turbo-surf-render v0.8.7 (/private/tmp/turbo-surf-h2-font-admission/rust/crates/turbo-surf-render)
+   Compiling brotli v8.0.4
+   Compiling wuff v0.2.9
+   Compiling rcgen v0.14.10
+   Compiling rustybuzz v0.20.1
+   Compiling wtransport v0.7.2
+   Compiling compression-codecs v0.4.38
+   Compiling turbo-dom-layout v0.8.8
+   Compiling async-compression v0.4.42
+   Compiling tower-http v0.6.11
+   Compiling turbo-surf-wreq v0.16.7
+   Compiling reqwest v0.12.28
+   Compiling turbo-surf-wreq-util v0.2.3
+   Compiling turbo-dom-browser-env v0.8.8
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.14s
+     Running tests/font_resource_admission.rs (/tmp/turbo-surf-h2-font-admission-target/debug/deps/font_resource_admission-42cb34e0376b8412)
+
+running 2 tests
+test unused_font_stays_lazy_after_late_stylesheet_and_document_load ... ok
+test used_font_starts_when_late_stylesheet_applies_while_image_is_held ... FAILED
+
+failures:
+
+---- used_font_starts_when_late_stylesheet_applies_while_image_is_held stdout ----
+
+thread 'used_font_starts_when_late_stylesheet_applies_while_image_is_held' (102527456) panicked at crates/turbo-surf-render/tests/font_resource_admission.rs:123:5:
+font admission waited for unrelated image completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    used_font_starts_when_late_stylesheet_applies_while_image_is_held
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.50s
+
+error: test failed, to rerun pass `-p turbo-surf-render --test font_resource_admission`

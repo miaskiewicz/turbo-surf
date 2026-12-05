@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "scope": "Normal native battery uses untraced identity plus a distinct traced behavior control of the exact same source-attested binary. Tracing is the existing feature of the unpatched published backend. No claim that untraced stream lifetime was directly verified, no TLS/JS/header identity equivalence and no whole-battery green claim.",
+  "binarySha256": "f7d6294b9245753f202fffa806d6aac4a6eb728f5562a378257e5b122802d510",
+  "compiledSourceSha256": "ffb5854a090b62c92fca273ffe6cd21d1b8557ee663d7e94f9b5f23156ab96ea",
+  "nativeSource": {
+    "fileCount": 1014,
+    "sha256": "ffb5854a090b62c92fca273ffe6cd21d1b8557ee663d7e94f9b5f23156ab96ea"
+  },
+  "buildIdentity": {
+    "crate": "0.8.7",
+    "nativeSourceSha256": "ffb5854a090b62c92fca273ffe6cd21d1b8557ee663d7e94f9b5f23156ab96ea",
+    "impersonate": true,
+    "v8Version": "15.8.62.31-rusty",
+    "stableWindowProxy": true,
+    "defaultMajor": 156,
+    "reportedFullVersion": "156.0.8078.80",
+    "transportChromeMajor": 156,
+    "transportBaseChromeMajor": 154
+  },
+  "buildProvenance": {
+    "source": {
+      "fileCount": 1014,
+      "sha256": "ffb5854a090b62c92fca273ffe6cd21d1b8557ee663d7e94f9b5f23156ab96ea"
+    },
+    "binarySha256": "f7d6294b9245753f202fffa806d6aac4a6eb728f5562a378257e5b122802d510",
+    "backendArchiveSha256": "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7",
+    "cleanBuild": true
+  },
+  "publishedBackend": {
+    "kind": "production",
+    "verified": true,
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "version": "0.5.22",
+    "targetDirectory": "/tmp/turbo-surf-h2-final-joined-capture/rust/target",
+    "packageId": "registry+https://github.com/rust-lang/crates.io-index#turbo-surf-http2@0.5.22",
+    "packageChecksum": "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7",
+    "archiveSha256": "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7",
+    "packageArchive": "/Users/grzegorz/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/turbo-surf-http2-0.5.22.crate",
+    "manifestPath": "/tmp/turbo-surf-h2-bounded-archive-stage/sources/turbo-surf-http2-0.5.22/Cargo.toml",
+    "manifestSha256": "3b606c203bf3d131b124216c21ac5ffd3fd0937bb2009a4764e873eb70d8d6c0",
+    "rootManifestSha256": "eac013eab6cd693e0151eb134b6e0626c369f5024638d9b448efed1f19822e5a",
+    "lockSha256": "4342f126e6a114dcf7042c2b31e4004d7afb7358ffd6e5424f25529d7c916b84",
+    "backendSourceSha256": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
+    "publishedBackendSourceSha256": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
+    "verifiedFileCount": 67,
+    "binaryPath": "/tmp/turbo-surf-h2-final-0a4d-proof/identity_battery",
+    "binarySha256": "f7d6294b9245753f202fffa806d6aac4a6eb728f5562a378257e5b122802d510"
+  },
+  "frozenProducer": {
+    "product": "Chrome/156.0.8078.80",
+    "v8": "15.6.75.27",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93",
+    "bundleSha256": "d6a91183c237faeb55d8d51a79d85de979e9bb637b38cf2fb92db57286331c7a"
+  },
+  "controlProducer": {
+    "product": "Chrome/156.0.8078.80",
+    "v8": "15.6.75.27",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292"
+  },
+  "controlScope": {
+    "scope": "H2 priorities only; no TLS, JS or header identity equivalence",
+    "frozenBinarySha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93",
+    "controlBinarySha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+    "distinctExecutables": true,
+    "tlsIdentityEquivalent": false
+  },
+  "rawUntracedSummary": {
+    "environment": 12,
+    "tell": 4,
+    "known-gap": 5,
+    "collector": 1
+  },
+  "h2BehaviorGate": {
+    "status": "pass",
+    "required": true,
+    "remainingTellCount": 3,
+    "rawTellCount": 4,
+    "satisfiedDependencies": [
+      {
+        "key": "fetch-post@A#POST#0",
+        "tier": "render"
+      }
+    ],
+    "nativeDispatches": 16,
+    "chromeDispatches": 17,
+    "untracedClientLifetimeDirectlyVerified": false
+  },
+  "overallNativeExit": 12,
+  "remainingTells": "Three OS platform-version fields (27.2.0 frozen vs27.3.0 current); raw H2 POST dependency tell remains visible but behavior gate is satisfied.",
+  "handshake": {
+    "untraced": [
+      {
+        "id": 0,
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"]
+      },
+      {
+        "id": 4,
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"]
+      },
+      {
+        "id": 5,
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"]
+      }
+    ],
+    "traced": [
+      {
+        "id": 0,
+        "preamble": ["SETTINGS", "SETTINGS", "WINDOW_UPDATE"]
+      },
+      {
+        "id": 4,
+        "preamble": ["SETTINGS", "SETTINGS", "WINDOW_UPDATE"]
+      },
+      {
+        "id": 5,
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"]
+      }
+    ],
+    "note": "The observer changes scheduling. Traced ACK ordering is not substituted for the untraced identity handshake."
+  },
+  "artifacts": {
+    "native.json": "85727d64e544ae7c6b684e925de69f468c155e2b0cc1c21d121674e641037199",
+    "control.json": "76ae434cb7365cf8dfdaf5e4242623722a8a5afbaf195ac503db083a84863ab2",
+    "normal-wire.json": "8c78fb3b3b05f7414127546e57c60d747735cdf8a26f79cf1701951bfa76a7b9",
+    "control-wire.json": "8d0879a5d61a1bdcdaea5c021ea37770f01d658a0b7c2e9b4e3d6ab0fd4ca342",
+    "client.jsonl": "cb953c6e4b784e82bda396f3740c327d44aca6aa7c9e43b84c3bb6a2f45497c6",
+    "identity_battery.h2-build.json": "86405ca219883abc9061d84bd491ea937a34a4dca98626690cdccbcdb4192aac",
+    "build.log": "65376db3131cc30a08a148953311fae5b02cb52845396c0c043cd9aafa2d6da4"
+  },
+  "captureDirectory": "/var/folders/d0/zxfcybz151j_zkd609664rq80000gn/T/surf-native-h2-ojDCPF",
+  "tests": {
+    "focusedJavaScript": 110,
+    "parserGateBackendPercent": {
+      "line": 100,
+      "branch": 100,
+      "function": 100
+    },
+    "readerNegativeContracts": 4,
+    "builderOrchestrationContracts": 3,
+    "subscriberRustContracts": 6,
+    "traceProductionBranchSides": {
+      "covered": 6,
+      "total": 6,
+      "sourceSha256": "389356b99cd74e44b97a7afc25ecf525bbf284b609e6909b29a21b6e2b492099",
+      "proof": "8b45e70 trace IO tests; same exact source389356... captured here"
+    }
+  },
+  "coverageLimits": {
+    "reader": "Direct artifact-reader paths tested, including failure outcomes. Whole wrapper unit-only line coverage58.45%; actual two-run capture exercises successful collection separately. No whole-wrapper100%line claim.",
+    "builder": "Named clean/source/binary/provenance branch outcomes tested with explicit synthetic orchestration contracts; real clean build also recorded. No blanket whole reversion module coverage claim.",
+    "subscriber": "All6 explicit production decision sides measured in the trace IO proof for source389356... . Six Rust contracts cover eventJSON/newline failure, terminalJSON/newline failure, terminalflush failure, seal/opt-in/filter/span state. No blanket whole-engine Rust coverage claim."
+  },
+  "frozenOriginalChanged": false,
+  "strictComparatorChanged": false,
+  "productionBackendPatched": false,
+  "releaseCandidate": "0a4d557561a2fe23a16364ee73bdee63c8dadf44",
+  "candidateTree": "5ec7345787a9dc6b4c8576edaddbd864f08114b6",
+  "captureCommit": "2b4cd269",
+  "buildSeconds": 24.33
+}

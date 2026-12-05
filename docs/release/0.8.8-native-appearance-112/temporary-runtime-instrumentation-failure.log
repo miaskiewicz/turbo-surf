@@ -1,0 +1,26 @@
+
+running 1 test
+negotiated_color_scheme_tracks_context_updates_without_leaking_before_opt_in --- FAILED
+
+failures:
+
+---- negotiated_color_scheme_tracks_context_updates_without_leaking_before_opt_in stdout ----
+warning: Failed to create JsStackFrame from callsite object: RangeError: Maximum call stack size exceeded; Result so far: RangeError: Maximum call stack size exceeded. This is a bug in deno
+warning: Failed to create JsStackFrame from callsite object: RangeError: Maximum call stack size exceeded. This is a bug in deno
+warning: Failed to create JsStackFrame from callsite object: RangeError: Maximum call stack size exceeded; Result so far: RangeError: Uncaught RangeError: Maximum call stack size exceeded
+    at ext:deno_web/02_event.js:1794:3. This is a bug in deno
+warning: Failed to create JsStackFrame from callsite object: RangeError: Maximum call stack size exceeded. This is a bug in deno
+warning: Failed to create JsStackFrame from callsite object: RangeError: Maximum call stack size exceeded; Result so far: RangeError: RangeError: Uncaught RangeError: Maximum call stack size exceeded
+    at ext:deno_web/02_event.js:1794:3. This is a bug in deno
+
+thread 'negotiated_color_scheme_tracks_context_updates_without_leaking_before_opt_in' (103666756) panicked at crates/turbo-surf-render/tests/color_scheme_hints.rs:63:6:
+called `Result::unwrap()` on an `Err` value: "RangeError: RangeError: RangeError: RangeError: RangeError: RangeError: Uncaught RangeError: Maximum call stack size exceeded\n    at ext:deno_web/02_event.js:1794:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/00_infra.js:32:31\n    at ext:deno_web/00_infra.js:416:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/03_abort_signal.js:72:25\n    at ext:deno_web/03_abort_signal.js:484:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/06_streams.js:97:10\n    at ext:deno_web/06_streams.js:8575:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/03_abort_signal.js:72:25\n    at ext:deno_web/03_abort_signal.js:484:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/06_streams.js:97:10\n    at ext:deno_web/06_streams.js:8575:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at <anonymous>:37:15\n    at <anonymous>:2223:9\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at ext:deno_web/06_streams.js:97:10\n    at ext:deno_web/06_streams.js:8575:3\n    at Object.loadExtScript (ext:core/01_core.js:996:20)\n    at <anonymous>:37:15\n    at <anonymous>:2223:9"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    negotiated_color_scheme_tracks_context_updates_without_leaking_before_opt_in
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+error: test failed, to rerun pass `-p turbo-surf-render --test color_scheme_hints`

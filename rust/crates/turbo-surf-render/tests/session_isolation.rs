@@ -132,33 +132,42 @@ async fn concurrent_open_polls_preserve_document_observers_and_timers() {
         PageSession::open("<body>one<script>setTimeout(()=>document.body.setAttribute('done','first'),10)</script>", "https://first.test/", "", "", 5000),
         PageSession::open("<body>two<script>setTimeout(()=>document.body.setAttribute('done','second'),1)</script>", "https://second.test/", "", "", 5000)
     );
-    let mut first = first.unwrap();
-    let mut second = second.unwrap();
-    assert_eq!(
-        first
-            .eval_expression("document.body.getAttribute('done')")
-            .await
-            .unwrap(),
-        "first"
-    );
-    assert_eq!(
+    let first = first.unwrap();
+    let second = second.unwrap();
+    check_concurrent_open(first, second).await;
+}
+
+fn check_concurrent_open(
+    mut first: PageSession,
+    mut second: PageSession,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(async move {
+        assert_eq!(
+            first
+                .eval_expression("document.body.getAttribute('done')")
+                .await
+                .unwrap(),
+            "first"
+        );
+        assert_eq!(
+            second
+                .eval_expression("document.body.getAttribute('done')")
+                .await
+                .unwrap(),
+            "second"
+        );
+        first.eval_expression("globalThis.changes=[];new MutationObserver(rows=>changes.push(rows[0].target.textContent)).observe(document.body,{childList:true});'ready'").await.unwrap();
         second
-            .eval_expression("document.body.getAttribute('done')")
+            .eval_expression("document.body.append('foreign');'changed'")
             .await
-            .unwrap(),
-        "second"
-    );
-    first.eval_expression("globalThis.changes=[];new MutationObserver(rows=>changes.push(rows[0].target.textContent)).observe(document.body,{childList:true});'ready'").await.unwrap();
-    second
-        .eval_expression("document.body.append('foreign');'changed'")
-        .await
-        .unwrap();
-    assert_eq!(first.eval_json_expression("changes").await.unwrap(), "[]");
-    first
-        .eval_expression("document.body.append('own');'changed'")
-        .await
-        .unwrap();
-    assert_eq!(first.eval_expression("changes.length").await.unwrap(), "1");
+            .unwrap();
+        assert_eq!(first.eval_json_expression("changes").await.unwrap(), "[]");
+        first
+            .eval_expression("document.body.append('own');'changed'")
+            .await
+            .unwrap();
+        assert_eq!(first.eval_expression("changes.length").await.unwrap(), "1");
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

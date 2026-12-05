@@ -122,6 +122,10 @@ test("a missed web-first assertion hydrates default navigation while commit stay
   let executions = 0;
   let documents = 0;
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     if (request.url === "/executed") {
       executions++;
       response.end("executed");

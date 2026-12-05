@@ -86,7 +86,13 @@
       "harness/detection/abort-timeout-reason-lifetime-probe.js",
       "harness/detection/abort-timeout-reason-probe.js",
       "harness/detection/csp-native-tt-keyword-probe.js",
-      "harness/detection/csp-native-tt-probe.js"
+      "harness/detection/csp-native-tt-probe.js",
+      "harness/detection/worker-blob-probe.js",
+      "harness/detection/fixtures/favicon-chrome158-control.json",
+      "harness/detection/fixtures/engine_default_chrome156.json",
+      "harness/detection/fixtures/web-transport-session-chrome156.json",
+      "harness/detection/fixtures/worker-web-transport-chrome156.json",
+      "harness/detection/fixtures/worker-blob-chrome156.json"
     ]
   }
 }

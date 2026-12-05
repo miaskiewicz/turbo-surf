@@ -9,6 +9,7 @@
 use super::*;
 
 struct Entry {
+    worker: Option<u32>,
     key: String,
     bytes: Rc<[u8]>,
     content_type: String,
@@ -36,9 +37,9 @@ fn key(origin: &str, top: &str, partition: u32, document_id: u32) -> String {
 
 /// The storage key of the top-level document the module loader serves: its
 /// origin (or its own opaque origin), the page's site and its partition.
-pub(super) fn module_key(source: &str, opaque: bool, csp: &CspHandle) -> String {
+pub(super) fn module_key(source: &str, top_source: &str, opaque: bool, csp: &CspHandle) -> String {
     let partition = csp.partition.as_ref().map_or(0, |partition| partition.id);
-    let top = turbo_surf_core::request_context::schemeful_site(source).unwrap_or_default();
+    let top = turbo_surf_core::request_context::schemeful_site(top_source).unwrap_or_default();
     if opaque {
         return key("null", &top, partition, csp.id);
     }
@@ -56,12 +57,23 @@ pub(crate) fn store_size(state: &OpState) -> usize {
 }
 
 /// The storage key a document's blob URLs live under, with the origin they print.
-fn storage_key(
+pub(super) fn storage_key(
     scope: &mut v8::PinScope,
     state: &OpState,
     document: v8::Local<v8::Object>,
 ) -> Option<(String, String)> {
     let context = document.get_creation_context(scope)?;
+    Some(context_storage_key(scope, state, context))
+}
+
+fn context_storage_key(
+    scope: &mut v8::PinScope,
+    state: &OpState,
+    context: v8::Local<v8::Context>,
+) -> (String, String) {
+    if let Some(key) = context.get_slot::<InheritedStorageKey>() {
+        return key.0.clone();
+    }
     let handle = context.get_slot::<CspHandle>();
     let partition = handle
         .as_ref()
@@ -81,7 +93,19 @@ fn storage_key(
     };
     let top = turbo_surf_core::request_context::schemeful_site(&state.borrow::<Base>().0)
         .unwrap_or_default();
-    Some((key(&origin, &top, partition, document_id), origin))
+    (key(&origin, &top, partition, document_id), origin)
+}
+
+struct InheritedStorageKey((String, String));
+
+pub(super) fn inherit_storage_key(
+    scope: &mut v8::PinScope,
+    owner: v8::Local<v8::Context>,
+    worker: v8::Local<v8::Context>,
+) {
+    let state = JsRuntime::op_state_from(scope);
+    let key = context_storage_key(scope, &state.borrow(), owner);
+    worker.set_slot(Rc::new(InheritedStorageKey(key)));
 }
 
 fn uuid() -> Result<String, JsErrorBox> {
@@ -114,16 +138,28 @@ pub(super) fn op_blob_url_create(
 ) -> Result<String, JsErrorBox> {
     let (key, origin) = storage_key(scope, state, document)
         .ok_or_else(|| JsErrorBox::type_error("Illegal invocation"))?;
+    let context = document.get_creation_context(scope).unwrap();
+    let worker =
+        dedicated_workers::is_worker(context).then(|| context.get_slot::<CspHandle>().unwrap().id);
     let url = format!("blob:{origin}/{}", uuid()?);
     state.borrow::<Store>().0.borrow_mut().insert(
         url.clone(),
         Entry {
+            worker,
             key,
             bytes: bytes.into(),
             content_type,
         },
     );
     Ok(url)
+}
+
+pub(super) fn retire_worker(state: &OpState, id: u32) {
+    state
+        .borrow::<Store>()
+        .0
+        .borrow_mut()
+        .retain(|_, entry| entry.worker != Some(id));
 }
 
 /// Revocation only reaches URLs of the caller's own storage key.
@@ -165,6 +201,41 @@ pub(super) fn op_blob_url_read(
 ) -> Option<Vec<u8>> {
     let (key, _) = storage_key(scope, state, document)?;
     lookup(state, url, &key).map(|(bytes, _)| bytes.to_vec())
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct BlobDownload {
+    bytes: Vec<u8>,
+    mime: String,
+    error: Option<String>,
+}
+
+/// Download bytes and MIME come from one storage-key-authorized native entry.
+#[op2]
+#[serde]
+pub(super) fn op_blob_url_download(
+    scope: &mut v8::PinScope,
+    state: &mut OpState,
+    document: v8::Local<v8::Object>,
+    #[string] url: &str,
+    max_bytes: u32,
+) -> Option<BlobDownload> {
+    let (key, _) = storage_key(scope, state, document)?;
+    lookup(state, url, &key).map(|(bytes, mime)| {
+        if bytes.len() > max_bytes as usize {
+            BlobDownload {
+                bytes: Vec::new(),
+                mime,
+                error: Some(format!("Blob download exceeds {max_bytes} bytes")),
+            }
+        } else {
+            BlobDownload {
+                bytes: bytes.to_vec(),
+                mime,
+                error: None,
+            }
+        }
+    })
 }
 
 /// Drop the retiring context's blob URL entries from the native store. An
@@ -291,6 +362,10 @@ pub(super) fn frame(
     referrer_policy: turbo_surf_core::referrer_policy::ReferrerPolicy,
 ) -> FrameDocument {
     FrameDocument {
+        history_state: None,
+        local: None,
+        history_action: None,
+        request: None,
         response_metadata: crate::DocumentResponseMetadata {
             status: 200,
             referrer: crate::document_response::local_navigation_referrer(source, referrer_policy),

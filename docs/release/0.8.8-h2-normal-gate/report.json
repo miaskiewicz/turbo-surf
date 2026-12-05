@@ -1,0 +1,463 @@
+{
+  "status": "current",
+  "parity": {
+    "deltas": [
+      {
+        "area": "request",
+        "type": "header-missing",
+        "tier": "nojs",
+        "kind": "ch-next",
+        "key": "ch-next@C#GET#0",
+        "header": "sec-ch-viewport-width",
+        "expected": "1200",
+        "class": "environment"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "nojs",
+        "kind": "ch-next",
+        "key": "ch-next@C#GET#0",
+        "header": "downlink",
+        "expected": "2.4",
+        "actual": "10",
+        "class": "environment"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "nojs",
+        "kind": "ch-next",
+        "key": "ch-next@C#GET#0",
+        "header": "sec-ch-ua-platform-version",
+        "expected": "\"27.2.0\"",
+        "actual": "\"27.3.0\"",
+        "class": "tell"
+      },
+      {
+        "area": "request",
+        "type": "stream-priority",
+        "tier": "render",
+        "kind": "fetch-post",
+        "key": "fetch-post@A#POST#0",
+        "expected": {
+          "exclusive": true,
+          "dependency": 1,
+          "weight": 220
+        },
+        "actual": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220
+        },
+        "class": "tell"
+      },
+      {
+        "area": "request",
+        "type": "request-missing",
+        "tier": "render",
+        "kind": "favicon",
+        "key": "favicon@A#GET#0",
+        "gap": "favicon",
+        "class": "known-gap"
+      },
+      {
+        "area": "request",
+        "type": "request-missing",
+        "tier": "render",
+        "kind": "favicon",
+        "key": "favicon@B#GET#0",
+        "gap": "favicon",
+        "class": "known-gap"
+      },
+      {
+        "area": "request",
+        "type": "request-missing",
+        "tier": "render",
+        "kind": "favicon",
+        "key": "favicon@D#GET#0",
+        "gap": "favicon",
+        "class": "known-gap"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "render",
+        "kind": "ch-sub",
+        "key": "ch-sub@C#GET#0",
+        "header": "sec-ch-viewport-width",
+        "expected": "1200",
+        "actual": "1280",
+        "class": "environment"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "render",
+        "kind": "ch-sub",
+        "key": "ch-sub@C#GET#0",
+        "header": "downlink",
+        "expected": "2.55",
+        "actual": "10",
+        "class": "environment"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "render",
+        "kind": "ch-sub",
+        "key": "ch-sub@C#GET#0",
+        "header": "rtt",
+        "expected": "100",
+        "actual": "50",
+        "class": "environment"
+      },
+      {
+        "area": "request",
+        "type": "header-value",
+        "tier": "render",
+        "kind": "ch-sub",
+        "key": "ch-sub@C#GET#0",
+        "header": "sec-ch-ua-platform-version",
+        "expected": "\"27.2.0\"",
+        "actual": "\"27.3.0\"",
+        "class": "tell"
+      },
+      {
+        "area": "request",
+        "type": "request-missing",
+        "tier": "render",
+        "kind": "favicon",
+        "key": "favicon@C#GET#0",
+        "gap": "favicon",
+        "class": "known-gap"
+      },
+      {
+        "area": "request",
+        "type": "request-missing",
+        "tier": "render",
+        "kind": "favicon",
+        "key": "favicon@CX#GET#0",
+        "gap": "favicon",
+        "class": "known-gap"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "navigator.hardwareConcurrency",
+        "expected": 18,
+        "actual": 8,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "navigator.webdriver",
+        "expected": true,
+        "actual": false,
+        "class": "collector"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "userAgentData.high.platformVersion",
+        "expected": "27.2.0",
+        "actual": "27.3.0",
+        "class": "tell"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.width",
+        "expected": 3360,
+        "actual": 1920,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.height",
+        "expected": 1890,
+        "actual": 1080,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.availWidth",
+        "expected": 3360,
+        "actual": 1920,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.availHeight",
+        "expected": 1860,
+        "actual": 1055,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.colorDepth",
+        "expected": 24,
+        "actual": 30,
+        "class": "environment"
+      },
+      {
+        "area": "js",
+        "type": "value",
+        "path": "screen.pixelDepth",
+        "expected": 24,
+        "actual": 30,
+        "class": "environment"
+      }
+    ],
+    "summary": {
+      "environment": 12,
+      "tell": 4,
+      "known-gap": 5,
+      "collector": 1
+    }
+  },
+  "captureDirectory": "/var/folders/d0/zxfcybz151j_zkd609664rq80000gn/T/surf-native-h2-ojDCPF",
+  "h2BehaviorGate": {
+    "required": true,
+    "rawTellCount": 4,
+    "remainingTellCount": 3,
+    "status": "pass",
+    "failures": [],
+    "control": {
+      "scope": "H2 priorities only; no TLS, JS or header identity equivalence",
+      "frozenBinarySha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93",
+      "controlBinarySha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+      "distinctExecutables": true,
+      "tlsIdentityEquivalent": false
+    },
+    "executions": "distinct untraced identity and traced behavior control; untraced client lifetime not directly verified",
+    "satisfiedDependencies": [
+      {
+        "key": "fetch-post@A#POST#0",
+        "tier": "render"
+      }
+    ],
+    "lifecycle": {
+      "chrome": {
+        "equivalent": false,
+        "scope": "instrumented-cold-page-dispatches-only",
+        "sourceBound": true,
+        "failures": 0,
+        "dispatches": [
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "nav#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "style#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 3,
+            "observedDependency": 3,
+            "key": "script#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 5,
+            "observedDependency": 5,
+            "key": "module#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "img#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "iframe#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "fetch#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "font-style#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 15,
+            "observedDependency": 15,
+            "key": "fetch-post#POST"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "font#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "fetch-cors#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "fetch-preflight#OPTIONS"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "favicon#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 3,
+            "observedDependency": 3,
+            "key": "fetch-preflight#PUT"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "xhr#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "form-post#POST"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "click-nav#GET"
+          }
+        ]
+      },
+      "native": {
+        "equivalent": false,
+        "scope": "instrumented-cold-page-dispatches-only",
+        "sourceBound": true,
+        "failures": 0,
+        "dispatches": [
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "nav#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "style#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 3,
+            "observedDependency": 3,
+            "key": "script#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 5,
+            "observedDependency": 5,
+            "key": "module#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 7,
+            "observedDependency": 7,
+            "key": "img#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "iframe#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 11,
+            "observedDependency": 11,
+            "key": "fetch#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "font-style#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 15,
+            "observedDependency": 15,
+            "key": "fetch-post#POST"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "font#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "fetch-cors#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "fetch-preflight#OPTIONS"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 3,
+            "observedDependency": 3,
+            "key": "fetch-preflight#PUT"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "xhr#GET"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "form-post#POST"
+          },
+          {
+            "issues": [],
+            "expectedDependency": 0,
+            "observedDependency": 0,
+            "key": "click-nav#GET"
+          }
+        ]
+      }
+    }
+  },
+  "exit": 12
+}

@@ -1,0 +1,57 @@
+{
+  "method": "Rust LLVM instrumentation, branch counters aggregated across generic instantiations",
+  "conditions": 7,
+  "coveredOutcomes": 14,
+  "totalOutcomes": 14,
+  "branches": [
+    {
+      "file": "rust/crates/turbo-surf-core/src/host_preferences.rs",
+      "line": 60,
+      "column": 12,
+      "trueCount": 9,
+      "falseCount": 3
+    },
+    {
+      "file": "rust/crates/turbo-surf-core/src/request_context.rs",
+      "line": 617,
+      "column": 16,
+      "trueCount": 9,
+      "falseCount": 1
+    },
+    {
+      "file": "rust/crates/turbo-surf-core/src/request_context.rs",
+      "line": 619,
+      "column": 24,
+      "trueCount": 9,
+      "falseCount": 9
+    },
+    {
+      "file": "rust/crates/turbo-surf-core/src/request_context.rs",
+      "line": 655,
+      "column": 20,
+      "trueCount": 2,
+      "falseCount": 3
+    },
+    {
+      "file": "rust/crates/turbo-surf-render/src/live_layout_media.rs",
+      "line": 46,
+      "column": 12,
+      "trueCount": 12,
+      "falseCount": 3
+    },
+    {
+      "file": "rust/crates/turbo-surf-render/src/live_layout_media.rs",
+      "line": 49,
+      "column": 16,
+      "trueCount": 10,
+      "falseCount": 5
+    },
+    {
+      "file": "rust/crates/turbo-surf-render/src/live_layout_media.rs",
+      "line": 52,
+      "column": 16,
+      "trueCount": 1,
+      "falseCount": 14
+    }
+  ]
+}

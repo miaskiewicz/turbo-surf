@@ -7,7 +7,7 @@ canvas tier, published from turbo-dom). Its DOM type comes from registry turbo-d
 lockfile.
 There are no path dependencies, root patches, disabled defaults or backend feature
 overrides. One offline test covers core/page type identity, view/DOM identity,
-turbo-dom-v8 150 execution, real DOM mutation and the MCP-to-raster canvas hook. It
+turbo-dom-v8 158 execution, real DOM mutation and the MCP-to-raster canvas hook. It
 does not create an MCP Session, load `.env`, configure solvers or fetch a page.
 
 Run every command from a fresh private directory outside the source workspace.
@@ -54,11 +54,11 @@ After successful verification, create a private directory source from the
 
 ```sh
 python3 -B rust/release-deps/stage.py --output "$RELEASE_STAGE" \
-  --candidate-archive "$ARCHIVES/turbo-surf-core-0.8.7.crate" \
-  --candidate-archive "$ARCHIVES/turbo-surf-view-0.8.7.crate" \
-  --candidate-archive "$ARCHIVES/turbo-surf-page-0.8.7.crate" \
-  --candidate-archive "$ARCHIVES/turbo-surf-render-0.8.7.crate" \
-  --candidate-archive "$ARCHIVES/turbo-surf-mcp-0.8.7.crate"
+  --candidate-archive "$ARCHIVES/turbo-surf-core-0.8.8.crate" \
+  --candidate-archive "$ARCHIVES/turbo-surf-view-0.8.8.crate" \
+  --candidate-archive "$ARCHIVES/turbo-surf-page-0.8.8.crate" \
+  --candidate-archive "$ARCHIVES/turbo-surf-render-0.8.8.crate" \
+  --candidate-archive "$ARCHIVES/turbo-surf-mcp-0.8.8.crate"
 ```
 
 Append one `--candidate-archive` for **each** of the actual dependency
@@ -116,7 +116,7 @@ PYO3_PYTHON="$BUILD_ENV/bin/python" "$BUILD_ENV/bin/maturin" build --release \
 ```
 
 Unpack and inspect the sdist before compiling it. Its pyproject and Cargo version
-must be 0.8.7; Python source, all workspace/path dependencies needed for a source
+must be 0.8.8; Python source, all workspace/path dependencies needed for a source
 build, and licenses/notices must be present. It must not require missing external
 checkout paths or workspace patches. Build a wheel **from that tarball**, outside
 the checkout, with a fresh Cargo home and no source replacements:
@@ -142,7 +142,7 @@ from pathlib import Path
 import turbo_surf as ts
 import turbo_surf._turbo_surf as native
 
-assert importlib.metadata.version('turbo-surf') == ts.version() == '0.8.7'
+assert importlib.metadata.version('turbo-surf') == ts.version() == '0.8.8'
 assert Path(native.__file__).is_file()
 html = '<title>Packaged wheel</title><body><div id="root">Before</div><a href="/next">Next</a></body>'
 assert ts.title(html) == 'Packaged wheel'
@@ -171,5 +171,5 @@ run all fourteen existing offline smoke and screenshot cases for **each** instal
 ```
 
 The version case binds the extension's actual version to installed distribution
-metadata; the explicit 0.8.7 assertion above additionally checks release identity.
+metadata; the explicit 0.8.8 assertion above additionally checks release identity.
 Keep the direct-wheel and source-tarball-rebuilt-wheel outcomes separate.

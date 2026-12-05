@@ -1,0 +1,84 @@
+{
+  "browser": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.80",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.27"
+  },
+  "sourceSha256": "eca72e79b9444af527cf2d132f3d730fbcd003797ef55a3d552e57703fb9fd8e",
+  "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+  "policy": "Responses remain open; each request is admitted before next action.",
+  "requests": [
+    {
+      "path": "/",
+      "connection": 0,
+      "streamId": 1,
+      "priority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "path": "/favicon.ico",
+      "connection": 1,
+      "streamId": 1,
+      "priority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "path": "/medium1",
+      "connection": 1,
+      "streamId": 3,
+      "priority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "path": "/high1",
+      "connection": 1,
+      "streamId": 5,
+      "priority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "path": "/medium2",
+      "connection": 1,
+      "streamId": 7,
+      "priority": {
+        "exclusive": true,
+        "dependency": 3,
+        "weight": 220
+      }
+    },
+    {
+      "path": "/high2",
+      "connection": 1,
+      "streamId": 9,
+      "priority": {
+        "exclusive": true,
+        "dependency": 5,
+        "weight": 256
+      }
+    },
+    {
+      "path": "/medium3",
+      "connection": 1,
+      "streamId": 11,
+      "priority": {
+        "exclusive": true,
+        "dependency": 7,
+        "weight": 220
+      }
+    }
+  ]
+}

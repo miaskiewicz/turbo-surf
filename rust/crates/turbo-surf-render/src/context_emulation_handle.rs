@@ -12,6 +12,18 @@ impl ContextEmulationHandle {
         Self(preferences)
     }
 
+    /// Replace request header defaults without resetting any other context preference.
+    pub fn set_extra_http_headers(
+        &self,
+        headers: std::collections::BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        self.0
+            .write()
+            .map_err(|_| "Context preferences unavailable")?
+            .extra_http_headers = headers;
+        Ok(())
+    }
+
     /// Apply only context-wide location/permission settings. Per-page media and
     /// other existing preferences must survive updates after the opener closes.
     pub fn configure_geolocation(&self, json: &str) -> Result<(), String> {
@@ -73,5 +85,57 @@ mod tests {
         assert!(reader.with_emulation(
             |options| options.geolocation.is_none() && options.permissions.is_empty()
         ));
+    }
+
+    #[test]
+    fn extra_headers_replace_only_headers_on_the_retained_native_context() {
+        let storage = BrowserStorage::default();
+        storage.configure_emulation(r#"{"colorScheme":"dark","locale":"fr-FR","geolocation":{"latitude":41,"longitude":-73},"extraHTTPHeaders":{"X-Old":"old"}}"#).unwrap();
+        let control = storage.context_emulation_handle();
+        let reader = storage.clone();
+        let mut expected = reader.with_emulation(|options| serde_json::to_value(options).unwrap());
+        drop(storage);
+        let headers = std::collections::BTreeMap::from([("X-Probe".into(), "fresh".into())]);
+        control.set_extra_http_headers(headers.clone()).unwrap();
+        expected["extraHTTPHeaders"] = serde_json::to_value(headers).unwrap();
+        assert_eq!(
+            reader.with_emulation(|options| serde_json::to_value(options).unwrap()),
+            expected
+        );
+        control.set_extra_http_headers(Default::default()).unwrap();
+        expected["extraHTTPHeaders"] = serde_json::json!({});
+        assert_eq!(
+            reader.with_emulation(|options| serde_json::to_value(options).unwrap()),
+            expected
+        );
+    }
+
+    #[test]
+    fn unavailable_context_rejects_header_updates() {
+        let storage = BrowserStorage::default();
+        let control = storage.context_emulation_handle();
+        let poisoned = control.0.clone();
+        assert!(std::panic::catch_unwind(move || {
+            let _guard = poisoned.write().unwrap();
+            panic!("native context writer failed");
+        })
+        .is_err());
+        let hints = storage.client_hints(turbo_surf_core::request_context::ClientHints::default());
+        let url = "https://scheme.test/";
+        hints.observe(url, Some("Sec-CH-Prefers-Color-Scheme"), false);
+        assert_eq!(
+            hints.headers(
+                url,
+                &Default::default(),
+                &turbo_surf_core::fingerprint::default_profile()
+            )["sec-ch-prefers-color-scheme"],
+            turbo_surf_core::host_preferences::color_scheme()
+        );
+        assert_eq!(
+            control
+                .set_extra_http_headers(Default::default())
+                .unwrap_err(),
+            "Context preferences unavailable"
+        );
     }
 }

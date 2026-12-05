@@ -1,0 +1,312 @@
+{
+  "browser": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.47",
+    "revision": "@1d17a2e2ee147bb7d6ae2ab6abdb3a2510c17775",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.19"
+  },
+  "recorderSha256": "2be0a9b2b444779e6c58cdd25913ef048b204a399e4637dbcb3b45667a92997c",
+  "flags": [
+    "--disable-features=ReduceAcceptLanguage,ReduceAcceptLanguageHTTP",
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh>",
+    "--disable-background-networking",
+    "--no-proxy-server",
+    "about:blank"
+  ],
+  "sourceOrigin": "http://127.0.0.1:58040",
+  "targetOrigin": "http://localhost:58041",
+  "cases": [
+    {
+      "id": "battery",
+      "headers": [["Content-Type", "application/json"], ["X-Battery", "1"]]
+    },
+    {
+      "id": "collision-growth",
+      "headers": [
+        ["X-Key-0", "0"],
+        ["X-Key-1", "1"],
+        ["X-Key-2", "2"],
+        ["X-Key-3", "3"],
+        ["X-Key-4", "4"],
+        ["X-Key-5", "5"],
+        ["X-Key-6", "6"],
+        ["X-Key-7", "7"],
+        ["X-Key-8", "8"],
+        ["X-Key-9", "9"],
+        ["X-Key-10", "10"],
+        ["X-Key-11", "11"],
+        ["X-Key-12", "12"],
+        ["X-Key-13", "13"],
+        ["X-Key-14", "14"],
+        ["X-Key-15", "15"],
+        ["X-Key-16", "16"],
+        ["X-Key-17", "17"],
+        ["X-Key-18", "18"],
+        ["X-Key-19", "19"],
+        ["X-Key-20", "20"],
+        ["X-Key-21", "21"],
+        ["X-Key-22", "22"],
+        ["X-Key-23", "23"]
+      ]
+    },
+    {
+      "id": "long-token",
+      "headers": [
+        [
+          "X-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-",
+          "1"
+        ],
+        ["X-Short", "2"]
+      ]
+    },
+    {
+      "id": "overrides",
+      "headers": [
+        ["Accept", "custom/type"],
+        ["Accept-Language", "fr"],
+        ["Priority", "u=0"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"]
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "id": "battery",
+      "method": "OPTIONS",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Accept", "*/*"],
+        ["Access-Control-Request-Method", "PUT"],
+        ["Access-Control-Request-Headers", "content-type,x-battery"],
+        ["Origin", "http://127.0.0.1:58040"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": ""
+    },
+    {
+      "id": "battery",
+      "method": "PUT",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Content-Length", "2"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["X-Battery", "1"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        ["Content-Type", "application/json"],
+        ["sec-ch-ua-mobile", "?0"],
+        ["Accept", "*/*"],
+        ["Origin", "http://127.0.0.1:58040"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": "{}"
+    },
+    {
+      "id": "collision-growth",
+      "method": "OPTIONS",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Accept", "*/*"],
+        ["Access-Control-Request-Method", "PUT"],
+        [
+          "Access-Control-Request-Headers",
+          "x-key-0,x-key-1,x-key-10,x-key-11,x-key-12,x-key-13,x-key-14,x-key-15,x-key-16,x-key-17,x-key-18,x-key-19,x-key-2,x-key-20,x-key-21,x-key-22,x-key-23,x-key-3,x-key-4,x-key-5,x-key-6,x-key-7,x-key-8,x-key-9"
+        ],
+        ["Origin", "http://127.0.0.1:58040"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": ""
+    },
+    {
+      "id": "collision-growth",
+      "method": "PUT",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Content-Length", "2"],
+        ["X-Key-13", "13"],
+        ["X-Key-16", "16"],
+        ["X-Key-11", "11"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["X-Key-19", "19"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        ["X-Key-12", "12"],
+        ["X-Key-8", "8"],
+        ["X-Key-22", "22"],
+        ["sec-ch-ua-mobile", "?0"],
+        ["X-Key-5", "5"],
+        ["X-Key-20", "20"],
+        ["X-Key-9", "9"],
+        ["Content-Type", "text/plain;charset=UTF-8"],
+        ["X-Key-10", "10"],
+        ["X-Key-21", "21"],
+        ["X-Key-4", "4"],
+        ["X-Key-18", "18"],
+        ["X-Key-14", "14"],
+        ["X-Key-7", "7"],
+        ["X-Key-23", "23"],
+        ["X-Key-17", "17"],
+        ["X-Key-0", "0"],
+        ["X-Key-6", "6"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["X-Key-3", "3"],
+        ["X-Key-15", "15"],
+        ["X-Key-2", "2"],
+        ["X-Key-1", "1"],
+        ["Accept", "*/*"],
+        ["Origin", "http://127.0.0.1:58040"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": "{}"
+    },
+    {
+      "id": "long-token",
+      "method": "OPTIONS",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Accept", "*/*"],
+        ["Access-Control-Request-Method", "PUT"],
+        [
+          "Access-Control-Request-Headers",
+          "x-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-,x-short"
+        ],
+        ["Origin", "http://127.0.0.1:58040"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": ""
+    },
+    {
+      "id": "long-token",
+      "method": "PUT",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Content-Length", "2"],
+        ["X-Short", "2"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        [
+          "X-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-long-token-",
+          "1"
+        ],
+        ["Content-Type", "text/plain;charset=UTF-8"],
+        ["sec-ch-ua-mobile", "?0"],
+        ["Accept", "*/*"],
+        ["Origin", "http://127.0.0.1:58040"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": "{}"
+    },
+    {
+      "id": "overrides",
+      "method": "OPTIONS",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Accept", "*/*"],
+        ["Access-Control-Request-Method", "PUT"],
+        ["Access-Control-Request-Headers", "priority,x-alpha,x-zeta"],
+        ["Origin", "http://127.0.0.1:58040"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "body": ""
+    },
+    {
+      "id": "overrides",
+      "method": "PUT",
+      "headers": [
+        ["Host", "localhost:58041"],
+        ["Connection", "keep-alive"],
+        ["Content-Length", "2"],
+        ["X-Zeta", "z"],
+        ["X-Alpha", "a"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["Accept-Language", "fr"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        ["sec-ch-ua-mobile", "?0"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Accept", "custom/type"],
+        ["Content-Type", "text/plain;charset=UTF-8"],
+        ["Priority", "u=0"],
+        ["Origin", "http://127.0.0.1:58040"],
+        ["Sec-Fetch-Site", "cross-site"],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "http://127.0.0.1:58040/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"]
+      ],
+      "body": "{}"
+    }
+  ]
+}

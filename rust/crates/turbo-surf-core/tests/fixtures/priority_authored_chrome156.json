@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "browser": {
+    "product": "Chrome/156.0.8078.47",
+    "v8": "15.6.75.19",
+    "revision": "@1d17a2e2ee147bb7d6ae2ab6abdb3a2510c17775",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "34fbfdb52aacee492bbada9972bf323eba663f8d8a069f86e2652e5158d6c580"
+  },
+  "collectedAt": "2026-12-02T23:59:11.439Z",
+  "collectorSha256": "f6e442ff66c2766457e70a68466e3847f05398fc42c2cdd049f41f913a25ecfe",
+  "note": "Localhost-only authored Priority:u=0 fetch over negotiated HTTP/2 and HTTP/1.",
+  "requests": [
+    {
+      "tier": "chrome",
+      "kind": "priority-authored-h2",
+      "method": "GET",
+      "path": "/t/~/k/priority-authored-h2",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/priority-authored-h2"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["priority", "u=0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "priority-authored-h1",
+      "method": "OPTIONS",
+      "path": "/t/~/k/priority-authored-h1",
+      "origin": "B",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<B-host>"],
+        ["Connection", "keep-alive"],
+        ["Accept", "*/*"],
+        ["Access-Control-Request-Method", "GET"],
+        ["Access-Control-Request-Headers", "priority"],
+        ["Origin", "<A>"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        ],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Site", "same-site"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "<A>/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"]
+      ],
+      "bodyBytes": 0,
+      "connection": 4,
+      "streamPriority": null
+    },
+    {
+      "tier": "chrome",
+      "kind": "priority-authored-h1",
+      "method": "GET",
+      "path": "/t/~/k/priority-authored-h1",
+      "origin": "B",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<B-host>"],
+        ["Connection", "keep-alive"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["priority", "u=0"],
+        ["Accept", "*/*"],
+        ["Origin", "<A>"],
+        ["Sec-Fetch-Site", "same-site"],
+        ["Sec-Fetch-Mode", "cors"],
+        ["Sec-Fetch-Dest", "empty"],
+        ["Referer", "<A>/"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"]
+      ],
+      "bodyBytes": 0,
+      "connection": 4,
+      "streamPriority": null
+    }
+  ]
+}

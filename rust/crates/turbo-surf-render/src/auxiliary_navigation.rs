@@ -17,6 +17,8 @@ pub(super) struct SourceSnapshot {
     referrer_policy: turbo_surf_core::referrer_policy::ReferrerPolicy,
     user_activation: bool,
     pub(super) self_hyperlink: bool,
+    pub(super) download_name: Option<String>,
+    pub(super) download_frame: Option<RequestFrameMetadata>,
     request: RequestPlan,
 }
 impl SourceSnapshot {
@@ -50,6 +52,8 @@ impl SourceSnapshot {
             referrer_policy: policy.referrer_policy,
             user_activation: host_user_activation(source),
             self_hyperlink: false,
+            download_name: None,
+            download_frame: None,
             request: RequestPlan::default(),
         })
     }
@@ -180,6 +184,7 @@ enum NavigationFetchError {
 }
 type FetchFuture = Pin<Box<dyn Future<Output = Result<Fetched, NavigationFetchError>>>>;
 struct Job {
+    download: bool,
     activity: crate::network_activity::RequestActivity,
     generation: u64,
     future: FetchFuture,
@@ -421,10 +426,17 @@ fn fetch_job(
                 .unwrap_or_else(|| "GET".into()),
             finished: false,
         };
-        let observer = |hop| trace.observe(&log, &context, hop);
+        let observer = |hop| {
+            trace.observe_download(
+                &log,
+                &context,
+                hop,
+                navigation.snapshot.download_name.as_deref(),
+            )
+        };
         let cache = storage.http_cache();
         let effects = storage.response_storage_effects();
-        let mut headers = navigation.snapshot.request.headers.clone();
+        let mut headers = storage.request_headers(navigation.snapshot.request.headers.clone());
         if !ua.is_empty() {
             headers.insert("user-agent".into(), ua);
         }
@@ -447,6 +459,7 @@ fn fetch_job(
                     response_observer: Some(&observer),
                     max_redirects: Some(20),
                     allow_attachments: true,
+                    allow_non_html: navigation.snapshot.download_name.is_some(),
                     now: cookie_now(),
                     ..Default::default()
                 },
@@ -536,7 +549,11 @@ fn start(
     let frame = {
         deno_core::scope!(scope, rt);
         let context = auxiliary_pages::context(scope, target)?;
-        request_frame_metadata(scope, context, None)
+        navigation
+            .snapshot
+            .download_frame
+            .clone()
+            .unwrap_or_else(|| request_frame_metadata(scope, context, None))
     };
     let shared = rt.op_state();
     let mut shared = shared.borrow_mut();
@@ -557,6 +574,7 @@ fn start(
     supersede(&mut shared, target.0);
     let driver_navigation = navigation.snapshot.request.driver_navigation;
     let form_action = navigation.snapshot.request.form_action;
+    let download = navigation.snapshot.download_name.is_some();
     let future = fetch_job(&shared, navigation, frame, budget_ms);
     let state = self::state(&mut shared);
     state.sequence = state
@@ -567,6 +585,7 @@ fn start(
     state.jobs.insert(
         target.0,
         Job {
+            download,
             activity,
             generation,
             future,
@@ -795,8 +814,12 @@ fn commit_fetched(
     fetched: Fetched,
     execution: &PollExecutionBudget,
 ) -> Result<Option<serde_json::Value>, String> {
-    let receipt = receipt(&fetched);
-    if attachment(&fetched.response) || matches!(fetched.response.status, 204 | 205) {
+    let mut receipt = receipt(&fetched);
+    if job.download {
+        receipt["attachment"] = true.into();
+    }
+    if job.download || attachment(&fetched.response) || matches!(fetched.response.status, 204 | 205)
+    {
         return Ok(Some(receipt));
     }
     native_history::admit_navigation(
@@ -1176,6 +1199,11 @@ impl PageSession {
             record_commit(&mut self.rt, target, &init.job, result, terminal);
             return Ok(());
         }
+        // Graph callbacks must settle the owning document's bootstrap before
+        // the next navigation poll; otherwise ready stages cause a busy loop.
+        if drive_pending_module_stage_for(&mut self.rt, owner)? {
+            return Ok(());
+        }
         if !self.has_pending_auxiliary_work_for(owner) {
             return Ok(());
         }
@@ -1432,6 +1460,8 @@ impl PageSession {
             referrer_policy: pending.referrer_policy,
             user_activation: pending.user_activation,
             self_hyperlink: false,
+            download_name: None,
+            download_frame: None,
             request: RequestPlan {
                 method: Some(pending.plan.method),
                 body: pending.plan.body,
@@ -1900,6 +1930,18 @@ impl PageSession {
 }
 
 impl PageSession {
+    /// Poll one owning Page's admitted navigation without parking on its IO.
+    pub(super) async fn poll_target_navigation_once(&mut self, target: u64) -> Result<(), String> {
+        self.admit_actor_form_navigations_scoped(Some(target))?;
+        let future = self.service_auxiliary_navigation_scoped(Some(target), None);
+        let mut future = std::pin::pin!(future);
+        std::future::poll_fn(|cx| match future.as_mut().poll(cx) {
+            Poll::Ready(value) => Poll::Ready(value),
+            Poll::Pending => Poll::Ready(Ok(())),
+        })
+        .await
+    }
+
     /// Advance admitted navigation belonging to this session's native root only.
     pub async fn poll_root_navigation_work(&mut self) -> Result<(), String> {
         if self.closed {

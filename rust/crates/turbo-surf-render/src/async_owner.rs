@@ -23,6 +23,7 @@ struct State {
     work: PromiseWork,
     failure: Option<String>,
     retained_streams: HashSet<OwnerId>,
+    resource_initiators: Vec<Option<v8::Weak<v8::Context>>>,
 }
 
 #[derive(Clone)]
@@ -45,6 +46,9 @@ fn document_error(
     scope: &mut v8::PinScope,
     context: v8::Local<v8::Context>,
 ) -> Option<&'static str> {
+    if let Some(live) = dedicated_workers::owns_context(scope, context) {
+        return if live { None } else { Some("retired worker") };
+    }
     if context.get_slot::<FrameRetired>().is_some() {
         return Some("retired document");
     }
@@ -85,6 +89,34 @@ fn current_owner(scope: &mut v8::PinScope, shared: &Rc<RefCell<State>>) -> Optio
     // The getter is trusted E code. No state/registry/graph borrow crosses it.
     let token = bridge.current(scope).ok()?;
     known(shared.borrow().owners.resolve(scope, token, valid_document))
+}
+
+pub(super) fn task_initiator(scope: &mut v8::PinScope) -> Option<v8::Weak<v8::Context>> {
+    let shared = tracker(scope)?;
+    if let Some(initiator) = shared.borrow().resource_initiators.last() {
+        return initiator.clone();
+    }
+    let owner = current_owner(scope, &shared)?;
+    let context = shared
+        .borrow()
+        .owners
+        .context(scope, owner, valid_document)?;
+    Some(v8::Weak::new(scope, context))
+}
+
+pub(super) struct ResourceInitiator(Rc<RefCell<State>>);
+
+impl Drop for ResourceInitiator {
+    fn drop(&mut self) {
+        self.0.borrow_mut().resource_initiators.pop();
+    }
+}
+
+pub(super) fn resource_initiator(scope: &mut v8::PinScope) -> Option<ResourceInitiator> {
+    let shared = tracker(scope)?;
+    let initiator = task_initiator(scope);
+    shared.borrow_mut().resource_initiators.push(initiator);
+    Some(ResourceInitiator(shared))
 }
 
 fn document_owner<'s>(
@@ -186,6 +218,7 @@ pub(super) fn install(rt: &mut JsRuntime) -> Result<(), String> {
             work: PromiseWork::new(scope),
             failure: None,
             retained_streams: HashSet::new(),
+            resource_initiators: Vec::new(),
         }))
     };
     let observed = Rc::downgrade(&shared);
@@ -289,6 +322,9 @@ fn valid_retained_stream_document(
     scope: &mut v8::PinScope,
     context: v8::Local<v8::Context>,
 ) -> bool {
+    if let Some(live) = dedicated_workers::owns_context(scope, context) {
+        return live;
+    }
     if context
         .get_slot::<private_boundary::Infrastructure>()
         .is_some()

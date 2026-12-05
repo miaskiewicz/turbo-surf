@@ -25,7 +25,7 @@ mod tests {
             turbo_surf_render::WindowTimerMode::Virtual
         ));
         turbo_surf_render::ensure_platform();
-        assert_eq!(turbo_surf_render::v8_version(), "15.0.245.2-rusty");
+        assert_eq!(turbo_surf_render::v8_version(), "15.8.62.31-rusty");
 
         let pixels = turbo_dom_raster::canvas_ops_rgba(
             1,

@@ -1,6 +1,28 @@
 # Changelog
 
-## [0.8.7] - 2026-11-26 (unreleased candidate)
+## [Unreleased]
+
+## [0.8.8] - 2026-12-04
+
+- Add retained native pages and frame-scoped controls, trusted pointer and keyboard input, and native coordinate mouse actions.
+- Add bounded MCP file uploads and downloads, durable named sessions, and compact semantic snapshots with diffs.
+- Update transport dependencies and improve Chrome-compatible request headers and HTTP/2 scheduling.
+- Discover and fetch top-level page icons using page-owned asynchronous requests, shared cookies and cache, with navigation cancellation.
+- Route Google search typing through native input, bound interaction deadlines, and add offline and Chrome-capture repro harnesses.
+
+- Fetch parser images speculatively while preceding classic scripts wait for styles, while retaining parser completion gates for image load events and initial iframe requests.
+
+- Dispatch authorized HTTP/2 requests from preflight response headers before reading the unused body, preserving the real live-stream dependency and document cancellation.
+
+- Add bounded interactive/form MCP snapshots, document-scoped action refs, semantic baseline diffs, and decoded PNG artifact comparisons.
+- Back WebTransport with native HTTP/3 over QUIC, including protocol negotiation, streams, datagrams, scoped retirement, and application close/reset codes. Check real loopback exchanges against Chrome 156.0.8078.47.
+- Run dedicated classic/module/blob workers in fresh V8 realms without Window, Document, or DOM interfaces. Route native structured clone, ports, transferable streams, crypto keys, fetch, CSP, timers, errors, close, and termination through the owning actor. Keep SharedWorker execution and ServiceWorker registration explicitly unsupported (#203).
+
+- Prepare the seven Deno distributions for V8 158 and turbo-dom 0.8.8, preserving exact upstream source and license pins.
+- Port scoped V8 handles, startup flags, interceptor return slots, and native code-generation admission. Source builds require the matching V8 158 SDK.
+- Compose host document readiness with native `document.open/write/close` stream phases, preserving the prototype-only accessor.
+
+## [0.8.7] - 2026-11-26
 
 - Retry locator clicks within the original action timeout when the target disappears before the first pointer event. Re-resolve the locator and deliver a single click.
 - Reduce synthetic click and page refresh overhead by reusing metadata from the completed native action.
@@ -54,7 +76,7 @@
 - Short-circuit layout resource admission under the explicit `animations: 'disabled'` policy (#529). Descriptor-only animations such as the Next.js dev-overlay `fadeOut` recovery effect no longer emit `native live layout animation resource is unsupported: fadeOut` under Disabled presentation; the animation doesn't contribute a presented value and so cannot invalidate the layout. Enabled policy, effect timing, events, promises and the animated-value admission path are unchanged.
 - Begin the retained MCP target contract (#523, minimum deliverable): Session now mints an opaque Page ID for the root target on first `goto` / `load` and keeps it stable across navigations. Two new tools — `list_targets` returns `{targets: [{id, url, opener?, createdAtSecs}]}`, `close_target` by id — drop the registry entry (and the live tree for the root), with explicit `unknown target` errors. Frame-scoped live waits, popup discovery, and per-target cancellation are deferred follow-up work.
 - Begin the session event-diagnostics surface (#524, minimum deliverable): Session now carries a bounded, cursor-keyed event ring buffer (cap 1024, oldest-first eviction, cursors never recycle). New tools `events_read(after?)` returns `{events: [{cursor, kind, target?, atSecs, body?}], nextCursor}` for incremental pulls, and `events_clear` drops retained entries without resetting the cursor. `close_target` emits a `target.closed` event today; full console / pageerror / network / dialog capture plus non-blocking dialog replies are deferred follow-up.
-- Begin the session artifact store for MCP file upload/download (#525, minimum deliverable): bounded per-session `artifact_create` / `artifact_read` / `artifact_list` / `artifact_delete` tools carry opaque IDs over base64-encoded bytes with name + MIME metadata. Suggested names are sanitized to a bare basename so a value like `../../etc/passwd` can never choose a host write path; per-artifact 32 MiB and aggregate 128 MiB caps reject oversized payloads instead of truncating. The target-coupled `set_input_files` and real download capture lifecycle depend on the fuller #523 retained PageSession and are deferred follow-up.
+- Complete bounded MCP file upload/download (#525): real retained Page/frame inputs accept exact caller bytes or artifact references, with native file validation and trusted input/change events. Arm download capture before native blob, HTTP attachment, or same-origin download-link actions; capture original response bytes without refetching or replacing the Page. Opaque session IDs, per-file/aggregate/count limits, explicit pending/failure states, deletion, and physical-document retirement govern the lifecycle. Suggested names never grant host filesystem access.
 - Guard driver evaluation transport from guest `JSON.stringify` / `toJSON` hooks (#531, split from #527). Every guest-side envelope return site in the Playwright shim (handle eval body, `_evaluateWithBindings` binding bag, `_evaluate` tracked path, frame `evaluate`) now serializes with a dedicated toJSON-free tuple encoder in `evaluation-codec.mjs` instead of `JSON.stringify`, so a page that sets `Object.prototype.toJSON` or `Array.prototype.toJSON` can no longer corrupt the next `page.evaluate` result envelope. The canvas pixel capture half of #527 stays on v0.9.0.
 
 ## [0.8.5] - 2026-11-19

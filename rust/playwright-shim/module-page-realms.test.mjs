@@ -199,6 +199,10 @@ test("borrowed and adopted module scripts use their actual target Page policy", 
     assert.deepEqual(
       await page.evaluate(async (url) => {
         const childDocument = moduleChild.document;
+        moduleChild.unrelatedModuleTimer = false;
+        const unrelatedTimer = moduleChild.setTimeout(() => {
+          moduleChild.unrelatedModuleTimer = true;
+        }, 60_000);
         const load = (script) =>
           new Promise((resolve, reject) => {
             script.addEventListener("load", resolve, { once: true });
@@ -225,6 +229,9 @@ test("borrowed and adopted module scripts use their actual target Page policy", 
         borrowed.nonce = "child";
         borrowed.src = url;
         await load(borrowed);
+        const unrelatedTimerRan = moduleChild.unrelatedModuleTimer;
+        moduleChild.clearTimeout(unrelatedTimer);
+        if (unrelatedTimerRan) throw new Error("Unrelated target timer ran");
         return [adopted.ownerDocument === childDocument, borrowed.ownerDocument === childDocument];
       }, host.base + "/borrowed.mjs"),
       [true, true],

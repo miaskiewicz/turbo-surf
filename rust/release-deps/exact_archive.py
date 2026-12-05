@@ -14,11 +14,19 @@ import urllib.request
 import urllib.error
 
 ENDPOINT = "https://crates.io/api/v1/crates/new"
-ORDER = [("turbo-surf-deno-core", "0.412.5"),
-         ("turbo-surf-deno-bench-util", "0.253.5"),
-         ("turbo-surf-deno-crypto", "0.273.5"),
-         ("turbo-surf-deno-webidl", "0.259.5"),
-         ("turbo-surf-deno-web", "0.290.5")]
+ORDER = [("turbo-surf-deno-v8", "0.4.2"),
+         ("turbo-surf-serde-v8", "0.321.2"),
+         ("turbo-surf-deno-core", "0.412.7"),
+         ("turbo-surf-deno-bench-util", "0.253.7"),
+         ("turbo-surf-deno-crypto", "0.273.7"),
+         ("turbo-surf-deno-webidl", "0.259.7"),
+         ("turbo-surf-deno-web", "0.290.7")]
+TRANSPORT_ORDER = [("turbo-surf-http2", "0.5.22"),
+                   ("turbo-surf-wreq-proto", "0.2.8"),
+                   ("turbo-surf-wreq-rt", "0.2.2-rc.7"),
+                   ("turbo-surf-wreq", "0.16.7"),
+                   ("turbo-surf-wreq-util", "0.2.3")]
+GROUPS = (ORDER, TRANSPORT_ORDER)
 LIMIT = 64 * 1024 * 1024
 
 
@@ -98,8 +106,8 @@ def package_plan(archive, cargo_metadata):
     manifest = tomllib.loads(files["Cargo.toml"].decode())
     identity = manifest["package"]
     pair = (identity["name"], identity["version"])
-    if pair not in ORDER or any(key in manifest for key in ("workspace", "patch")):
-        raise ValueError("Package identity or manifest is outside the reviewed five")
+    if pair not in ORDER + TRANSPORT_ORDER or any(key in manifest for key in ("workspace", "patch")):
+        raise ValueError("Package identity or manifest is outside the reviewed versions")
     validate_lock(files, pair)
     matches = [p for p in cargo_metadata["packages"] if (p["name"], p["version"]) == pair]
     if len(matches) != 1:
@@ -145,14 +153,17 @@ def build_plan(archives, metadata_path, expected_commit, evidence):
     raw_metadata = metadata_path.read_bytes()
     packages = [package_plan(p, json.loads(raw_metadata)) for p in archives]
     by_name = {p["name"]: p for p in packages}
-    if len(packages) != len(ORDER) or set(by_name) != {p[0] for p in ORDER}:
-        raise ValueError("Exact mode requires precisely the five reviewed versions")
+    identities = [(p["name"], p["version"]) for p in packages]
+    orders = [group for group in GROUPS if sorted(identities) == sorted(group)]
+    if len(orders) != 1:
+        raise ValueError("Exact mode requires precisely one reviewed package group")
+    order = orders[0]
     return {"mode": "exact-reviewed-archives", "endpoint": ENDPOINT,
             "sourceCommit": expected_commit, "scriptSha256": digest(Path(__file__).read_bytes()),
             "standardPublisherSha256": digest(Path(__file__).with_name("publish.py").read_bytes()),
             "cargoMetadata": str(metadata_path), "cargoMetadataSha256": digest(raw_metadata),
             "evidence": {str(Path(p).resolve()): digest(Path(p).read_bytes()) for p in evidence},
-            "packages": [by_name[name] for name, _ in ORDER]}
+            "packages": [by_name[name] for name, _ in order]}
 
 
 def validate_plan(path, approved_sha, expected_commit):

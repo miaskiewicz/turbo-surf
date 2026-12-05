@@ -1,0 +1,1098 @@
+//! Bounded thread owner for a live native Page and its auxiliary Pages.
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, oneshot};
+use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
+
+pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
+const MAX_QUEUE: usize = 32;
+const MAX_IDLE: Duration = Duration::from_secs(300);
+pub(crate) const MAX_HTML: usize = 16 * 1024 * 1024;
+static NEXT_ACTOR: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) enum LiveCommand {
+    Eval(String),
+    Read(String),
+    Input(Value),
+    Snapshot,
+    Cookie(Value),
+    Navigate { url: String, history: String },
+    List,
+    Close,
+    Wait(Wait),
+    Resize(u32, u32),
+    NetworkEvents,
+    DownloadEvents,
+}
+
+pub(crate) enum Wait {
+    Selector { selector: String, state: String },
+    Url(String),
+    Load(String),
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Address {
+    pub target: Option<String>,
+    pub frame: Option<String>,
+    pub document_generation: Option<u64>,
+}
+
+pub(crate) struct Open {
+    pub html: String,
+    pub budget_ms: u64,
+    pub url: String,
+    pub cookies: String,
+    pub user_agent: String,
+    pub client_hints: turbo_surf_core::request_context::ClientHints,
+    pub headers: Vec<(String, String)>,
+    pub storage: turbo_surf_render::BrowserStorage,
+    pub response: turbo_surf_render::DocumentResponseMetadata,
+    pub viewport: [u32; 2],
+    pub initial_cursor: Option<turbo_surf_render::InitialCursorPolicy>,
+}
+
+struct Job {
+    address: Address,
+    command: LiveCommand,
+    deadline: Instant,
+    reply: oneshot::Sender<Result<Value, String>>,
+    canceled: Arc<AtomicBool>,
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+pub(crate) struct LiveActor {
+    sender: mpsc::Sender<Job>,
+    shutdown: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    pub selected: String,
+}
+
+impl LiveActor {
+    pub async fn open(options: Open) -> Result<(Self, Value), String> {
+        if options.html.len() > MAX_HTML {
+            return Err("Retained Page HTML exceeds 16 MiB".into());
+        }
+        let prefix = format!("page-{}-", NEXT_ACTOR.fetch_add(1, Ordering::Relaxed));
+        let (sender, receiver) = mpsc::channel(MAX_QUEUE);
+        let (shutdown, stop) = oneshot::channel();
+        let (ready, opened) = oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name("turbo-surf-mcp-page".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || actor_thread(options, prefix, receiver, stop, ready))
+            .map_err(|error| format!("Cannot start retained Page owner: {error}"))?;
+        let result = opened
+            .await
+            .map_err(|_| "Retained Page owner failed to start".to_owned())?;
+        match result {
+            Ok(snapshot) => {
+                let selected = snapshot["target"]
+                    .as_str()
+                    .ok_or("Missing native root identity")?
+                    .to_owned();
+                Ok((
+                    Self {
+                        sender,
+                        shutdown: Some(shutdown),
+                        thread: Some(thread),
+                        selected,
+                    },
+                    snapshot,
+                ))
+            }
+            Err(error) => {
+                let _ = thread.join();
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn command(
+        &self,
+        mut address: Address,
+        command: LiveCommand,
+        timeout_ms: u64,
+    ) -> Result<Value, String> {
+        if timeout_ms == 0 || timeout_ms > MAX_COMMAND_MS {
+            return Err(format!("timeout_ms must be between 1 and {MAX_COMMAND_MS}"));
+        }
+        validate_command(&command)?;
+        address.target.get_or_insert_with(|| self.selected.clone());
+        let (reply, result) = oneshot::channel();
+        let canceled = Arc::new(AtomicBool::new(false));
+        let _cancel_on_drop = CancelOnDrop(Arc::clone(&canceled));
+        self.sender
+            .try_send(Job {
+                address,
+                command,
+                deadline: Instant::now() + Duration::from_millis(timeout_ms),
+                reply,
+                canceled,
+            })
+            .map_err(|error| {
+                match error {
+                    mpsc::error::TrySendError::Full(_) => {
+                        "Retained Page queue is full (32 commands)"
+                    }
+                    mpsc::error::TrySendError::Closed(_) => "Retained Page owner is closed",
+                }
+                .to_owned()
+            })?;
+        result
+            .await
+            .map_err(|_| "Retained Page owner closed before replying".to_owned())?
+    }
+}
+
+impl Drop for LiveActor {
+    fn drop(&mut self) {
+        // Construction installs both resources; only Drop consumes them.
+        let shutdown = self
+            .shutdown
+            .take()
+            .expect("live owner has a shutdown sender");
+        let _ = shutdown.send(());
+        let thread = self.thread.take().expect("live owner has a thread");
+        let _ = thread.join();
+    }
+}
+
+fn actor_thread(
+    options: Open,
+    prefix: String,
+    receiver: mpsc::Receiver<Job>,
+    stop: oneshot::Receiver<()>,
+    ready: oneshot::Sender<Result<Value, String>>,
+) {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            let _ = ready.send(Err(error.to_string()));
+            return;
+        }
+    };
+    runtime.block_on(async move {
+        match Owner::open(options, prefix).await {
+            Ok(mut owner) => {
+                let root = owner.root;
+                let initial = owner.snapshot(root);
+                if ready.send(initial).is_ok() {
+                    owner.run(receiver, stop).await;
+                }
+                owner.page.close();
+            }
+            Err(error) => {
+                let _ = ready.send(Err(error));
+            }
+        }
+    });
+}
+
+struct Owner {
+    page: PageSession,
+    prefix: String,
+    root: u64,
+}
+
+impl Owner {
+    async fn open(options: Open, prefix: String) -> Result<Self, String> {
+        let services = turbo_surf_render::AuxiliaryHostServices {
+            bootstrap: turbo_surf_render::AuxiliaryBootstrap {
+                engine_init_script: include_str!("retained_driver.js").into(),
+                ..Default::default()
+            },
+            root_bootstrap: turbo_surf_render::AuxiliaryBootstrap {
+                engine_init_script: include_str!("retained_driver.js").into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut page = PageSession::open_with_document_response_and_auxiliary_services(
+            &options.html,
+            &options.url,
+            &options.cookies,
+            &options.user_agent,
+            options.budget_ms,
+            "",
+            options.client_hints,
+            &options.headers,
+            options.storage,
+            options.response,
+            None,
+            PageSessionOptions {
+                window_timer_mode: WindowTimerMode::RealTime,
+                initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
+                initial_hydration_budget_ms: Some(options.budget_ms),
+                viewport: Some(options.viewport),
+                initial_cursor: options.initial_cursor,
+                ..Default::default()
+            },
+            include_str!("retained_driver.js"),
+            Some(turbo_surf_render::NetworkEventLog::default()),
+            services,
+        )
+        .await?;
+        let root = page.auxiliary_root_id()?;
+        Ok(Self { page, prefix, root })
+    }
+
+    fn id(&self, target: u64) -> String {
+        format!("{}{target}", self.prefix)
+    }
+
+    fn document(&mut self, address: &Address) -> Result<turbo_surf_render::DocumentHandle, String> {
+        let target = address
+            .target
+            .as_deref()
+            .and_then(|id| id.strip_prefix(&self.prefix))
+            .and_then(|id| id.parse::<u64>().ok())
+            .ok_or("Unknown retained Page ID")?;
+        let documents = self.page.documents(target)?;
+        let document = documents
+            .into_iter()
+            .find(|document| match &address.frame {
+                Some(frame) => frame == &self.frame_id(document.token()),
+                None => document.is_main_frame(),
+            })
+            .ok_or("Unknown or detached frame ID")?;
+        if address
+            .document_generation
+            .is_some_and(|generation| generation != document.generation())
+        {
+            return Err("Stale document_generation; inspect the current Page again".into());
+        }
+        Ok(document)
+    }
+
+    fn frame_id(&self, token: u64) -> String {
+        format!("frame-{}{token}", self.prefix)
+    }
+
+    fn targets(&mut self) -> Result<Value, String> {
+        let mut targets = Vec::new();
+        for page in self.page.auxiliary_event_log().pages() {
+            let native = page
+                .target
+                .parse::<u64>()
+                .map_err(|_| "Invalid native Page identity")?;
+            let documents = if page.closed {
+                Vec::new()
+            } else {
+                self.page.documents(native)?
+            };
+            let frames = documents
+                .iter()
+                .map(|document| {
+                    json!({"id":self.frame_id(document.token()),
+                "main":document.is_main_frame(),"document_generation":document.generation()})
+                })
+                .collect::<Vec<_>>();
+            targets.push(json!({"id":self.id(native),"url":page.url,"closed":page.closed,
+                "opener":page.opener_page.and_then(|id|id.parse().ok()).map(|id|self.id(id)),
+                "frames":frames,"document_generation":documents.first().map(|document|document.generation())}));
+        }
+        Ok(json!({"targets":targets}))
+    }
+
+    fn snapshot(&mut self, target: u64) -> Result<Value, String> {
+        let document = self.document(&Address {
+            target: Some(self.id(target)),
+            ..Default::default()
+        })?;
+        self.document_snapshot(&document)
+    }
+
+    fn document_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+    ) -> Result<Value, String> {
+        let html = self.page.serialize_in_document(document)?;
+        if html.len() > MAX_HTML {
+            return Err("Retained Page snapshot exceeds 16 MiB".into());
+        }
+        let target = document.page_id();
+        let canvases = self
+            .page
+            .read_in_document(document, "return __tsNs.screenshotCanvasFrames();")?;
+        let controls = parse(
+            self.page
+                .read_in_document(document, "return __tsNs.mcp.paintControls();")?,
+        )?;
+        let url = parse(
+            self.page
+                .read_in_document(document, "return __tsNs.mcp.url();")?,
+        )?;
+        Ok(
+            json!({"target":self.id(target),"frame":self.frame_id(document.token()),
+            "document_generation":document.generation(),"request_context_id":document.request_context_id(),"url":url,"html":html,
+            "_canvas_frames":canvases,"_paint_controls":controls,"cookies":self.page.cookies(),"network":self.page.network_event_log().target_network_state(&target.to_string()),"targets":self.targets()?["targets"]}),
+        )
+    }
+
+    async fn run(&mut self, mut receiver: mpsc::Receiver<Job>, mut stop: oneshot::Receiver<()>) {
+        loop {
+            let job = tokio::select! {
+                biased;
+                _ = &mut stop => break,
+                job = tokio::time::timeout(MAX_IDLE, receiver.recv()) => match job {
+                    Ok(Some(job)) => job,
+                    _ => break,
+                }
+            };
+            if job.reply.is_closed() {
+                continue;
+            }
+            self.run_job(job).await;
+        }
+    }
+
+    async fn run_job(&mut self, job: Job) {
+        self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
+        let input_document = if matches!(&job.command, LiveCommand::Input(_)) {
+            match self.document(&job.address) {
+                Ok(document) => Some(document),
+                Err(error) => {
+                    let _ = job.reply.send(Err(error));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let mut reply = job.reply;
+        let result = tokio::select! {
+            biased;
+            _ = reply.closed() => None,
+            result = self.execute(job.address, job.command, job.deadline) => Some(result),
+        };
+        match result {
+            Some(result) => {
+                let _ = reply.send(result);
+            }
+            None => {
+                if let Some(document) = input_document {
+                    // The execution future is gone before native held-input cleanup.
+                    // If cleanup fails, retire only this Page instead of reusing unsafe input state.
+                    let _ = self
+                        .page
+                        .cancel_document_input(&document)
+                        .or_else(|_| self.page.close_target(document.page_id()));
+                }
+            }
+        }
+    }
+
+    async fn execute(
+        &mut self,
+        address: Address,
+        command: LiveCommand,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        if Instant::now() >= deadline {
+            return Err("Retained command timed out in queue".into());
+        }
+        if matches!(command, LiveCommand::List) {
+            return self.observe_targets(deadline).await;
+        }
+        let document = self.document(&address)?;
+        self.page.set_command_budget_ms(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .max(1) as u64,
+        )?;
+        let follow = address.frame.is_none() && address.document_generation.is_none();
+        self.dispatch(document, command, deadline, follow).await
+    }
+
+    async fn observe_targets(&mut self, deadline: Instant) -> Result<Value, String> {
+        let pages = self.page.auxiliary_event_log().pages();
+        for page in pages.into_iter().filter(|page| !page.closed) {
+            if Instant::now() >= deadline {
+                return Err("Target observation timed out".into());
+            }
+            self.page.set_command_budget_ms(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .max(1) as u64,
+            )?;
+            let target = page
+                .target
+                .parse::<u64>()
+                .map_err(|_| "Invalid native Page identity")?;
+            let document = self
+                .page
+                .documents(target)?
+                .into_iter()
+                .next()
+                .ok_or("Native Page has no document")?;
+            self.page.poll_document_work(&document).await?;
+        }
+        self.targets()
+    }
+
+    async fn dispatch(
+        &mut self,
+        document: turbo_surf_render::DocumentHandle,
+        command: LiveCommand,
+        deadline: Instant,
+        follow: bool,
+    ) -> Result<Value, String> {
+        let target = document.page_id();
+        validate_page_scope(&document, &command)?;
+        match command {
+            LiveCommand::Cookie(args) => self.set_cookie(&args),
+            LiveCommand::Eval(expression) => {
+                parse(self.page.eval_in_document(&document, &expression).await?)
+            }
+            LiveCommand::Read(source) => {
+                let document = self.progress(document, follow, deadline).await?;
+                parse(self.page.read_in_document(&document, &source)?)
+            }
+            LiveCommand::Input(steps) => {
+                self.page.input_in_document(&document, &steps).await?;
+                self.snapshot(target)
+            }
+            LiveCommand::Snapshot => {
+                let document = self.progress(document, follow, deadline).await?;
+                self.document_snapshot(&document)
+            }
+            LiveCommand::Navigate { url, history } => {
+                self.navigate_document(&document, url, history, deadline)
+                    .await
+            }
+            LiveCommand::Close => {
+                self.page.close_target(target)?;
+                Ok(json!({"closed":self.id(target)}))
+            }
+            LiveCommand::Wait(wait) => self.wait(document, wait, deadline, follow).await,
+            LiveCommand::Resize(width, height) => {
+                self.page.resize_target(target, width, height).await?;
+                Ok(json!({"width":width,"height":height}))
+            }
+            LiveCommand::DownloadEvents => {
+                let source = "__tsNs.downloadByteLimit=33554432; __tsNs.downloadByteBudget=134217728; return __tsNs.takeDownloads();";
+                parse_transfer(
+                    self.page.read_in_document(&document, source)?,
+                    crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+                )
+            }
+            LiveCommand::NetworkEvents => self.network_events(),
+            LiveCommand::List => self.targets(),
+        }
+    }
+
+    fn network_events(&mut self) -> Result<Value, String> {
+        let mut events = parse_transfer(
+            self.page.drain_network_log(),
+            crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+        )?;
+        // drain_snapshot serializes a native Vec<Value>, including its [] fallback.
+        let rows = events
+            .as_array_mut()
+            .expect("native network log is an array");
+        for event in rows {
+            if let Some(native) = event
+                .pointer("/context/frame/pageId")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse().ok())
+            {
+                event["target"] = self.id(native).into();
+            }
+        }
+        Ok(events)
+    }
+
+    fn set_cookie(&mut self, args: &Value) -> Result<Value, String> {
+        let mut jar = crate::CookieJar::from_storage_state(&self.page.cookies());
+        crate::set_jar_cookie(&mut jar, args)?;
+        let cookies = jar.storage_state();
+        if cookies.len() > MAX_HTML {
+            return Err("Retained cookie state exceeds 16 MiB".into());
+        }
+        self.page.set_cookies(&cookies);
+        Ok(json!({"cookies":cookies}))
+    }
+
+    async fn navigate_document(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        url: String,
+        history: String,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let target = document.page_id();
+        if !document.is_main_frame() {
+            return self
+                .navigate_frame(document, &url, &history, deadline)
+                .await;
+        }
+        let url = if history == "reload" {
+            self.page
+                .auxiliary_event_log()
+                .info(&target.to_string())
+                .ok_or("Native target is unavailable")?
+                .url
+        } else {
+            url
+        };
+        let timeout = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .max(1);
+        self.page
+            .navigate_target_with_options(
+                target,
+                &url,
+                if history == "reload" {
+                    "replace"
+                } else {
+                    &history
+                },
+                &json!({"timeoutMs":timeout,"waitUntil":"load","reload":history=="reload"})
+                    .to_string(),
+            )
+            .await?;
+        self.snapshot(target)
+    }
+
+    async fn navigate_frame(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        url: &str,
+        history: &str,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let navigation = match history {
+            "push" => self.page.begin_document_navigation(document, url)?,
+            "reload" => self.page.begin_document_reload(document)?,
+            "back" => self.page.begin_document_history(document, -1)?,
+            "forward" => self.page.begin_document_history(document, 1)?,
+            _ => return Err("Invalid native frame navigation history mode".into()),
+        };
+        loop {
+            let root = self.document(&Address {
+                target: Some(self.id(document.page_id())),
+                ..Default::default()
+            })?;
+            self.progress(root, false, deadline).await?;
+            if let Some(current) = self.page.document_navigation_result(&navigation)? {
+                return self
+                    .wait(current, Wait::Load("load".into()), deadline, false)
+                    .await;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    async fn wait(
+        &mut self,
+        mut document: turbo_surf_render::DocumentHandle,
+        wait: Wait,
+        deadline: Instant,
+        follow: bool,
+    ) -> Result<Value, String> {
+        let mut idle_since = IdleState::default();
+        loop {
+            if Instant::now() >= deadline {
+                return Err("Retained wait timed out".into());
+            }
+            self.page.set_command_budget_ms(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .max(1) as u64,
+            )?;
+            document = self.progress(document, follow, deadline).await?;
+            if self.matches_wait(&document, &wait, &mut idle_since)? {
+                return self.document_snapshot(&document);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    async fn progress(
+        &mut self,
+        mut document: turbo_surf_render::DocumentHandle,
+        follow: bool,
+        deadline: Instant,
+    ) -> Result<turbo_surf_render::DocumentHandle, String> {
+        loop {
+            if Instant::now() >= deadline {
+                return Err("Retained document initialization timed out".into());
+            }
+            self.page.poll_document_work(&document).await?;
+            if follow {
+                document = self.document(&Address {
+                    target: Some(self.id(document.page_id())),
+                    ..Default::default()
+                })?;
+            }
+            let ready = parse(
+                self.page
+                    .read_in_document(&document, "return typeof __tsNs.mcp === 'object';")?,
+            )?;
+            if ready == true {
+                return Ok(document);
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    fn matches_wait(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        wait: &Wait,
+        idle_since: &mut IdleState,
+    ) -> Result<bool, String> {
+        let target = document.page_id();
+        let expression = match wait {
+            Wait::Selector { selector, state } => format!(
+                "return __tsNs.mcp.selectorState({},{});",
+                json!(selector),
+                json!(state)
+            ),
+            Wait::Url(url) => format!("return __tsNs.mcp.url() === {};", json!(url)),
+            Wait::Load(state) if state == "networkidle" => {
+                return network_idle(
+                    &self
+                        .page
+                        .network_event_log()
+                        .target_network_state(&target.to_string()),
+                    idle_since,
+                )
+            }
+            Wait::Load(state) => format!("return __tsNs.mcp.loadState({});", json!(state)),
+        };
+        parse(self.page.read_in_document(document, &expression)?)?
+            .as_bool()
+            .ok_or("Native wait did not return a boolean".into())
+    }
+}
+
+#[derive(Default)]
+struct IdleState {
+    since: Option<Instant>,
+    revision: Option<String>,
+}
+
+fn network_idle(state: &Value, idle: &mut IdleState) -> Result<bool, String> {
+    if let Some(error) = state["error"].as_str() {
+        return Err(error.into());
+    }
+    let requests = state["pendingRequests"]
+        .as_u64()
+        .ok_or("Native pending request count is missing")?;
+    let navigating = state["pendingNavigation"]
+        .as_bool()
+        .ok_or("Native navigation activity is missing")?;
+    let revision = state["revision"]
+        .as_str()
+        .ok_or("Native activity revision is missing")?;
+    if idle.revision.as_deref() != Some(revision) {
+        idle.since = None;
+        idle.revision = Some(revision.into());
+    }
+    if requests > 0 || navigating {
+        idle.since = None;
+        return Ok(false);
+    }
+    Ok(idle.since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500))
+}
+
+fn parse(value: String) -> Result<Value, String> {
+    if value.len() > MAX_HTML {
+        return Err("Retained result exceeds 16 MiB".into());
+    }
+    serde_json::from_str(&value).map_err(|error| format!("Native result is not JSON: {error}"))
+}
+
+fn validate_page_scope(
+    document: &turbo_surf_render::DocumentHandle,
+    command: &LiveCommand,
+) -> Result<(), String> {
+    if matches!(command, LiveCommand::Close | LiveCommand::Resize(_, _))
+        && !document.is_main_frame()
+    {
+        return Err("This Page-level operation cannot address a child frame".into());
+    }
+    Ok(())
+}
+
+fn validate_command(command: &LiveCommand) -> Result<(), String> {
+    match command {
+        LiveCommand::Eval(source) | LiveCommand::Read(source) if source.len() > 1024 * 1024 => {
+            Err("Retained script exceeds 1 MiB".into())
+        }
+        LiveCommand::Cookie(args) => {
+            if args.to_string().len() > MAX_HTML {
+                return Err("Retained cookie state exceeds 16 MiB".into());
+            }
+            Ok(())
+        }
+        LiveCommand::Input(steps) => {
+            let steps = steps.as_array().ok_or("Input steps must be an array")?;
+            if steps.len() > 256 {
+                return Err("Retained input exceeds 256 steps".into());
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_limits_reject_oversized_work_before_enqueue() {
+        assert!(validate_command(&LiveCommand::Cookie(
+            json!({"value":"x".repeat(MAX_HTML + 1)})
+        ))
+        .is_err());
+        assert!(validate_command(&LiveCommand::Cookie(json!({}))).is_ok());
+        let source = "x".repeat(1024 * 1024 + 1);
+        assert_eq!(
+            validate_command(&LiveCommand::Eval(source.clone())).unwrap_err(),
+            "Retained script exceeds 1 MiB"
+        );
+        assert!(validate_command(&LiveCommand::Read(source)).is_err());
+        assert!(validate_command(&LiveCommand::Input(json!({}))).is_err());
+        assert!(
+            validate_command(&LiveCommand::Input(json!(vec![json!({"press":"a"}); 257]))).is_err()
+        );
+        assert!(validate_command(&LiveCommand::Input(json!([]))).is_ok());
+        assert!(validate_command(&LiveCommand::Eval("x".repeat(1024 * 1024))).is_ok());
+        assert_eq!(
+            parse("x".repeat(MAX_HTML + 1)).unwrap_err(),
+            "Retained result exceeds 16 MiB"
+        );
+        assert!(parse("not-json".into()).is_err());
+        assert_eq!(parse("null".into()).unwrap(), Value::Null);
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    fn options() -> Open {
+        Open {
+            html: "<p>ready</p>".into(),
+            budget_ms: 5000,
+            url: "https://owned.test/".into(),
+            cookies: "[]".into(),
+            user_agent: String::new(),
+            client_hints: Default::default(),
+            headers: Vec::new(),
+            storage: Default::default(),
+            response: Default::default(),
+            viewport: [800, 600],
+            initial_cursor: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn canceled_and_expired_queued_commands_never_enter_guest_code() {
+        let (actor, _) = LiveActor::open(options()).await.unwrap();
+        let address = Address {
+            target: Some(actor.selected.clone()),
+            ..Default::default()
+        };
+        let (reply, receiver) = oneshot::channel();
+        drop(receiver);
+        actor
+            .sender
+            .try_send(Job {
+                address: address.clone(),
+                command: LiveCommand::Eval("globalThis.shouldNotRun=1".into()),
+                deadline: Instant::now() + Duration::from_secs(5),
+                reply,
+                canceled: Arc::new(AtomicBool::new(false)),
+            })
+            .unwrap_or_else(|_| panic!("actor queue rejected first job"));
+        let (reply, receiver) = oneshot::channel();
+        actor
+            .sender
+            .try_send(Job {
+                address,
+                command: LiveCommand::Eval("globalThis.shouldNotRun=2".into()),
+                deadline: Instant::now() - Duration::from_millis(1),
+                reply,
+                canceled: Arc::new(AtomicBool::new(false)),
+            })
+            .unwrap_or_else(|_| panic!("actor queue rejected second job"));
+        assert_eq!(
+            receiver.await.unwrap().unwrap_err(),
+            "Retained command timed out in queue"
+        );
+        assert_eq!(
+            actor
+                .command(
+                    Address::default(),
+                    LiveCommand::Eval("typeof shouldNotRun".into()),
+                    1000
+                )
+                .await
+                .unwrap(),
+            "undefined"
+        );
+        assert!(actor
+            .command(Address::default(), LiveCommand::List, 0)
+            .await
+            .unwrap_err()
+            .contains("timeout_ms"));
+        assert!(actor
+            .command(Address::default(), LiveCommand::List, MAX_COMMAND_MS + 1)
+            .await
+            .unwrap_err()
+            .contains("timeout_ms"));
+        assert!(actor
+            .command(
+                Address {
+                    target: Some("foreign-page".into()),
+                    ..Default::default()
+                },
+                LiveCommand::Snapshot,
+                1000
+            )
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn channel_backpressure_and_closed_owner_have_actionable_errors() {
+        let (sender, mut receiver) = mpsc::channel(1);
+        let (shutdown, _stop) = oneshot::channel();
+        let actor = LiveActor {
+            sender,
+            shutdown: Some(shutdown),
+            thread: Some(std::thread::spawn(|| {})),
+            selected: "page-owned".into(),
+        };
+        let first = actor.command(Address::default(), LiveCommand::List, 1000);
+        tokio::pin!(first);
+        assert!(futures_util::poll!(first.as_mut()).is_pending());
+        assert_eq!(
+            actor
+                .command(Address::default(), LiveCommand::List, 1000)
+                .await
+                .unwrap_err(),
+            "Retained Page queue is full (32 commands)"
+        );
+        let job = receiver.recv().await.unwrap();
+        job.reply.send(Ok(json!({"targets":[]}))).unwrap();
+        assert_eq!(first.await.unwrap(), json!({"targets":[]}));
+        drop(receiver);
+        assert_eq!(
+            actor
+                .command(Address::default(), LiveCommand::List, 1000)
+                .await
+                .unwrap_err(),
+            "Retained Page owner is closed"
+        );
+    }
+
+    #[test]
+    fn lost_opening_caller_releases_the_native_owner_thread() {
+        let (ready, opened) = oneshot::channel();
+        drop(opened);
+        let (_sender, receiver) = mpsc::channel(MAX_QUEUE);
+        let (_stop, stopped) = oneshot::channel();
+        let start = Instant::now();
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || actor_thread(options(), "cancelled-".into(), receiver, stopped, ready))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn failed_native_open_releases_owner_and_next_open_succeeds() {
+        let mut open = options();
+        open.initial_cursor =
+            Some(turbo_surf_render::InitialCursorPolicy::fixed([10000.0, 0.0]).unwrap());
+        assert!(LiveActor::open(open)
+            .await
+            .err()
+            .unwrap()
+            .contains("cursor"));
+        let (actor, snapshot) = LiveActor::open(options()).await.unwrap();
+        assert!(snapshot["html"].as_str().unwrap().contains("ready"));
+        drop(actor);
+    }
+
+    #[tokio::test]
+    async fn oversized_opening_is_rejected_before_native_allocation() {
+        let mut open = options();
+        open.html = "x".repeat(MAX_HTML + 1);
+        assert_eq!(
+            LiveActor::open(open).await.err().unwrap(),
+            "Retained Page HTML exceeds 16 MiB"
+        );
+    }
+
+    #[tokio::test]
+    async fn completed_activity_between_samples_restarts_network_idle() {
+        let mut since = IdleState::default();
+        let mut state =
+            json!({"error":null,"pendingRequests":0,"pendingNavigation":false,"revision":"1:0"});
+        assert!(!network_idle(&state, &mut since).unwrap());
+        tokio::time::sleep(Duration::from_millis(510)).await;
+        assert!(network_idle(&state, &mut since).unwrap());
+        state["revision"] = "3:0".into();
+        assert!(
+            !network_idle(&state, &mut since).unwrap(),
+            "a complete request between polls must reset the quiet interval"
+        );
+    }
+    #[test]
+    fn pending_navigation_and_requests_reset_idle_and_native_errors_propagate() {
+        let mut idle = IdleState::default();
+        let mut state =
+            json!({"error":null,"pendingRequests":1,"pendingNavigation":false,"revision":"1:0"});
+        assert!(!network_idle(&state, &mut idle).unwrap());
+        assert!(idle.since.is_none());
+        state["pendingRequests"] = 0.into();
+        state["pendingNavigation"] = true.into();
+        assert!(!network_idle(&state, &mut idle).unwrap());
+        assert!(idle.since.is_none());
+        state["pendingNavigation"] = false.into();
+        assert!(!network_idle(&state, &mut idle).unwrap());
+        assert!(idle.since.is_some());
+        state["error"] = "body read failed".into();
+        assert_eq!(
+            network_idle(&state, &mut idle).unwrap_err(),
+            "body read failed"
+        );
+    }
+    #[tokio::test]
+    async fn expired_target_observation_leaves_owner_usable() {
+        let mut owner = Owner::open(options(), "observe-".into()).await.unwrap();
+        assert_eq!(
+            owner
+                .observe_targets(Instant::now() - Duration::from_millis(1))
+                .await
+                .unwrap_err(),
+            "Target observation timed out"
+        );
+        assert!(owner
+            .observe_targets(Instant::now() + Duration::from_secs(5))
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn cookie_serialization_limit_preserves_the_native_jar() {
+        let mut owner = Owner::open(options(), "cookies-".into()).await.unwrap();
+        owner
+            .set_cookie(&json!({"name":"kept","value":"before","domain":"owned.test"}))
+            .unwrap();
+        let before = owner.page.cookies();
+        // JSON escaping can exceed the state cap even with a smaller input value.
+        let args =
+            json!({"name":"large","value":"\u{1}".repeat(MAX_HTML / 5),"domain":"owned.test"});
+        assert_eq!(
+            owner.set_cookie(&args).unwrap_err(),
+            "Retained cookie state exceeds 16 MiB"
+        );
+        assert_eq!(owner.page.cookies(), before);
+        let after = owner
+            .set_cookie(&json!({"name":"kept","value":"after","domain":"owned.test"}))
+            .unwrap();
+        assert!(after["cookies"].as_str().unwrap().contains("after"));
+    }
+
+    #[tokio::test]
+    async fn expired_progress_deadline_does_not_run_pending_native_tasks() {
+        let mut owner = Owner::open(options(), "deadline-".into()).await.unwrap();
+        let document = owner
+            .document(&Address {
+                target: Some(owner.id(owner.root)),
+                ..Default::default()
+            })
+            .unwrap();
+        owner
+            .page
+            .eval_in_document(
+                &document,
+                "window.deadlineRuns=0;setTimeout(()=>{window.deadlineRuns++},50);0",
+            )
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let error = owner
+            .progress(
+                document.clone(),
+                false,
+                Instant::now() - Duration::from_millis(1),
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error, "Retained document initialization timed out");
+        assert_eq!(
+            owner
+                .page
+                .read_in_document(&document, "return window.deadlineRuns;")
+                .unwrap(),
+            "0"
+        );
+        let renewed = Instant::now() + Duration::from_secs(1);
+        loop {
+            owner
+                .progress(document.clone(), false, renewed)
+                .await
+                .unwrap();
+            if owner
+                .page
+                .read_in_document(&document, "return window.deadlineRuns;")
+                .unwrap()
+                == "1"
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        owner.page.close();
+    }
+}
+
+fn parse_transfer(value: String, limit: usize) -> Result<Value, String> {
+    if value.len() > limit {
+        return Err("Native transfer records exceed the bounded wire budget".into());
+    }
+    serde_json::from_str(&value)
+        .map_err(|error| format!("Native transfer records are not JSON: {error}"))
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    #[test]
+    fn transfer_wire_budget_is_checked_before_decode() {
+        assert_eq!(parse_transfer("null".into(), 4).unwrap(), Value::Null);
+        assert!(parse_transfer("null".into(), 3)
+            .unwrap_err()
+            .contains("budget"));
+        assert!(parse_transfer("?".into(), 4)
+            .unwrap_err()
+            .contains("not JSON"));
+    }
+}

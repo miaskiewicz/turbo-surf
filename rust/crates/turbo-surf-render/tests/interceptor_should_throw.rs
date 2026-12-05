@@ -48,7 +48,7 @@ fn named_setter<'s>(
     _: v8::Local<'s, v8::Name>,
     _: v8::Local<'s, v8::Value>,
     args: v8::PropertyCallbackArguments<'s>,
-    _: v8::ReturnValue<()>,
+    _: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     record("named-set", &args);
     v8::Intercepted::kNo
@@ -58,7 +58,7 @@ fn named_definer<'s>(
     _: v8::Local<'s, v8::Name>,
     _: &v8::PropertyDescriptor,
     args: v8::PropertyCallbackArguments<'s>,
-    _: v8::ReturnValue<()>,
+    _: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     record("named-define", &args);
     v8::Intercepted::kNo
@@ -77,7 +77,7 @@ fn indexed_setter<'s>(
     _: u32,
     _: v8::Local<'s, v8::Value>,
     args: v8::PropertyCallbackArguments<'s>,
-    _: v8::ReturnValue<()>,
+    _: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     record("indexed-set", &args);
     v8::Intercepted::kNo
@@ -87,7 +87,7 @@ fn indexed_definer<'s>(
     _: u32,
     _: &v8::PropertyDescriptor,
     args: v8::PropertyCallbackArguments<'s>,
-    _: v8::ReturnValue<()>,
+    _: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     record("indexed-define", &args);
     v8::Intercepted::kNo

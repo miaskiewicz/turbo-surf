@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "policy": "One proven unreachable predicate outcome only. Preserve the guard, raw counters, gaps, and denominators. Waived is separate from covered.",
+  "auditedBaseCommit": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+  "releaseBase": "1e6ad7dd65422efd5e9794e292c0ebd6db78512d",
+  "entries": [
+    {
+      "id": "FRAME-WORLD-MATRIX-NONFINITE",
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "sourceSha256": "d26f523f3285fa7824f268b5b07138568eefd35006efe3b6e5e19eea2a2eaec3",
+      "function": "frame_viewport_transform",
+      "span": [2315, 30, 2315, 75],
+      "condition": "if determinant == 0.0 || matrix.iter().any(|value| !value.is_finite()) {",
+      "outcomeIndex": 0,
+      "outcome": "matrix.iter().any(|value| !value.is_finite()) is true",
+      "proof": "docs/coverage/frame-transform-finiteness.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/live_layout.rs",
+          "sha256": "cb65b5684df307af9e4bf6257e91a54b7a51d10be802850ee60cd556ba805814"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
+    }
+  ],
+  "packageProof": {
+    "name": "turbo-dom-layout",
+    "version": "0.8.8",
+    "registry": "crates.io",
+    "crateChecksum": "ff1a33c1da02c3041344e99c95f830f914fff74145434ae236eb094cdab14667",
+    "measuredSourceDirectory": "/private/tmp/turbo-surf-v088-final-stage/sources/turbo-dom-layout-0.8.8",
+    "auditedFiles": [
+      {
+        "path": "src/live.rs",
+        "sha256": "73cb335dbb22440d08326624727d9aebb7e851d1d518baa6a8edd26510d37a53"
+      },
+      {
+        "path": "src/layout_snapshot.rs",
+        "sha256": "c54ff09f389b14af54126d36ddcb92c93053b9862ed681846dbca08fb57a3d4a"
+      },
+      {
+        "path": "src/layout_snapshot/geometry.rs",
+        "sha256": "c0d03a0759b1050c0e0fb17b0522ba5db46da374b8baa63c8d808b83780710ef"
+      },
+      {
+        "path": "src/layout_snapshot/text_finite.rs",
+        "sha256": "10c46e00afdf2661c5737de03c3051c4ab7f8eea99658dc73fb4194b05a48020"
+      }
+    ],
+    "verification": "All 445 package file hashes matched the staged .cargo-checksum.json. The four audited files also matched the cached registry package byte for byte. Cargo.lock pins the package checksum."
+  },
+  "measurement": {
+    "audit": "/private/tmp/turbo-surf-6a1b465-validation/reviewed-changed-branch-audit.json",
+    "auditSha256": "aede20449d1ce50a41084040cf623a43a9dcbdf31f28d75c78021527d020e695",
+    "raw": "/tmp/turbo-surf-6a1b465-validation/coverage-raw.json",
+    "rawSha256": "99abb3ab8429dad0796f1b0924ad5ddf5abd0d28391a283202e4b566f9afac05",
+    "counts": [0, 96],
+    "newCoverageMeasurement": false
+  },
+  "corroboration": {
+    "test": "native_mouse_coordinates::unsupported_frame_geometry_fails_before_child_dispatch",
+    "binary": "/tmp/turbo-surf-retained523-guard-target/debug/deps/native_mouse_coordinates-76eacd6d8266d423",
+    "binarySha256": "1bc8aa0e84890cef8fb38c991c5e96941fac345ea8c6685f697ceeebd5b94575",
+    "result": "1 passed; singular, CSS zoom, and missing-box rejection still prevent child clicks",
+    "freshRun": true,
+    "newBuild": false
+  },
+  "reviewInvalidation": [
+    "Any changed source/dependency/configuration pin requires re-audit.",
+    "Any new LayoutView snapshot producer, unchecked layout route, transform mutator, or changed dependency finiteness validation invalidates the proof.",
+    "Do not waive determinant == 0.0, the full guard, function, or file."
+  ]
+}

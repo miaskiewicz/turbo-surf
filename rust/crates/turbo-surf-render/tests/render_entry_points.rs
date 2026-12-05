@@ -91,8 +91,5 @@ fn native_engine_version_is_the_linked_v8() {
         numbers.iter().all(|part| part.parse::<u32>().is_ok()),
         "{version}"
     );
-    assert_eq!(
-        turbo_surf_render::stable_window_proxy(),
-        cfg!(turbo_surf_native_proxy)
-    );
+    assert!(turbo_surf_render::stable_window_proxy());
 }

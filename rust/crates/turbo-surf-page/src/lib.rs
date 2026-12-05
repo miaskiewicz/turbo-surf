@@ -9,6 +9,8 @@
 //! `parse_nav` is pure (HTML in, `Nav` out) so the link/title extraction is
 //! unit-tested offline; only `goto` touches the network.
 
+pub mod favicon;
+
 use async_trait::async_trait;
 use std::collections::BTreeMap;
 use turbo_dom_parser::rtdom::Tree;

@@ -8,10 +8,10 @@ process); it's a thin shim over the napi addon — all the muscle is Rust.
 turbo-dom is consumed through the public `turbo-dom-parser` alias and its pure-Rust
 `rtdom::Tree` (handle-based `u32` DOM, no napi/wasm boundary). The workspace
 pins `turbo-dom`, `turbo-dom-layout`, `turbo-dom-raster` and
-`turbo-dom-browser-env` to the published 0.8.7 crates. See
+`turbo-dom-browser-env` to the published 0.8.8 crates. See
 [Cargo.lock](Cargo.lock) for registry checksums and [PUBLISHING.md](../PUBLISHING.md)
 for release verification. The single
-V8 binding is the registry `turbo-dom-v8` 150.4.2. Since 0.6 turbo-dom brings the one Chrome-checked selector engine, the
+V8 binding is the registry `turbo-dom-v8` 158.0.0. Since 0.6 turbo-dom brings the one Chrome-checked selector engine, the
 original-UTF-16 payload/name/parser APIs, native custom states and checkedness, native
 mutation batches and bounded storage collection (the per-release history is in
 [CHANGELOG.md](../CHANGELOG.md)).
@@ -25,6 +25,65 @@ committed. Native DOM state is isolate-owned;
 PageSessions enter their V8 isolate and native world for each future poll, then
 restore the caller before yielding.
 
+## Native document input
+
+`PageSession::documents(page_id)` returns opaque references to live physical
+Documents, including cross-origin child frames. Input, reads and evaluation use
+these references; equal URLs do not identify a Document. Navigation, detachment
+or closure invalidates old references. Input-triggered navigation and POST
+responses commit to the actual owning Page, including popups whose opener closed.
+
+`mouse_input` and `mouse_input_in_document` accept typed `MouseCommand` values;
+`input` also accepts `{"mouse":{"kind":"move","x":120.5,"y":80.25,"steps":3}}`.
+Coordinates are fractional CSS pixels in the owning Page's top-level viewport.
+Position, hit testing and primary pointer coordinates retain fractions. Chrome's
+legacy mouse/click/contextmenu/auxclick coordinates floor to integer CSS pixels;
+movement deltas use differences between floored Page positions, including negatives.
+The native hit test chooses the target, including child frames, overlays and
+pointer capture. Frame conversion supports admitted affine transforms and scroll;
+CSS zoom or unavailable/singular frame geometry returns an explicit error.
+Moves use bounded linear interpolation with an exact final point. Down/up/click
+support left, middle and right buttons, click counts 1–3 and per-command
+Alt/Control/Meta/Shift modifiers. Omitted modifiers inherit the Page's held keys;
+an explicit array overrides one command, and `[]` clears its flags.
+`modifier_input` and `modifier_input_in_document` accept typed modifier down/up
+commands. They share held state across Page frames, grant no user activation,
+and reset on main-document navigation. Failed operations restore earlier holds
+without fabricated keyup events. See [KEYBOARD-MODIFIERS.md](crates/turbo-surf-render/KEYBOARD-MODIFIERS.md)
+for the bounded contract; full keyboard editing remains
+[#542](https://github.com/miaskiewicz/turbo-surf/issues/542).
+Seeded human gesture planning belongs to
+[#541](https://github.com/miaskiewicz/turbo-surf/issues/541); the native primitives
+here use deterministic explicit cursor positions and linear steps.
+Click delay uses cancellable host time, including with accelerated Window timers.
+It is bounded to 10 seconds, and a
+move has 1–1000 steps. Admission validates the complete mouse batch before events.
+Repeated downs and unmatched ups are no-ops in this physical-device protocol;
+raw Chrome CDP can inject duplicate events and even an unmatched auxiliary click.
+For valid chords, the first release consumes the shared click candidate. Later
+releases emit up events with zero detail and do not manufacture another click.
+
+New Page creation accepts `PageSessionOptions::initial_cursor` with a validated
+fixed or bounded seeded `InitialCursorPolicy`. It resolves once before page
+scripts and never reads system entropy. See [INITIAL-CURSOR.md](crates/turbo-surf-render/INITIAL-CURSOR.md)
+for bounds, deterministic seeding and first-motion behavior.
+
+One Page owns its pointer position, held buttons and frame routing. Explicit
+`initialize_cursor` sets a finite in-viewport position without dispatching events;
+the default planning origin is (0, 0), with zero movement on the first event.
+Resize does not clamp the pointer or synthesize motion. Position survives
+navigation; old document references do not. Failed or canceled input clears held
+state and capture without inventing pointer-up events. Guest conversion that
+renames a constructed event is rejected before granting trust or activation.
+
+After dropping an input future, call `cancel_document_input` with its original
+Document reference; cancellation remains valid after that document navigates or
+closes. The next input also cancels an abandoned run before dispatch. Already
+delivered events and admitted navigation are not rolled back. Drivers can install
+a fresh `Arc<AtomicBool>` with `set_command_cancel_flag` for each command; another
+thread can then stop subsequent trusted events while a synchronous guest handler
+is still running. Existing execution budgets bound that active handler.
+
 ## Crates
 
 | Crate | Scope |
@@ -36,7 +95,7 @@ restore the caller before yielding.
 | `turbo-surf-py` | PyO3 binding and PyPI wheels |
 | `turbo-surf-transform` | swc TS/JSX → classic JS for the render tier |
 | `turbo-surf-napi` | the `.node` addon — in-process bridge from the core to Node (+ stateful `Session`) |
-| `turbo-surf-mcp` | stdio JSON-RPC MCP server — native binary, full 80-tool surface over a stateful session |
+| `turbo-surf-mcp` | stdio JSON-RPC MCP server — native binary with a stateful MCP tool session |
 
 Native layout/paint, canvas rasterization and system text measurement (optional
 Metal WebGL and CoreText) live in turbo-dom's `turbo-dom-raster` 0.8 family, which
@@ -90,14 +149,14 @@ from turbo-dom):
 | `turbo-surf-btls-sys` | 0.5.6 | transport native dependency |
 | `turbo-surf-btls` | 0.5.6 | transport dependency |
 | `turbo-surf-tokio-btls` | 0.5.6 | transport runtime dependency |
-| `turbo-dom-v8` | 150.4.2 | the native V8 binding (turbo-dom's rusty_v8 fork; the only V8) |
-| `turbo-surf-deno-v8` | 0.4.1 | `v8` (the shared facade) |
-| `turbo-surf-serde-v8` | 0.321.1 | shared value conversion |
-| `turbo-surf-deno-core` | 0.412.4 | `deno_core` |
-| `turbo-surf-deno-bench-util` | 0.253.4 | upstream test/benchmark identity |
-| `turbo-surf-deno-crypto` | 0.273.4 | `deno_crypto` |
-| `turbo-surf-deno-webidl` | 0.259.4 | `deno_webidl` |
-| `turbo-surf-deno-web` | 0.290.4 | `deno_web` |
+| `turbo-dom-v8` | 158.0.0 | the native V8 binding (turbo-dom's rusty_v8 fork; the only V8) |
+| `turbo-surf-deno-v8` | 0.4.2 | `v8` (the shared facade) |
+| `turbo-surf-serde-v8` | 0.321.2 | shared value conversion |
+| `turbo-surf-deno-core` | 0.412.6 | `deno_core` |
+| `turbo-surf-deno-bench-util` | 0.253.6 | upstream test/benchmark identity |
+| `turbo-surf-deno-crypto` | 0.273.6 | `deno_crypto` |
+| `turbo-surf-deno-webidl` | 0.259.6 | `deno_webidl` |
+| `turbo-surf-deno-web` | 0.290.6 | `deno_web` |
 
 The core host API cancels only unfinished module work in an authenticated document
 context. Compiled module maps and healthy namespaces remain available for later
@@ -113,10 +172,11 @@ and actual-archive/registry consumer procedures are in
 [DENO_CRYPTO.md](release-deps/deno/DENO_CRYPTO.md); the V8 fork's patches, pins and
 generator live in turbo-dom (`crates/turbo-dom-v8`).
 
-Stock releases still embed V8 150, not Chrome 155. The experimental native155 SDK
-is an explicit, separately built and validated profile; its package aliases do
-not change the engine version by themselves. Source, distribution, registry and
-native-profile validation remain separate evidence scopes.
+The release/v0.8.8 graph selects V8 158 and requires its matching patched SDK
+archive and binding, each with a verified SHA-256. Deno enables the `simdutf`
+variant. See [SDK inputs](release-deps/deno/README.md#v8-158-candidates).
+Earlier native154/155 profile results do not validate this new graph. Source,
+actual-archive and real-registry checks remain separate evidence scopes.
 
 ## Tier 1 — `turbo-surf-core`
 

@@ -87,13 +87,6 @@ fn descriptor<'s>(
     v8::Intercepted::kYes
 }
 
-/// The callback ABI follows the linked engine, independently of the optional
-/// frame-read policy. The engine-154/155 SDK reports assignment success through
-/// `ReturnValue<Boolean>`; the current fork uses `ReturnValue<()>` with either
-/// frame-read policy. The SDK build helper selects `turbo_surf_native_proxy`.
-#[cfg(not(turbo_surf_native_proxy))]
-type SetterReturn<'r> = v8::ReturnValue<'r, ()>;
-#[cfg(turbo_surf_native_proxy)]
 type SetterReturn<'r> = v8::ReturnValue<'r, v8::Boolean>;
 
 /// Blink's named property setter is "not supported": strict assignments throw,
@@ -104,8 +97,9 @@ fn setter<'s>(
     name: v8::Local<'s, v8::Name>,
     _value: v8::Local<'s, v8::Value>,
     args: v8::PropertyCallbackArguments<'s>,
-    _rv: SetterReturn<'_>,
+    mut rv: SetterReturn<'_>,
 ) -> v8::Intercepted {
+    rv.set_bool(false);
     if args.should_throw_on_error() {
         let text = format!(
             "Failed to set a named property '{}' on 'WindowProperties': Named property setter is not supported.",
@@ -125,8 +119,9 @@ fn definer<'s>(
     _name: v8::Local<'s, v8::Name>,
     _descriptor: &v8::PropertyDescriptor,
     _args: v8::PropertyCallbackArguments<'s>,
-    _rv: SetterReturn<'_>,
+    mut rv: SetterReturn<'_>,
 ) -> v8::Intercepted {
+    rv.set_bool(true);
     v8::Intercepted::kYes
 }
 

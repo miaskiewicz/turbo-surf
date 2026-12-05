@@ -1,0 +1,126 @@
+{
+  "version": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.47",
+    "revision": "@1d17a2e2ee147bb7d6ae2ab6abdb3a2510c17775",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.19"
+  },
+  "html": "<style>body{margin:0}button{width:100px;height:100px}</style><button id=q>button</button>",
+  "setup": "globalThis.seen=[];for(const type of ['pointerdown','pointermove','pointerup','mousedown','mousemove','mouseup','click','dblclick','contextmenu','auxclick'])document.addEventListener(type,e=>seen.push([type,e.button,e.buttons,e.detail,e.clientX,e.clientY,e.isTrusted,e.movementX,e.movementY]));document.addEventListener('contextmenu',e=>e.preventDefault())",
+  "cases": {
+    "right": [["down", "right", 2], ["up", "right", 0]],
+    "chord": [["down", "left", 1], ["down", "right", 3], ["up", "right", 1], ["up", "left", 0]],
+    "middle": [["down", "middle", 4], ["up", "middle", 0]],
+    "repeat": [["down", "left", 1], ["down", "left", 1], ["up", "left", 0], ["up", "left", 0]],
+    "negative_capture": [
+      ["down", "left", 1],
+      ["move", "left", 1, -10.25, -20.75],
+      ["up", "left", 0, -10.25, -20.75]
+    ],
+    "unmatched": [["up", "left", 0]],
+    "unmatched_other": [["down", "left", 1], ["up", "right", 1], ["up", "left", 0]],
+    "chord_release_first": [
+      ["down", "left", 1],
+      ["down", "right", 3],
+      ["up", "left", 2],
+      ["up", "right", 0]
+    ],
+    "chord_repeat": [
+      ["down", "left", 1],
+      ["down", "right", 3],
+      ["down", "right", 3],
+      ["up", "right", 1],
+      ["up", "left", 0]
+    ]
+  },
+  "traces": {
+    "right": [
+      ["pointerdown", 2, 2, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 2, 2, 1, 10, 20, true, 0, 0],
+      ["contextmenu", 2, 2, 0, 10, 20, true, 0, 0],
+      ["pointerup", 2, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 2, 0, 1, 10, 20, true, 0, 0],
+      ["auxclick", 2, 0, 1, 10, 20, true, 0, 0]
+    ],
+    "chord": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointermove", 2, 3, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 2, 3, 1, 10, 20, true, 0, 0],
+      ["contextmenu", 2, 3, 0, 10, 20, true, 0, 0],
+      ["pointermove", 2, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 2, 1, 1, 10, 20, true, 0, 0],
+      ["auxclick", 2, 1, 1, 10, 20, true, 0, 0],
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 0, 10, 20, true, 0, 0]
+    ],
+    "middle": [
+      ["pointerdown", 1, 4, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 1, 4, 1, 10, 20, true, 0, 0],
+      ["pointerup", 1, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 1, 0, 1, 10, 20, true, 0, 0],
+      ["auxclick", 1, 0, 1, 10, 20, true, 0, 0]
+    ],
+    "repeat": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 1, 10, 20, true, 0, 0],
+      ["click", 0, 0, 1, 10, 20, true, 0, 0],
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 0, 10, 20, true, 0, 0]
+    ],
+    "negative_capture": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointermove", -1, 1, 0, -10.25, -20.75, true, -21, -41],
+      ["mousemove", 0, 1, 0, -11, -21, true, -21, -41],
+      ["pointerup", 0, 0, 0, -10.25, -20.75, true, 0, 0],
+      ["mouseup", 0, 0, 1, -11, -21, true, 0, 0],
+      ["click", 0, 0, 1, -11, -21, true, 0, 0]
+    ],
+    "unmatched": [
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 0, 10, 20, true, 0, 0]
+    ],
+    "unmatched_other": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointermove", 2, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 2, 1, 1, 10, 20, true, 0, 0],
+      ["auxclick", 2, 1, 1, 10, 20, true, 0, 0],
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 0, 10, 20, true, 0, 0]
+    ],
+    "chord_release_first": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointermove", 2, 3, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 2, 3, 1, 10, 20, true, 0, 0],
+      ["contextmenu", 2, 3, 0, 10, 20, true, 0, 0],
+      ["pointermove", 0, 2, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 2, 1, 10, 20, true, 0, 0],
+      ["click", 0, 2, 1, 10, 20, true, 0, 0],
+      ["pointerup", 2, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 2, 0, 0, 10, 20, true, 0, 0]
+    ],
+    "chord_repeat": [
+      ["pointerdown", 0, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 0, 1, 1, 10, 20, true, 0, 0],
+      ["pointermove", 2, 3, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 2, 3, 1, 10, 20, true, 0, 0],
+      ["contextmenu", 2, 3, 0, 10, 20, true, 0, 0],
+      ["pointermove", 2, 3, 0, 10.25, 20.75, true, 0, 0],
+      ["mousedown", 2, 3, 1, 10, 20, true, 0, 0],
+      ["contextmenu", 2, 3, 0, 10, 20, true, 0, 0],
+      ["pointermove", 2, 1, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 2, 1, 1, 10, 20, true, 0, 0],
+      ["auxclick", 2, 1, 1, 10, 20, true, 0, 0],
+      ["pointerup", 0, 0, 0, 10.25, 20.75, true, 0, 0],
+      ["mouseup", 0, 0, 0, 10, 20, true, 0, 0]
+    ]
+  }
+}

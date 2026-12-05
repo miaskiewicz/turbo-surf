@@ -1,0 +1,122 @@
+{
+  "baseHead": "4b469c980b77eacf07e000dd4930d7927c927c48",
+  "status": "six focused real behavior contracts pass; no production change",
+  "scope": "Native #534/#537 control defaults and real retained document/node ownership. No forged handles, counters, documents, or registry membership. No full workspace gate claim.",
+  "focusedTests": {
+    "file": "rust/crates/turbo-surf-render/tests/input_reachable_contracts.rs",
+    "sha256": "104f2cebc6b580e614915072162abe9511cc8bb711b1bb387135afd15a11de54",
+    "passed": 6,
+    "failed": 0,
+    "cases": [
+      "checkbox/radio idempotence; disabled and wrong control rejection",
+      "select by native option label and rejection paths; empty/canceled fill and disabled/readonly/wrong controls",
+      "modal backdrop routes actual trusted input away from blocked outside control",
+      "omitted payload creates real empty File with trusted input/change",
+      "host-issued initial-empty iframe handle rejects after first real srcdoc commit",
+      "real producer-issued remote node token clicks actual node, rejects wrong frame and detached same-id replacement"
+    ]
+  },
+  "build": "One focused instrumented render/test build reuses isolated target; no full gates. Inspector-only script_inventory patch restored after collection; patch saved at /tmp/turbo-surf-input-candidate-proof/inventory-instrumentation.patch.",
+  "nativeCoverage": {
+    "baselineReceipt": "/tmp/turbo-surf-v088-retained523-input-branch-gaps.json",
+    "baselineOutcome": "88/92 production input outcomes",
+    "inputDocumentsSourceSha256": "93d36347ed6381a21fa9211a790e99f919e5a7fd3feb63aa220a40ee59142e23",
+    "inputDocuments": "40/44 unchanged; fresh focused profiles do not close remaining four guard outcomes",
+    "guardsRetained": [
+      {
+        "line": 101,
+        "function": "resolve",
+        "gap": "matching token but different top-level Page identity; no real valid-handle route found"
+      },
+      {
+        "line": 105,
+        "function": "resolve",
+        "gap": "same matching context token but different physical generation; actual first-srcdoc test invalidates old token before this equality"
+      },
+      {
+        "line": 130,
+        "function": "documents",
+        "gap": "retired context in live FrameContexts registry; lifecycle prunes it synchronously"
+      },
+      {
+        "line": 360,
+        "function": "op_host_child_pointer",
+        "gap": "retired context in live FrameContexts registry; lifecycle prunes it synchronously"
+      }
+    ],
+    "freshProfilesOnly": true,
+    "exporter": "LLVM23.1.1 from Rust1.99.1; single new test binary and one fresh profraw; no old-source Rust profile merge"
+  },
+  "jsCoverage": {
+    "source": "rust/crates/turbo-surf-render/src/host_input.js",
+    "sourceSha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+    "measuredLines": "1022/1024 (99.8046875%)",
+    "observedBranches": "407/407 (100% measured V8 branch ranges)",
+    "functions": "73/75 (97.33333333333334%)",
+    "compiledSnapshots": 486,
+    "provenance": "95 green existing input cases +6 green new cases; exact identical host_input.js bytes; separate trace folder per executable prevents process-local isolate-N overwrite. Genuine native V8 Inspector ranges normalized by exact UTF16 offsets and Node26.11 TestCoverage. No failed sandbox trace included.",
+    "remaining": {
+      "sourceSha256": "a8c194a3aac68377eaf9d91bd672498ea6ccbf4e5a7f69758e1d1a6c4119c654",
+      "unexecutedFunctions": [
+        {
+          "name": "untrustedSubmitter",
+          "count": 0,
+          "line": 750
+        },
+        {
+          "name": "__G.implicitSubmit",
+          "count": 0,
+          "line": 1009
+        }
+      ],
+      "uncoveredBranches": [],
+      "uncoveredLines": [
+        {
+          "line": 751,
+          "count": 0
+        },
+        {
+          "line": 752,
+          "count": 0
+        }
+      ]
+    },
+    "limit": "Observed branch-range coverage is measured, not a claim that every JS function executed. Two untrusted legacy shim callbacks remain unexecuted and separate from native trusted input."
+  },
+  "artifacts": [
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/before.json",
+      "sha256": "194d9f982f49787a7ce4e799d69f5d7a56dacc8c9a5358b8e6251730f81ade39"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/fresh-profiles.json",
+      "sha256": "a9136baba360e418fdb7fe183d76b9a3eab6952e4d5a8252a41e16797c559e64"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/fresh.profdata",
+      "sha256": "3ab79c618341a0113c642fbb08a1be6cea6d62acf93ab3836590876cc08e2292"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/rust-branches.json",
+      "sha256": "abe329da38b80f7d424e04d371346f4ea86904e97d290ce5d29e79705bff6189"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/test.log",
+      "sha256": "153dfdbfc06971fd7385bf780e9c76d8683e81f3a5a3eccf6d25e05a274f7471"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/js-combined/manifest.json",
+      "sha256": "ea0b3eea9becb4902c07c3e73d8900aea9ee49b94763a3b30db04b66ddabb5b1"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/js-combined/summary.json",
+      "sha256": "6676ed5a52d668df450fe4db205e9547e5d300454f28cde41368a9a93c92fc43"
+    },
+    {
+      "path": "/tmp/turbo-surf-input-reachable-proof/js-combined/gaps.json",
+      "sha256": "3a4adaea51a4cf669c83f8a9483462b56fa84f14cb339a4b64aeebf4ffd7a72e"
+    }
+  ],
+  "checks": ["six focused tests pass", "rustfmt on new suite", "git diff --check"],
+  "release": "No release ref, tag, push, CI, PR, dependency, turbo-dom or production-code change."
+}

@@ -27,20 +27,23 @@ REPO = ROOT.parent.parent
 # The native V8 binding (turbo-dom-v8) is an external prerequisite published from
 # the turbo-dom repository; the facade requires it from the registry.
 ORDER = [
-    ("turbo-surf-deno-v8", "0.4.1", "deno"),
-    ("turbo-surf-serde-v8", "0.321.1", "deno"),
-    ("turbo-surf-deno-core", "0.412.5", "deno"),
-    ("turbo-surf-deno-bench-util", "0.253.5", "deno"),
-    ("turbo-surf-deno-crypto", "0.273.5", "deno"),
-    ("turbo-surf-deno-webidl", "0.259.5", "deno"),
-    ("turbo-surf-deno-web", "0.290.5", "deno"),
+    ("turbo-surf-deno-v8", "0.4.2", "deno"),
+    ("turbo-surf-serde-v8", "0.321.2", "deno"),
+    ("turbo-surf-deno-core", "0.412.7", "deno"),
+    ("turbo-surf-deno-bench-util", "0.253.7", "deno"),
+    ("turbo-surf-deno-crypto", "0.273.7", "deno"),
+    ("turbo-surf-deno-webidl", "0.259.7", "deno"),
+    ("turbo-surf-deno-web", "0.290.7", "deno"),
     ("turbo-surf-btls-sys", "0.5.6", "transport"),
     ("turbo-surf-btls", "0.5.6", "transport"),
     ("turbo-surf-tokio-btls", "0.5.6", "transport"),
-    ("turbo-surf-wreq", "0.16.1", "transport"),
-    ("turbo-surf-wreq-util", "0.2.0", "transport"),
+    ("turbo-surf-http2", "0.5.22", "transport"),
+    ("turbo-surf-wreq-proto", "0.2.8", "transport"),
+    ("turbo-surf-wreq-rt", "0.2.2-rc.7", "transport"),
+    ("turbo-surf-wreq", "0.16.7", "transport"),
+    ("turbo-surf-wreq-util", "0.2.3", "transport"),
 ]
-NATIVE_V8 = ("turbo-dom-v8", "150.4.")
+NATIVE_V8 = ("turbo-dom-v8", "158.0.")
 RETIRED_RUNTIMES = {"v8", "v8x", "turbo-surf-v8", "deno_v8", "deno_core", "serde_v8", "deno_crypto",
                     "deno_web", "deno_webidl", "deno_bench_util"}
 GENERATED = {"Cargo.lock", ".cargo_vcs_info.json"}
@@ -214,8 +217,22 @@ class Registry:
         return True
 
 
+def checked_v8_sdk():
+    """Admit only the explicit, checksum-verified V8 archive and binding."""
+    result = {}
+    for path_key, hash_key in (("RUSTY_V8_ARCHIVE", "RUSTY_V8_ARCHIVE_SHA256"),
+                               ("RUSTY_V8_SRC_BINDING_PATH", "RUSTY_V8_SRC_BINDING_SHA256")):
+        path, expected = os.environ.get(path_key, ""), os.environ.get(hash_key, "")
+        if not path or not re.fullmatch(r"[0-9a-f]{64}", expected) or not Path(path).is_file():
+            raise ValueError("V8 SDK archive and binding with SHA-256 pins are required")
+        if digest(Path(path)) != expected:
+            raise ValueError("V8 SDK component checksum mismatch")
+        result[path_key], result[hash_key] = path, expected
+    return result
+
+
 class Runner:
-    def __init__(self, output, target=None, publish_token=False):
+    def __init__(self, output, target=None, publish_token=False, sdk=None):
         self.output = output
         self.records = []
         self.environment = os.environ.copy()
@@ -228,6 +245,7 @@ class Runner:
                     "DOCS_RS", "DENO_TRYBUILD", "CARGO_BUILD_TARGET", "CARGO_REGISTRY_DEFAULT",
                     "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"}:
                 self.environment.pop(key)
+        self.environment.update(sdk or {})
         self.environment.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0", RUSTUP_TOOLCHAIN="1.98.0", PYTHONDONTWRITEBYTECODE="1")
 
     def run(self, command, name, cwd=REPO, check=True, stdout_path=None):
@@ -303,7 +321,7 @@ def verify(roots, output, expected):
     commit_matches(expected)
     tool_sha = digest(Path(__file__))
     packages = candidates(roots)
-    runner = Runner(output)
+    runner = Runner(output, sdk=checked_v8_sdk())
     bootstrap = output / "bootstrap"
     archives = output / "archives"
     archives.mkdir()
@@ -390,14 +408,14 @@ def publish_package(package, runner, registry, output, deadline):
 
 
 def require_deno_runtime(graph):
-    """One registry turbo-dom-v8 150.4.x and no original/retired runtime crate."""
+    """One registry turbo-dom-v8 158.0.x and no original/retired runtime crate."""
     names = {p["name"] for p in graph["packages"]}
     if RETIRED_RUNTIMES & names:
         raise ValueError("Real registry consumer selected an original runtime fork")
     native = [p for p in graph["packages"] if p["name"] == NATIVE_V8[0]]
     if (len(native) != 1 or not native[0]["version"].startswith(NATIVE_V8[1]) or
             native[0].get("source") != "registry+https://github.com/rust-lang/crates.io-index"):
-        raise ValueError("Real registry consumer must link exactly one registry turbo-dom-v8 150.4")
+        raise ValueError("Real registry consumer must link exactly one registry turbo-dom-v8 158.0")
 
 
 def publish(plan_path, expected, expected_plan_sha, output):

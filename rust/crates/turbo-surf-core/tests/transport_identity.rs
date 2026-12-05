@@ -112,13 +112,16 @@ impl Drop for Server {
 impl Server {
     /// `tls` serves HTTPS without ALPN, so the client settles on HTTP/1.1.
     async fn start(tls: bool) -> Self {
+        Self::start_with_alpn(tls, None).await
+    }
+    async fn start_with_alpn(tls: bool, alpn: Option<&'static [u8]>) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let scheme = if tls { "https" } else { "http" };
         let origin = format!("{scheme}://{}", listener.local_addr().unwrap());
         let log: Log = Arc::default();
         let output = log.clone();
         let acceptor = tls.then(|| {
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
             ))
             .with_safe_default_protocol_versions()
@@ -129,6 +132,7 @@ impl Server {
                 rustls::pki_types::PrivatePkcs8KeyDer::from(KEY.to_vec()).into(),
             )
             .unwrap();
+            config.alpn_protocols = alpn.into_iter().map(<[u8]>::to_vec).collect();
             tokio_rustls::TlsAcceptor::from(Arc::new(config))
         });
         let task = tokio::spawn(async move {
@@ -140,6 +144,7 @@ impl Server {
                     match acceptor {
                         Some(acceptor) => {
                             if let Ok(socket) = acceptor.accept(socket).await {
+                                assert_eq!(socket.get_ref().1.alpn_protocol(), alpn);
                                 serve(socket, log).await;
                             }
                         }
@@ -216,6 +221,75 @@ async fn cleartext_navigation_matches_chromes_header_set_without_priority() {
     let sent = &server.requests("/http-nav")[0];
     assert_eq!(get(sent, "priority"), None, "{sent:?}");
     assert_eq!(get(sent, "connection"), get(chrome, "connection"));
+}
+
+#[cfg(feature = "impersonate")]
+#[tokio::test]
+async fn cold_https_http1_navigation_matches_chromes_priority_absence() {
+    let control: Value =
+        serde_json::from_str(include_str!("fixtures/priority_negotiation_chrome156.json")).unwrap();
+    let oracle = control["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|request| request["kind"] == "h1-nav")
+        .unwrap();
+    assert_eq!(oracle["protocol"], "http/1.1");
+    assert!(!oracle["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|header| header[0].as_str().unwrap().eq_ignore_ascii_case("priority")));
+    for alpn in [None, Some(b"http/1.1".as_slice())] {
+        let server = Server::start_with_alpn(true, alpn).await;
+        navigate(&format!("{}/cold", server.origin), &hints()).await;
+        let sent = &server.requests("/cold")[0];
+        assert_eq!(get(sent, "priority"), None, "{sent:?}");
+        assert_eq!(get(sent, "connection"), Some("keep-alive"));
+    }
+}
+
+#[tokio::test]
+async fn authored_priority_survives_cold_and_known_http1() {
+    let oracle: Value =
+        serde_json::from_str(include_str!("fixtures/priority_authored_chrome156.json")).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        oracle["collectorSha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(include_bytes!(
+                "../../../../harness/detection/priority-authored-control.mjs"
+            ))
+        )
+    );
+    let control = oracle["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["protocol"] == "http/1.1" && r["method"] == "GET")
+        .unwrap();
+    assert!(control["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h[0] == "priority" && h[1] == "u=0"));
+    let server = Server::start(true).await;
+    let hints = hints();
+    for path in ["/first-authored", "/second-authored"] {
+        net::fetch_html(
+            &format!("{}{path}", server.origin),
+            FetchOptions {
+                client_hints: Some(&hints),
+                allow_non_html: true,
+                headers: std::collections::BTreeMap::from([("PrIoRiTy".into(), "u=0".into())]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(get(&server.requests(path)[0], "priority"), Some("u=0"));
+    }
 }
 
 #[tokio::test]

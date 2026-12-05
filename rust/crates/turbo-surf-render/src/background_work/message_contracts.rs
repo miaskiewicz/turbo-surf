@@ -120,3 +120,56 @@ async fn background_turn_services_an_actual_cross_frame_message_handoff() {
     );
     page.close();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn background_command_clears_termination_only_after_all_guards_drop() {
+    for outer_guard in [false, true] {
+        let mut page = PageSession::open_with_document_response_and_options(
+            "<body><p id=stable>retained</p>",
+            "https://background-cancel.test/",
+            "",
+            "",
+            5000,
+            "",
+            Default::default(),
+            &[],
+            Default::default(),
+            Default::default(),
+            None,
+            PageSessionOptions {
+                window_timer_mode: WindowTimerMode::RealTime,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        page.eval("globalThis.savedDocument=document;globalThis.savedFunction=Function")
+            .await
+            .unwrap();
+        let guard = outer_guard.then(|| Watchdog::start(page.rt.v8_isolate(), 5000));
+        let command = BackgroundCommand(&mut page);
+        {
+            let _activation = command.0.rt.activation_key().enter();
+            deno_core::scope!(scope, command.0.rt);
+            v8::tc_scope!(let scope, scope);
+            let source = v8::String::new(scope, "0").unwrap();
+            let script = v8::Script::compile(scope, source, None).unwrap();
+            scope.terminate_execution();
+            assert!(script.run(scope).is_none());
+            assert!(
+                scope.has_terminated(),
+                "the V8 interrupt must become a real termination"
+            );
+            // A caught exception would clear termination before command cleanup.
+            scope.rethrow();
+        }
+        assert!(command.0.rt.v8_isolate().is_execution_terminating());
+        drop(command);
+        assert_eq!(page.rt.v8_isolate().is_execution_terminating(), outer_guard);
+        drop(guard);
+        auxiliary_navigation::finish_canceled_execution(&mut page.rt);
+        assert!(!page.rt.v8_isolate().is_execution_terminating());
+        assert_eq!(page.eval_json_expression("[document===savedDocument,Function===savedFunction,document.getElementById('stable').textContent]").await.unwrap(), r#"[true,true,"retained"]"#);
+        page.close();
+    }
+}

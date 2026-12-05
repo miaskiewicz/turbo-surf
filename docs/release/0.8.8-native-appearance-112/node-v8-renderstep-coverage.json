@@ -1,0 +1,160 @@
+{
+  "method": "Native Node/V8 Profiler.startPreciseCoverage(detailed=true) over exact extracted production render-step function",
+  "node": "v26.11.0",
+  "v8": "14.6.202.34-node.37",
+  "sourcePath": "rust/crates/turbo-surf-render/src/runtime.rs",
+  "sourceFileSha256": "46f9e65a078eae84e769e36cb980d3a7031b42cdd7e266819bd19f1f2e28c411",
+  "extractedFunctionSha256": "62e14731f0dd683529f500831f2a1a7aff59736389f361bd0fd16c12c8401612",
+  "compiledScriptSha256": "29d41d3fb479d471b40b677b14064c24b08912fe5a4b3847844aee514401d39e",
+  "sourceStartOffset": 492478,
+  "branches": [
+    {
+      "name": "resize",
+      "condition": "if (changed)",
+      "conditionOffset": 199,
+      "bodyOffset": 220,
+      "evaluated": 9,
+      "trueCount": 1,
+      "falseCount": 8,
+      "evaluationCountDerivation": {
+        "functionEntries": 10,
+        "earlyReturnCount": 1,
+        "earlyReturnOffset": 59
+      }
+    },
+    {
+      "name": "inactiveOwner",
+      "condition": "if (ops.op_window_media_state(list.owner) !== 2)",
+      "conditionOffset": 354,
+      "bodyOffset": 403,
+      "evaluated": 9,
+      "trueCount": 1,
+      "falseCount": 8,
+      "evaluationCountDerivation": {
+        "nativeRangeCountAtCondition": 9
+      }
+    },
+    {
+      "name": "unchanged",
+      "condition": "if (!list.flip(now))",
+      "conditionOffset": 453,
+      "bodyOffset": 474,
+      "evaluated": 8,
+      "trueCount": 4,
+      "falseCount": 4,
+      "evaluationCountDerivation": {
+        "nativeRangeCountAtCondition": 8
+      }
+    }
+  ],
+  "coveredOutcomes": 6,
+  "totalOutcomes": 6,
+  "events": ["change:true", "change:false", "change:true", "resize", "change:false"],
+  "rawCoverage": {
+    "scriptId": "161",
+    "url": "production-renderstep.js",
+    "functions": [
+      {
+        "functionName": "",
+        "ranges": [
+          {
+            "startOffset": 0,
+            "endOffset": 899,
+            "count": 1
+          }
+        ],
+        "isBlockCoverage": true
+      },
+      {
+        "functionName": "",
+        "ranges": [
+          {
+            "startOffset": 1,
+            "endOffset": 898,
+            "count": 10
+          },
+          {
+            "startOffset": 59,
+            "endOffset": 66,
+            "count": 1
+          },
+          {
+            "startOffset": 66,
+            "endOffset": 108,
+            "count": 9
+          },
+          {
+            "startOffset": 108,
+            "endOffset": 169,
+            "count": 8
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 168,
+            "count": 7
+          },
+          {
+            "startOffset": 212,
+            "endOffset": 300,
+            "count": 1
+          },
+          {
+            "startOffset": 282,
+            "endOffset": 294,
+            "count": 0
+          },
+          {
+            "startOffset": 300,
+            "endOffset": 894,
+            "count": 9
+          },
+          {
+            "startOffset": 403,
+            "endOffset": 412,
+            "count": 1
+          },
+          {
+            "startOffset": 412,
+            "endOffset": 474,
+            "count": 8
+          },
+          {
+            "startOffset": 474,
+            "endOffset": 605,
+            "count": 4
+          },
+          {
+            "startOffset": 605,
+            "endOffset": 745,
+            "count": 0
+          },
+          {
+            "startOffset": 745,
+            "endOffset": 888,
+            "count": 4
+          },
+          {
+            "startOffset": 833,
+            "endOffset": 886,
+            "count": 0
+          },
+          {
+            "startOffset": 888,
+            "endOffset": 894,
+            "count": 4
+          },
+          {
+            "startOffset": 894,
+            "endOffset": 897,
+            "count": 9
+          }
+        ],
+        "isBlockCoverage": true
+      }
+    ]
+  },
+  "limitations": [
+    "Node V8 runs the exact production function with host-op inputs and exact production matches/flip/viewport callbacks; it is not the surf SDK isolate.",
+    "The separate real PageSession integration proves actual native preference/wire/media/CSS/events behavior. Native surf SDK V8 15.8.62.31 precise coverage crashes before collection; this Node/V8 14.6 result does not replace native SDK counters."
+  ]
+}

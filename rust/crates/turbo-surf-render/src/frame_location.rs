@@ -723,7 +723,7 @@ fn cross_set<'s>(
     name: v8::Local<'s, v8::Name>,
     value: v8::Local<'s, v8::Value>,
     args: v8::PropertyCallbackArguments<'s>,
-    mut result: v8::ReturnValue<()>,
+    mut result: v8::ReturnValue<v8::Boolean>,
 ) -> v8::Intercepted {
     if !name.is_symbol() && name.to_rust_string_lossy(scope) == "href" {
         if let Some(state) = object_state(scope, args.holder()) {

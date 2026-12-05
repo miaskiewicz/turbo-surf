@@ -240,7 +240,10 @@ async fn repeated_hint_and_clear_site_data_fields_are_combined() {
     let requests = requests.lock().unwrap();
     assert!(!requests[0].contains_key("sec-ch-ua-arch"));
     let negotiated = &requests[1];
-    assert_eq!(negotiated["sec-ch-prefers-color-scheme"], "light");
+    assert_eq!(
+        negotiated["sec-ch-prefers-color-scheme"],
+        turbo_surf_core::host_preferences::color_scheme()
+    );
     assert_eq!(
         negotiated["sec-ch-ua-arch"],
         format!("\"{}\"", profile.architecture())

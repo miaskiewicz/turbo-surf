@@ -1,0 +1,55 @@
+{
+  "base": "a99263db",
+  "finding": "Unoptimized native MCP ordinary JS goto can panic while bootstrapping Deno/V8; this is a separate confirmed finding, not the captured live Google fatal.",
+  "test": "stdio_js_goto_bootstraps_v8_on_the_normal_dispatch_stack",
+  "red": {
+    "result": "main panic: Failed to initialize a JsRuntime: Failed to parse ext:core/00_primordials.js; real MCP request then hits bounded response deadline",
+    "testSeconds": 12.74,
+    "logSha256": "072cd51ae98b57a95fb5dc1dd41a55941eae2b03bd997c625a062615a79dec80",
+    "log": "tdd-red.txt"
+  },
+  "green": {
+    "result": "real MCP replies with status200 and script-mutated titleBooted, then handles tools/list and clean stdinEOF",
+    "testSeconds": 3.43,
+    "logSha256": "a4244a87b534097f2d3c9365aa4f34cb0626ac23fe8e9d4a0e97f771bf214626",
+    "log": "tdd-green.txt"
+  },
+  "underlyingNativeException": "Uncaught RangeError: Maximum call stack size exceeded",
+  "nativeExceptionCapture": "Scratch copy of the exact Deno dependency added TryCatch diagnostics around compile; has_terminated=false and can_continue=true. No modified dependency is used by the red/green test.",
+  "control": "A diagnostic V8 stack-size2048 flag cleared the same tiny goto; no V8 flag or stack-limit change ships.",
+  "sourceHashes": {
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "1868db09940ec5fba96060626b126248c1169b6798c0cad8f24c175fae5c0b80",
+    "rust/crates/turbo-surf-mcp/tests/stdio_retained.rs": "bc12ee3d14d3de5385df1df26aa84f870f056a24deb111b0694009ebe55428f0",
+    "rust/Cargo.lock": "4342f126e6a114dcf7042c2b31e4004d7afb7358ffd6e5424f25529d7c916b84",
+    "rust/crates/turbo-surf-mcp/Cargo.toml": "f05650a739b98e4beb74e6ae66805bb59400ca936490db4c7c2c937f38285f77"
+  },
+  "sdk": {
+    "variant": "simdutf",
+    "archiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+    "bindingSha256": "bf963f8bbf30922dd5792f836042dcae7f1cd9a1f23fb894e408c9be5a82ba34"
+  },
+  "productionDependencyChange": false,
+  "launcherChange": false,
+  "newSourceDecisions": 0,
+  "notes": [
+    "Private synchronous factories return boxed futures before child polling begins, so nested navigation/render construction storage is no longer retained in the same native poll stack.",
+    "The first issue555 timer fix and its coverage receipts remain unchanged.",
+    "A tiny ordinary goto\u2192human_interact focus/type control also returns successfully with the fixed debug MCP.",
+    "This receipt makes no claim that the earlier live Google report has the same exact fatal message."
+  ],
+  "checks": {
+    "stdioTests": {
+      "passed": 15,
+      "failed": 0,
+      "seconds": 29.15
+    },
+    "renderMetadataContracts": {
+      "passed": 2,
+      "failed": 0,
+      "seconds": 1.61
+    },
+    "clippy": "turbo-surf-mcp --all-targets -- -D warnings passed",
+    "format": "cargo fmt --check passed",
+    "complexity": "cc-check --max15 for changedRust files passed"
+  }
+}

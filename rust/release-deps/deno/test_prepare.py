@@ -129,11 +129,11 @@ package = "v8x"
     def test_facade_requires_registry_turbo_dom_v8_and_drops_second_backend(self):
         result = tomllib.loads(prepare.manifest(self.FACADE, self.package("deno_v8")))
         self.assertEqual(result["package"]["name"], "turbo-surf-deno-v8")
-        self.assertEqual(result["package"]["version"], "0.4.1")
+        self.assertEqual(result["package"]["version"], "0.4.2")
         self.assertEqual(result["package"]["metadata"]["turbo-surf-upstream"]["version"], "0.4.0")
         self.assertEqual(result["lib"], {"name": "deno_v8", "path": "lib.rs"})
         self.assertEqual(result["dependencies"], {"rusty_v8": {
-            "version": "~150.4", "optional": True, "default-features": False, "package": "turbo-dom-v8"}})
+            "version": "~158.0.0", "optional": True, "default-features": False, "package": "turbo-dom-v8"}})
         self.assertEqual(result["features"], {
             "default": ["v8"], "v8": ["dep:rusty_v8"], "simdutf": ["rusty_v8?/simdutf"],
             "use_custom_libcxx": ["rusty_v8?/use_custom_libcxx"],
@@ -179,9 +179,9 @@ version = "=0.321.0"
                 self.assertEqual(result["features"], {"default": ["v8"], "v8": ["v8/v8"]})
                 self.assertEqual(result["package"]["version"], package.publish)
                 self.assertEqual(result["dependencies"]["v8"]["package"], "turbo-surf-deno-v8")
-                self.assertEqual(result["dependencies"]["v8"]["version"], "=0.4.1")
+                self.assertEqual(result["dependencies"]["v8"]["version"], "=0.4.2")
                 self.assertEqual(result["dependencies"]["v8"]["features"], ["simdutf"])
-                self.assertEqual(result["dependencies"]["serde_v8"]["version"], "=0.321.1")
+                self.assertEqual(result["dependencies"]["serde_v8"]["version"], "=0.321.2")
                 with self.assertRaisesRegex(ValueError, "quickjs forwarding changed"):
                     prepare.manifest(source.replace("quickjs = ", "quickjs_old = "), package)
 
@@ -193,7 +193,7 @@ version = "=0.321.0"
                          {k: (v["version"], v["candidateName"], v["publishVersion"]) for k, v in pins.items()})
         for package in prepare.PACKAGES:
             major, minor, patch_level = package.version.split(".")
-            revision = 1 if package.upstream in {"deno_v8", "serde_v8"} else 5
+            revision = 2 if package.upstream in {"deno_v8", "serde_v8"} else 7
             self.assertEqual(package.publish, f"{major}.{minor}.{int(patch_level) + revision}")
         self.assertEqual({k for k, v in pins.items() if "embeddedSources" in v}, prepare.EMBEDDED_LEAVES)
         self.assertFalse((ROOT / "v8-teardown-tests.patch").exists())
@@ -224,7 +224,7 @@ features = ["reactor-tokio", "v8_use_custom_libcxx"]
                 self.assertFalse(core["default-features"])
                 self.assertEqual(core["features"], ["reactor-tokio", "v8_use_custom_libcxx"])
                 self.assertEqual(core["package"], "turbo-surf-deno-core")
-                self.assertEqual(core["version"], "=0.412.5")
+                self.assertEqual(core["version"], "=0.412.7")
                 self.assertEqual(core["path"], "../turbo-surf-deno-core")
                 self.assertEqual(result["package"]["license"], "MIT")
                 self.assertEqual(result["package"]["version"], package.publish)
@@ -362,15 +362,15 @@ class EmbeddedSourceContracts(unittest.TestCase):
 
 
 class PatchedSourceContracts(unittest.TestCase):
-    """Reviewed core and crypto edits are patches over pinned upstream archives."""
+    """Reviewed facade, core and crypto edits are patches over pinned upstream archives."""
 
-    def test_only_reviewed_core_and_crypto_are_patched_and_pinned(self):
+    def test_only_reviewed_facade_core_and_crypto_are_patched_and_pinned(self):
         pins = json.loads((ROOT / "source-pins.json").read_text())["packages"]
         patched = {p.upstream: p.patch for p in prepare.PACKAGES if p.patch}
-        self.assertEqual(patched, {"deno_crypto": "deno_crypto.patch", "deno_core": "deno_core.patch"})
+        self.assertEqual(patched, {name: name + ".patch" for name in ("deno_v8", "deno_core", "deno_crypto")})
         self.assertTrue((prepare.PATCHES / "deno_core.patch").is_file())
         self.assertTrue((prepare.PATCHES / "deno_crypto.patch").is_file())
-        self.assertEqual({name for name, pin in pins.items() if "patchedFiles" in pin}, {"deno_crypto", "deno_core"})
+        self.assertEqual({name for name, pin in pins.items() if "patchedFiles" in pin}, {"deno_crypto", "deno_core", "deno_v8"})
         files = pins["deno_crypto"]["patchedFiles"]
         # The patch adds the license and the clone helper to the upstream archive.
         self.assertIn("LICENSE.md", files)
@@ -412,7 +412,7 @@ name = "encoding"
 path = "benches/encoding.rs"
 
 [dependencies.deno_core]
-version = "=0.412.5"
+version = "=0.412.7"
 default-features = false
 package = "turbo-surf-deno-core"
 path = "../turbo-surf-deno-core"
@@ -428,7 +428,7 @@ path = "../turbo-surf-deno-webidl"
         self.assertEqual(result["lib"]["path"], "lib.rs")
         self.assertEqual(result["bench"][0]["path"], "benches/encoding.rs")
         self.assertNotIn("path", result["dependencies"]["deno_core"])
-        self.assertEqual(result["dependencies"]["deno_core"]["version"], "=0.412.5")
+        self.assertEqual(result["dependencies"]["deno_core"]["version"], "=0.412.7")
         self.assertNotIn("path", result["target"]["cfg(windows)"]["dev-dependencies"]["deno_webidl"])
         with self.assertRaisesRegex(ValueError, "more than dependency paths"):
             # An inline dependency path would survive line removal; refuse it.

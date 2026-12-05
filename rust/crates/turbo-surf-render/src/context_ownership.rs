@@ -47,6 +47,18 @@ pub(crate) fn function<'s>(
     retain(scope, owner, function.into())?;
     Some(v8::Weak::new(scope, function))
 }
+/// Retain a fixed callback group before publishing any weak capabilities.
+pub(crate) fn functions<'s, const N: usize>(
+    scope: &mut v8::PinScope<'s, '_>,
+    functions: [v8::Local<'s, v8::Function>; N],
+) -> Option<[v8::Weak<v8::Function>; N]> {
+    for function in functions {
+        let owner = function.get_creation_context(scope)?;
+        retain(scope, owner, function.into())?;
+    }
+    Some(functions.map(|function| v8::Weak::new(scope, function)))
+}
+
 pub(crate) fn object<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     object: v8::Local<'_, v8::Object>,

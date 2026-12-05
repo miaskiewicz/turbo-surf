@@ -124,6 +124,26 @@ class PublicationControls(unittest.TestCase):
             self.assertNotIn("CARGO_SOURCE_CRATES_IO_REPLACE_WITH", environment)
             self.assertEqual(environment["RUSTUP_TOOLCHAIN"], "1.98.0")
 
+    def test_runner_accepts_only_checked_v8_sdk_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, binding = root / "v8.a", root / "binding.rs"
+            archive.write_bytes(b"archive")
+            binding.write_bytes(b"binding")
+            sdk = {
+                "RUSTY_V8_ARCHIVE": str(archive),
+                "RUSTY_V8_ARCHIVE_SHA256": hashlib.sha256(b"archive").hexdigest(),
+                "RUSTY_V8_SRC_BINDING_PATH": str(binding),
+                "RUSTY_V8_SRC_BINDING_SHA256": hashlib.sha256(b"binding").hexdigest(),
+            }
+            with patch.dict(os.environ, sdk):
+                environment = publish.Runner(root, sdk=publish.checked_v8_sdk()).environment
+                for name, value in sdk.items():
+                    self.assertEqual(environment[name], value)
+                binding.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "V8 SDK"):
+                    publish.checked_v8_sdk()
+
     def test_commit_guard_rejects_dirty_release_sources(self):
         sha = "1" * 40
         with patch.object(publish.subprocess, "check_output", side_effect=[sha + "\n", " M rust/release-deps/publish.py\n"]):
@@ -231,7 +251,7 @@ class PublicationControls(unittest.TestCase):
 
     def test_fixed_order_contains_all_normal_and_dev_edges(self):
         order = {name: index for index, (name, _, _) in enumerate(publish.ORDER)}
-        self.assertEqual(len(order), 12)
+        self.assertEqual(len(order), 15)
         self.assertNotIn("turbo-surf-v8", order)
         for dependency, dependent in [("turbo-surf-deno-v8", "turbo-surf-serde-v8"),
                                       ("turbo-surf-serde-v8", "turbo-surf-deno-core"),
@@ -257,14 +277,14 @@ class PublicationControls(unittest.TestCase):
         registry = "registry+https://github.com/rust-lang/crates.io-index"
         def graph(*packages):
             return {"packages": [{"name": n, "version": v, "source": s} for n, v, s in packages]}
-        publish.require_deno_runtime(graph(("turbo-dom-v8", "150.4.0", registry), ("turbo-surf-deno-v8", "0.4.1", registry)))
-        for packages in [[], [("turbo-dom-v8", "150.5.0", registry)], [("turbo-dom-v8", "150.4.0", "git+https://x")],
-                         [("turbo-dom-v8", "150.4.0", registry), ("turbo-dom-v8", "150.4.1", registry)]]:
+        publish.require_deno_runtime(graph(("turbo-dom-v8", "158.0.0", registry), ("turbo-surf-deno-v8", "0.4.2", registry)))
+        for packages in [[], [("turbo-dom-v8", "158.1.0", registry)], [("turbo-dom-v8", "158.0.0", "git+https://x")],
+                         [("turbo-dom-v8", "158.0.0", registry), ("turbo-dom-v8", "158.0.2", registry)]]:
             with self.subTest(packages=packages), self.assertRaisesRegex(ValueError, "exactly one"):
                 publish.require_deno_runtime(graph(*packages))
         for retired in ["turbo-surf-v8", "v8", "v8x", "deno_core"]:
             with self.subTest(retired=retired), self.assertRaisesRegex(ValueError, "original runtime"):
-                publish.require_deno_runtime(graph(("turbo-dom-v8", "150.4.0", registry), (retired, "1.0.0", registry)))
+                publish.require_deno_runtime(graph(("turbo-dom-v8", "158.0.0", registry), (retired, "1.0.0", registry)))
 
     def test_commit_guard_tracks_release_tooling_without_vendor_copies(self):
         with patch.object(publish.subprocess, "check_output", side_effect=["1" * 40 + "\n", ""]) as output:

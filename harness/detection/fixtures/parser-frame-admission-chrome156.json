@@ -1,0 +1,34 @@
+{
+  "browser": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.80",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.27"
+  },
+  "sourceSha256": "a007e683860599874ec548c0a7e983e12485598e5ffd8484c40461ad2cb3260f",
+  "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+  "html": "<!doctype html><body><div id=q>target</div><link rel=stylesheet href=/style><script src=/script></script><script type=module src=/module></script><script nomodule>globalThis.legacyClassicRan=true</script><script>globalThis.secondClassicRan=true</script><img id=pic src=/image onload=\"globalThis.imageAfterClassic=!!(globalThis.classicRan&&globalThis.secondClassicRan)\"><iframe src=/frame></iframe><script>results.push('after')</script>",
+  "scriptBeforeStyle": true,
+  "moduleBeforeStyle": true,
+  "ranWhileStyleHeld": false,
+  "iframeBeforeStyle": false,
+  "imageBeforeStyle": true,
+  "imageAfterClassic": true,
+  "secondClassicRan": true,
+  "legacyClassicRan": false,
+  "imageBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "executedBeforeStyle": false,
+  "results": ["rgb(12, 34, 56)", "after", "module"],
+  "requests": [
+    "/",
+    "/style",
+    "/script",
+    "/module",
+    "/image",
+    "/ran",
+    "/frame",
+    "/module-ran",
+    "/favicon.ico"
+  ]
+}

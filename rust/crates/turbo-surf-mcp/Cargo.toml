@@ -48,17 +48,21 @@ coretext = ["turbo-dom-raster/coretext"]
 native-sdk-frame-read = ["turbo-surf-render/native-sdk-frame-read"]
 
 [dependencies]
-turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.7" }
-turbo-surf-view = { path = "../turbo-surf-view", version = "0.8.7" }
-turbo-surf-page = { path = "../turbo-surf-page", version = "0.8.7" }
-turbo-dom-raster = "0.8.6"
+turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.8" }
+turbo-surf-view = { path = "../turbo-surf-view", version = "0.8.8" }
+turbo-surf-page = { path = "../turbo-surf-page", version = "0.8.8" }
+turbo-dom-raster = "0.8.8"
 # The static screenshot's `@font-face` registry (turbo-surf#142); the raster's own feature
 # set, nothing more.
-turbo-dom-layout = { version = "0.8.6", default-features = false }
-turbo-surf-render = { path = "../turbo-surf-render", version = "0.8.7" }
-turbo-dom-parser = { package = "turbo-dom", version = "0.8.6" }
+turbo-dom-layout = { version = "0.8.8", default-features = false }
+turbo-surf-render = { path = "../turbo-surf-render", version = "0.8.8" }
+turbo-dom-parser = { package = "turbo-dom", version = "0.8.8" }
 async-trait = "0.1"
+ring = "0.17"
 base64 = "0.22"
+mime_guess = "2.0.5"
+percent-encoding = "2"
+getrandom = "0.4"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -68,7 +72,11 @@ tokio = { version = "1", features = ["macros", "rt", "io-std", "io-util", "net",
 url = "2"
 
 [dev-dependencies]
+# The identity battery observes the published backend without a source patch.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+http2-trace = { package = "turbo-surf-http2", version = "0.5.22", features = ["tracing"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util", "sync"] }
 # tests/screenshot_image_formats.rs: decode the screenshot PNG and pin its Chrome control.
-turbo-dom-layout = "0.8.6"
+turbo-dom-layout = "0.8.8"
 sha2 = "0.10"

@@ -13,6 +13,44 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "document_navigation.rs"]
+mod document_navigation;
+#[path = "frame_history.rs"]
+mod frame_history;
+#[path = "frame_history_same_document.rs"]
+mod frame_history_same_document;
+pub use document_navigation::DocumentNavigation;
+#[path = "document_reads.rs"]
+mod document_reads;
+#[path = "hyperlink_download.rs"]
+mod hyperlink_download;
+#[path = "input_documents.rs"]
+mod input_documents;
+#[path = "input_runs.rs"]
+mod input_runs;
+#[path = "module_preloads.rs"]
+mod module_preloads;
+pub use input_documents::DocumentHandle;
+#[path = "blob_clone.rs"]
+pub(crate) mod blob_clone;
+#[path = "dedicated_workers.rs"]
+mod dedicated_workers;
+use dedicated_workers::{
+    op_worker_classic, op_worker_close, op_worker_create, op_worker_deliver,
+    op_worker_error_details, op_worker_facts, op_worker_foreign_error, op_worker_host,
+    op_worker_platform, op_worker_post, op_worker_request_source, op_worker_script_type,
+    op_worker_start,
+};
+
+#[path = "mouse_commands.rs"]
+mod mouse_commands;
+pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+#[path = "initial_cursor.rs"]
+mod initial_cursor;
+pub use initial_cursor::InitialCursorPolicy;
+#[path = "keyboard_modifiers.rs"]
+mod keyboard_modifiers;
+pub use keyboard_modifiers::ModifierCommand;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -130,6 +168,8 @@ use turbo_surf_core::cookies::CookieJar;
 pub(crate) mod fetch_streams;
 #[path = "network_transports.rs"]
 mod network_transports;
+#[path = "web_transport_native.rs"]
+mod web_transport_native;
 use turbo_surf_core::net::{fetch_html, fetch_typed_bytes, FetchOptions, FetchedBytes};
 use turbo_surf_core::request_context::{
     ClientHints, Credentials, Destination, RequestContext, RequestMode,
@@ -235,6 +275,7 @@ impl Drop for OwnedRuntime {
         resident_image_assets::clear_runtime(&self.0.op_state().borrow());
         crate::browser_env::reset_isolate(self.0.v8_isolate());
         crate::browser_env::clear_interface_records(self.0.v8_isolate());
+        dedicated_workers::clear(&mut self.0);
         crate::message_ports::clear(&mut self.0);
     }
 }
@@ -260,8 +301,8 @@ struct NetModuleLoader {
     credentials: ModuleCredentials,
     csp: CspHandle,
     blob_store: blob_urls::Store,
-    #[cfg(turbo_surf_native_proxy)]
-    module_stages: ModuleStages,
+    worker_blob_key: Option<String>,
+    module_stages: Option<ModuleStages>,
 }
 
 #[derive(Default)]
@@ -292,6 +333,7 @@ struct InlineModule {
 
 #[derive(Clone)]
 struct CspHandle {
+    module_preloads: module_preloads::Store,
     id: u32,
     image_assets: resident_image_assets::Assets,
     partition: Option<Rc<CredentiallessPartition>>,
@@ -311,6 +353,7 @@ impl CspHandle {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
+            module_preloads: Default::default(),
             image_assets: Default::default(),
             partition: None,
             dictionaries: Rc::new(RefCell::new(compression_dictionary::Discovery::new(
@@ -651,12 +694,6 @@ fn op_csp_finish_parser(scope: &mut v8::PinScope, document: v8::Local<v8::Object
     let mut policy = handle.policy.borrow_mut();
     policy.activate(usize::MAX);
     configure_csp_code_generation(scope, context, policy.current());
-}
-
-/// Native compilation admission preserves direct-eval and constructor identity.
-#[op2(fast)]
-fn op_tt_eval_shim_required(_scope: &mut v8::PinScope, _document: v8::Local<v8::Object>) -> bool {
-    false
 }
 
 #[op2(fast)]
@@ -1817,6 +1854,7 @@ fn op_csp_nonce(scope: &mut v8::PinScope, element: v8::Local<v8::Object>) -> Str
 struct ModuleCredentials(Rc<RefCell<std::collections::HashMap<String, ModuleRequest>>>);
 #[derive(Clone)]
 struct ModuleRequest {
+    initiator: Option<v8::Weak<v8::Context>>,
     credentials: Credentials,
     nonce: String,
     integrity: String,
@@ -1852,6 +1890,15 @@ fn op_module_credentials<'s>(
     let options = context
         .get_slot::<ModuleCredentials>()
         .ok_or_else(|| JsErrorBox::generic("Module context unavailable"))?;
+    let request = module_request(scope, element)?;
+    options.0.borrow_mut().entry(specifier).or_insert(request);
+    Ok(())
+}
+
+fn module_request<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    element: v8::Local<'s, v8::Object>,
+) -> Result<ModuleRequest, JsErrorBox> {
     let value =
         crate::browser_env::node_attribute(scope, element, "crossorigin").unwrap_or_default();
     let credentials = if value.eq_ignore_ascii_case("use-credentials") {
@@ -1862,6 +1909,7 @@ fn op_module_credentials<'s>(
     let nonce = crate::browser_env::node_nonce(scope, element).unwrap_or_default();
     let integrity =
         crate::browser_env::node_attribute(scope, element, "integrity").unwrap_or_default();
+    let context = module_document_context(scope, element)?;
     let policy = context
         .get_slot::<CspHandle>()
         .ok_or_else(|| JsErrorBox::generic("Native module document policy unavailable"))?
@@ -1869,24 +1917,20 @@ fn op_module_credentials<'s>(
         .borrow()
         .active
         .clone();
-    options
-        .0
-        .borrow_mut()
-        .entry(specifier)
-        .or_insert(ModuleRequest {
-            credentials,
-            nonce,
-            integrity,
-            policy,
-        });
-    Ok(())
+    Ok(ModuleRequest {
+        initiator: async_owner::task_initiator(scope),
+        credentials,
+        nonce,
+        integrity,
+        policy,
+    })
 }
 
-#[cfg(turbo_surf_native_proxy)]
 #[derive(Clone, Default)]
 struct ModuleStages(Rc<RefCell<std::collections::VecDeque<ModuleStage>>>);
-#[cfg(turbo_surf_native_proxy)]
 struct ModuleStage {
+    initiator: Option<v8::Weak<v8::Context>>,
+    owner: Option<u64>,
     context: v8::Global<v8::Context>,
     specifier: String,
     ready: bool,
@@ -1894,7 +1938,7 @@ struct ModuleStage {
 }
 #[op2(fast)]
 fn op_module_staging_enabled() -> bool {
-    cfg!(turbo_surf_native_proxy)
+    true
 }
 
 #[op2]
@@ -1954,7 +1998,6 @@ impl NetModuleLoader {
 }
 
 impl ModuleLoader for NetModuleLoader {
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_url(&self, specifier: &str) -> String {
         self.inline_sources
             .0
@@ -1965,7 +2008,6 @@ impl ModuleLoader for NetModuleLoader {
             .unwrap_or_else(|| specifier.to_string())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_source_code_units(&self, specifier: &str) -> Option<std::sync::Arc<[u16]>> {
         self.inline_sources
             .0
@@ -1975,14 +2017,23 @@ impl ModuleLoader for NetModuleLoader {
             .map(|source| source.code_units.clone())
     }
 
-    #[cfg(turbo_surf_native_proxy)]
     fn module_graph_ready(
         &self,
         scope: &mut v8::PinScope,
-        specifier: &ModuleSpecifier,
+        specifier: &str,
         ready: bool,
         exception: Option<v8::Local<v8::Value>>,
     ) {
+        let Some(module_stages) = &self.module_stages else {
+            return;
+        };
+        if scope
+            .get_current_context()
+            .get_slot::<FrameRetired>()
+            .is_some()
+        {
+            return;
+        }
         let exception = exception.map(|error| {
             let message = v8::Exception::create_message(scope, error);
             let source = message
@@ -1990,12 +2041,21 @@ impl ModuleLoader for NetModuleLoader {
                 .map(|value| value.to_rust_string_lossy(scope))
                 .unwrap_or_default();
             let line = message.get_line_number(scope).unwrap_or(0) as u32;
-            let column = message.get_start_column() as u32 + 1;
+            let column = u32::try_from(message.get_start_column()).map_or(0, |column| column + 1);
             (v8::Global::new(scope, error), source, line, column)
         });
         let context = scope.get_current_context();
+        let owner = auxiliary_pages::top_level_identity(scope, context).map(|id| id.0);
         let context = v8::Global::new(scope, context);
-        self.module_stages.0.borrow_mut().push_back(ModuleStage {
+        let initiator = self
+            .credentials
+            .0
+            .borrow()
+            .get(specifier)
+            .and_then(|request| request.initiator.clone());
+        module_stages.0.borrow_mut().push_back(ModuleStage {
+            initiator,
+            owner,
             context,
             specifier: specifier.to_string(),
             ready,
@@ -2045,6 +2105,7 @@ impl ModuleLoader for NetModuleLoader {
             let mut inherited = maybe_referrer
                 .and_then(|referrer| options.get(referrer.specifier.as_str()).cloned())
                 .unwrap_or_else(|| ModuleRequest {
+                    initiator: None,
                     credentials: Credentials::SameOrigin,
                     nonce: String::new(),
                     integrity: String::new(),
@@ -2055,8 +2116,33 @@ impl ModuleLoader for NetModuleLoader {
             inherited.integrity.clear();
             options.entry(url.to_string()).or_insert(inherited).clone()
         };
+        let download = self
+            .csp
+            .module_preloads
+            .take(url.as_str(), &credentials)
+            .unwrap_or_else(|| self.fetch_module(url, credentials.clone()));
+        let options = self.credentials.clone();
+        ModuleLoadResponse::Async(Box::pin(async move {
+            let mut source = download.await?;
+            if let Some(final_url) = source.cheap_copy_module_url_found() {
+                options
+                    .0
+                    .borrow_mut()
+                    .entry(final_url.to_string())
+                    .or_insert(credentials);
+            }
+            Ok(source)
+        }))
+    }
+}
+
+impl NetModuleLoader {
+    fn fetch_module(
+        &self,
+        url: ModuleSpecifier,
+        credentials: ModuleRequest,
+    ) -> module_preloads::Download {
         let max_resource_bytes = self.max_resource_bytes;
-        let module_credentials = self.credentials.clone();
         let jar = self.jar.clone();
         let ua = self.ua.clone();
         let base = self.source.clone();
@@ -2086,9 +2172,16 @@ impl ModuleLoader for NetModuleLoader {
             if opaque_origin { self.csp.id } else { 0 },
         );
         let blob_store = self.blob_store.clone();
-        let blob_key = blob_urls::module_key(&self.source, opaque_origin, &self.csp);
+        let blob_key = self.worker_blob_key.clone().unwrap_or_else(|| {
+            blob_urls::module_key(
+                &self.source,
+                &self.top_level_source,
+                opaque_origin,
+                &self.csp,
+            )
+        });
         let activity = self.network.0.borrow().begin_context_request(self.csp.id);
-        ModuleLoadResponse::Async(Box::pin(async move {
+        Box::pin(async move {
             let _activity = activity;
             let mut local = jar.borrow().fork_for_request();
             let mut headers = context_headers;
@@ -2132,11 +2225,6 @@ impl ModuleLoader for NetModuleLoader {
             let r = response
                 .map_err(|error| JsErrorBox::type_error(format!("module fetch {url}: {error}")))?
                 .response;
-            module_credentials
-                .0
-                .borrow_mut()
-                .entry(r.final_url.clone())
-                .or_insert(credentials);
             if !(200..300).contains(&r.status) {
                 return Err(JsErrorBox::type_error(format!(
                     "module fetch {url}: HTTP {}",
@@ -2182,7 +2270,7 @@ impl ModuleLoader for NetModuleLoader {
                 &final_url,
                 None,
             ))
-        }))
+        })
     }
 }
 
@@ -2518,6 +2606,11 @@ fn op_now_epoch() -> Result<f64, JsErrorBox> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64() * 1000.0)
         .map_err(|error| JsErrorBox::generic(error.to_string()))
+}
+
+#[op2(fast)]
+fn op_raster_rgba_available() -> bool {
+    RASTER_RGBA.read().is_ok_and(|raster| raster.is_some())
 }
 
 // Host canvas rasterizer: replay a 2D draw list into real PNG bytes. Same injection
@@ -2989,6 +3082,7 @@ struct ParsedFetchBody {
     method: Option<String>,
     body: Option<String>,
     body_bytes: Option<Vec<u8>>,
+    author_header_order: Option<Vec<String>>,
     headers: std::collections::BTreeMap<String, String>,
 }
 
@@ -3122,6 +3216,28 @@ mod fetch_request_metadata_tests {
     use super::{FetchOptions, FetchRequestMetadata};
 
     #[test]
+    fn fetch_parser_keeps_explicit_header_provenance_only_when_valid() {
+        let parsed = super::parse_fetch_body(&serde_json::json!({
+            "headers": {"X-Z": "z", "X-A": "a", "Sec-Fetch-Mode":"bad"},
+            "author_header_order": ["X-Z", "X-A"]
+        }));
+        assert_eq!(
+            parsed.author_header_order,
+            Some(vec!["X-Z".into(), "X-A".into()])
+        );
+        assert_eq!(parsed.headers.len(), 2);
+        assert_eq!(parsed.headers["X-A"], "a");
+        assert!(super::parse_fetch_body(&serde_json::json!({}))
+            .author_header_order
+            .is_none());
+        assert!(
+            super::parse_fetch_body(&serde_json::json!({"author_header_order":3}))
+                .author_header_order
+                .is_none()
+        );
+    }
+
+    #[test]
     fn captured_request_metadata_keeps_headers_and_binary_body_precedence() {
         let options = FetchOptions {
             headers: [("x-probe".to_owned(), "request".to_owned())].into(),
@@ -3151,6 +3267,16 @@ impl FetchResponseTrace {
         context: &FetchEventContext,
         hop: turbo_surf_core::net::ResponseObservation,
     ) {
+        self.observe_download(log, context, hop, None);
+    }
+
+    fn observe_download(
+        &self,
+        log: &NetworkLog,
+        context: &FetchEventContext,
+        hop: turbo_surf_core::net::ResponseObservation,
+        download: Option<&str>,
+    ) {
         if self.suppressed {
             return;
         }
@@ -3160,10 +3286,14 @@ impl FetchResponseTrace {
             .as_ref()
             .filter(|(_, status)| (300..400).contains(status))
             .map(|(id, _)| *id);
-        log.push(serde_json::json!({"event":"response", "id":id,"redirectFrom":prior,
+        let mut entry = serde_json::json!({"event":"response", "id":id,"redirectFrom":prior,
             "url":hop.url,"method":hop.method,"status":hop.status,"ok":(200..300).contains(&hop.status),
             "statusText":hop.status_text,"headers":hop.headers,"context":context,
-            "request":{"headers":hop.request_headers,"bodyBytes":hop.request_body},"bodyPending":true,"bodyIncomplete":true,"body":"","bodyBytes":[]}));
+            "request":{"headers":hop.request_headers,"bodyBytes":hop.request_body},"bodyPending":true,"bodyIncomplete":true,"body":"","bodyBytes":[]});
+        if let Some(name) = download {
+            entry["downloadName"] = name.into();
+        }
+        log.push(entry);
         if let Some((previous, _)) = hops.as_ref() {
             log.push(
                 serde_json::json!({"event":"responsebody","id":previous,"bodyUnavailable":true,"bodyIncomplete":false}),
@@ -3306,6 +3436,9 @@ fn parse_fetch_body(init: &serde_json::Value) -> ParsedFetchBody {
         method,
         body,
         body_bytes,
+        author_header_order: init
+            .get("author_header_order")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         headers,
     }
 }
@@ -3613,6 +3746,9 @@ fn build_fetch_request_context(
             context.referrer = Some(referrer.to_string());
         }
     }
+    context.viewport = init
+        .get("viewport")
+        .and_then(|value| serde_json::from_value(value.clone()).ok());
     context.top_level_source = init
         .get("top_level_source")
         .and_then(|value| value.as_str())
@@ -3635,6 +3771,7 @@ fn build_fetch_request_context(
 fn parse_fetch_destination(init: &serde_json::Value) -> Destination {
     match init.get("destination").and_then(|s| s.as_str()) {
         Some("script") => Destination::Script,
+        Some("worker") => Destination::Worker,
         Some("iframe") => Destination::Iframe,
         Some("style") => Destination::Style,
         Some("image") => Destination::Image,
@@ -3681,6 +3818,7 @@ fn parse_fetch_redirect_mode(init: &serde_json::Value) -> turbo_surf_core::net::
 fn fetch_csp_directive(destination: Destination) -> &'static str {
     match destination {
         Destination::Script => "script-src-elem",
+        Destination::Worker => "worker-src",
         Destination::Style => "style-src-elem",
         Destination::Image => "img-src",
         Destination::Font => "font-src",
@@ -3708,6 +3846,10 @@ fn handle_data_iframe_fetch(
     frames.documents.insert(
         id,
         FrameDocument {
+            history_state: None,
+            local: None,
+            history_action: None,
+            request: None,
             response_metadata: crate::DocumentResponseMetadata {
                 status: 200,
                 referrer: crate::document_response::local_navigation_referrer(
@@ -3747,6 +3889,7 @@ struct FetchResponseOut<'a> {
     response_location: &'a std::sync::Mutex<String>,
     crossed_origin: &'a std::sync::atomic::AtomicBool,
     script_errors_muted: bool,
+    frame_request: Option<frame_history::Request>,
 }
 
 /// Convert a successful [`fetch_html::Response`] into the [`FetchOut`] wire
@@ -3765,6 +3908,7 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         response_location,
         crossed_origin,
         script_errors_muted,
+        frame_request,
     } = args;
     let frame_document = if destination == Destination::Iframe {
         let mut state = state.borrow_mut();
@@ -3774,6 +3918,12 @@ fn fetch_response_to_out(args: FetchResponseOut<'_>) -> FetchOut {
         frames.documents.insert(
             id,
             FrameDocument {
+                history_state: None,
+                local: None,
+                history_action: init
+                    .get("frame_history_action")
+                    .and_then(serde_json::Value::as_u64),
+                request: frame_request,
                 response_metadata: crate::DocumentResponseMetadata {
                     status: r.status,
                     referrer: response_referrer.lock().unwrap().clone(),
@@ -3921,12 +4071,16 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         method,
         body,
         body_bytes,
+        author_header_order,
         mut headers,
     } = parse_fetch_body(&init);
     headers = state
         .borrow()
         .borrow::<BrowserStorage>()
         .request_headers(headers);
+    // Host identity fields added below are not authored Fetch headers.
+    let author_header_order =
+        Some(author_header_order.unwrap_or_else(|| headers.keys().cloned().collect()));
     let source = init.get("source").and_then(|s| s.as_str()).unwrap_or(&base);
     let destination = parse_fetch_destination(&init);
     let event_context = FetchEventContext::capture(cancel_job.as_ref(), &init, destination);
@@ -4021,6 +4175,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         .get("dictionary_prefetch")
         .and_then(|value| value.as_bool())
         == Some(true);
+    let preflight_owner = fetch_streams::preflight_owner(&mut state.borrow_mut(), cancel_id);
     let before_request = |context,
                           target,
                           method,
@@ -4036,6 +4191,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
             headers,
             client_hints.clone(),
             streaming_upload,
+            preflight_owner.clone(),
         ))
     };
     // Custom User-Agent (if set) overrides the net default for page fetches.
@@ -4091,7 +4247,13 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         log: &event_log,
         trace: Some(&response_trace),
     };
-    let observer = |hop| response_trace.observe(&event_log, &event_context, hop);
+    let frame_request = std::sync::Mutex::new(None);
+    let observer = |hop| {
+        if destination == Destination::Iframe {
+            *frame_request.lock().unwrap() = Some(frame_history::Request::from_response(&hop));
+        }
+        response_trace.observe(&event_log, &event_context, hop);
+    };
     let mut opts = FetchOptions {
         response_observer: Some(&observer),
         http_credentials: auth_credentials.as_ref(),
@@ -4110,6 +4272,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         upload_body: cancel_job
             .as_ref()
             .and_then(|job| fetch_streams::take_upload(job)),
+        author_header_order,
         headers,
         context: Some(context.clone()),
         client_hints: Some(&client_hints),
@@ -4148,7 +4311,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
     let request_metadata = FetchRequestMetadata::from_options(&opts);
     let response = {
         let request = async {
-            if destination == Destination::Script {
+            if matches!(destination, Destination::Script | Destination::Worker) {
                 crate::script_fetch::fetch(
                     &target,
                     context.clone(),
@@ -4221,6 +4384,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
             response_location: &response_location,
             crossed_origin: &crossed_origin,
             script_errors_muted,
+            frame_request: frame_request.lock().unwrap().take(),
         }),
         Err(error) => fetch_error_to_out(FetchErrorOut {
             error,
@@ -4330,6 +4494,9 @@ async fn op_load_image(
     let mut context = RequestContext::resource(&source, Destination::Image, RequestMode::NoCors);
     context.credentialless =
         embedder_policy == crate::resource_policy::EmbedderPolicy::Credentialless;
+    context.viewport = metadata
+        .get("viewport")
+        .and_then(|value| serde_json::from_value(value.clone()).ok());
     context.top_level_source = metadata
         .get("top_level_source")
         .and_then(|value| value.as_str())
@@ -4489,6 +4656,13 @@ fn retire_module_context<'s>(
 ) {
     JsRuntime::detach_module_context(scope, context);
     context.remove_slot::<NativePageModuleContext>();
+    let state = JsRuntime::op_state_from(scope);
+    state
+        .borrow()
+        .borrow::<ModuleStages>()
+        .0
+        .borrow_mut()
+        .retain(|stage| v8::Local::new(scope, &stage.context) != context);
     if let Some(owner) = context.get_slot::<CspHandle>() {
         let state = JsRuntime::op_state_from(scope);
         state
@@ -4759,6 +4933,8 @@ pub enum WindowTimerMode {
 /// Host-owned policy installed before any document or frame script executes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PageSessionOptions {
+    /// Enable browser-style top-level icon requests for this retained Page.
+    pub fetch_favicons: bool,
     pub initial_hydration_goal: InitialHydrationGoal,
     pub initial_hydration_deadline: Option<std::time::Instant>,
     /// Explicit per-runtime override; otherwise inherit the browsing profile's
@@ -4766,6 +4942,8 @@ pub struct PageSessionOptions {
     pub animation_policy: Option<crate::AnimationPolicy>,
     /// Initial host-owned layout viewport, installed before page scripts.
     pub viewport: Option<[u32; 2]>,
+    /// Resolve once before the new Page's scripts; later navigation retains position.
+    pub initial_cursor: Option<InitialCursorPolicy>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
     pub window_timer_mode: WindowTimerMode,
@@ -5315,7 +5493,12 @@ struct FrameContexts {
     next_script: u32,
     scripts: std::collections::HashMap<u32, FrameScriptResponse>,
 }
+#[derive(Clone)]
 struct FrameDocument {
+    history_state: Option<Rc<crate::crypto_clone::CloneSnapshot>>,
+    local: Option<frame_history::LocalDocument>,
+    history_action: Option<u64>,
+    request: Option<frame_history::Request>,
     response_metadata: crate::DocumentResponseMetadata,
     partition: Option<Rc<CredentiallessPartition>>,
     url: String,
@@ -5815,6 +5998,7 @@ fn call_frame_helper<'s>(
         name,
         "frameParsingDone"
             | "frameDomReady"
+            | "frameParserScriptDone"
             | "fireFrameLoad"
             | "deliverWindowMessage"
             | "postWindowMessage"
@@ -6376,6 +6560,8 @@ struct FrameDocumentInstall<'s, 'a> {
     parent_window: v8::Local<'s, v8::Object>,
     host: v8::Local<'s, v8::Object>,
     document: Option<&'a FrameDocument>,
+    history_state: Option<&'a crate::crypto_clone::CloneSnapshot>,
+    history_direction: i32,
     html_units: &'a [u16],
     url: &'a str,
     metadata: &'a mut serde_json::Value,
@@ -6440,6 +6626,8 @@ fn finish_frame_document_install<'s>(
         parent_window,
         host,
         document,
+        history_state,
+        history_direction,
         html_units,
         url,
         metadata,
@@ -6499,6 +6687,7 @@ fn finish_frame_document_install<'s>(
         host,
         &metadata_location,
     )?;
+    frame_history::import_local(scope, context, history_state, history_direction)?;
     run_frame_init_script(scope)?;
     Ok(global)
 }
@@ -6938,18 +7127,12 @@ fn set_frame_document_active<'s>(
         serde_json::from_str(metadata).map_err(|e| JsErrorBox::generic(e.to_string()))?;
     // Origin assignment is authorized by a native network result, never by the
     // guest's JSON or URL getters. srcdoc/blank documents inherit their owner.
-    let document = if response_id != 0 {
-        Some(
-            JsRuntime::op_state_from(scope)
-                .borrow_mut()
-                .borrow_mut::<FrameContexts>()
-                .documents
-                .remove(&response_id)
-                .ok_or_else(|| JsErrorBox::generic("frame response unavailable"))?,
-        )
-    } else {
-        None
-    };
+    let frame_history::Prepared {
+        document,
+        state: history_state,
+        commit: history_commit,
+        units: supplied_units,
+    } = frame_history::prepare(scope, context, &mut metadata, response_id, supplied_units)?;
     let mut replaced = None;
     if cfg!(turbo_surf_native_proxy)
         || context.get_slot::<FrameConfigured>().is_some()
@@ -7105,7 +7288,7 @@ fn set_frame_document_active<'s>(
         }
         let document_base = policy.base.clone();
         context.set_slot(Rc::new(policy));
-        finish_frame_document_install(
+        let installed = finish_frame_document_install(
             scope,
             FrameDocumentInstall {
                 attempt,
@@ -7115,10 +7298,25 @@ fn set_frame_document_active<'s>(
                 parent_window,
                 host,
                 document: document.as_ref(),
+                history_state: history_state.as_deref(),
+                history_direction: history_commit.direction,
                 html_units: &html_units,
                 url,
                 metadata: &mut metadata,
                 document_base,
+            },
+        );
+        frame_history::finish_result(
+            installed,
+            frame_history::Installed {
+                context,
+                commit: history_commit,
+                document: document.as_ref(),
+                state: history_state,
+                metadata: &metadata,
+                units: html_units,
+                response_metadata,
+                url: url_owned,
             },
         )
     };
@@ -7335,8 +7533,16 @@ fn op_producer_window_proxy(scope: &mut v8::PinScope, document: v8::Local<v8::Ob
 }
 
 #[op2(fast)]
-fn op_window_message_pending(state: &mut OpState) -> bool {
-    !state.borrow::<FrameContexts>().messages.is_empty()
+fn op_window_message_pending(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> bool {
+    // Bootstrap passes its own physical Document; a peer's task is not runnable here.
+    let context = document.get_creation_context(scope).unwrap();
+    let state = JsRuntime::op_state_from(scope);
+    let state = state.borrow();
+    state
+        .borrow::<FrameContexts>()
+        .messages
+        .iter()
+        .any(|message| v8::Local::new(scope, &message.target) == context)
 }
 
 #[op2(fast)]
@@ -7357,6 +7563,23 @@ fn op_frame_finish<'s>(
     let scope = &mut v8::ContextScope::new(scope, context);
     call_frame_helper(scope, "fireFrameLoad", &[])
         .ok_or_else(|| JsErrorBox::generic("frame lifecycle unavailable"))
+}
+
+#[op2(fast, reentrant)]
+fn op_frame_parser_script_done(
+    scope: &mut v8::PinScope,
+    window: v8::Local<v8::Object>,
+    index: u32,
+) {
+    let Some(context) = window.get_creation_context(scope) else {
+        return;
+    };
+    if context.get_slot::<FrameRetired>().is_some() {
+        return;
+    }
+    let scope = &mut v8::ContextScope::new(scope, context);
+    let index = v8::Integer::new_from_unsigned(scope, index);
+    call_frame_helper(scope, "frameParserScriptDone", &[index.into()]);
 }
 
 #[op2(fast, reentrant)]
@@ -7399,8 +7622,11 @@ fn op_frame_resources<'s>(
     let global = context.global(scope);
     let key = v8::String::new(scope, "document").unwrap();
     let document = global.get(scope, key.into()).unwrap();
-    call_frame_helper(scope, "loadDocumentResources", &[document, global.into()])
-        .ok_or_else(|| JsErrorBox::generic("frame resource loading unavailable"))
+    async_owner::with_document(scope, context, |scope| {
+        call_frame_helper(scope, "loadDocumentResources", &[document, global.into()])
+    })
+    .map_err(JsErrorBox::generic)?
+    .ok_or_else(|| JsErrorBox::generic("frame resource loading unavailable"))
 }
 
 fn is_frame_attempt_owner<'s>(
@@ -7662,9 +7888,12 @@ fn retire_frame_tree_impl<'s>(
                     crate::script_inventory::retire_frame(scope, context);
                 }
                 crate::shim_bindings::retire(context);
+                crate::native_timer_tasks::retire(context);
+                dedicated_workers::retire_owner(scope, context);
                 crate::remote_handles::retire_context(scope, context);
                 fetch_streams::retire_context(scope, context);
                 network_transports::retire_context(scope, context);
+                web_transport_native::retire_context(scope, context);
                 crate::message_ports::retire_context(scope, context);
                 blob_urls::retire_context(scope, context);
                 storage_events::retire(context);
@@ -7673,6 +7902,7 @@ fn retire_frame_tree_impl<'s>(
                 indexeddb_store::retire_context(scope, context);
                 resident_image_assets::retire(context);
                 initial_document_images::retire(scope, context);
+                frame_history::retire(context);
                 context.set_slot(Rc::new(FrameRetired));
                 crate::context_ownership::release_parent(scope, context);
                 retire_module_context(scope, context);
@@ -7904,7 +8134,12 @@ fn op_run_local_timers<'s>(
         return 0;
     }
     let max = max.number_value(scope).unwrap_or(0.0);
-    if max.is_nan() || max <= 0.0 || context.get_microtask_queue().is_running_microtasks() {
+    if max.is_nan()
+        || max <= 0.0
+        || context
+            .get_microtask_queue()
+            .is_none_or(|queue| queue.is_running_microtasks())
+    {
         return 0;
     }
     // Hydration may call this private drain from a Promise continuation. Such
@@ -8163,6 +8398,14 @@ fn op_set_document_runtime_state_accessor(
         context.set_slot(Rc::new(DocumentRuntimeStateAccessor(callback)));
     }
 }
+#[op2(fast, reentrant)]
+fn op_register_document_stream_readiness<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+) -> Result<(), JsErrorBox> {
+    turbo_dom_browser_env::host_internals::register_document_stream_readiness(scope, document)
+        .map_err(JsErrorBox::type_error)
+}
 #[op2(reentrant)]
 fn op_document_runtime_state<'s>(
     scope: &mut v8::PinScope<'s, '_>,
@@ -8379,13 +8622,34 @@ fn op_frame_owner_metadata(
         .map_err(|error| JsErrorBox::generic(error.to_string()))
 }
 
-#[op2]
+#[op2(reentrant)]
 #[string]
-fn op_auxiliary_fallback_base(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> String {
-    document
+fn op_auxiliary_fallback_base(
+    scope: &mut v8::PinScope,
+    document: v8::Local<v8::Object>,
+) -> Result<String, JsErrorBox> {
+    let context = document
         .get_creation_context(scope)
-        .and_then(|context| context.get_slot::<AuxiliaryFallbackBase>())
-        .map_or_else(String::new, |base| base.0.clone())
+        .ok_or_else(|| JsErrorBox::type_error("Document base owner is unavailable"))?;
+    if let Some(parent) = context.get_slot::<FrameParent>() {
+        let parent = parent
+            .0
+            .to_local(scope)
+            .filter(|parent| parent.get_slot::<FrameRetired>().is_none())
+            .ok_or_else(|| JsErrorBox::type_error("Document base parent is unavailable"))?;
+        let scope = &mut v8::ContextScope::new(scope, parent);
+        let callback = host_capability(scope, parent, "documentBaseURL")
+            .ok_or_else(|| JsErrorBox::type_error("Document base capability is unavailable"))?;
+        let receiver = v8::undefined(scope).into();
+        return callback
+            .call(scope, receiver, &[])
+            .and_then(|value| v8::Local::<v8::String>::try_from(value).ok())
+            .map(|value| value.to_rust_string_lossy(scope))
+            .ok_or_else(|| JsErrorBox::type_error("Document base could not be read"));
+    }
+    Ok(context
+        .get_slot::<AuxiliaryFallbackBase>()
+        .map_or_else(String::new, |base| base.0.clone()))
 }
 
 #[op2]
@@ -8423,17 +8687,39 @@ fn frame_cookie_site_is_opaque<'s>(
     true
 }
 
-#[op2]
+#[op2(reentrant)]
 #[serde]
 fn op_document_cookie_site<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    state: &mut OpState,
     document: v8::Local<'s, v8::Object>,
-) -> serde_json::Value {
-    let opaque = document
+) -> Result<serde_json::Value, JsErrorBox> {
+    let context = document
         .get_creation_context(scope)
-        .is_none_or(|context| frame_cookie_site_is_opaque(scope, context));
-    serde_json::json!({"top_level_source":state.borrow::<Base>().0,"cookie_site_is_opaque":opaque})
+        .ok_or_else(|| JsErrorBox::type_error("Request document unavailable"))?;
+    let opaque = frame_cookie_site_is_opaque(scope, context);
+    let (source, viewport_requested) = {
+        let state = JsRuntime::op_state_from(scope);
+        let state = state.borrow();
+        let source = state.borrow::<Base>().0.clone();
+        let url = context
+            .get_slot::<FrameDocumentLocation>()
+            .map_or_else(|| source.clone(), |location| location.0.clone());
+        (
+            source,
+            state.borrow::<ClientHints>().requests_viewport(&url),
+        )
+    };
+    let viewport = if viewport_requested {
+        Some(
+            crate::live_layout_backend::request_viewport(scope, context)
+                .map_err(JsErrorBox::generic)?,
+        )
+    } else {
+        None
+    };
+    Ok(
+        serde_json::json!({"top_level_source":source,"cookie_site_is_opaque":opaque,"viewport":viewport}),
+    )
 }
 
 /// The cookie URL and jar a document's cookie APIs act on: a frame's own URL and
@@ -8615,6 +8901,18 @@ impl BrowserStorage {
         };
         changed.notify_waiters();
         Ok(())
+    }
+    /// Bind hints to this owner's live preferences while retaining origin opt-in.
+    pub fn client_hints(&self, hints: ClientHints) -> ClientHints {
+        let preferences = self.4.clone();
+        hints.with_color_scheme(move || {
+            preferences.read().ok().and_then(|options| {
+                options
+                    .color_scheme
+                    .as_deref()
+                    .map(|scheme| scheme == "dark")
+            })
+        })
     }
     pub fn http_credentials(&self) -> Option<turbo_surf_core::http_auth::Credentials> {
         self.with_emulation(|options| options.http_credentials.clone())
@@ -9362,12 +9660,30 @@ pub(crate) fn platform_object_context<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
 ) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
+    let owner = platform_value_context(scope, prototype)?;
+    if owner.get_slot::<FrameRetired>().is_some() {
+        return Err(JsErrorBox::type_error(
+            "Native platform owner is closed or invalid",
+        ));
+    }
+    Ok(owner)
+}
+
+#[cfg(test)]
+#[path = "platform_value_context_tests.rs"]
+mod platform_value_context_tests;
+
+/// Passive value allocation preserves a retained realm without admitting new work.
+pub(crate) fn platform_value_context<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    prototype: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
     let owner = prototype
         .get_creation_context(scope)
         .ok_or_else(|| JsErrorBox::type_error("Native platform owner unavailable"))?;
     let owner = v8::Global::new(scope, owner);
     let owner = v8::Local::new(scope, &owner);
-    if owner.get_slot::<FrameRetired>().is_some() || owner.get_slot::<CspHandle>().is_none() {
+    if owner.get_slot::<CspHandle>().is_none() {
         return Err(JsErrorBox::type_error(
             "Native platform owner is closed or invalid",
         ));
@@ -9623,26 +9939,41 @@ fn op_script_navigation_admitted(scope: &mut v8::PinScope, #[string] target: Str
 }
 
 struct HostInputDriver {
+    pointer: v8::Weak<v8::Function>,
+    initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
 }
 
 #[op2(fast)]
-fn op_set_host_input_driver(
-    scope: &mut v8::PinScope,
-    callback: v8::Local<v8::Function>,
-    cancel: v8::Local<v8::Function>,
+fn op_set_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callback: v8::Local<'s, v8::Function>,
+    cancel: v8::Local<'s, v8::Function>,
+    initialize_cursor: v8::Local<'s, v8::Function>,
+    pointer: v8::Local<'s, v8::Function>,
 ) {
-    let context = callback
+    register_host_input_driver(scope, [callback, cancel, initialize_cursor, pointer]);
+}
+
+fn register_host_input_driver<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callbacks: [v8::Local<'s, v8::Function>; 4],
+) {
+    let context = callbacks[0]
         .get_creation_context(scope)
         .expect("host input callback realm");
-    let Some(input) = crate::context_ownership::function(scope, callback) else {
+    let Some([input, cancel, initialize_cursor, pointer]) =
+        crate::context_ownership::functions(scope, callbacks)
+    else {
         return;
     };
-    let Some(cancel) = crate::context_ownership::function(scope, cancel) else {
-        return;
-    };
-    context.set_slot(Rc::new(HostInputDriver { input, cancel }));
+    context.set_slot(Rc::new(HostInputDriver {
+        pointer,
+        input,
+        cancel,
+        initialize_cursor,
+    }));
 }
 
 #[op2(nofast, reentrant)]
@@ -9706,9 +10037,11 @@ deno_core::extension!(
         op_frame_finish,
         op_frame_dom_ready,
         op_frame_parser_done,
+        op_frame_parser_script_done,
         op_frame_scripts,
         op_frame_resources,
         op_timer_clock,
+        crate::native_timer_tasks::op_timer_queue_pending,
         op_task_sequence,
         op_timer_offset,
         op_window_timers_realtime,
@@ -9730,6 +10063,14 @@ deno_core::extension!(
         op_register_rejection_realm,
         op_route_promise_rejection,
         op_set_host_input_driver,
+        input_runs::op_host_input_check,
+        document_navigation::op_driver_navigation_active,
+        input_runs::op_host_input_delay,
+        input_documents::op_host_pointer_device,
+        input_documents::op_host_pointer_position,
+        input_documents::op_host_pointer_coordinates,
+        input_documents::op_host_page_pointer,
+        input_documents::op_host_child_pointer,
         op_host_user_activation,
         op_host_input_dispatch,
         op_host_close_request,
@@ -9808,6 +10149,7 @@ deno_core::extension!(
         op_frame_owner_window,
         op_document_cookie_site,
         op_set_document_runtime_state_accessor,
+        op_register_document_stream_readiness,
         op_document_runtime_state,
         op_document_has_active_window,
         op_document_cookie_allowed,
@@ -9858,10 +10200,22 @@ deno_core::extension!(
         network_transports::op_ws_drop,
         network_transports::op_ws_next,
         network_transports::op_net_transport_hold,
+        web_transport_native::op_wt_start,
+        web_transport_native::op_wt_ready,
+        web_transport_native::op_wt_closed,
+        web_transport_native::op_wt_close,
+        web_transport_native::op_wt_stream,
+        web_transport_native::op_wt_read,
+        web_transport_native::op_wt_write,
+        web_transport_native::op_wt_finish,
+        web_transport_native::op_wt_stop,
+        web_transport_native::op_wt_datagram_read,
+        web_transport_native::op_wt_datagram_write,
         blob_urls::op_blob_url_create,
         blob_urls::op_blob_url_revoke,
         blob_urls::op_blob_url_key,
         blob_urls::op_blob_url_read,
+        blob_urls::op_blob_url_download,
         sync_xhr::op_fetch_sync,
         op_load_image,
         resident_image_assets::op_begin_image_asset,
@@ -9882,6 +10236,8 @@ deno_core::extension!(
         op_now_epoch,
         op_inline_module,
         op_module_credentials,
+        module_preloads::op_module_prefetch,
+        module_preloads::op_module_prefetch_reset,
         op_csp_context,
         op_csp_base_url,
         op_permissions_policy,
@@ -9893,11 +10249,23 @@ deno_core::extension!(
         op_document_origin_opaque,
         op_iframe_permissions_policy,
         op_csp_meta,
-        op_tt_eval_shim_required,
         op_referrer_meta,
         op_csp_finish_parser,
         op_csp_request,
         op_frame_script_allowed,
+        op_worker_create,
+        op_worker_start,
+        op_worker_post,
+        op_worker_deliver,
+        op_worker_host,
+        op_worker_close,
+        op_worker_platform,
+        op_worker_error_details,
+        op_worker_foreign_error,
+        op_worker_script_type,
+        op_worker_facts,
+        op_worker_request_source,
+        op_worker_classic,
         op_frame_script_event,
         op_csp_script,
         op_csp_nonce,
@@ -9912,6 +10280,7 @@ deno_core::extension!(
         op_url_update,
         op_url_params_parse,
         op_url_params_serialize,
+        op_raster_rgba_available,
         op_measure_text,
         op_raster_png,
         op_raster_rgba,
@@ -10851,6 +11220,7 @@ try {
 // frame an identical timestamp. requestAnimationFrame returns an integer id; cancelAnimationFrame
 // removes only that pending callback (not clearTimeout — rAF ids are their own namespace).
 let __rafClock = null, __rafId = 0, __rafScheduled = false;
+const __rafRandom = Math.random, __rafRound = Math.round;
 let __rafQueue = [], __frameSteps = [];
 // Post-animation-frame rendering steps (resize/intersection observers.js, view transitions);
 // a step may queue more, so snapshot-and-clear each frame.
@@ -10881,9 +11251,9 @@ const __scheduleFrame = () => {
   __frameTimer(() => {
     if (__renderingSuppressed) { __rafScheduled = false; return; }
     const floor = __perfNow();
-    __rafClock = __rafClock == null ? floor : __rafClock + 16.6 + (Math.random() * 0.8 - 0.4);
+    __rafClock = __rafClock == null ? floor : __rafClock + 16.6 + (__rafRandom() * 0.8 - 0.4);
     if (__rafClock < floor) __rafClock = floor;
-    const ts = Math.round(__rafClock * 10) / 10; // one timestamp for the whole frame
+    const ts = __rafRound(__rafClock * 10) / 10; // one timestamp for the whole frame
     __frameLast = ts;
     __frameStage(ts);
     const steps = __frameSteps;
@@ -10957,7 +11327,7 @@ globalThis.cancelAnimationFrame = (id) => { __rafQueue = __rafQueue.filter((c) =
 // host watchdog. Their callbacks retain private realm ownership until delivery.
 ops.op_install_microtask_queue(globalThis);
 const __nextLocalTimer = () => {
-  if (!__timers.length || ops.op_window_message_pending()) return -1;
+  if (!__timers.length || ops.op_window_message_pending(__timerDocument)) return -1;
   const index=__nextTimerIndex();
   const due=__timers[index].due;
   return !__realWindowTimers && due>__timerNow() && due-__budgetBase>__VIRTUAL_BUDGET_MS ? -1 : index;
@@ -11445,9 +11815,9 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   const o = { ...(__requestInit(req) || {}), ...(init || {}) };
   let hdrs = o.headers;
   if (hdrs && typeof hdrs.forEach === "function" && !Array.isArray(hdrs)) {
-    const obj = {}; hdrs.forEach((v, k) => { obj[k] = v; }); hdrs = obj;
+    const obj = {__proto__:null}; hdrs.forEach((v, k) => { obj[k] = v; }); hdrs = obj;
   } else if (Array.isArray(hdrs)) {
-    const obj = {}; for (const [k, v] of hdrs) obj[k] = v; hdrs = obj;
+    const obj = {__proto__:null}; for (const [k, v] of hdrs) obj[k] = v; hdrs = obj;
   }
   __rejectManualDictionaryHeader(hdrs);
   const signal=o.signal??null;
@@ -11510,7 +11880,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
       }
     }
   } catch (_e) {}
-  const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
+  const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, author_header_order:o.author_header_order, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
     referrer:o.referrer,referrerPolicy:o.referrerPolicy,
     mode: o.mode, credentials: o.credentials, redirect:o.redirect, integrity:o.integrity, destination: o.destination, source, referrer_source:referrerSource,
     opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator,
@@ -11522,7 +11892,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   __pendingFetchCount++;
   let r;
   try {
-    const request=ops.op_fetch(__String(requestTarget), initJson);
+    const request=__boundary.invoke(() => ops.op_fetch(__String(requestTarget), initJson));
     // An event stream (#144) must not hold the page's event loop open.
     if(o.unref)__core.unrefOpPromise(request);
     r = await (abortNotice?__FetchPromiseRace([request,__FetchThen(abortNotice,reason=>{throw reason;})]):request);
@@ -11617,10 +11987,10 @@ globalThis.fetch = async (input, init = undefined) => {
 // these results. Other legacy media features retain the bounded evaluator below.
 {
   const __mediaWindow = globalThis, __mediaTypeError=TypeError, __mediaDOMException=DOMException;
-  const apply = Reflect.apply, __mediaLists = [], __MediaEvent = Event;
+  const apply = Reflect.apply, slice = Array.prototype.slice, __mediaLists = [], __MediaEvent = Event;
   // The rendering update's resize steps, then media query evaluation (HTML "update the
   // rendering"): a window whose viewport changed since the last update gets `resize`, then
-  // every watched list that flipped fires `change`. Only a frame's viewport ever changes.
+  // every watched list that flipped fires `change`, including native appearance changes.
   let __mediaSize = null;
   const __viewportSize = () => {
     try { return [ops.op_live_frame_dimension(globalThis, false, true), ops.op_live_frame_dimension(globalThis, true, true)]; }
@@ -11631,15 +12001,20 @@ globalThis.fetch = async (input, init = undefined) => {
     if (!size) return;
     const changed = __mediaSize !== null && (size[0] !== __mediaSize[0] || size[1] !== __mediaSize[1]);
     __mediaSize = size;
-    if (!changed) return;
-    try { globalThis.dispatchEvent(new __MediaEvent("resize")); } catch (e) {}
-    for (const list of __mediaLists.slice()) {
+    if (changed) {
+      try { globalThis.dispatchEvent(new __MediaEvent("resize")); } catch (e) {}
+    }
+    const lists = apply(slice, __mediaLists, []);
+    for (let i = 0; i < lists.length; i++) {
+      const list = lists[i];
+      if (ops.op_window_media_state(list.owner) !== 2) continue;
       const now = list.matches();
       if (!list.flip(now)) continue;
       let event;
       try { event = new MediaQueryListEvent("change", { media: list.mql.media, matches: now }); }
       catch { event = new __MediaEvent("change"); Object.defineProperties(event, { media: { value: list.mql.media }, matches: { value: now } }); }
-      for (const fn of list.listeners.slice()) { try { apply(fn, list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
+      const listeners = apply(slice, list.listeners, []);
+      for (let i = 0; i < listeners.length; i++) { try { apply(listeners[i], list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
     }
   });
   const __mqLen = (tok, basis) => {
@@ -11977,15 +12352,19 @@ const __formBody = (() => {
 let __readBlobBytes = null;
 if (typeof globalThis.Blob === "undefined") {
   const blobs = __blobStates;
+  const blobBuffer = ArrayBuffer, blobView = ArrayBuffer.isView, blobBytes = Uint8Array;
+  const blobEncode = ops.op_text_encode;
+  const blobString = String, blobApply = Reflect.apply, blobSet = Uint8Array.prototype.set;
+  const blobLower = String.prototype.toLowerCase, blobIterator = Symbol.iterator;
   const read = receiver => {const value=blobs.get(receiver);if(!value)throw new TypeError("Illegal invocation");return value;};
   __readBlobBytes = receiver => read(receiver).bytes;
   globalThis.Blob = class Blob {
     constructor(parts = [], options = {}) {
-      if(parts==null || typeof parts[Symbol.iterator]!=="function")throw new TypeError("Blob parts must be iterable");
+      if(parts==null || typeof parts[blobIterator]!=="function")throw new TypeError("Blob parts must be iterable");
       const chunks=[];let size=0;
-      for(const part of parts){let bytes;if(blobs.has(part))bytes=read(part).bytes;else if(part instanceof ArrayBuffer)bytes=new Uint8Array(part);else if(ArrayBuffer.isView(part))bytes=new Uint8Array(part.buffer,part.byteOffset,part.byteLength);else bytes=new TextEncoder().encode(String(part));chunks.push(bytes);size+=bytes.length;}
-      const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
-      const type=String(options.type||"");blobs.set(this,{bytes,type:/[^\x20-\x7E]/.test(type)?"":type.toLowerCase()});
+      for(const part of parts){let bytes;if(blobs.has(part))bytes=read(part).bytes;else if(part instanceof blobBuffer)bytes=new blobBytes(part);else if(blobView(part))bytes=new blobBytes(part.buffer,part.byteOffset,part.byteLength);else bytes=blobEncode(blobString(part));chunks[chunks.length]=bytes;size+=bytes.length;}
+      const bytes=new blobBytes(size);let at=0;for(let i=0;i<chunks.length;i++){const chunk=chunks[i];blobApply(blobSet,bytes,[chunk,at]);at+=chunk.length;}
+      const type=blobString(options.type||"");blobs.set(this,{bytes,type:/[^\x20-\x7E]/.test(type)?"":blobApply(blobLower,type,[])});
     }
     get size(){return read(this).bytes.length;}
     get type(){return read(this).type;}
@@ -12026,6 +12405,8 @@ if (typeof globalThis.File === "undefined") {
   Object.defineProperty(File.prototype,Symbol.toStringTag,{value:"File",configurable:true});
 }
 const __capturedFile=globalThis.File, __capturedFilePrototype=__capturedFile.prototype;
+const __cloneBlob=globalThis.Blob;
+ops.op_set_host_capabilities({restoreBlob:(bytes,type,name,lastModified)=>name===null?new __cloneBlob([bytes],{type}):__createPrivateFile({bytes,type},name,lastModified)});
 const __createPrivateFile=(blob,name,lastModified)=>{const file=__recordCreate(__capturedFilePrototype);__blobStates.set(file,{bytes:blob.bytes,type:blob.type});__fileStates.set(file,{name,lastModified});return file;};
 const __snapshotFormValue=value=>{
   const file=__fileStates.get(value);
@@ -12672,11 +13053,13 @@ if (typeof globalThis.btoa === "undefined") {
     }
     return out;
   };
+  const atobString = String, atobReplace = String.prototype.replace, atobIndex = String.prototype.indexOf;
+  const atobApply = Reflect.apply, atobChar = String.fromCharCode;
   globalThis.atob = (s) => {
-    s = String(s).replace(/=+$/, ""); let out = "";
+    s = atobApply(atobReplace, atobString(s), [/=+$/, ""]); let out = "";
     for (let i = 0, bits = 0, val = 0; i < s.length; i++) {
-      val = (val << 6) | __B64.indexOf(s[i]); bits += 6;
-      if (bits >= 8) { bits -= 8; out += String.fromCharCode((val >> bits) & 0xff); }
+      val = (val << 6) | atobApply(atobIndex, __B64, [s[i]]); bits += 6;
+      if (bits >= 8) { bits -= 8; out += atobChar((val >> bits) & 0xff); }
     }
     return out;
   };
@@ -12854,6 +13237,8 @@ __BodyParamsString=URLSearchParams.prototype.toString;
 // installed the anchor prototype (ENV_BOOTSTRAP runs last).
 (() => {
   const blobByteArray = Array.from;
+  const downloadSplice = Array.prototype.splice, downloadPush = Array.prototype.push;
+  const downloadSetPrototype = Object.setPrototypeOf;
   // The native store keys each URL by the creating document's storage key
   // (blob_urls.rs); revocation and reads stay within that key.
   const overload = "Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.";
@@ -12872,6 +13257,23 @@ __BodyParamsString=URLSearchParams.prototype.toString;
     return bytes == null ? null : blobByteArray(bytes);
   };
   __G.downloads = __G.downloads || [];
+  let downloadQueuedBytes = 0;
+  __G.takeDownloads = () => {
+    downloadQueuedBytes = 0;
+    return downloadSetPrototype(__baseApply(downloadSplice, __G.downloads, [0]), null);
+  };
+  const captureAnchor = (n, dl) => {
+    const href = (n.getAttribute("href") || n.href || "");
+    if (__G.downloadByteLimit !== undefined && __G.downloads.length >= 64) return false;
+    const available = __G.downloadByteBudget === undefined ? 0xFFFFFFFF : __G.downloadByteBudget - downloadQueuedBytes;
+    const remaining = available > 0 ? available : 0;
+    const limit = __G.downloadByteLimit ?? 0xFFFFFFFF;
+    const download = ops.op_blob_url_download(__document, __String(href), limit < remaining ? limit : remaining);
+    if (!download) return false;
+    downloadQueuedBytes += download.bytes.length;
+    __baseApply(downloadPush, __G.downloads, [{ __proto__: null, filename: dl || "download", url: __String(href), bodyBytes: downloadSetPrototype(download.bytes, null), mime: download.mime, error: download.error }]);
+    return true;
+  };
   const record = (el) => {
     try {
       let n = el;
@@ -12880,10 +13282,7 @@ __BodyParamsString=URLSearchParams.prototype.toString;
           let dl = n.getAttribute("download");
           if (dl == null && n.download) dl = n.download;
           if (dl != null) {
-            const href = (n.getAttribute("href") || n.href || "");
-            const bodyBytes = __G.readBlobUrl(String(href));
-            __G.downloads.push({ filename: dl || "download", url: String(href), bodyBytes: bodyBytes || [] });
-            return true;
+            return captureAnchor(n, dl);
           }
         }
         n = n.parentElement;
@@ -12894,13 +13293,16 @@ __BodyParamsString=URLSearchParams.prototype.toString;
   // A download's default action runs after all cancellation handlers. The same
   // event can reach both the element and document listeners; distinct clicks
   // still represent distinct downloads, even when their URL is identical.
-  const events = new WeakSet();
+  const events = new WeakSet(), eventHas = WeakSet.prototype.has, eventAdd = WeakSet.prototype.add;
+  const eventCanceled = Object.getOwnPropertyDescriptor(Event.prototype, "defaultPrevented").get;
+  const eventTarget = Object.getOwnPropertyDescriptor(Event.prototype, "target").get;
+  const queueDownload = queueMicrotask;
   const finish = (event) => {
-    if (!event || events.has(event)) return;
-    events.add(event);
-    if (!event.defaultPrevented) record(event.target);
+    if (!event || __baseApply(eventHas, events, [event])) return;
+    __baseApply(eventAdd, events, [event]);
+    if (!__baseApply(eventCanceled, event, [])) record(__baseApply(eventTarget, event, []));
   };
-  const capture = (event) => queueMicrotask(() => finish(event));
+  const capture = (event) => queueDownload(() => finish(event));
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   add.call(document, "click", capture, true);
@@ -13080,16 +13482,6 @@ __G.importMeta = {
   resolve(spec) { try { return new globalThis.URL(spec, globalThis.location.href).href; } catch (_e) { return String(spec); } },
 };
 
-// esbuild's `keepNames` helper: transpiled code calls `__name(fn, "fn")` to restore
-// Function.name after minification. esbuild emits a local `var __name = ...` per module,
-// but injected/eval'd snippets (e.g. a test harness's tsx-transpiled addInitScript, or a
-// bundle chunk that expects the helper hoisted) can reference it free. Provide a no-op
-// passthrough global so such code doesn't ReferenceError. A module's own local `__name`
-// shadows this; this only catches the free-reference case.
-if (typeof globalThis.__name === "undefined") {
-  globalThis.__name = function (fn) { return fn; };
-}
-
 // --- hydration pump: the browser's script-loading model -----------------------
 // Real SPAs (Next.js/webpack) don't ship their code inline — they BOOT a tiny
 // runtime that injects more <script src> chunks at runtime and waits for each
@@ -13116,6 +13508,7 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __replacingDocumentContent=true;
   try{
     scripts=ops.op_replace_document_content(__document,html);
+    __resetParserResourceGates(scripts);
     // Native replacement bypasses the guest insertion delegates.
     ops.op_frame_host_helper(__document,"syncFrameConnections",[__document]);
   }
@@ -13123,7 +13516,7 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __initialResourceScripts.length=0;
   for(let index=0;index<scripts.length;index++)__initialResourceScripts[index]=scripts[index];
   __resourceMutationEpoch++;
-  __fontStyleUpdated=false;
+  __resetFontReadiness();
 }});
 const __initialDynamicScriptGate = Promise.resolve();
 const __resourceMapConstructor = WeakMap, __resourceSetConstructor = Set;
@@ -13158,6 +13551,9 @@ const __resourceNativeOwner=Function.prototype.call.bind(Object.getOwnPropertyDe
 const __resourceNativeBase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Node.prototype,"baseURI").get);
 const __resourceDocumentQuery=Document.prototype.querySelectorAll;
 const __resourceCompare=Node.prototype.compareDocumentPosition;
+"##,
+    include_str!("parser_resource_gates.js"),
+    r##"
 let __resourceMutationEpoch = 0;
 const __resourceBaseURL=Object.getOwnPropertyDescriptor(Node.prototype,"baseURI").get;
 const __documentURL=Object.getOwnPropertyDescriptor(Document.prototype,"URL").get;
@@ -13166,6 +13562,7 @@ const __elementFirstElementChild=Object.getOwnPropertyDescriptor(Element.prototy
 const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.prototype,"nextElementSibling").get;
 "##,
     include_str!("compression_dictionary.js"),
+    include_str!("canvas_snapshot.js"),
     r##"
 function __cssHost(doc) {let host=__intrinsicApply(__intrinsicWeakGet,__resourceCSSHosts,[doc]);if(!host){host=ops.op_interface_record_get(doc).cssHost;__intrinsicApply(__intrinsicWeakSet,__resourceCSSHosts,[doc,host]);}return host;}
 function __cssOriginClean(response) {return response.originClean===true;}
@@ -13247,12 +13644,13 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   if (!src) {__imageHost.setState(el,null);return state.promise=Promise.resolve();}
   const doc = __resourceNativeOwner(el);
   const source = __resourceNativeBase(el);
+  const parserGate = __parserElementResourceGate(el);
   const currentSrc = __imageSource(src,source);
   // turbo-surf#38: a data: image is decoded synchronously, as Chrome loads it the moment
   // its source is set; its load/error event still fires as a later task.
   const data = /^data:/i.test(currentSrc);
   const decoded = data && ops.op_csp_request(doc,currentSrc,"img-src","") ? ops.op_decode_data_image(currentSrc) : null;
-  if (decoded && decoded.ok || data && parser) __imageLoaded(el,choice,decoded,currentSrc);
+  if (!parserGate && (decoded && decoded.ok || data && parser)) __imageLoaded(el,choice,decoded,currentSrc);
   else __imageHost.setState(el,{complete:false,naturalWidth:0,naturalHeight:0,currentSrc});
   state.promise = __trackResource((async () => {
     let result = decoded;
@@ -13266,6 +13664,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
       }
     } catch (_) {}
     __recordResource(win, url, "img", start);
+    if (parserGate) await parserGate;
     if (__resources.get(el) !== state) { ops.op_discard_image_asset(doc,assetToken); return; }
     const loaded = __imageLoaded(el,choice,result,url);
     ops.op_commit_image_asset(el,assetToken);
@@ -13306,7 +13705,7 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
       const source=__intrinsicApply(__resourceText,el,[]);let state=__intrinsicApply(__intrinsicWeakGet,__resources,[el]);
       if(state&&state.src===source){__listPush(styles,state.promise);continue;}
       const sheet=__cssHost(doc).sheet(el);if(!sheet)continue;
-      state={__proto__:null,src:source,promise:null};__intrinsicApply(__intrinsicWeakSet,__resources,[el,state]);__intrinsicApply(__intrinsicWeakSet,__resourceStyleRequests,[sheet,{mode:"no-cors",credentials:"include",document:doc,originClean:true}]);state.promise=__trackResource(__loadSheetImports(sheet,__intrinsicApply(__resourceBaseURL,doc,[])||ops.op_document_request_url(),win));
+      state={__proto__:null,src:source,promise:null};__intrinsicApply(__intrinsicWeakSet,__resources,[el,state]);__intrinsicApply(__intrinsicWeakSet,__resourceStyleRequests,[sheet,{mode:"no-cors",credentials:"include",document:doc,originClean:true}]);state.promise=__trackStyleResource(__loadSheetImports(sheet,__intrinsicApply(__resourceBaseURL,doc,[])||ops.op_document_request_url(),win));
       __listPush(styles,state.promise);continue;
     }
     if (!(__resourceAttribute.call(el,"rel")||"").toLowerCase().split(/\s+/).includes("stylesheet") || el.disabled) continue;
@@ -13315,7 +13714,7 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
     let state=__resources.get(el);
     if(!state||state.src!==url){
       state={src:url,promise:null};__resources.set(el,state);
-      state.promise=__trackResource((async()=>{
+      state.promise=__trackStyleResource((async()=>{
         const start = __resourceNow(win);
         let recorded = false,receivedResponse=false;
         try {
@@ -13352,23 +13751,16 @@ __G.loadDocumentResources = function(doc = __document, win = globalThis, before 
   return __framePromiseAll(styles);
 };
 __G.pendingResourceCount=()=>__resourcePromises.size+__dictionaryPending+__dictionaryTaskCount;
-// Once the other load resources are in, the style update starts the used @font-face
-// faces (font_loading.js), and their loads delay the load event as in Chrome
-// (turbo-surf#166). It runs once per document load; surf lays out on demand.
-let __fontStyleUpdated=false;
-const __fontLoadResources=()=>{
-  if(__fontStyleUpdated||typeof __G.fontStyleUpdate!=="function")return;
-  __fontStyleUpdated=true;
-  const loads=__G.fontStyleUpdate();
-  for(let index=0;index<loads.length;index++)__trackResource(loads[index]);
-};
+"##,
+    include_str!("font_resource_readiness.js"),
+    r##"
 __G.documentLoadReady=()=>{
-  if(__setSize(__resourcePromises)!==0||ops.op_frame_pending()!==0)return false;
   __fontLoadResources();
+  if(__setSize(__resourcePromises)!==0||ops.op_frame_pending()!==0)return false;
   return __setSize(__resourcePromises)===0;
 };
 const __documentResourcesSettled=()=>{const pending=__list();__intrinsicApply(__intrinsicSetEach,__resourcePromises,[promise=>__listPush(pending,promise)]);return __framePromiseAll(pending);};
-__G.waitForDocumentResources=async()=>{await __documentResourcesSettled();__fontLoadResources();await __documentResourcesSettled();};
+__G.waitForDocumentResources=async()=>{__fontLoadResources();await __documentResourcesSettled();__fontLoadResources();await __documentResourcesSettled();};
 function __fireScriptEvent(el, kind, err) {
   // Use the same private native event path as image and stylesheet loads.
   // Plain records are not Events and cannot reach addEventListener handlers.
@@ -13397,7 +13789,7 @@ ops.op_set_host_capabilities({
     ops.op_dispatch_host_event(event,globalThis);
   }});
 const __frameScriptElements=Array.from(__resourceDocumentQuery.call(__document,"script"));
-ops.op_set_host_capabilities({fireFrameScript:(index,kind)=>{const element=__frameScriptElements[index];if(element)__fireScriptEvent(element,kind);},frameScriptElement:index=>__frameScriptElements[index] || null,frameScriptDocument:()=>__document});
+ops.op_set_host_capabilities({frameParserScriptDone:index=>{const element=__frameScriptElements[index];if(element)__finishParserResourceScript(element);},fireFrameScript:(index,kind)=>{const element=__frameScriptElements[index];if(element)__fireScriptEvent(element,kind);},frameScriptElement:index=>__frameScriptElements[index] || null,frameScriptDocument:()=>__document});
 const __moduleStaging = ops.op_module_staging_enabled();
 const __moduleWaiters = new Map();
 __G.cancelModuleGraphs = () => {for(const waiters of __moduleWaiters.values()){for(const waiter of waiters){if(!waiter.done){waiter.done=true;waiter.resolve();}}}__moduleWaiters.clear();};
@@ -13449,7 +13841,7 @@ function __prepareResourceScript(el) {
   }
   return ops.op_prepare_resource_script(__document, el);
 }
-__G.execScriptEl = async function (el, preparation = null, executionGate = null) {
+const __executeResourceScript = async function (el, preparation = null, executionGate = null) {
   const generation=__resourceDocumentGeneration;
   if (!el || !ops.op_document_scripts_allowed(__document)) return;
   const prepared = preparation || __prepareResourceScript(el);
@@ -13465,16 +13857,23 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
   // is inert in this env — promises never settle and the render never commits.
   if (prepared.kind !== "module" && get("nomodule") !== null) return;
   const parserType=prepared.kind;
+  let stylesheetGate=null;
   if(prepared.parserInserted) {
     // Claim above before awaiting styles, so load handlers cannot run this script twice.
-    // Later parser resources cannot dispatch before this script installs its listeners.
+    // Parser-visible resource effects wait until this script installs its listeners.
     const external=!!get("src"),module=parserType==="module";
     const deferred=!prepared.asynchronous&&(module||external&&get("defer")!==null);
     const resources=__G.loadDocumentResources(__document,globalThis,deferred?null:el);
-    if(!prepared.asynchronous||!(external||module))await resources;
+    if(!prepared.asynchronous||!(external||module)) {
+      // Styles block classic execution, not its network download.
+      if(external&&!module)stylesheetGate=resources;
+      else await resources;
+    }
   }
   if(generation!==__resourceDocumentGeneration)return;
-  const absoluteSource=get("src")?new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href:"";
+  let absoluteSource="";
+  try { if(get("src"))absoluteSource=new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href; }
+  catch (_) { __fireScriptEvent(el,"error"); return; }
   const parserScripts=__intrinsicApply(__resourceDocumentQuery,__document,["script"]);
   let parserIndex=-1;
   for(let index=0,count=__intrinsicApply(__resourceListLength,parserScripts,[]);index<count;index++)if(__intrinsicApply(__resourceListItem,parserScripts,[index])===el){parserIndex=index;break;}
@@ -13488,9 +13887,8 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     const specifier = src ? new URL(src, __baseApply(__resourceBaseURL,__document,[])).href
       : ops.op_inline_module(el, prepared.source, __baseApply(__resourceBaseURL,__document,[]), document.URL);
     ops.op_module_credentials(el,specifier);
-    // The SDK loader observes actual graph/evaluation transitions independently
-    // of import()'s promise, which waits for top-level await. The published SDK
-    // fallback still waits for that promise and has partial TLA lifecycle support.
+    // Graph admission releases script lifecycle independently of import(),
+    // whose promise still waits for top-level await.
     const waiter = {element:el, external:!!src, specifier, done:false, ready:false, error:null, reported:false};
     const gate = new Promise(resolve => {waiter.resolve = resolve;});
     if (__moduleStaging) {
@@ -13525,6 +13923,7 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     } else {
       code = prepared.source;
     }
+    if (stylesheetGate) await stylesheetGate;
     if (executionGate) await executionGate;
     if(generation!==__resourceDocumentGeneration)return;
     // Legacy classic bundles retain their import.meta compatibility rewrite.
@@ -13562,6 +13961,13 @@ __G.execScriptEl = async function (el, preparation = null, executionGate = null)
     __print("script error (" + __resourceDiagnosticSource(src || "inline",e) + "): " + __resourceDiagnosticError(e) + "\n");
   }
 };
+__G.execScriptEl = (element, preparation = null, executionGate = null) => {
+  const parserState = __intrinsicApply(__intrinsicWeakGet, __parserResourceScripts, [element]);
+  if (parserState) parserState.started = true;
+  const pending = __executeResourceScript(element, preparation, executionGate);
+  __resourceThen(pending, () => __finishParserResourceScript(element), () => __finishParserResourceScript(element));
+  return pending;
+};
 function __startResourceScript(element, prepared) {
   // Replacement insertion callbacks precede the returned parser-order queue.
   // Preserve native preparation instead of starting parser work as dynamic IO.
@@ -13584,7 +13990,7 @@ function __startResourceScript(element, prepared) {
     __trackResource(next);
   } else __trackResource(__G.execScriptEl(element, prepared));
 }
-ops.op_set_host_capabilities({retireResourceDocument:()=>{__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
+ops.op_set_host_capabilities({retireResourceDocument:()=>{__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
 const __cspStyleSheetGetter=(()=>{
   for(let prototype=HTMLStyleElement.prototype;prototype;prototype=Object.getPrototypeOf(prototype)){
     const descriptor=Object.getOwnPropertyDescriptor(prototype,"sheet");
@@ -13690,6 +14096,9 @@ function __singleMutatedStyle(event) {
   return style;
 }
 function __resourceMutation(event) {
+  // Native document.open removes the root through the trusted mutation stream.
+  if(event.type === "childList" && event.target === __document && event.removed.length)
+    ops.op_module_prefetch_reset(__document);
   if(event.type==="childList")for(let index=0;index<event.removed.length;index++)__dictionaryRemoved(event.removed[index]);
   __imageMutation(event);
   let connected = false, relevant = false;
@@ -13721,7 +14130,38 @@ ops.op_install_resource_consumer(__document, event => {
     if(prepared)__startResourceScript(element,prepared);
   });
   __resourceMutation(event);
+  __fontResourceInputsChanged();
 }, __documentRuntimeState);
+// Keep speculative module fetch separate from script preparation and evaluation.
+const __moduleURL = URL;
+const __moduleHref = Object.getOwnPropertyDescriptor(URL.prototype,"href").get;
+function __prefetchModuleEntries(elements) {
+  for (let index=0; index<elements.length; index++) {
+    const element=elements[index];
+    if (!__htmlPolicyElement(element,"script")) continue;
+    const type=__intrinsicApply(__resourceAttribute,element,["type"]);
+    const src=__intrinsicApply(__resourceAttribute,element,["src"]);
+    if (__lower(__trim(type || ""))!=="module" || !src) continue;
+    let absolute;
+    try {
+      const base=__intrinsicApply(__resourceBaseURL,element,[]);
+      absolute=__intrinsicApply(__moduleHref,new __moduleURL(src,base),[]);
+    } catch (_) {
+      // Invalid entries fail at preparation, before deferred module evaluation.
+      if(__prepareResourceScript(element))__fireScriptEvent(element,"error");
+      continue;
+    }
+    const promise=ops.op_module_prefetch(element,absolute);
+    __core.unrefOpPromise(promise);
+  }
+}
+function __prefetchParserImages() {
+  const images = __intrinsicApply(__resourceDocumentQuery, __document, ["img"]);
+  const count = __intrinsicApply(__resourceListLength, images, []);
+  for (let index = 0; index < count; index++) {
+    __loadImage(__intrinsicApply(__resourceListItem, images, [index]), globalThis, true);
+  }
+}
 // Run every not-yet-run <script> in DOM order, drain timers, repeat while new
 // scripts appear or timers keep firing. Bounded by maxRounds (+ the render budget).
 __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers = true) {
@@ -13751,29 +14191,44 @@ __G.hydrate = async function (maxRounds = 300, timerBudget = 200000, fireTimers 
     const ordered = __list();
     for (let index = 0; index < all.length; index++) if (!isDeferred(all[index])) __listPush(ordered, all[index]);
     for (let index = 0; index < all.length; index++) if (isDeferred(all[index])) __listPush(ordered, all[index]);
+    let preloadsStarted = false;
+    const startPreloads = () => {
+      if (preloadsStarted) return;
+      preloadsStarted = true;
+      __prefetchModuleEntries(all);
+      __prefetchParserImages();
+    };
     let deferredExecution = null;
     let deferredDownloads = 0;
     for (let position = 0; position < ordered.length; position++) {
       const element = ordered[position];
       const prepared = __prepareResourceScript(element);
-      if (!prepared) continue;
+      if (!prepared) { __finishParserResourceScript(element, true); continue; }
       ranScript = true;
       if (__G.initialLoading && prepared.parserInserted && isDeferred(element)) __markDocumentInteractive();
-      if (prepared.asynchronous && (prepared.src || prepared.kind === "module")) __trackResource(__G.execScriptEl(element, prepared));
+      if (prepared.asynchronous && (prepared.src || prepared.kind === "module")) {
+        __trackResource(__G.execScriptEl(element, prepared));
+        startPreloads();
+      }
       else if (prepared.kind !== "module" && prepared.src && isDeferred(element)) {
         // Download the next classic while its predecessor executes, retaining the
         // same preparation, CSP, credentials and integrity path as other scripts.
         deferredExecution = __G.execScriptEl(element, prepared, deferredExecution);
+        startPreloads();
         if (++deferredDownloads === 8) {
           await deferredExecution;
           deferredDownloads = 0;
         }
       } else {
         if (deferredExecution) await deferredExecution;
-        await __G.execScriptEl(element, prepared);
+        const execution = __G.execScriptEl(element, prepared);
+        if(prepared.src || prepared.kind === "module")startPreloads();
+        await execution;
+        startPreloads();
       }
     }
     if (deferredExecution) await deferredExecution;
+    __finishParserResourcePass();
     __G.loadDocumentResources();
     if (__G.initialLoading) __markDocumentInteractive();
     const fired = fireTimers ? __G.runTimers(__intrinsicMin(timersLeft, 5000)) : 0;
@@ -14336,6 +14791,7 @@ __G.domSig = (() => {
           await runVmInRealm(cw, located, script.source, 0, script.index);
         }
       } catch (error) { if(script.src)ops.op_frame_script_event(cw,script.index,downloaded); __print("frame script error: " + (error && error.stack ? error.stack : error) + "\n"); }
+      finally { ops.op_frame_parser_script_done(cw, script.index); }
     };
     for (let index = 0; index < scripts.length; index++) {
       const script = scripts[index];
@@ -14380,12 +14836,13 @@ __G.domSig = (() => {
   };
   const frameParsingDone = () => {
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     fireFrameEvent(document, "readystatechange");
+    __fontResourceStyleChanged();
   };
   const frameDomReady = () => {
+    __finishParserResourcePass();
     __initialResourceScripts.length=0;
     __G.performancePhase("domContentLoadedEventStart");
     fireFrameEvent(document, "DOMContentLoaded", true);
@@ -14447,6 +14904,7 @@ __G.domSig = (() => {
     refreshFrameTree();
     return window;
   };
+  const frameParseResponse = JSON.parse;
   const loadFrameImpl = async (el) => {
     const record = recordFor(el);
     if (!record || record.owner !== globalThis || record.started || !frameConnected(el) || !ops.op_window_active(__document)) return;
@@ -14459,11 +14917,13 @@ __G.domSig = (() => {
       // Publish the initial realm synchronously; authored child work still waits
       // until trusted bootstrap has finished installing the owner's geometry.
       let window = frameRealm(el, attempt);
+      const parserGate = __parserElementResourceGate(el);
       await undefined;
+      if (parserGate) await parserGate;
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
       let frameUrl = record.metadata.url;
-      let html = "", responseId = 0;
+      let html = "", responseId = 0, historyAction = 0;
       const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
       const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
       if (srcdoc !== null) html = srcdoc;
@@ -14476,11 +14936,12 @@ __G.domSig = (() => {
           let response;
           // The iframe request belongs to this captured parent document, not the
           // private realm that owns the native op wrapper.
-          try { response = await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); }
+          try { response = record.navigationResponse ? frameParseResponse(record.navigationResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); record.navigationResponse = ""; }
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
-          html = response.body || ""; responseId = response.frame_document || 0;
+          if (response.status === 0 && !response.frame_history_action) return false;
+          html = response.body || ""; responseId = response.frame_document || 0; historyAction = response.frame_history_action || 0;
           frameUrl = response.final_url || url;
         }
       }
@@ -14489,7 +14950,7 @@ __G.domSig = (() => {
       if (!blank || record.navigation) {
         window = ops.op_frame_set_document(window, record.owner, el,
           html || "<!DOCTYPE html><html><head></head><body></body></html>",
-          __stringify({__proto__:null,...record.metadata, url: frameUrl}), responseId, attempt);
+          __stringify({__proto__:null,...record.metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
         record.realm = window; record.navigation = false;
         refreshFrameTree();
       }
@@ -14499,6 +14960,7 @@ __G.domSig = (() => {
       await __framePromiseAll(work.asynchronous);
       await ops.op_frame_finish(window);
       ops.op_frame_load_complete(record.owner, el, attempt);
+      return true;
     } catch (error) {
       cancelled = true;
       if (!frameAttemptCancelled(el, record, epoch, attempt)) {
@@ -14714,13 +15176,13 @@ __G.domSig = (() => {
     Object.defineProperty(Element.prototype, name, {...descriptor, value: __documentFunction(delegate, name, original.length)});
   }
   // `request` is a form navigation's native JSON (method, headers, body bytes).
-  const navigateFrame = (el,url,source,request) => {
+  const navigateFrame = (el,url,source,request,response) => {
     const record = recordFor(el);
     if (!record || !frameConnected(el) || !record.realm) return;
-    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || "";
+    record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || ""; record.navigationResponse = response || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
-    loadFrame(el);
+    return loadFrame(el);
   };
   ops.op_set_frame_navigator(navigateFrame);
   const nativeCreate = document.createElement.bind(document);
@@ -14742,48 +15204,9 @@ __G.domSig = (() => {
 "##,
     include_str!("web_geometry.js"),
     r##"
-// Web Workers (#104): the dedicated worker's script never executes yet (a separate
-// V8 realm per worker is follow-up work), but a real Chrome `new Worker(url)` under
-// `worker-src 'none'` still CONSTRUCTS the Worker object and dispatches a
-// `securitypolicyviolation` whose `blockedURI` is the worker script URL. The CSP3
-// fallback chain (worker-src -> child-src -> script-src -> default-src) also
-// applies. Wrap the binding's Worker so the check (and its violation) fires on
-// construction while preserving the stub's shape. Must run BEFORE the native-shape
-// sweep below, which otherwise replaces Worker with a factory function that drops
-// its prototype and breaks `new Worker(url)`.
-(() => {
-  "use strict";
-  const BaseWorker = globalThis.Worker;
-  if (typeof BaseWorker !== "function") return;
-  const BaseProto = BaseWorker.prototype;
-  const resolveURL = globalThis.URL;
-  const baseHref = () => { try { return ops.op_document_request_url(); } catch (_e) { return ""; } };
-  const check = (url) => {
-    let resolved = String(url);
-    try { resolved = new resolveURL(resolved, baseHref()).href; } catch (_e) {}
-    try { ops.op_csp_request(__document, resolved, "worker-src", ""); } catch (_e) {}
-  };
-  const WorkerWrapper = function Worker(url) {
-    if (new.target === undefined)
-      throw new TypeError(
-        "Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
-      );
-    if (arguments.length === 0)
-      throw new TypeError(
-        "Failed to construct 'Worker': 1 argument required, but only 0 present.",
-      );
-    check(url);
-    return Reflect.construct(BaseWorker, arguments, new.target);
-  };
-  try { Object.defineProperty(WorkerWrapper, "name", { value: "Worker", configurable: true }); } catch (_e) {}
-  if (BaseProto) {
-    try { Object.defineProperty(WorkerWrapper, "prototype", { value: BaseProto, writable: false, configurable: false }); } catch (_e) {}
-    try { Object.defineProperty(BaseProto, "constructor", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-  }
-  try { Object.setPrototypeOf(WorkerWrapper, Object.getPrototypeOf(BaseWorker)); } catch (_e) {}
-  try { Object.defineProperty(globalThis, "Worker", { value: WorkerWrapper, writable: true, configurable: true }); } catch (_e) {}
-})();
-
+"##,
+    include_str!("dedicated_workers.js"),
+    r##"
 // Media loads (`<audio src>` / `<video src>`) enforce media-src on the resource
 // selection step (turbo-surf#204). The engine never fetches the media body, so
 // wrap the reflected `src` setter on HTMLMediaElement.prototype and the shared
@@ -14988,6 +15411,12 @@ __G.domSig = (() => {
   // host-dispatch record private; writable page flags must never confer trust.
   // Lifecycle transitions remain receiver-local in reused isolates and frames.
   __defineDocumentAccessor("readyState", state => state.readyState);
+  // Compose host lifecycle state with native document.open/write/close phases,
+  // then restore the prototype-only Web IDL shape before guest code can run.
+  Object.defineProperty(__document, "readyState", Object.getOwnPropertyDescriptor(Document.prototype, "readyState"));
+  ops.op_register_document_stream_readiness(__document);
+  Object.defineProperty(Document.prototype, "readyState", Object.getOwnPropertyDescriptor(__document, "readyState"));
+  delete __document.readyState;
   function lifecycleEvent(target, type, bubbles) {
     "use strict";
     const event = new __hostEvent(type, {bubbles});
@@ -14999,10 +15428,10 @@ __G.domSig = (() => {
     if (!__G.initialLoading) return;
     __G.initialLoading = false;
     ops.op_csp_finish_parser(__document);
-    if (ops.op_tt_eval_shim_required(__document)) globalThis.__installTtEvalShim();
     __G.performancePhase("domInteractive");
     __G.setDocumentReadyState("interactive");
     lifecycleEvent(document, "readystatechange");
+    __fontResourceStyleChanged();
   };
   const dispatchDocumentInteractive = () => {
     __markDocumentInteractive();
@@ -15356,7 +15785,8 @@ __G.domSig = (() => {
     // so a page that calls it twice would otherwise re-wrap getParameter/readPixels over our
     // own overrides — double-recording draws and eventually stack-overflowing the bind chain.
     // Track patched contexts so each is spoofed + instrumented exactly once.
-    const glPatched = new WeakSet();
+    const glPatched = new WeakSet(), twoDPatched = new WeakSet();
+    const twoDHas = WeakSet.prototype.has, twoDAdd = WeakSet.prototype.add;
     const wrapped = function getContext(kind, opts) {
       requireCanvas(this);
       if (!arguments.length) throw new TypeError("A context type is required");
@@ -15429,19 +15859,28 @@ __G.domSig = (() => {
           // live layout uses plus the document's @font-face faces). The host measurer knows
           // system faces only and widths alone, so routing through it was a metrics tell.
         }
-        if (k === "2d" && Object.prototype.hasOwnProperty.call(ctx, "getImageData")) {
+        if (k === "2d" && !__resourceListApply(twoDHas, twoDPatched, [ctx]) && Object.prototype.hasOwnProperty.call(ctx, "getImageData")) {
+          __resourceListApply(twoDAdd, twoDPatched, [ctx]);
           const origGID = ctx.getImageData;
           const rgbaOp2 = ops && ops.op_raster_rgba;
-          const b64ToBytes = (b64) => { try { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; } catch (e) { return null; } };
+          const b64ToBytes = (b64) => { try { const s = __canvasSnapshotAtob(b64); const u = new __canvasSnapshotBytes(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; } catch (e) { return null; } };
           ctx.getImageData = nativize(({ getImageData(sx, sy, sw, sh) {
-            try {
-              const cv = this.canvas, ops = this._ops;
-              const W = (cv && cv.width) || 300, H = (cv && cv.height) || 150;
-              if (rgbaOp2 && cv && ops && sw > 0 && sh > 0) {
-                const full = b64ToBytes(rgbaOp2(W, H, JSON.stringify(ops)));
+            const cv = __canvasHost.readCanvas(this);
+            if (!cv || arguments.length < 4) return __resourceListApply(origGID, this, arguments);
+            // Convert authored coordinates once, then let the binding validate
+            // signed ranges, zero dimensions and settings using primitive values.
+            sx = __canvasSnapshotTrunc(+sx); sy = __canvasSnapshotTrunc(+sy);
+            sw = __canvasSnapshotTrunc(+sw); sh = __canvasSnapshotTrunc(+sh);
+            const original = __resourceListApply(origGID, this, [sx, sy, sw, sh, arguments[4]]);
+            if (sw < 0) { sx += sw; sw = -sw; }
+            if (sh < 0) { sy += sh; sh = -sh; }
+            {
+              const size = __canvasHost.size(cv);
+              const W = size ? size[0] : 0, H = size ? size[1] : 0;
+              if (rgbaOp2 && ops.op_raster_rgba_available() && size && sw > 0 && sh > 0) {
+                const full = b64ToBytes(rgbaOp2(W, H, __canvasHost.snapshotJSON(this)));
                 if (full && full.length >= W * H * 4) {
-                  sx = sx | 0; sy = sy | 0; sw = sw | 0; sh = sh | 0;
-                  const out = new Uint8ClampedArray(sw * sh * 4);
+                  const out = new __canvasSnapshotClamped(sw * sh * 4);
                   for (let row = 0; row < sh; row++) {
                     for (let col = 0; col < sw; col++) {
                       const yy = sy + row, xx = sx + col, di = (row * sw + col) * 4;
@@ -15451,15 +15890,11 @@ __G.domSig = (() => {
                       }
                     }
                   }
-                  // The stub `ImageData` ctor ignores its args (no `.data`), so build the object
-                  // directly and brand it so `Object.prototype.toString.call(img)` reads ImageData.
-                  const img = { data: out, width: sw, height: sh, colorSpace: "srgb" };
-                  try { Object.defineProperty(img, Symbol.toStringTag, { value: "ImageData", configurable: true }); } catch (e) {}
-                  return img;
+                  return new __canvasSnapshotImageData(out, sw, sh);
                 }
               }
-            } catch (e) {}
-            return origGID ? origGID.call(this, sx, sy, sw, sh) : { data: new Uint8ClampedArray(Math.max(0, sw | 0) * Math.max(0, sh | 0) * 4), width: sw | 0, height: sh | 0 };
+            }
+            return original;
           } }).getImageData, "getImageData", 4);
         }
         markOwn(ctx);
@@ -15478,19 +15913,22 @@ __G.domSig = (() => {
       // Concise-method form (no own `prototype`, native shape); toDataURL.length === 0.
       canvasProto.toDataURL = nativize(({ toDataURL(type) {
         requireCanvas(this);
-        if (this.width === 0 || this.height === 0) return "data:,";
+        const size = __canvasHost.size(this);
+        if (size && (size[0] === 0 || size[1] === 0)) return "data:,";
         // The raster op only encodes PNG. For a non-PNG request (e.g. the webp-support probe
         // toDataURL('image/webp') or an explicit image/jpeg) defer to the binding's path, which
         // labels the data URL with the requested MIME — returning PNG for a webp request would be
         // both wrong bytes and a tell.
         const mime = typeof type === "string" && type ? type.toLowerCase() : "image/png";
-        try {
-          const ctx = this.__ctx2d;
-          if (mime === "image/png" && rasterOp && ctx && ctx._ops) {
-            const b64 = rasterOp(this.width || 300, this.height || 150, JSON.stringify(ctx._ops));
+        {
+          const ctx = __canvasHost.readContext(this);
+          const snapshot = ctx ? __canvasHost.snapshotJSON(ctx) : "[]";
+          if (mime === "image/png" && rasterOp && size && snapshot !== null) {
+            const b64 = rasterOp(size[0], size[1], snapshot);
             if (b64) return "data:image/png;base64," + b64;
           }
-        } catch (e) {}
+        }
+        if (mime === "image/png") throw new __canvasSnapshotError("Canvas PNG encoding is unavailable: the host rasterizer produced no image");
         return origToDataURL.call(this, type);
       } }).toDataURL, "toDataURL", 0);
     }
@@ -15854,7 +16292,7 @@ __G.domSig = (() => {
       "DOMRectList DOMStringList DOMStringMap DOMException DOMImplementation DOMParser Range StaticRange " +
       "AbstractRange Selection Comment Text CDATASection DocumentType DocumentFragment ShadowRoot Element " +
       "IntersectionObserver ResizeObserver ReportingObserver PerformanceObserver MutationObserver " +
-      "Worklet PaintWorkletGlobalScope AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
+      "Worklet AudioWorklet AudioWorkletNode Blob FileSystemHandle FileSystemFileHandle " +
       "FileSystemDirectoryHandle FileSystemWritableFileStream StorageManager NavigatorUAData Sanitizer TrustedHTML " +
       "TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory Highlight HighlightRegistry " +
       "EyeDropper FragmentDirective NavigateEvent Navigation NavigationHistoryEntry NavigationTransition " +
@@ -16134,9 +16572,11 @@ __G.domSig = (() => {
     include_str!("interface_shapes.js"),
     include_str!("canvas_media_stubs.js"),
     include_str!("user_activation.js"),
+    include_str!("host_keyboard_modifiers.js"),
+    include_str!("human_input_plans.js"),
+    include_str!("host_human_input.js"),
     include_str!("host_input.js"),
     include_str!("window_named_properties.js"),
-    include_str!("trusted_types_eval.js"),
     r##"
 __hostErrorEvent=globalThis.ErrorEvent;
 })"##
@@ -16250,6 +16690,7 @@ fn make_runtime_with_storage_and_options(
     #[cfg(turbo_surf_native_proxy)]
     assert_eq!(v8::V8::get_version(), env!("TURBO_SURF_EXPECTED_NATIVE_V8"), "the exact-engine runtime requires its verified native SDK; use the matching engine build helper");
     pin_timezone();
+    let client_hints = storage.client_hints(client_hints);
     // Build the shared cookie jar first so it backs BOTH page `fetch` (op_state) and the
     // ES-module loader (`<script type=module>` import graphs) — same session, one jar.
     let jar: Jar = Rc::new(RefCell::new(if cookies.is_empty() {
@@ -16266,7 +16707,6 @@ fn make_runtime_with_storage_and_options(
     ));
     let csp = CspHandle::new(base, &[], "");
     let module_network = ModuleNetworkLog(Rc::new(RefCell::new(NetworkLog::default())));
-    #[cfg(turbo_surf_native_proxy)]
     let module_stages = ModuleStages::default();
     let mut rt = JsRuntime::new(RuntimeOptions {
         inspector: std::env::var_os("TURBO_SURF_JS_TRACE").is_some(),
@@ -16327,9 +16767,9 @@ fn make_runtime_with_storage_and_options(
             inline_sources: inline_sources.clone(),
             credentials: module_credentials.clone(),
             csp: csp.clone(),
+            worker_blob_key: None,
             blob_store: blob_store.clone(),
-            #[cfg(turbo_surf_native_proxy)]
-            module_stages: module_stages.clone(),
+            module_stages: Some(module_stages.clone()),
         })),
         ..Default::default()
     });
@@ -16395,11 +16835,11 @@ fn make_runtime_with_storage_and_options(
         csp.id, csp,
     )])));
     state.put(inline_sources);
-    #[cfg(turbo_surf_native_proxy)]
     state.put(module_stages);
     state.put(ClassicScripts::default());
     state.put(FrameContexts::default());
     state.put(auxiliary_pages::Pages::default());
+    state.put(input_documents::InitialCursor(options.initial_cursor));
     state.put(auxiliary_navigation::State::default());
     state.put(crate::document_facts::AgentClusters::default());
     state.put(crate::live_layout_backend::InitialViewport(
@@ -16638,6 +17078,7 @@ fn finish_dom_window(rt: &mut JsRuntime, base: &str) -> Result<(), String> {
         let scope = &mut v8::ContextScope::new(scope, context);
         crate::browser_env::finish_key_order(scope);
         auxiliary_host::install_root(scope, base)?;
+        input_documents::initialize_root_cursor(scope)?;
         let context = scope.get_current_context();
         if turbo_dom_browser_env::host_internals::auxiliary_context_identity(context).is_some() {
             turbo_dom_browser_env::host_internals::run_auxiliary_init_scripts(scope, context);
@@ -17252,10 +17693,7 @@ fn drive_pending_document_task(rt: &mut JsRuntime, owner: Option<u64>) -> Result
     if history_task {
         return Ok(true);
     }
-    #[cfg(turbo_surf_native_proxy)]
-    return drive_pending_module_stage(rt);
-    #[cfg(not(turbo_surf_native_proxy))]
-    Ok(false)
+    drive_pending_module_stage_for(rt, owner)
 }
 
 fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
@@ -17264,14 +17702,14 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
     {
         return true;
     }
-    #[cfg(turbo_surf_native_proxy)]
-    if !rt
+    if rt
         .op_state()
         .borrow()
         .borrow::<ModuleStages>()
         .0
         .borrow()
-        .is_empty()
+        .iter()
+        .any(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
     {
         return true;
     }
@@ -17296,25 +17734,35 @@ fn has_pending_frame_work(rt: &JsRuntime, owner: Option<u64>) -> bool {
 /// Drain one pending module-graph completion stage: call the bootstrap
 /// `completeModuleGraph` helper on the staged realm, skipping retired frames.
 /// Returns `true` when a stage was handled (the loop should `continue`).
-#[cfg(turbo_surf_native_proxy)]
 fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
-    let stage = rt
-        .op_state()
-        .borrow()
-        .borrow::<ModuleStages>()
-        .0
-        .borrow_mut()
-        .pop_front();
+    drive_pending_module_stage_for(rt, None)
+}
+
+fn drive_pending_module_stage_for(rt: &mut JsRuntime, owner: Option<u64>) -> Result<bool, String> {
+    let stage = {
+        let state = rt.op_state();
+        let state = state.borrow();
+        let mut stages = state.borrow::<ModuleStages>().0.borrow_mut();
+        stages
+            .iter()
+            .position(|stage| owner.is_none_or(|owner| stage.owner == Some(owner)))
+            .and_then(|index| stages.remove(index))
+    };
     let Some(stage) = stage else {
         return Ok(false);
     };
+    run_module_stage(rt, stage)?;
+    Ok(true)
+}
+
+fn run_module_stage(rt: &mut JsRuntime, stage: ModuleStage) -> Result<(), String> {
     let context = stage.context;
     let scope = std::pin::pin!(v8::HandleScope::new(rt.v8_isolate()));
     let mut scope = scope.init();
     let context = v8::Local::new(&scope, context);
     let scope = &mut v8::ContextScope::new(&mut scope, context);
     if context.get_slot::<FrameRetired>().is_some() {
-        return Ok(true);
+        return Ok(());
     }
     let specifier = v8::String::new(scope, &stage.specifier).unwrap();
     let ready = v8::Boolean::new(scope, stage.ready);
@@ -17324,20 +17772,21 @@ fn drive_pending_module_stage(rt: &mut JsRuntime) -> Result<bool, String> {
         }
         None => v8::null(scope).into(),
     };
-    call_frame_helper(
-        scope,
-        "completeModuleGraph",
-        &[specifier.into(), ready.into(), details],
-    )
+    async_owner::with_document(scope, context, |scope| {
+        call_frame_helper(
+            scope,
+            "completeModuleGraph",
+            &[specifier.into(), ready.into(), details],
+        )
+    })?
     .ok_or("module completion failed")?;
-    Ok(true)
+    Ok(())
 }
 
 /// Shape the `{error, filename, lineno, colno}` details object the bootstrap
 /// helper expects when a module graph entry raised a parse / eval exception.
-#[cfg(turbo_surf_native_proxy)]
 fn build_module_error_details<'s>(
-    scope: &mut v8::ContextScope<'_, 's, v8::HandleScope<'_>>,
+    scope: &mut v8::PinScope<'s, '_>,
     error: v8::Global<v8::Value>,
     filename: &str,
     line: u32,
@@ -17604,7 +18053,6 @@ fn settle_classic_script_waiter<'s>(
 // running the document's hydration/quiescence loops while its host replies wait.
 async fn poll_driver_turn(rt: &mut JsRuntime) -> Result<(), String> {
     rt.v8_isolate().perform_microtask_checkpoint();
-    #[cfg(turbo_surf_native_proxy)]
     drive_pending_module_stage(rt)?;
     let message = rt
         .op_state()
@@ -18095,126 +18543,11 @@ pub const SCRIPT_BOUNDARY: &str = "\n/*__ts_script_boundary_9f3a__*/\n";
 /// Callers that need to leave no enumerable global should `delete globalThis.__hi` after use;
 /// tests read `__hi.path(...)` directly. This is generation + dispatch only — it does NOT defeat
 /// GPU/audio/server-side scoring; it addresses the input-entropy + interaction-gate signal.
-pub const HUMAN_INPUT_JS: &str = r#"(() => {
-  const rand = Math.random;
-  // Gaussian noise (Box–Muller) — real cursor coordinates jitter, they don't lie on an ideal curve.
-  const gauss = (sd) => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-  const bez = (p0, p1, p2, p3, t) => { const m = 1 - t; return m*m*m*p0 + 3*m*m*t*p1 + 3*m*t*t*p2 + t*t*t*p3; };
-  const ease = (u) => (u < 0.5 ? 2*u*u : 1 - Math.pow(-2*u + 2, 2) / 2); // ease-in-out (velocity)
-
-  // Generate an ordered [{x,y,t}] path from A to B. Sampled the way a real browser samples a
-  // pointer GESTURE: NOT one event per pixel/ms, but a coordinate read every ~12ms (± a few ms
-  // stddev) along the trajectory — so inter-event Δt clusters near the ~10–15ms sampling rate and
-  // SPEED shows up as distance-per-sample (small near the ends, large mid-flight), not as Δt.
-  // `t` is an origin-relative ms offset from gesture start. mode: "straight" | "human".
-  function path(ax, ay, bx, by, mode) {
-    const dist = Math.hypot(bx - ax, by - ay) || 1;
-    // Gesture duration scales with distance (a longer throw takes longer), human range.
-    const dur = mode === "human" ? 120 + dist * (0.7 + rand() * 0.6) : Math.max(50, dist * 0.5);
-    let c1x, c1y, c2x, c2y;
-    if (mode === "human") {
-      const nx = -(by - ay) / dist, ny = (bx - ax) / dist;          // unit normal to A→B
-      const bow = (rand() * 0.5 + 0.15) * dist * (rand() < 0.5 ? -1 : 1); // arc height, either side
-      c1x = ax + (bx - ax) / 3 + nx * bow * 0.7; c1y = ay + (by - ay) / 3 + ny * bow * 0.7;
-      c2x = ax + 2 * (bx - ax) / 3 + nx * bow;   c2y = ay + 2 * (by - ay) / 3 + ny * bow;
-    } else {
-      c1x = ax + (bx - ax) / 3; c1y = ay + (by - ay) / 3;
-      c2x = ax + 2 * (bx - ax) / 3; c2y = ay + 2 * (by - ay) / 3;
-    }
-    const pts = [];
-    let t = 0;
-    while (t < dur) {
-      const u = t / dur;
-      const e = mode === "human" ? ease(u) : u;                     // ease → varying speed
-      let x = bez(ax, c1x, c2x, bx, e), y = bez(ay, c1y, c2y, by, e);
-      if (mode === "human" && t > 0) { x += gauss(1.2); y += gauss(1.2); }
-      pts.push({ x: Math.round(x), y: Math.round(y), t: Math.round(t * 10) / 10 });
-      // Browser pointer sampling interval: ~12ms with a few ms of stddev, floored so it never
-      // degenerates to a per-ms firehose.
-      t += Math.max(6, 12 + gauss(2.5));
-    }
-    // Final sample lands on B. Its timestamp must be STRICTLY greater than the last loop
-    // sample's: the loop's last point sits just under `dur`, and rounding both to 0.1ms can
-    // collide (dur - t_last < 0.05 → equal rounded t → a duplicate/non-increasing timestamp).
-    // Clamp to last + 0.1ms so pointer timestamps are always strictly monotonic.
-    const __lastT = pts.length ? pts[pts.length - 1].t : 0;
-    pts.push({ x: bx, y: by, t: Math.max(Math.round(dur * 10) / 10, __lastT + 0.1) });
-    if (mode === "human" && rand() < 0.6) {                         // overshoot + settle
-      let tt = dur + Math.max(6, 12 + gauss(2.5));
-      pts.push({ x: Math.round(bx + gauss(3)), y: Math.round(by + gauss(3)), t: Math.round(tt * 10) / 10 });
-      tt += 16 + rand() * 12; pts.push({ x: bx, y: by, t: Math.round(tt * 10) / 10 });
-    }
-    return pts;
-  }
-
-  // A jittered programmatic delay: base ms plus a random offset in [0, jitter]. Humans don't
-  // react instantly (bots fire at t=0) — used as the START delay before an interaction, and as
-  // the reaction gap between move-end and click.
-  const delay = (base, jitter) => Math.max(0, (base || 0) + rand() * (jitter || 0));
-
-  // Human keyboard timeline: for each character emit keydown → keypress → input → keyup, spaced
-  // by a realistic inter-key gap (dwell + flight). Gap ~90–170ms, +extra after space/punctuation,
-  // with an occasional "think" pause; each key is held ~40–90ms (keydown→keyup). `base` is the
-  // origin-relative ms at which typing starts. Returns { events:[{name,type,props,ts}], end }.
-  // Realistic KeyboardEvent init for a character or named key. Real Chrome events carry
-  // key/code/keyCode/which (plus location) — a `{key}`-only event is a tell (BotGuard reads
-  // keyCode/code). `code` is the physical key ("KeyR"/"Digit1"/"Enter"/"Space"); keyCode/which
-  // are the legacy numeric codes (kept equal, as Chrome does).
-  function keyInfo(ch) {
-    const NAMED = {
-      Enter: { code: "Enter", keyCode: 13 }, Tab: { code: "Tab", keyCode: 9 },
-      Backspace: { code: "Backspace", keyCode: 8 }, Escape: { code: "Escape", keyCode: 27 },
-      " ": { code: "Space", keyCode: 32 },
-    };
-    if (NAMED[ch]) return { key: ch === " " ? " " : ch, code: NAMED[ch].code, keyCode: NAMED[ch].keyCode, which: NAMED[ch].keyCode };
-    let code;
-    if (/[a-z]/i.test(ch)) code = "Key" + ch.toUpperCase();
-    else if (/[0-9]/.test(ch)) code = "Digit" + ch;
-    else code = "";
-    const kc = ch.length === 1 ? ch.toUpperCase().charCodeAt(0) : 0;
-    return { key: ch, code, keyCode: kc, which: kc };
-  }
-
-  function typePlan(text, base) {
-    const events = [];
-    let t = base || 0;
-    const s = String(text);
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      let gap = 90 + rand() * 80;                          // base inter-key flight
-      if (i > 0 && (s[i - 1] === " " || /[.,!?;:]/.test(s[i - 1]))) gap += 60 + rand() * 90;
-      if (rand() < 0.06) gap += 250 + rand() * 450;        // occasional hesitation
-      t += gap;
-      const hold = 40 + rand() * 50;                       // key dwell time
-      const k = keyInfo(ch);
-      // Full per-character sequence a browser fires for a printable key: keydown → keypress →
-      // beforeinput → input → keyup, each with the real key identifiers.
-      events.push({ name: "KeyboardEvent", type: "keydown", props: k, ts: Math.round(t * 10) / 10 });
-      events.push({ name: "KeyboardEvent", type: "keypress", props: { key: k.key, code: k.code, keyCode: k.which, which: k.which, charCode: k.which }, ts: Math.round((t + 1) * 10) / 10 });
-      events.push({ name: "InputEvent", type: "beforeinput", props: { data: ch, inputType: "insertText" }, ts: Math.round((t + 1.5) * 10) / 10 });
-      events.push({ name: "InputEvent", type: "input", props: { data: ch, inputType: "insertText" }, ts: Math.round((t + 2) * 10) / 10 });
-      events.push({ name: "KeyboardEvent", type: "keyup", props: k, ts: Math.round((t + hold) * 10) / 10 });
-    }
-    return { events, end: t };
-  }
-
-  // A single named-key press (e.g. "Enter") — keydown → keypress (for keys that produce one) →
-  // keyup, with the real key identifiers. Returns { events, end } like typePlan.
-  function pressPlan(keyName, base) {
-    let t = (base || 0) + 30 + rand() * 40;                 // reaction before the press
-    const k = keyInfo(keyName);
-    const hold = 40 + rand() * 50;
-    const events = [
-      { name: "KeyboardEvent", type: "keydown", props: k, ts: Math.round(t * 10) / 10 },
-    ];
-    // keypress fires for Enter + printable keys (not for Tab/Escape/arrows).
-    if (keyName === "Enter" || k.key.length === 1) {
-      events.push({ name: "KeyboardEvent", type: "keypress", props: { key: k.key, code: k.code, keyCode: k.which, which: k.which, charCode: keyName === "Enter" ? 13 : k.which }, ts: Math.round((t + 1) * 10) / 10 });
-    }
-    events.push({ name: "KeyboardEvent", type: "keyup", props: k, ts: Math.round((t + hold) * 10) / 10 });
-    return { events, end: t + hold };
-  }
-
+pub const HUMAN_INPUT_JS: &str = concat!(
+    "(() => {",
+    include_str!("human_input_plans.js"),
+    "const {path,typePlan,pressPlan,keyInfo,delay} = createHumanInputPlans(); const rand = Math.random;",
+    r#"
   // Script-created input events remain untrusted. Their native-backed timestamp
   // comes from creation time; scheduled callbacks provide the interaction cadence.
   function ev(name, type, props, ts) {
@@ -18410,7 +18743,8 @@ pub const HUMAN_INPUT_JS: &str = r#"(() => {
   }
 
   globalThis.__hi = { path, typePlan, pressPlan, keyInfo, delay, move, type, moveAndClick, play, sequence, ev };
-})()"#;
+})()"#
+);
 
 /// Run a page-script bundle the browser way: each boundary-delimited part as its own
 /// top-level `execute_script`, so a throwing script is isolated from the others
@@ -19215,6 +19549,7 @@ pub struct HydrationDiagnostics {
     pub progress: HydrationProgress,
     pub open_error: Option<String>,
     pub unsupported_csp: Vec<String>,
+    pub unsupported_capabilities: Vec<String>,
 }
 
 /// A LIVE page: a persistent [`JsRuntime`] whose hydrated DOM + running JS (React, the
@@ -19228,6 +19563,11 @@ pub struct HydrationDiagnostics {
 /// created and driven from a single owning thread (the napi layer pins one thread per
 /// session). `close()` (or drop) resets the binding while the isolate is still alive.
 pub struct PageSession {
+    favicon_task: std::cell::RefCell<Option<turbo_surf_page::favicon::IconTask>>,
+    favicon_urls: Vec<String>,
+    favicon_generation: Option<u64>,
+    favicon_skip_generation: Option<u64>,
+    favicon_user_agent: String,
     driver_snapshot: Option<driver_sync::Snapshot>,
     driver_cookies: Option<String>,
     script_inventory: Option<crate::script_inventory::ScriptInventory>,
@@ -19240,6 +19580,79 @@ pub struct PageSession {
 }
 
 impl PageSession {
+    /// Fetch icons for subsequent document navigations.
+    pub fn enable_future_favicon_fetches(&mut self) {
+        if !self.options.fetch_favicons {
+            self.favicon_skip_generation = Some(self.navigation_snapshot().0);
+        }
+        self.options.fetch_favicons = true;
+    }
+
+    fn reap_favicon(&self) {
+        let mut task = self.favicon_task.borrow_mut();
+        if task
+            .as_ref()
+            .is_some_and(turbo_surf_page::favicon::IconTask::finished)
+        {
+            if let Some(jar) = task.take().and_then(|mut icon| icon.try_finish()) {
+                let state = self.rt.op_state();
+                let jar_store = state.borrow().borrow::<Jar>().clone();
+                jar_store.borrow_mut().merge_request_changes(jar);
+            }
+        }
+    }
+
+    fn schedule_favicon(&mut self) {
+        if !self.options.fetch_favicons || self.closed {
+            return;
+        }
+        let (generation, url, _) = self.navigation_snapshot();
+        if self.favicon_skip_generation == Some(generation) {
+            return;
+        }
+        self.reap_favicon();
+        let Ok(html) = self.serialize_checked() else {
+            return;
+        };
+        let [width, height] = self.options.viewport.unwrap_or([1280, 800]);
+        let urls = turbo_surf_page::favicon::candidates(&html, &url, |media| {
+            crate::favicon_media_matches(media, width, height).unwrap_or(false)
+        });
+        if self.favicon_generation == Some(generation) && urls == self.favicon_urls {
+            return;
+        }
+        *self.favicon_task.borrow_mut() = None;
+        self.favicon_urls = urls.clone();
+        self.favicon_generation = Some(generation);
+        let candidates = urls
+            .into_iter()
+            .take(16)
+            .map(|url| (url, turbo_surf_core::fingerprint::default_profile()))
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return;
+        }
+        let state = self.rt.op_state();
+        let state = state.borrow();
+        let jar_store = state.borrow::<Jar>().clone();
+        let storage = state.borrow::<BrowserStorage>().clone();
+        let mut headers = std::collections::BTreeMap::new();
+        if !self.favicon_user_agent.is_empty() {
+            headers.insert("user-agent".to_owned(), self.favicon_user_agent.clone());
+        }
+        let request = turbo_surf_page::favicon::IconRequest {
+            document: url,
+            candidates,
+            headers,
+            jar: jar_store.borrow().fork_for_request(),
+            hints: state.borrow::<ClientHints>().clone(),
+            cache: storage.http_cache(),
+            response_headers: state.borrow::<ResponseHeaders>().0.clone(),
+            response_effects: storage.response_storage_effects(),
+        };
+        *self.favicon_task.borrow_mut() = Some(turbo_surf_page::favicon::start(request));
+    }
+
     /// Build the runtime, install + hydrate the page to quiescence, and KEEP IT ALIVE.
     pub async fn open(
         html: &str,
@@ -19562,6 +19975,7 @@ impl PageSession {
         )
         .await?;
         session.follow_form_navigation().await?;
+        session.schedule_favicon();
         Ok(session)
     }
 
@@ -19606,6 +20020,7 @@ impl PageSession {
         )
         .await?;
         session.follow_form_navigation().await?;
+        session.schedule_favicon();
         Ok(session)
     }
 
@@ -19738,6 +20153,7 @@ impl PageSession {
         )?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
+            initial_cursor: None,
             initial_hydration_goal: InitialHydrationGoal::Quiescent,
             initial_hydration_deadline: None,
             ..options
@@ -19777,6 +20193,11 @@ impl PageSession {
         };
         match result {
             Ok(_) => Ok(PageSession {
+                favicon_task: std::cell::RefCell::new(None),
+                favicon_urls: Vec::new(),
+                favicon_generation: None,
+                favicon_skip_generation: None,
+                favicon_user_agent: ua.to_owned(),
                 driver_snapshot: None,
                 driver_cookies: None,
                 script_inventory,
@@ -19791,6 +20212,10 @@ impl PageSession {
                         ))
                     }),
                     unsupported_csp,
+                    unsupported_capabilities: vec![
+                        "SharedWorker execution".into(),
+                        "ServiceWorker registration and interception".into(),
+                    ],
                 },
                 budget_ms,
                 options,
@@ -19805,6 +20230,11 @@ impl PageSession {
                 rt.v8_isolate().cancel_terminate_execution();
                 auxiliary_navigation::retire_interrupted_frames(&mut rt);
                 Ok(PageSession {
+                    favicon_task: std::cell::RefCell::new(None),
+                    favicon_urls: Vec::new(),
+                    favicon_generation: None,
+                    favicon_skip_generation: None,
+                    favicon_user_agent: ua.to_owned(),
                     driver_snapshot: None,
                     driver_cookies: None,
                     script_inventory,
@@ -19819,6 +20249,10 @@ impl PageSession {
                             e
                         })),
                         unsupported_csp,
+                        unsupported_capabilities: vec![
+                            "SharedWorker execution".into(),
+                            "ServiceWorker registration and interception".into(),
+                        ],
                     },
                     budget_ms,
                     options,
@@ -20162,6 +20596,7 @@ impl PageSession {
         }
         self.follow_form_navigation().await?;
         self.publish_auxiliary_state();
+        self.schedule_favicon();
         result
     }
 
@@ -20171,6 +20606,25 @@ impl PageSession {
         }
         // Cancellation belongs to this operation's document, even if navigation replaces it.
         let selected = private_infrastructure::context(&mut self.rt)?;
+        self.input_selected(steps, selected).await
+    }
+
+    async fn input_selected(
+        &mut self,
+        steps: &serde_json::Value,
+        selected: v8::Global<v8::Context>,
+    ) -> Result<(), String> {
+        keyboard_modifiers::validated_steps(steps)?;
+        let admitted_steps = mouse_commands::validated_steps(steps)?;
+        let steps = &admitted_steps;
+        let owner = {
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, &selected);
+            auxiliary_pages::top_level_identity(scope, context)
+                .map(|id| id.0)
+                .ok_or("Input document Page owner is unavailable")?
+        };
+        let run = input_runs::begin(&mut self.rt, &selected, owner, self.budget_ms)?;
         let execution = AsyncEntryBudget::new(self.rt.v8_isolate(), self.budget_ms, None);
         let result = execution
             .run(
@@ -20180,24 +20634,34 @@ impl PageSession {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, &selected);
                         let scope = &mut v8::ContextScope::new(scope, context);
-                        let driver = context
-                            .get_slot::<HostInputDriver>()
-                            .ok_or("Host input driver unavailable")?;
-                        let callback = crate::context_ownership::local(scope, &driver.input);
+                        let callback = v8::Local::new(scope, &run.input);
                         let arguments = deno_core::serde_v8::to_v8(scope, steps)
                             .map_err(|error| error.to_string())?;
                         let receiver = v8::undefined(scope).into();
-                        let result = callback
-                            .call(scope, receiver, &[arguments])
-                            .ok_or("Host input dispatch failed")?;
+                        let result = async_owner::with_document(scope, context, |scope| {
+                            callback.call(scope, receiver, &[arguments])
+                        })?
+                        .ok_or("Host input dispatch failed")?;
                         v8::Global::new(scope, result)
                     };
                     if execution.interrupted() {
                         return Err("Host input exceeded the session execution budget".into());
                     }
                     let completion = self.rt.resolve(promise.clone());
-                    namespace_call(&mut self.rt, "resetTimerBudget", &[])?;
-                    drain_event_loop_until_completion(&mut self.rt, None, Some(&promise)).await?;
+                    {
+                        deno_core::scope!(scope, self.rt);
+                        let context = v8::Local::new(scope, &selected);
+                        let scope = &mut v8::ContextScope::new(scope, context);
+                        call_frame_helper(scope, "resetTimerBudget", &[])
+                            .ok_or("Input timer budget unavailable")?;
+                    }
+                    drain_event_loop_until_completion_for(
+                        &mut self.rt,
+                        None,
+                        Some(&promise),
+                        Some(owner),
+                    )
+                    .await?;
                     self.rt
                         .with_event_loop_promise(completion, Default::default())
                         .await
@@ -20218,18 +20682,7 @@ impl PageSession {
             Ok(()) => result,
             Err(error) => result.and(Err(error)),
         };
-        if result.is_err() {
-            deno_core::scope!(scope, self.rt);
-            let context = v8::Local::new(scope, &selected);
-            if context.get_slot::<FrameRetired>().is_none() {
-                let scope = &mut v8::ContextScope::new(scope, context);
-                if let Some(driver) = context.get_slot::<HostInputDriver>() {
-                    let callback = crate::context_ownership::local(scope, &driver.cancel);
-                    let receiver = v8::undefined(scope).into();
-                    callback.call(scope, receiver, &[]);
-                }
-            }
-        }
+        input_runs::finish(&mut self.rt, run.key, result.is_err());
         let result = self.finish_history_command(result);
         if outcome.interrupted {
             Err(outcome.error("Host input exceeded the session execution budget".into()))
@@ -20597,6 +21050,7 @@ impl PageSession {
     /// cookies the in-isolate `document.cookie` can't see) — so a later navigation can
     /// carry the session established during this page's lifetime (e.g. after login).
     pub fn cookies(&self) -> String {
+        self.reap_favicon();
         apply_report_cookies(&mut self.rt.op_state().borrow_mut());
         let op_state = self.rt.op_state();
         let jar = op_state.borrow().borrow::<Jar>().clone();
@@ -21093,3 +21547,13 @@ mod runtime_provisional_frame_tests;
 #[cfg(all(test, not(turbo_surf_native_proxy)))]
 #[path = "runtime_admission_cancellation_tests.rs"]
 mod admission_cancellation_tests;
+
+#[cfg(test)]
+#[path = "module_stage_tests.rs"]
+mod module_stage_tests;
+pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
+    dedicated_workers::is_worker(context)
+}
+#[cfg(test)]
+#[path = "host_input_registration_tests.rs"]
+mod host_input_registration_tests;

@@ -6,8 +6,43 @@ fn selected(context: &v8::Global<v8::Context>, contexts: &[v8::Global<v8::Contex
     contexts.iter().any(|candidate| candidate == context)
 }
 
+fn selected_stage(
+    scope: &mut v8::PinScope,
+    stage: &ModuleStage,
+    selection: &async_owner::Selection,
+) -> bool {
+    if selected(&stage.context, &selection.contexts) {
+        return true;
+    }
+    // Admit the requested lifecycle stage, not the target's other document tasks.
+    stage
+        .initiator
+        .as_ref()
+        .and_then(|context| context.to_local(scope))
+        .is_some_and(|context| {
+            selection
+                .contexts
+                .iter()
+                .any(|selected| v8::Local::new(scope, selected) == context)
+        })
+}
+
 fn run_queued_task(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Result<bool, String> {
     if selected_document_tasks::run_selected_tasks(rt, &selection.targets)? {
+        return Ok(true);
+    }
+    let stage = {
+        let state = rt.op_state();
+        deno_core::scope!(scope, rt);
+        let state = state.borrow();
+        let mut queue = state.borrow::<ModuleStages>().0.borrow_mut();
+        queue
+            .iter()
+            .position(|stage| selected_stage(scope, stage, selection))
+            .and_then(|index| queue.remove(index))
+    };
+    if let Some(stage) = stage {
+        run_module_stage(rt, stage)?;
         return Ok(true);
     }
     let message = {
@@ -44,12 +79,19 @@ fn queued(rt: &mut JsRuntime, selection: &async_owner::Selection) -> Result<bool
         return Ok(true);
     }
     let state = rt.op_state();
+    deno_core::scope!(scope, rt);
     let state = state.borrow();
     Ok(state
-        .borrow::<FrameContexts>()
-        .messages
+        .borrow::<ModuleStages>()
+        .0
+        .borrow()
         .iter()
-        .any(|job| selected(&job.target, &selection.contexts))
+        .any(|stage| selected_stage(scope, stage, selection))
+        || state
+            .borrow::<FrameContexts>()
+            .messages
+            .iter()
+            .any(|job| selected(&job.target, &selection.contexts))
         || state
             .borrow::<ClassicScripts>()
             .jobs
@@ -404,4 +446,151 @@ fn selected_busy(selection: &async_owner::Selection) -> bool {
 
 fn keep_pending(busy: bool, document: bool, completion: bool, condition: Option<&str>) -> bool {
     busy || document || completion || condition.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn resource_initiator_scopes_restore_after_nested_success_and_error() {
+        let mut page = PageSession::open("<body>root", "https://module-scope.test/", "", "", 10000)
+            .await
+            .unwrap();
+        let root = page.auxiliary_root_id().unwrap();
+        let _activation = page.rt.activation_key().enter();
+        {
+            deno_core::scope!(scope, &mut page.rt);
+            let context = auxiliary_pages::context(
+                scope,
+                turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            )
+            .unwrap();
+            async_owner::with_document(scope, context, |scope| {
+                let shared = async_owner::tracker(scope).unwrap();
+                let mut fail = || -> Result<(), &str> {
+                    let _outer = async_owner::resource_initiator(scope).unwrap();
+                    assert_eq!(shared.borrow().resource_initiators.len(), 1);
+                    {
+                        let _inner = async_owner::resource_initiator(scope).unwrap();
+                        assert_eq!(shared.borrow().resource_initiators.len(), 2);
+                        assert_eq!(
+                            async_owner::task_initiator(scope).unwrap().to_local(scope),
+                            Some(context)
+                        );
+                    }
+                    assert_eq!(shared.borrow().resource_initiators.len(), 1);
+                    Err("fixture failure")?;
+                    Ok(())
+                };
+                let result = fail();
+                assert_eq!(result, Err("fixture failure"));
+                assert!(shared.borrow().resource_initiators.is_empty());
+            })
+            .unwrap();
+        }
+        drop(_activation);
+        page.close();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn queued_module_work_belongs_to_the_document_that_started_the_graph() {
+        let mut page = PageSession::open("<body>root", "https://module-queue.test/", "", "", 10000)
+            .await
+            .unwrap();
+        let root = page.auxiliary_root_id().unwrap();
+        page.eval("window.open('about:blank','peer');")
+            .await
+            .unwrap();
+        let peer = page
+            .auxiliary_event_log()
+            .pages()
+            .into_iter()
+            .find(|row| row.target != root.to_string())
+            .unwrap()
+            .target
+            .parse::<u64>()
+            .unwrap();
+        let _activation = page.rt.activation_key().enter();
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            "globalThis.moduleReady=import('data:text/javascript,await new Promise(resolve=>globalThis.releaseModule=resolve);export const value=42').then(module=>globalThis.moduleValue=module.value);true",
+            false,
+        )
+        .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            std::future::poll_fn(|cx| {
+                if let std::task::Poll::Ready(Err(error)) =
+                    page.rt.poll_event_loop(cx, Default::default())
+                {
+                    panic!("real module graph failed: {error}");
+                }
+                if page
+                    .rt
+                    .op_state()
+                    .borrow()
+                    .borrow::<ModuleStages>()
+                    .0
+                    .borrow()
+                    .is_empty()
+                {
+                    std::task::Poll::Pending
+                } else {
+                    std::task::Poll::Ready(())
+                }
+            }),
+        )
+        .await
+        .expect("module graph must queue its native lifecycle stage");
+        let owner = async_owner::selection(&mut page.rt, root).unwrap();
+        let other = async_owner::selection(&mut page.rt, peer).unwrap();
+        assert!(queued(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &other).unwrap());
+        assert!(!run_queued_task(&mut page.rt, &other).unwrap());
+        assert!(run_queued_task(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &owner).unwrap());
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(root),
+            "globalThis.receivedMessage=null;onmessage=event=>globalThis.receivedMessage=event.data;true",
+            false,
+        )
+        .unwrap();
+        auxiliary_pages::execute_target(
+            &mut page.rt,
+            turbo_dom_browser_env::host_internals::AuxiliaryContextId(peer),
+            "opener.postMessage('owned-message','*');true",
+            false,
+        )
+        .unwrap();
+        assert!(queued(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &other).unwrap());
+        assert!(!run_queued_task(&mut page.rt, &other).unwrap());
+        assert!(run_queued_task(&mut page.rt, &owner).unwrap());
+        assert!(!queued(&mut page.rt, &owner).unwrap());
+        drop(other);
+        drop(owner);
+        drop(_activation);
+        assert_eq!(
+            page.eval_expression("releaseModule();moduleReady")
+                .await
+                .unwrap(),
+            "42"
+        );
+        assert_eq!(
+            page.eval_expression("new Promise(resolve=>{if(receivedMessage!==null)resolve(receivedMessage);else addEventListener('message',event=>resolve(event.data),{once:true})})")
+                .await
+                .unwrap(),
+            "owned-message"
+        );
+        assert_eq!(
+            page.eval_target_expression(peer, "typeof moduleValue", false, false)
+                .await
+                .unwrap(),
+            "undefined"
+        );
+        page.close();
+    }
 }

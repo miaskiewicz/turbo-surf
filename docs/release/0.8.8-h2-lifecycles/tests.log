@@ -1,0 +1,54 @@
+✔ the default registry release has a complete fixture measured by this collector (1.399541ms)
+✔ the registry entry is exactly what the default fixture measures (1.150791ms)
+✔ the GREASE brand algorithm reproduces every measured Chrome release (0.581375ms)
+✔ version normalization removes every spelling of the release (0.143167ms)
+✔ request classes mirror the Rust classifier (0.06175ms)
+✔ order merging keeps every sample's order and reports contradictions (0.06225ms)
+✔ ClientHello parsing reproduces the stored JA4 and stays GREASE-insensitive (0.975125ms)
+✔ the H2 frame tap decodes Chrome's preamble across arbitrary chunking (0.330083ms)
+✔ battery routes answer CORS, client-hint and Critical-CH requests (0.273417ms)
+✔ parity diff classifies tells, environment noise, collector artifacts and known gaps (7.492167ms)
+✔ the battery page opens one wss: WebSocket to the W listener (#187) (0.053125ms)
+✔ the W listener captures the wss ClientHello and answers the upgrade off the request log (#187) (47.048833ms)
+✔ parity and version diffs compare the battery's wss: ClientHello row (origin W, #187) (9.546541ms)
+✔ every known gap is justified and still matched by the committed parity run (0.19875ms)
+✔ 155→156-style version diff: data deltas update the registry, code deltas stop (19.071417ms)
+✔ registry updates insert, replace and move the default without mutation (0.093917ms)
+✔ release status distinguishes newer stables from the measured build (0.072542ms)
+✔ same-build drift ignores noise and blames a changed collector once (12.814375ms)
+✔ the optional engine step is skippable, tolerates absence and records its JSON (17.760375ms)
+✔ release delta actions dispatch by area, recording environment and collector paths (0.212042ms)
+✔ held Chrome streams choose the nearest eligible band (1.151041ms)
+✔ dispatch chooses newest stream in lowest eligible live band (0.810667ms)
+✔ closed streams leave the live graph; response receipt differs from server write (0.070792ms)
+✔ wrong weight and exclusivity cannot become timing variation (0.04825ms)
+✔ malformed or cross-connection snapshots prove no lifetime (0.069708ms)
+✔ source-bound client-event gate keeps every frozen strict delta and count (0.951833ms)
+✔ empty pins, empty traces, missing requests and changed event artifacts fail (0.186459ms)
+✔ client events reconstruct lifecycle and reject omitted streams or forged expectations (0.78525ms)
+✔ body send END_STREAM and resets both affect live parent choice (0.081208ms)
+✔ priority bands stay independent of observed traces (0.60975ms)
+✔ all held-stream Chrome controls obey the lifecycle rule (0.137583ms)
+✔ captured native behavior is bound to the current native source and dependencies (29.153209ms)
+✔ prototype names are neither lifecycle events nor request classes (0.226708ms)
+✔ unchanged source-pinned Chrome shows GET and POST variation in the same request order (0.496792ms)
+✔ raw stream priority differences stay visible after the behavior gate (0.195459ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 212.057042
+ℹ start of coverage report
+ℹ ----------------------------------------------------------------------------
+ℹ file                        | line % | branch % | funcs % | uncovered lines
+ℹ ----------------------------------------------------------------------------
+ℹ harness                     |        |          |         | 
+ℹ  detection                  |        |          |         | 
+ℹ   h2-priority-lifecycle.mjs | 100.00 |   100.00 |  100.00 | 
+ℹ ----------------------------------------------------------------------------
+ℹ all files                   | 100.00 |   100.00 |  100.00 | 
+ℹ ----------------------------------------------------------------------------
+ℹ end of coverage report

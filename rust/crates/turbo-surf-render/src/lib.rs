@@ -45,6 +45,18 @@ mod live_layout_budget_tests;
 mod live_layout_composed;
 mod live_layout_dom;
 mod live_layout_media;
+
+/// Match an icon's media query against the native page viewport and host preferences.
+pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<bool, String> {
+    live_layout_media::ViewportMedia {
+        width: width as f32,
+        height: height as f32,
+        initial_font_size: 16.0,
+        host: live_layout_media::HostMedia::capture(true),
+    }
+    .matches(query)
+}
+
 mod live_layout_neutral;
 mod live_layout_resources;
 mod live_layout_scoped;
@@ -55,6 +67,7 @@ mod live_stylesheets;
 mod locator_dom;
 mod message_ports;
 mod native_history_log;
+mod native_timer_tasks;
 mod network_activity;
 mod network_events;
 mod raw_sheet_cache;
@@ -90,9 +103,11 @@ pub use runtime::{
     set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, AuxiliaryBootstrap,
     AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
     AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
-    HydrationDiagnostics, HydrationPhase, HydrationProgress, InitialDocumentImages,
-    InitialHydrationGoal, InitialHydrationOutcome, NavigationActivationSnapshot, PageSession,
-    PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
+    DocumentHandle, DocumentNavigation, HydrationDiagnostics, HydrationPhase, HydrationProgress,
+    InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal, InitialHydrationOutcome,
+    ModifierCommand, MouseButton, MouseCommand, MouseModifier, NavigationActivationSnapshot,
+    PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS,
+    SCRIPT_BOUNDARY,
 };
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 
@@ -103,7 +118,8 @@ pub fn v8_version() -> &'static str {
 
 /// Whether genuine native access checks and stable navigation proxies are compiled.
 pub const fn stable_window_proxy() -> bool {
-    cfg!(turbo_surf_native_proxy)
+    // The cfg selects the historical SDK adapter, not the native proxy capability.
+    true
 }
 
 /// A [`turbo_surf_core::challenge::PowEngine`] backed by the V8 render tier — runs a

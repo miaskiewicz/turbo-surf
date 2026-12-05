@@ -105,9 +105,10 @@ behaviour: the navigation order for everything, and request_context's built-in t
 
 ### What the registry does not change
 
-- **The JS engine.** Stock V8 is 15.0.245.2, the native155 SDK is 15.5. Chrome 156
-  ships V8 15.6.75.19. Engine work belongs to `harness/detection/engine/`
-  (`reversion_v8.py`, owned separately). See [§6](#6-never-fake).
+- **The JS engine.** The default SDK is V8 15.8.62.31-rusty. The frozen Chrome
+  156 controls use V8 15.6. Native behavior, not the profile string, determines
+  compatibility. `default_engine_chrome` checks the frozen engine battery and
+  real WindowProxy navigation. See [§6](#6-never-fake).
 - **The TLS/H2 recipe.** That is the wreq fork pinned in `rust/Cargo.toml` and
   `rust/release-deps/transport`.
 
@@ -402,10 +403,9 @@ satisfied by changing strings:
 
 - **The V8/JS-engine version.** Error message wording, builtins (`Iterator.zip`,
   `Iterator.prototype.includes`), ICU data counts and stack shapes come from the
-  embedded V8 (stock 15.0, native155 15.5; Chrome 156 is 15.6). They are listed as
-  `js-engine-version` known gaps until the engine moves through
-  `harness/detection/engine/`. Patching messages or adding builtin shims would make
-  behaviour and identity disagree.
+  embedded V8. The default V8 158 passes the frozen Chrome 156 engine rows, so
+  the old `js-engine-version` tolerance is removed. Patching messages or adding
+  builtin shims would make behavior and identity disagree.
 - **`CSS.supports`.** It must answer from turbo-dom's real parser. If it said `true`
   for an unsupported feature, `getComputedStyle` on the same page would contradict it.
 - **Transport.** A ClientHello the fork does not really produce must never be
@@ -417,6 +417,35 @@ satisfied by changing strings:
   collector's artifact.
 - **Missing behaviour.** Don't emit requests to look busy. Favicon and web-font
   gaps stay gaps until the behaviour really exists.
+
+The Chrome156 default fixture has an explicit `composite-environment-refresh` provenance
+record in `fixtures/chrome-identity-156-os-refresh.json`. Five OS values and three color-scheme headers were
+refreshed from the independently retained exact branded Chrome156 capture on
+macOS27.3, independently confirmed with branded Chrome158: JS `platformVersion`, three request platform-version headers and the
+host `osRelease`, plus the three `sec-ch-prefers-color-scheme` values. The original branded capture is retained separately. The
+current fixture keeps that original capture's brands, executable/bundle hashes,
+transport and all other browser values; it is not a new full branded capture.
+The offline OS-refresh tests verify both source hashes, every changed field and
+that incorrect Surf OS and theme values still produce tells. No classification rule changed.
+
+`--check` also records a fresh Chrome battery immediately before and after the
+native capture. `colorSchemeGate` keeps those full captures, the native artifact,
+capture time windows and host/source/binary pins. A stable same-host control may
+explain only the exact color-header value deltas for `ch-sub`, `ch-next` and the
+origin-C favicon. Raw `parity` and `chromeDrift` deltas keep their original values
+and classifications; no fixture or known-gap rule is changed. The exit gate
+subtracts only these individually proven tells. Fresh Chrome disagreement with
+native still fails even when native matches the frozen fixture. Missing, stale,
+malformed or mismatched proof, or a color change between the two fresh controls,
+fails closed. This bounds the evidence to the sampled requests; it does not
+claim to monitor appearance continuously between them. Offline and skipped-native
+checks cannot supply this proof.
+
+Native evidence requires its supported `ch-sub` and `ch-next` rows. The native
+origin-C favicon is optional because Surf does not fetch it yet; its missing
+request remains an unchanged raw known gap. If a native favicon is present, its
+color value and row identity must pass the same strict checks. Both fresh Chrome
+controls still require all three color rows.
 
 ## 7. Tests, fixtures and gates
 

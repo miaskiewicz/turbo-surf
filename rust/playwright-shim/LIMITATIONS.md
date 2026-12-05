@@ -16,7 +16,7 @@ is the authoritative map of what is **supported**, what is a **no-op**, and what
 faithfully emulated is described below; some compatibility surfaces are stored values
 or no-ops rather than complete browser implementations.
 
-This describes the v0.8.7 release candidate. Release verification is documented in
+This describes the v0.8.8 release candidate. Release verification is documented in
 [PUBLISHING.md](../../PUBLISHING.md). The default renderer is Rust/V8;
 Chrome/Playwright are development oracles. An explicitly selected browser solver is
 a separate optional path. See [build features](../../docs/BUILD-FEATURES.md).
@@ -57,9 +57,10 @@ surfaces remain unavailable or approximate:
   screenshot request path. Residency never overrides HTTP `no-store` across documents.
   It models `position:absolute/fixed/relative` + `z-index` for block flow (painted
   back-to-front per CSS stacking order), propagates the root/body background, and
-  supports `{fullPage:true}`. It does **not** run JS-driven visuals (a `<canvas>`
-  gradient background is absent) or crop to an element — `locator.screenshot()`
-  still throws.
+  supports `{fullPage:true}`. Live Canvas2D drawing is captured without draining
+  its history and replayed through native raster, including sRGB RGBA8 ImageData
+  uploads. Unsupported gradient/pattern paints remain absent; this is not a
+  browser-faithful GPU render. Element cropping (`locator.screenshot()`) still throws.
 - **Input devices** — `mouse`, `touchscreen`, `hover`, `dragTo`, `dragAndDrop`
   lack hardware-backed behavior. In a live session the shim dispatches synthetic
   pointer / mouse / touch / HTML5-drag events at the matched element (or

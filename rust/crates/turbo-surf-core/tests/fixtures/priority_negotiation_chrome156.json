@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "subject": "chrome",
+  "collectedAt": "2026-12-03T22:45:46.732Z",
+  "browser": {
+    "product": "Chrome/156.0.8078.47",
+    "v8": "15.6.75.19",
+    "revision": "@1d17a2e2ee147bb7d6ae2ab6abdb3a2510c17775",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "34fbfdb52aacee492bbada9972bf323eba663f8d8a069f86e2652e5158d6c580"
+  },
+  "flags": [
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--ignore-certificate-errors-spki-list=<ephemeral-loopback-spki>",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "collector": {
+    "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+    "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+    "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+    "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+  },
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "27.3.0"
+  },
+  "missing": [],
+  "errors": [],
+  "pageErrors": [],
+  "note": "Fresh localhost protocol control from Chrome for Testing 156.0.8078.47. H1/H2 Priority policy only; this does not assert branded Chrome header layout parity. Captured by chrome-identity-battery.mjs; raw header spelling and order retained.",
+  "requests": [
+    {
+      "tier": "chrome",
+      "kind": "nav",
+      "method": "GET",
+      "path": "/t/~/k/nav",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/nav"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "h1-nav",
+      "method": "GET",
+      "path": "/t/~/k/h1-nav",
+      "origin": "B",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<B-host>"],
+        ["Connection", "keep-alive"],
+        ["sec-ch-ua", "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\""],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["Upgrade-Insecure-Requests", "1"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        ],
+        [
+          "Accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["Sec-Fetch-Site", "none"],
+        ["Sec-Fetch-Mode", "navigate"],
+        ["Sec-Fetch-User", "?1"],
+        ["Sec-Fetch-Dest", "document"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 3,
+      "streamPriority": null
+    }
+  ],
+  "connections": [
+    {
+      "id": 0,
+      "origin": "A",
+      "alpn": "h2"
+    },
+    {
+      "id": 3,
+      "origin": "B",
+      "alpn": "http/1.1"
+    }
+  ]
+}

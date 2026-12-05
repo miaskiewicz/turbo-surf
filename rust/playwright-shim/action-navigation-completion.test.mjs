@@ -14,6 +14,10 @@ try {
 async function withForm(kind, run) {
   let documents = 0;
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     documents++;
     response.setHeader("content-type", "text/html");
     if (request.url.startsWith("/result")) {
@@ -75,6 +79,10 @@ test(
     });
     let script;
     const server = createServer((request, response) => {
+      if (request.url === "/favicon.ico") {
+        response.writeHead(404).end();
+        return;
+      }
       if (request.url === "/held.js") {
         script = response;
         response.setHeader("content-type", "application/javascript");
@@ -145,6 +153,10 @@ for (const { name, base, policy, expected, blank, parentBase } of [
     const requests = [];
     const form = `${base ? `<base href="${base}">` : ""}<form action="next" target="_top"><input name="q" value="inherited"><button>Submit</button></form>`;
     const server = createServer((request, response) => {
+      if (request.url === "/favicon.ico") {
+        response.writeHead(404).end();
+        return;
+      }
       requests.push(request.url);
       response.setHeader("content-type", "text/html");
       if (policy) response.setHeader("content-security-policy", policy);
@@ -191,6 +203,10 @@ test(
   async () => {
     const requests = [];
     const server = createServer((request, response) => {
+      if (request.url === "/favicon.ico") {
+        response.writeHead(404).end();
+        return;
+      }
       requests.push(request.url);
       response.setHeader("content-type", "text/html");
       response.end(
@@ -246,6 +262,10 @@ test(
   async () => {
     const requests = [];
     const server = createServer((request, response) => {
+      if (request.url === "/favicon.ico") {
+        response.writeHead(404).end();
+        return;
+      }
       requests.push(request.method);
       response.setHeader("content-type", "text/html");
       const form =
@@ -298,6 +318,10 @@ for (const chord of ["Enter", "Shift+Enter"]) {
         keysReceived = resolve;
       });
       const server = createServer((request, response) => {
+        if (request.url === "/favicon.ico") {
+          response.writeHead(404).end();
+          return;
+        }
         const url = new URL(request.url, "http://localhost");
         response.setHeader("content-type", "text/html");
         if (url.pathname === "/keyup") {

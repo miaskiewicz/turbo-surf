@@ -1,101 +1,94 @@
-// Opt-in, live-network integration test: drive a Google search from the homepage
-// through the turbo-surf-mcp binary (goto -> fill the query box -> submit the form
-// -> follow the navigation). Proves turbo-surf can DRIVE an interactive search
-// end-to-end.
-//
-// It also documents the honest limitation: Google's results page is served behind
-// its `enablejs` BotGuard wall, which the V8 render tier can't clear, so the SERP
-// itself comes back as the no-JS interstitial ("If you're having trouble accessing
-// Google Search…"), not organic results. Clearing that needs the opt-in
-// `BrowserSolver` sidecar (a real browser) — see harness/browser-solver.
-//
-// NOT run by default (hits live google.com + needs the release binary built):
-//   node --test harness/google-search/search.test.mjs        -> skips
-//   RUN_LIVE_GOOGLE=1 node --test harness/google-search/search.test.mjs
-//
-// Build the binary first: (cd rust && cargo build --release -p turbo-surf-mcp)
-
-import { spawn } from "node:child_process";
+// Opt-in live checks of the real MCP process. No browser or solver is started.
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
-import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { mcpClient } from "./mcp-client.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const BIN = resolve(HERE, "../../rust/target/release/turbo-surf-mcp");
+const here = dirname(fileURLToPath(import.meta.url));
+const binary =
+  process.env.TURBO_SURF_MCP_BIN || resolve(here, "../../rust/target/release/turbo-surf-mcp");
+const skip =
+  process.env.RUN_LIVE_GOOGLE !== "1"
+    ? "set RUN_LIVE_GOOGLE=1 to run (live network)"
+    : !existsSync(binary)
+      ? "set TURBO_SURF_MCP_BIN to a built binary"
+      : false;
 
-const OPT_IN = process.env.RUN_LIVE_GOOGLE === "1";
-const HAVE_BIN = existsSync(BIN);
-// Skip cleanly (never fail the suite) when not opted in or the binary is absent —
-// matching the harness rule that live-network checks auto-skip.
-const skip = !OPT_IN
-  ? "set RUN_LIVE_GOOGLE=1 to run (live network)"
-  : !HAVE_BIN
-    ? "release binary missing — (cd rust && cargo build --release -p turbo-surf-mcp)"
-    : false;
-
-/** One turbo-surf-mcp process, newline-delimited JSON-RPC over stdio. */
-function client() {
-  const child = spawn(BIN, [], { stdio: ["pipe", "pipe", "ignore"] });
-  let buf = "";
-  const pending = [];
-  child.stdout.on("data", (d) => {
-    buf += d.toString();
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i);
-      buf = buf.slice(i + 1);
-      if (line.trim()) pending.shift()?.(JSON.parse(line));
+async function run(t, body) {
+  const client = mcpClient(binary);
+  t.after(() => client.kill());
+  let stage = "initialize";
+  let outcome = "success";
+  let health;
+  const tool = async (name, args = {}) => {
+    stage = name;
+    return client.text(await client.tool(name, args));
+  };
+  try {
+    await client.call("initialize", {});
+    await tool("set_mode", { mode: "secure" });
+    const home = JSON.parse(await tool("goto", { url: "https://www.google.com/" }));
+    t.diagnostic(JSON.stringify({ stage: "homepage", url: home.url, status: home.status }));
+    assert.match(home.url, /google\.com/);
+    await body(tool);
+    stage = "runner health";
+    assert.ok((await client.call("tools/list", {})).result);
+  } catch (error) {
+    outcome = error.message;
+    // Distinguish an MCP tool error from process death, without retrying input.
+    try {
+      health = Boolean((await client.call("tools/list", {})).result);
+    } catch (healthError) {
+      health = healthError.message;
     }
-  });
-  let id = 0;
-  const call = (method, params) =>
-    new Promise((r) => {
-      pending.push(r);
-      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })}\n`);
-    });
-  const tool = (name, args = {}) => call("tools/call", { name, arguments: args });
-  const text = (resp) => resp?.result?.content?.[0]?.text ?? "";
-  return { call, tool, text, kill: () => child.kill() };
+    throw error;
+  } finally {
+    t.diagnostic(JSON.stringify({ binary, stage, outcome, health, ...client.diagnostics() }));
+    client.kill();
+    await client.closed();
+  }
 }
 
-test("drives a Google search from the homepage (fill + submit -> SERP url)", { skip }, async () => {
-  const c = client();
-  try {
-    await c.call("initialize", {});
-    await c.tool("set_mode", { mode: "secure" }); // run page JS in the V8 isolate
+// A challenge redirect is reported as such, with the original query still proved.
+function assertSearchNavigation(url) {
+  const target = new URL(url);
+  const search = target.pathname.startsWith("/sorry/")
+    ? new URL(target.searchParams.get("continue"))
+    : target;
+  assert.match(search.hostname, /(^|\.)google\.com$/);
+  assert.equal(search.pathname, "/search");
+  assert.equal(search.searchParams.get("q"), "turbo dom rust");
+}
 
-    const goto = JSON.parse(
-      c.text(await c.tool("goto", { url: "https://www.google.com" })) || "{}",
-    );
-    assert.match(goto.url ?? "", /google\.com/, "landed on google.com");
-
-    // The homepage query box is a <textarea name=q> inside <form role=search>.
-    const q = c.text(await c.tool("query", { selector: "textarea[name=q], input[name=q]" }));
-    assert.ok(q.includes('name=\\"q\\"') || q.includes('name="q"'), "found the query input");
-
+test("Google fill and submit survives in MCP", { skip, timeout: 150000 }, async (t) => {
+  await run(t, async (tool) => {
     const fill = JSON.parse(
-      c.text(await c.tool("fill", { selector: "textarea[name=q]", value: "turbo dom rust" })) ||
-        "{}",
+      await tool("fill", {
+        selector: "textarea[name=q], input[name=q]",
+        value: "turbo dom rust",
+      }),
     );
-    assert.equal(fill.ok, true, "filled the query box");
+    assert.equal(fill.ok, true);
+    const submit = JSON.parse(await tool("submit", { selector: "form[role=search]" }));
+    t.diagnostic(JSON.stringify({ stage: "submitted", url: submit.url }));
+    assertSearchNavigation(submit.url);
+  });
+});
 
-    // Submitting the GET form navigates to /search?q=... — the drive works even
-    // though the results are BotGuard-gated.
-    const submit = JSON.parse(
-      c.text(await c.tool("submit", { selector: "form[role=search]" })) || "{}",
+// Fresh process: a prior call cannot mask a fatal saved-routine failure.
+test("Google SERP routine survives search-box typing", { skip, timeout: 150000 }, async (t) => {
+  await run(t, async (tool) => {
+    const result = JSON.parse(
+      await tool("human_interact", {
+        routine: "google-serp",
+        params: { query: "turbo dom rust" },
+      }),
     );
-    assert.match(submit.url ?? "", /\/search\?/, "submit navigated to the search endpoint");
-    assert.match(submit.url ?? "", /q=turbo\+dom\+rust/, "query is carried into the SERP url");
-
-    // Honest note: the SERP body is Google's enablejs interstitial, not organic
-    // results — asserted loosely so the test documents the gate without flaking on
-    // Google's exact copy. (Clearing it needs the BrowserSolver sidecar.)
-    await c.tool("render", {});
-    const md = c.text(await c.tool("markdown", {}));
-    assert.ok(typeof md === "string", "markdown returns (interstitial or results)");
-  } finally {
-    c.kill();
-  }
+    t.diagnostic(JSON.stringify({ stage: "typed and Enter", result }));
+    assert.equal(result.ok, true);
+    assert.equal(result.navigated, true, "search Enter must navigate");
+    assertSearchNavigation(result.navigated_to);
+  });
 });

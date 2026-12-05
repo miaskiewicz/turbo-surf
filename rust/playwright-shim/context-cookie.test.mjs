@@ -39,6 +39,10 @@ test("clearCookies intersects name/domain/path filters and preserves unrelated i
 test("URL-form cookies reach HTTP requests and the live document", async () => {
   let sent;
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     sent = request.headers.cookie ?? "";
     response.end("<title>Cookie fixture</title>");
   });

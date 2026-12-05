@@ -1,0 +1,78 @@
+{
+  "browser": "Chrome/156.0.8078.47",
+  "v8": "15.6.75.19",
+  "probeSha256": "4f0766c9aec3a435f26d12d8ddfa2ce5e0e5f73250022c8cb8579d1ec7b5d083",
+  "collectorSha256": "b13d2f18eba0accfb1bf4391b5970509bc95225c2dd6e5941e34596bbd3a7695",
+  "flags": [
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "errors": [],
+  "result": {
+    "language": {
+      "iterator": [
+        6,
+        9
+      ],
+      "zipped": [
+        [
+          1,
+          "a"
+        ],
+        [
+          2,
+          "b"
+        ]
+      ],
+      "includes": true,
+      "joined": "1:2:3",
+      "currency": "1.234,50 €",
+      "utcDate": "Thursday, 2 January 2020",
+      "asyncArray": [
+        4,
+        10
+      ],
+      "sets": [
+        1,
+        3
+      ],
+      "escaped": "\\x61\\x2db\\[c\\]",
+      "bytes": "00ff",
+      "rawJson": "{\"integer\":9007199254740993}"
+    },
+    "errors": [
+      [
+        "TypeError",
+        "Array.prototype.map called on null or undefined"
+      ],
+      [
+        "TypeError",
+        "Cannot define property x, object is not extensible"
+      ],
+      [
+        "SyntaxError",
+        "Invalid regular expression: /[/u: Unterminated character class"
+      ],
+      [
+        "SyntaxError",
+        "Unexpected token '}', \"{\"x\":}\" is not valid JSON"
+      ]
+    ],
+    "windowProxy": [
+      true,
+      true,
+      "first",
+      "second",
+      true,
+      true,
+      true,
+      true,
+      "SecurityError"
+    ]
+  }
+}

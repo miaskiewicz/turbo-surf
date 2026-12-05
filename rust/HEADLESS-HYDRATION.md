@@ -3,6 +3,9 @@
 "Headless hydration" in turbo-surf means two distinct things. Both are tracked
 here so the requirements are explicit.
 
+Current release builds use the locked V8 158 runtime and matching patched SDK.
+Dated sections below retain their original engine and test evidence.
+
 ## Initial navigation milestones
 
 Observed Playwright-shim default/load navigation requests an initial load goal.
@@ -1795,3 +1798,44 @@ preventing virtual timers from overtaking earlier native timeouts or body I/O.
 Independent Chrome controls and `tests/window_timer_clock.rs` retain the exact
 relative outcomes; full combined retries remain separate. See the
 [timer controls](../harness/detection/README.md#window-and-native-timer-clocks).
+
+
+### Dedicated workers (#203)
+
+`Worker` runs classic and module scripts in a plain V8 context owned by its
+creator. Worker contexts do not install the DOM global template: `window`,
+`document`, `Element`, `HTMLElement`, `parent`, and `opener` are absent.
+`DedicatedWorkerGlobalScope` provides real event dispatch, messages, timers,
+`queueMicrotask`, `close`, classic `importScripts`, fetch, streams, URL/text
+primitives, and native WebCrypto. Module graphs use a separate `NetModuleLoader`.
+Worker-owned `navigator` and secure-context `NavigatorUAData` follow the configured
+browser identity. `performance` supplies a worker clock origin, marks, measures,
+and observers over the exact published Deno performance module; detail records
+use native clone into the worker realm.
+Blob workers retain their creator's storage key, including opaque origins.
+
+Messages use the engine's native structured-clone machinery. ArrayBuffers,
+MessagePorts, ReadableStreams, WritableStreams, TransformStreams, and native
+CryptoKeys cross realms without exposing the page or infrastructure realm.
+The actor's execution budget also interrupts runaway worker scripts. Creator
+retirement and explicit termination retire worker-owned network/port/module
+resources; `close()` permits messages from the current task before retirement.
+The registry admits at most 256 live workers, with a 16 MiB / 4,096-message
+queue budget per worker.
+
+This is the dedicated-worker core, not the complete Chrome worker API inventory.
+Nested Worker creation, streaming fetch request/response bodies, worker device/storage
+navigator services, and resource-timing entries remain unimplemented. Worker geometry
+interfaces and geometry snapshot restoration are
+also unsupported: a page DOMRect sent to a worker dispatches a trusted
+`messageerror` with null data and no ports; later supported messages still arrive.
+SharedWorker execution and ServiceWorker registration/interception
+throw explicit unsupported-capability errors and appear in
+`hydration_diagnostics.unsupported_capabilities`; SharedWorker construction still
+checks CSP `worker-src` and dispatches its policy violation.
+
+The offline tests are `coverage_dedicated_workers` and
+`coverage_dedicated_worker_edges`. The checked-in Chrome 156 execution control is
+`harness/detection/dedicated-worker-chrome156.json`; regenerate with
+`TURBO_SURF_CHROME_PATH=... node harness/detection/dedicated-worker-chrome.mjs
+harness/detection/dedicated-worker-chrome156.json`.

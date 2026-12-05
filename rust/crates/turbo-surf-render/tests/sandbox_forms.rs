@@ -1,11 +1,12 @@
 //! Authored sandbox navigation controls run against the actual pinned engine.
-#![cfg(turbo_surf_native_proxy)]
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use turbo_surf_render::PageSession;
 
 #[tokio::test(flavor = "current_thread")]
 async fn sandbox_form_admission_intersects_attributes_and_csp_like_chrome() {
+    assert!(turbo_surf_render::stable_window_proxy());
+    #[cfg(turbo_surf_native_proxy)]
     assert_eq!(
         turbo_surf_render::v8_version(),
         env!("TURBO_SURF_EXPECTED_NATIVE_V8")

@@ -32,9 +32,9 @@ pub use session::{
     live_initial_hydration_status, live_navigate_target, live_network_log,
     live_network_log_acknowledge, live_network_log_create, live_network_log_discard_handles,
     live_network_log_publish_intercepted, live_network_log_wait, live_network_log_wake, live_open,
-    live_read_engine, live_read_engine_async, live_resize, live_serialize, live_set_content,
-    live_set_cookies, live_target_configure, live_target_history_state,
-    live_target_history_state_async, live_target_network_state,
+    live_read_engine, live_read_engine_async, live_read_snapshot, live_read_snapshot_async,
+    live_resize, live_serialize, live_set_content, live_set_cookies, live_target_configure,
+    live_target_history_state, live_target_history_state_async, live_target_network_state,
 };
 
 use napi::bindgen_prelude::*;
@@ -65,6 +65,9 @@ pub(crate) fn ensure_render_init() {
         // Raster-backed canvas toDataURL (real PNG bytes vs the vendored ~94-byte stub).
         turbo_surf_render::set_raster_fn(Box::new(|w, h, ops_json| {
             raster::canvas_ops_png(w, h, ops_json).ok()
+        }));
+        turbo_surf_render::set_raster_rgba_fn(Box::new(|w, h, ops_json| {
+            raster::canvas_ops_rgba(w, h, ops_json).ok()
         }));
         // WebGL→GPU bridge (only under `gpu-metal`; else the synthetic stub stands).
         #[cfg(feature = "gpu-metal")]
@@ -1078,6 +1081,7 @@ async fn do_fetch_headers(
         storage,
         ..
     } = request_state(request_state_id)?;
+    let client_hints = storage.client_hints(client_hints);
     let headers = storage.request_headers(headers);
     let auth_credentials = storage.http_credentials();
     let storage_effects = storage.response_storage_effects();
@@ -1112,7 +1116,7 @@ async fn do_fetch_headers(
         request_hops.lock().unwrap().push(
             json!({"url":target,"method":method,"request":{"headers":headers,"bodyBytes":body}}),
         );
-        Box::pin(async { Ok(()) })
+        Box::pin(async { Ok(Default::default()) })
     };
     let opts = FetchOptions {
         http_credentials: auth_credentials.as_ref(),
@@ -1222,6 +1226,7 @@ pub async fn fetch_bytes(
         storage,
         document_images,
     } = request_state(request_state_id)?;
+    let client_hints = storage.client_hints(client_hints);
     let headers = storage.request_headers(headers);
     let auth_credentials = storage.http_credentials();
     let storage_effects = storage.response_storage_effects();

@@ -14,6 +14,7 @@ def main():
             root / "THIRD_PARTY_NOTICES.md",
             [
                 root / "rust/crates/turbo-surf-render/THIRD_PARTY_NOTICES.md",
+                root / "rust/crates/turbo-surf-core/THIRD_PARTY_NOTICES.md",
                 root / "rust/crates/turbo-surf-py/python/turbo_surf/THIRD_PARTY_NOTICES.md",
             ],
         ),

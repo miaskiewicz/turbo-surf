@@ -1,0 +1,5679 @@
+{
+  "schemaVersion": 1,
+  "scope": "Thirteen unchanged full battery runs with fresh Chrome profiles; all responses forwarded normally. These passive parent outcomes prove variability, not client stream lifetimes. Original raw capture hashes and every request identity/stream/priority row are retained.",
+  "collector": {
+    "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+    "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+    "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+    "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+  },
+  "browser": {
+    "product": "Chrome/156.0.8078.80",
+    "v8": "15.6.75.27",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292"
+  },
+  "captureDrivers": [
+    {
+      "file": "repeat.mjs",
+      "source": "import {writeFileSync} from 'node:fs';\nimport {batteryRoute,collectorHashes,runChrome} from '/tmp/turbo-surf-iframe-get-control-113/harness/detection/chrome-identity-battery.mjs';\nimport {startIdentityServers} from '/tmp/turbo-surf-iframe-get-control-113/harness/detection/identity-server.mjs';\nconst executable='/tmp/turbo-surf-v088-chrome156-80/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';\nfor(let i=0;i<8;i++) {\n const servers=await startIdentityServers(entry=>batteryRoute(entry,servers.origins));\n try {\n  const run=await runChrome(executable,servers);\n  const report={collector:collectorHashes(),run,requests:servers.requests};\n  writeFileSync(`/tmp/turbo-surf-iframe-get-control-proof/chrome-${i}.json`,JSON.stringify(report,null,2));\n  const rows=servers.requests.filter(x=>x.tier==='chrome');\n  console.log(JSON.stringify({i,errors:run.errors,missing:run.missing,pageErrors:run.pageErrors,rows:rows.filter(x=>['iframe','fetch','font-style'].includes(x.kind)).map(({kind,streamId,connection,streamPriority})=>({kind,streamId,connection,streamPriority}))}));\n } finally {await servers.close();}\n}\n",
+      "sha256": "0d0a4dff0ab816795d10c8bd70c0f579601945d7cbfa7b2df312516eec5e3424"
+    },
+    {
+      "file": "repeat-more.mjs",
+      "source": "import {writeFileSync} from 'node:fs';\nimport {batteryRoute,collectorHashes,runChrome} from '/tmp/turbo-surf-iframe-get-control-113/harness/detection/chrome-identity-battery.mjs';\nimport {startIdentityServers} from '/tmp/turbo-surf-iframe-get-control-113/harness/detection/identity-server.mjs';\nconst executable='/tmp/turbo-surf-v088-chrome156-80/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';\nfor(let i=8;i<40;i++) {\n const servers=await startIdentityServers(entry=>batteryRoute(entry,servers.origins));\n try {\n  const run=await runChrome(executable,servers);\n  const report={collector:collectorHashes(),run,requests:servers.requests};\n  writeFileSync(`/tmp/turbo-surf-iframe-get-control-proof/chrome-${i}.json`,JSON.stringify(report,null,2));\n  const rows=servers.requests.filter(x=>x.tier==='chrome');\n  const iframe=rows.find(x=>x.kind==='iframe'),fetch=rows.find(x=>x.kind==='fetch');\n  const sameOrderRoot=iframe.seq<fetch.seq && iframe.connection===fetch.connection && fetch.streamPriority.dependency===0;\n  console.log(JSON.stringify({i,sameOrderRoot,errors:run.errors,missing:run.missing,pageErrors:run.pageErrors,rows:rows.filter(x=>['iframe','fetch','font-style'].includes(x.kind)).map(({kind,streamId,connection,streamPriority})=>({kind,streamId,connection,streamPriority}))}));\n if(sameOrderRoot) break;\n } finally {await servers.close();}\n}\n",
+      "sha256": "542b506e7b29254d20b0b9053a19110096d68d2f50ada67d494e9f3ec39b11fb"
+    }
+  ],
+  "samples": [
+    {
+      "run": 0,
+      "file": "chrome-0.json",
+      "sha256": "faa9cc5142e58987a27d9b7687799d7b98afd11e362e3eefc79e89d7f50ff7c1",
+      "requestCount": 27,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 19,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 20,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 21,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 22,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 1,
+      "file": "chrome-1.json",
+      "sha256": "65f310aac422ca7526b49d563405b51803fbe86073756eeb2a452583dba2525c",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 7,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 21,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "file": "chrome-2.json",
+      "sha256": "d6d1ffb3fb35929db60a3e5e5c36790817bddcd3a5115fca963199177dd32bf8",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 1,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 9,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 1,
+          "streamId": 15,
+          "priority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 9,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 17,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "file": "chrome-3.json",
+      "sha256": "35d697c03bdbee388d0c7d04505874a282a549736a7837f80658112b3cdbb0a1",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "file": "chrome-4.json",
+      "sha256": "a323c658d1f6c8f9f546a500142545881e1449742b5a6436c7f1b05ae0d44c5d",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 19,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "file": "chrome-5.json",
+      "sha256": "cef5df823316576839b6092b2ffa045ef61790704615c61af9325a7320c80048",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 5,
+          "connection": 0,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        },
+        "fetch-post": {
+          "seq": 7,
+          "connection": 0,
+          "streamId": 15,
+          "priority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 10,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 21,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 21,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 6,
+      "file": "chrome-6.json",
+      "sha256": "e044d4b2e0fba9d9a575e56241bb85d8e907b4ccaa76ea0ad40bf96730deaf99",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 7,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 17,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 7,
+      "file": "chrome-7.json",
+      "sha256": "b6f3e48985f7d3022250d6d15d004e7476d6cec493f5e91411af1946a5122da3",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 0,
+          "streamId": 13,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 19,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 8,
+      "file": "chrome-8.json",
+      "sha256": "507173faa5bb10deb31b39646100691b658867bb8154ac0a8e01e4e47a140e44",
+      "requestCount": 27,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 2,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 9,
+            "weight": 220
+          },
+          "parentKind": "iframe"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 2,
+          "streamId": 15,
+          "priority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 9,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 17,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 3,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 3,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 3,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 5,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 20,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 21,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 22,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 8,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 9,
+      "file": "chrome-9.json",
+      "sha256": "906300d92a5965a3ca4adb23ed577985c6cdc1f9fd8b69e19222743efcbb64c0",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 5,
+          "connection": 0,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 1,
+          "streamId": 3,
+          "priority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 10,
+      "file": "chrome-10.json",
+      "sha256": "54b07cab216a28ee2d13de08428b1d5bbbc8909e6bfd1817d2a0a93d2853336c",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 5,
+          "connection": 1,
+          "streamId": 9,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 1,
+          "streamId": 15,
+          "priority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 17,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 11,
+      "file": "chrome-11.json",
+      "sha256": "9513cb7338a9bf2e549181b7c285609d7f7582707d5045ba8575b487404f609e",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 5,
+          "connection": 0,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 0,
+          "streamId": 17,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 27,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 3,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 21,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 5,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    },
+    {
+      "run": 12,
+      "file": "chrome-12.json",
+      "sha256": "5633c2031d3e012b3f5a352b2b038e06274dd61365097b9d6ce34ed094c8f8ae",
+      "requestCount": 28,
+      "h2Count": 24,
+      "errors": [],
+      "missing": [],
+      "pageErrors": [],
+      "observed": {
+        "fetch": {
+          "seq": 6,
+          "connection": 1,
+          "streamId": 11,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          },
+          "parentKind": "root"
+        },
+        "fetch-post": {
+          "seq": 8,
+          "connection": 1,
+          "streamId": 15,
+          "priority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          },
+          "parentKind": "font-style"
+        }
+      },
+      "requests": [
+        {
+          "seq": 0,
+          "tier": "chrome",
+          "kind": "nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 0,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 1,
+          "tier": "chrome",
+          "kind": "style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 2,
+          "tier": "chrome",
+          "kind": "script",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 1,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 3,
+          "tier": "chrome",
+          "kind": "module",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 4,
+          "tier": "chrome",
+          "kind": "img",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "seq": 5,
+          "tier": "chrome",
+          "kind": "iframe",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 9,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 6,
+          "tier": "chrome",
+          "kind": "fetch",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 11,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 7,
+          "tier": "chrome",
+          "kind": "font-style",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 13,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 8,
+          "tier": "chrome",
+          "kind": "fetch-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 15,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 13,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 9,
+          "tier": "chrome",
+          "kind": "font",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 17,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 10,
+          "tier": "chrome",
+          "kind": "fetch-cors",
+          "method": "GET",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 11,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "OPTIONS",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 12,
+          "tier": "chrome",
+          "kind": "fetch-preflight",
+          "method": "PUT",
+          "origin": "AX",
+          "protocol": "h2",
+          "connection": 2,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 13,
+          "tier": "chrome",
+          "kind": "xhr",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 19,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 14,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 21,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 19,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 15,
+          "tier": "chrome",
+          "kind": "form-post",
+          "method": "POST",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 23,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 16,
+          "tier": "chrome",
+          "kind": "click-nav",
+          "method": "GET",
+          "origin": "A",
+          "protocol": "h2",
+          "connection": 1,
+          "streamId": 25,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 17,
+          "tier": "chrome",
+          "kind": "h1-nav",
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 18,
+          "tier": "chrome",
+          "kind": "http-nav",
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 19,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "B",
+          "protocol": "http/1.1",
+          "connection": 4,
+          "streamId": null
+        },
+        {
+          "seq": 20,
+          "tier": "chrome",
+          "kind": "ch-accept",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 21,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "D",
+          "protocol": "http/1.1",
+          "connection": null,
+          "streamId": null
+        },
+        {
+          "seq": 22,
+          "tier": "chrome",
+          "kind": "ch-sub",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 23,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "seq": 24,
+          "tier": "chrome",
+          "kind": "ch-next",
+          "method": "GET",
+          "origin": "C",
+          "protocol": "h2",
+          "connection": 6,
+          "streamId": 7,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 25,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 1,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 26,
+          "tier": "chrome",
+          "kind": "critical",
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 3,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "seq": 27,
+          "tier": null,
+          "kind": null,
+          "method": "GET",
+          "origin": "CX",
+          "protocol": "h2",
+          "connection": 7,
+          "streamId": 5,
+          "streamPriority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ]
+    }
+  ]
+}

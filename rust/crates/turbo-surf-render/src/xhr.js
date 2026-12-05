@@ -307,14 +307,23 @@
     else if (body instanceof BlobValue) init.body_bytes = Array.from(__readBlobBytes(body));
     else init.body = string(body);
   };
+  const requestHeaders = (record) => {
+    const headers = { __proto__: null },
+      author_header_order = [];
+    for (const [name, value] of record.headers) {
+      headers[name] = value;
+      apply(arrayPush, author_header_order, [name]);
+    }
+    return { headers, author_header_order };
+  };
   // The fields __fetchFromSource marshals for the page's own fetch op.
   const syncInit = (record, body) => {
-    const headers = {};
-    for (const [name, value] of record.headers) headers[name] = value;
+    const { headers, author_header_order } = requestHeaders(record);
     const init = {
       ...ops.op_document_cookie_site(__document),
       method: record.method,
       headers,
+      author_header_order,
       credentials: record.credentials ? "include" : "same-origin",
       initiator: "xmlhttprequest",
       source: ops.op_document_request_source(__document),
@@ -567,8 +576,7 @@
     const request = this,
       generation = record.generation;
     fire(record, request, "loadstart");
-    const headers = {};
-    for (const [name, value] of record.headers) headers[name] = value;
+    const { headers, author_header_order } = requestHeaders(record);
     record.controller = new Controller();
     const live = () => record.generation === generation;
     if (record.timeout)
@@ -581,6 +589,7 @@
     const init = {
       method: record.method,
       headers,
+      author_header_order,
       credentials: record.credentials ? "include" : "same-origin",
       signal: record.controller.signal,
       initiator: "xmlhttprequest",

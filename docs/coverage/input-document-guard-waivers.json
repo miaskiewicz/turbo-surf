@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "kind": "reviewed-defensive-branch-outcome-waivers",
+  "auditedBaseCommit": "bc28ab5b0f38c7a84aafe6e9d0708a27536327a4",
+  "authorization": "User permitted exclusions for specifically proven unreachable defensive outcomes; runtime guards must remain.",
+  "application": "Audit ledger only. Not a compiler exclusion, not applied by current LLVM export or workspace gates.",
+  "reporting": {
+    "rawCovered": 90,
+    "rawTotal": 92,
+    "rawUncovered": 2,
+    "waivedUncovered": 2,
+    "unwaivedUncovered": 0,
+    "display": "90/92 raw; 90 covered + 2 waived",
+    "rawCoverageIs100Percent": false,
+    "scope": "Historical source-bound input receipt, not a fresh measurement of the final combined candidate.",
+    "finalCombinedMeasurementRequired": true
+  },
+  "measurement": {
+    "originalReceipt": {
+      "path": "docs/release/retained-523-input-branch-gaps.json",
+      "sha256": "ef5f7af0cf7a3509ef148cdb2d8b8d07e319a064752c7c2ae8a383aa37105c28",
+      "priorSerializationSha256": "ef9a6a0537bfa7c64577e667892ae695ed617f55f1b0723490f694fe19c5feaa"
+    },
+    "supplementaryReceipt": {
+      "path": "docs/release/retained-523-deferred-retirement-audit.json",
+      "sha256": "eec38ef1ef09d197d1cb600a6f6deadbb56d999fa1e73b809a953777fc8ca395",
+      "priorSerializationSha256": "59c896984e32b1272ff75a88f937ea92381a57e77c863ccf5d9e1aa3880742e1"
+    },
+    "rawArtifacts": [
+      {
+        "path": "/tmp/turbo-surf-v088-retained523-coverage-raw.json",
+        "sha256": "33b936b294b415f40d5a12ee0c6492839419ac14340687e1fc8d8e599fde9267"
+      },
+      {
+        "path": "/tmp/turbo-surf-retained523-deferred-raw.json",
+        "sha256": "5607fea09a9056c0a2212254a81bc5886a821ede622ee4a65baf29f31b3bc3ef"
+      }
+    ],
+    "newExecutionOrMeasurement": false,
+    "originalSourceSha256": "93d36347ed6381a21fa9211a790e99f919e5a7fd3feb63aa220a40ee59142e23",
+    "commentedSourceSha256": "ba8ab7735dfa096fbf0924c735452871f871944872b1573e178f06ebe9e355a0",
+    "sourceChange": "The input_documents.rs delta from measured bytes remains six comment lines only. The combined runtime source and dependency graph changed; historical counters are not a final combined measurement.",
+    "measuredInputModules": [
+      {
+        "path": "rust/crates/turbo-surf-render/src/context_emulation_handle.rs",
+        "sha256": "4b7d35a3a1ee29ff83755d88f0e9f069e5307f5c3e9750e66038cbae83b42043"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/initial_cursor.rs",
+        "sha256": "615e7ae70625fec8f7d17c34314b5de918b25b78753e32f2ef3f4e5b01262e51"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "sha256": "93d36347ed6381a21fa9211a790e99f919e5a7fd3feb63aa220a40ee59142e23"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_runs.rs",
+        "sha256": "4a6be08744198820d4f099c3a8fcbd791ea43f173f5816ca7cb909321bbdf6fd"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/keyboard_modifiers.rs",
+        "sha256": "6d969300600e712ba08ddde8c81bd3c0f46569585bc699016758d729eff0a46c"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/mouse_commands.rs",
+        "sha256": "ef8a54b083495336fa42d5cb6e560622dbd3829da49ae4f0b3869b6cf3d3072f"
+      }
+    ]
+  },
+  "sourcePins": {
+    "renderSourceTree": {
+      "root": "rust/crates/turbo-surf-render/src",
+      "fileCount": 234,
+      "sha256": "b4c739bff84c97a446044250e3b0844ec51bd556ea7109de7b93bf801feb6406",
+      "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
+    },
+    "files": [
+      {
+        "path": "rust/crates/turbo-surf-render/build.rs",
+        "sha256": "4bf8857d105856bb6a532fa820b6465e0e8b295eaf5e23489353a8f08c3e8ba0"
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/Cargo.toml",
+        "sha256": "58dc9562ed218055fe05b76b87c6f94e794515a335b4b4912a2c137238c90188"
+      },
+      {
+        "path": "rust/Cargo.lock",
+        "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+      }
+    ],
+    "binding": {
+      "name": "turbo-dom-browser-env",
+      "version": "0.8.8",
+      "registry": "crates.io",
+      "crateChecksum": "2acb475a23dabe2406faaf690ff508314dd9460ca1c6f99e11bc871d596651ce",
+      "auditedFiles": [
+        {
+          "path": "src/auxiliary_contexts.rs",
+          "sha256": "56af98052cafad922dc66556333e4f0bd9fff9b866681a0c430c5cb918aac003"
+        },
+        {
+          "path": "src/auxiliary_window_proxy.rs",
+          "sha256": "e520ab1259a8170556f4d369b5ca9f6ed0b965241897f267e66535e9cc9ddc20"
+        },
+        {
+          "path": "AUXILIARY-CONTEXTS.md",
+          "sha256": "88153e582796383b0a852a066f6e8931bf92cb65d4b4fadaabb1b392490fc554"
+        }
+      ]
+    }
+  },
+  "waivers": [
+    {
+      "id": "page-owner-mismatch",
+      "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+      "function": "resolve",
+      "condition": "auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) != Some(handle.page)",
+      "waivedOutcome": true,
+      "llvmCounterIndex": 0,
+      "measuredSourceSpan": [
+        101,
+        12,
+        101,
+        99
+      ],
+      "commentedSourceSpan": [
+        104,
+        12,
+        104,
+        99
+      ],
+      "coveredOppositeOutcomeStillMeasured": true,
+      "proof": "docs/coverage/input-document-guards.md#owner-mismatch-cannot-follow-a-matching-issued-token"
+    },
+    {
+      "id": "physical-generation-mismatch",
+      "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+      "function": "resolve",
+      "condition": "current.generation == handle.generation",
+      "waivedOutcome": false,
+      "llvmCounterIndex": 1,
+      "measuredSourceSpan": [
+        105,
+        12,
+        105,
+        51
+      ],
+      "commentedSourceSpan": [
+        111,
+        12,
+        111,
+        51
+      ],
+      "coveredOppositeOutcomeStillMeasured": true,
+      "proof": "docs/coverage/input-document-guards.md#generation-mismatch-cannot-follow-a-successful-description"
+    }
+  ],
+  "reviewInvalidation": [
+    "Any source pin changes; re-audit before applying this ledger.",
+    "Any new handle constructor, token transfer, mutable Page ID, reparenting, or same-context physical Document replacement.",
+    "Any change to registry pruning, deferred retirement, or binding identity lifetime."
+  ],
+  "consumerRequirements": [
+    "Validate pins and exact outcome identity; never apply by line number alone.",
+    "Keep raw counters and denominator unchanged; display covered and waived counts separately.",
+    "Reject covered waived outcomes or additional gaps; do not broaden to function/file exclusions."
+  ],
+  "combinedSourceReview": {
+    "headBeforeStagedIntegration": "eaa8607ea328664b600e01463b4c8d000221c6f6",
+    "inputWaiverCommit": "6b3d7fa640d3663d1fcf71ac061d383fe4eacc78",
+    "scope": "Working tree including staged native input/retained-page integration over eaa8607e worker changes. No commit created by this pin refresh.",
+    "priorProofSourcePins": {
+      "renderSourceTree": {
+        "root": "rust/crates/turbo-surf-render/src",
+        "fileCount": 222,
+        "sha256": "4c0a74087c943dadd38fd15a3c60f504cb714d298df0cb6c03939b4dc812da67",
+        "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
+      },
+      "files": [
+        {
+          "path": "rust/crates/turbo-surf-render/build.rs",
+          "sha256": "4bf8857d105856bb6a532fa820b6465e0e8b295eaf5e23489353a8f08c3e8ba0"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/Cargo.toml",
+          "sha256": "2ed1b6a383e6844e08ba5d3de12027a1a2637a5047be62865c4b952f93d7e3a3"
+        },
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "6ef098deee26ea34d27749b68fbdd14363e492cd00657aa8583b1d694bb71448"
+        }
+      ],
+      "binding": {
+        "name": "turbo-dom-browser-env",
+        "version": "0.8.8",
+        "registry": "crates.io",
+        "crateChecksum": "2acb475a23dabe2406faaf690ff508314dd9460ca1c6f99e11bc871d596651ce",
+        "auditedFiles": [
+          {
+            "path": "src/auxiliary_contexts.rs",
+            "sha256": "56af98052cafad922dc66556333e4f0bd9fff9b866681a0c430c5cb918aac003"
+          },
+          {
+            "path": "src/auxiliary_window_proxy.rs",
+            "sha256": "e520ab1259a8170556f4d369b5ca9f6ed0b965241897f267e66535e9cc9ddc20"
+          },
+          {
+            "path": "AUXILIARY-CONTEXTS.md",
+            "sha256": "88153e582796383b0a852a066f6e8931bf92cb65d4b4fadaabb1b392490fc554"
+          }
+        ]
+      }
+    },
+    "reviewedChanges": [
+      "All six measured native input modules still match original receipt SHA-256 values after removing only the six input_documents.rs proof comment lines.",
+      "Worker/module/timer integration changes the broader render source tree and adds native cleanup calls before the existing synchronous retirement pruning. Parent edges, context tokens, active-document producers, identity assignment, and pruning rules remain intact.",
+      "Dedicated workers allocate separate contexts kept in Workers, not FrameContexts or Pages.targets. They neither install ActiveDocument nor create input DocumentHandles. The retirement callback flips private worker closed/retired/terminated flags.",
+      "Deno packages advance .6 to .7. Core runtime/jsruntime.rs bytes are unchanged; its changed source is module callback/source identity logic. Web, crypto, and webidl non-Cargo source bytes are unchanged. turbo-dom-browser-env remains 0.8.8 with the same crate checksum."
+    ],
+    "dependencyPackages": [
+      {
+        "name": "turbo-surf-deno-core",
+        "version": "0.412.7",
+        "checksum": "404513c45cc9109d7f0d9488eaa13f3253f910c6bc5a37ace769e5ee4ef80efd"
+      },
+      {
+        "name": "turbo-surf-deno-crypto",
+        "version": "0.273.7",
+        "checksum": "68f2bb91199cd1bcedea499a19500070258b41fdfbdcd00ee19e51e44b0f3e9b"
+      },
+      {
+        "name": "turbo-surf-deno-web",
+        "version": "0.290.7",
+        "checksum": "f1355db62574b3e46ddba093e310e9aaf2515855a2da9c91e7b30c1a176925ad"
+      },
+      {
+        "name": "turbo-surf-deno-webidl",
+        "version": "0.259.7",
+        "checksum": "bb5620c015f99c6e71377a3cb00095ea224543c8734bdeb98a6f4fff0d373753"
+      }
+    ],
+    "unchangedCoreRuntime": {
+      "package": "turbo-surf-deno-core",
+      "versions": [
+        "0.412.6",
+        "0.412.7"
+      ],
+      "path": "runtime/jsruntime.rs",
+      "sha256": "bd1a8c242ce3db3f1a767741e25d8b89cd5d5c7d1e17bc99a2ddb59ce351f3d3"
+    },
+    "proofStatus": "Source invariants re-audited on the pinned combined working tree. Waiver review remains narrow; no new execution or coverage claim.",
+    "finalCombinedMeasurementRequired": true,
+    "receiptSerialization": "Both receipt JSON documents were reformatted in the combined integration. Parsed objects equal the 6b3d7fa versions exactly; current serialized hashes refreshed, prior hashes retained."
+  },
+  "postMeasurementTestModuleGuardReview": {
+    "measuredHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+    "previousRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "runtimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
+    "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
+    "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed.",
+    "previousRenderSourceTree": {
+      "root": "rust/crates/turbo-surf-render/src",
+      "fileCount": 234,
+      "sha256": "9da496501c06edb2fc41d05792d9e2b660d519858b99a3703e8a62ac7463a575",
+      "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
+    },
+    "renderSourceTreeSha256": "e13d983b11f53a4b6611ff25f7774af294ba40f10c58de3286737c15a98b151f"
+  },
+  "postMeasurementHistoryReentryReview": {
+    "reviewedHead": "403a7a57",
+    "historyFixCommit": "4efb97ff",
+    "path": "rust/crates/turbo-surf-render/src/window_location.js",
+    "previousSha256": "9b6460688b1605f14b68fbc781eb63830295a5b8dd3a5421f99b0f8a5ccc6753",
+    "sha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+    "change": "A private entryAvailable helper rejects a traversal whose original destination was replaced or removed during navigate dispatch, using the existing AbortError path before the local index is written.",
+    "documentContextInvariant": "historyTraverseDelta still captures the same immutable bootstrap Document and native receipt key. Its op_driver_navigation_active call and arguments are unchanged. No Document allocation/wrapper/context map, physical identity check, or SDK configuration change.",
+    "inputHandleInvariants": "No new DocumentHandle constructor, token transfer, mutable Page ID, FrameParent writer, ActiveDocument writer, generation producer, context replacement or retirement ordering. The new helper only reads closure-owned history entries and index.",
+    "coverageProvenance": "Static proof-pin review only. Existing measured heads, SDK attestations, raw receipt hashes, counters, spans and reporting remain historical and unchanged. This refresh makes no new Rust or combined workspace execution/coverage claim.",
+    "previousRenderSourceTree": {
+      "root": "rust/crates/turbo-surf-render/src",
+      "fileCount": 234,
+      "sha256": "e13d983b11f53a4b6611ff25f7774af294ba40f10c58de3286737c15a98b151f",
+      "algorithm": "Sort all regular files recursively by relative POSIX path. Concatenate each repository-relative path, NUL, lowercase SHA-256 of exact file bytes, newline; SHA-256 the UTF-8 manifest."
+    },
+    "renderSourceTreeSha256": "b4c739bff84c97a446044250e3b0844ec51bd556ea7109de7b93bf801feb6406"
+  }
+}

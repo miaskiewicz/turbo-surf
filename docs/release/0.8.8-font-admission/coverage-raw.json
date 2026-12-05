@@ -1,0 +1,154 @@
+{
+  "scriptId": "9",
+  "url": "font_resource_readiness.js",
+  "functions": [
+    {
+      "functionName": "",
+      "ranges": [
+        {
+          "startOffset": 0,
+          "endOffset": 1682,
+          "count": 1
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "__resetFontReadiness",
+      "ranges": [
+        {
+          "startOffset": 276,
+          "endOffset": 401,
+          "count": 1
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "__fontLoadResources",
+      "ranges": [
+        {
+          "startOffset": 431,
+          "endOffset": 827,
+          "count": 14
+        },
+        {
+          "startOffset": 484,
+          "endOffset": 538,
+          "count": 13
+        },
+        {
+          "startOffset": 539,
+          "endOffset": 582,
+          "count": 12
+        },
+        {
+          "startOffset": 583,
+          "endOffset": 608,
+          "count": 9
+        },
+        {
+          "startOffset": 609,
+          "endOffset": 657,
+          "count": 8
+        },
+        {
+          "startOffset": 666,
+          "endOffset": 795,
+          "count": 7
+        },
+        {
+          "startOffset": 795,
+          "endOffset": 825,
+          "count": 8
+        },
+        {
+          "startOffset": 825,
+          "endOffset": 826,
+          "count": 7
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "__fontResourceStyleChanged",
+      "ranges": [
+        {
+          "startOffset": 864,
+          "endOffset": 928,
+          "count": 9
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "__fontResourceInputsChanged",
+      "ranges": [
+        {
+          "startOffset": 966,
+          "endOffset": 1280,
+          "count": 5
+        },
+        {
+          "startOffset": 1030,
+          "endOffset": 1037,
+          "count": 2
+        },
+        {
+          "startOffset": 1037,
+          "endOffset": 1279,
+          "count": 3
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "",
+      "ranges": [
+        {
+          "startOffset": 1154,
+          "endOffset": 1276,
+          "count": 3
+        },
+        {
+          "startOffset": 1206,
+          "endOffset": 1213,
+          "count": 1
+        },
+        {
+          "startOffset": 1213,
+          "endOffset": 1275,
+          "count": 2
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "__trackStyleResource",
+      "ranges": [
+        {
+          "startOffset": 1311,
+          "endOffset": 1680,
+          "count": 3
+        }
+      ],
+      "isBlockCoverage": true
+    },
+    {
+      "functionName": "finish",
+      "ranges": [
+        {
+          "startOffset": 1447,
+          "endOffset": 1599,
+          "count": 3
+        },
+        {
+          "startOffset": 1566,
+          "endOffset": 1595,
+          "count": 2
+        }
+      ],
+      "isBlockCoverage": true
+    }
+  ]
+}

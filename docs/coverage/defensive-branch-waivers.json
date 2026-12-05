@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "policy": "Reviewed authenticated-argument unreachable outcomes only. Raw instrumentation counts/gaps remain unchanged; waived is separate from covered. Re-review every source or dependency change.",
+  "entries": [
+    {
+      "id": "DN-CONTEXT-NONE",
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sourceSha256": "8f1da73efcf8547896827215098b3bf7cbcbf536f093db218adc0f664b95efc9",
+      "function": "op_driver_navigation_active",
+      "span": [
+        266,
+        9,
+        266,
+        22
+      ],
+      "condition": "let Some(context) = document.get_creation_context(scope) else {",
+      "outcomeIndex": 1,
+      "outcome": "None: return false",
+      "proof": "docs/coverage/native-document-context.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+          "sha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/window_location.js",
+          "sha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/native_history_document.rs",
+          "sha256": "5c377079fdf331115051bfe12de3ad840f9d008e319da05bd2891503e091abcc"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/private_boundary.rs",
+          "sha256": "b84f0fe6fb0296d79952bef81c6ff4a228aaa952f66513237bc135591eed5909"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
+    },
+    {
+      "id": "FRAME-WORLD-MATRIX-NONFINITE",
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "sourceSha256": "d26f523f3285fa7824f268b5b07138568eefd35006efe3b6e5e19eea2a2eaec3",
+      "function": "frame_viewport_transform",
+      "span": [
+        2315,
+        30,
+        2315,
+        75
+      ],
+      "condition": "if determinant == 0.0 || matrix.iter().any(|value| !value.is_finite()) {",
+      "outcomeIndex": 0,
+      "outcome": "matrix.iter().any(|value| !value.is_finite()) is true",
+      "proof": "docs/coverage/frame-transform-finiteness.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/live_layout.rs",
+          "sha256": "cb65b5684df307af9e4bf6257e91a54b7a51d10be802850ee60cd556ba805814"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
+    }
+  ],
+  "postMeasurementTestModuleGuardReview": {
+    "measuredHead": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+    "previousRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "runtimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests module. Normal builds no longer compile the unused assertion helper; test builds keep the same fixture.",
+    "invariants": "No new Document handle, owner, token, generation, ActiveDocument writer, frame parent, retirement path, Document wrapper, history caller, or SDK configuration change.",
+    "coverageProvenance": "Fresh workspace execution and raw counters remain attributed to measuredHead. This is a static source proof pin review after that measurement; no new workspace execution or coverage claimed."
+  },
+  "postMeasurementHistoryReentryReview": {
+    "reviewedHead": "403a7a57",
+    "historyFixCommit": "4efb97ff",
+    "path": "rust/crates/turbo-surf-render/src/window_location.js",
+    "previousSha256": "9b6460688b1605f14b68fbc781eb63830295a5b8dd3a5421f99b0f8a5ccc6753",
+    "sha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+    "change": "A private entryAvailable helper rejects a traversal whose original destination was replaced or removed during navigate dispatch, using the existing AbortError path before the local index is written.",
+    "documentContextInvariant": "historyTraverseDelta still captures the same immutable bootstrap Document and native receipt key. Its op_driver_navigation_active call and arguments are unchanged. No Document allocation/wrapper/context map, physical identity check, or SDK configuration change.",
+    "inputHandleInvariants": "No new DocumentHandle constructor, token transfer, mutable Page ID, FrameParent writer, ActiveDocument writer, generation producer, context replacement or retirement ordering. The new helper only reads closure-owned history entries and index.",
+    "coverageProvenance": "Static proof-pin review only. Existing measured heads, SDK attestations, raw receipt hashes, counters, spans and reporting remain historical and unchanged. This refresh makes no new Rust or combined workspace execution/coverage claim."
+  }
+}

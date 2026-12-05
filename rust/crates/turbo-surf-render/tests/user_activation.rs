@@ -26,7 +26,7 @@ async fn public_activation_has_chrome_brands_and_native_context_state() {
         .unwrap()
         .0;
     assert_eq!(fixture["errors"], json!([]));
-    let mut page = PageSession::open(
+    let page = PageSession::open(
         "<button id=activate type=button>activate</button>",
         "https://activation.test/start",
         "",
@@ -35,48 +35,7 @@ async fn public_activation_has_chrome_brands_and_native_context_state() {
     )
     .await
     .unwrap();
-    let expected_shape = fixture["activationShape"].clone();
-    assert_eq!(read(&mut page, probe).await, expected_shape);
-    assert_eq!(
-        read(&mut page, READ).await,
-        fixture["results"][0]["initialActivation"]
-    );
-    assert_eq!(read(&mut page,"(()=>{const value=navigator.userActivation;const getter=Object.getOwnPropertyDescriptor(UserActivation.prototype,'isActive').get;Object.defineProperty(navigator,'userActivation',{value:{isActive:true,hasBeenActive:true},configurable:true});let error;try{getter.call(navigator.userActivation)}catch(value){error=value.name}const result=[getter.call(value),error];delete navigator.userActivation;return result})()").await,json!([false,"TypeError"]));
-    page.input(&json!([{"click":"#activate"}])).await.unwrap();
-    assert_eq!(
-        read(&mut page, READ).await,
-        fixture["results"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["name"] == "trusted-click-location")
-            .unwrap()["requests"][0]["activation"]
-    );
-    let snapshot = page.navigation_activation_snapshot();
-    tokio::time::sleep(std::time::Duration::from_millis(5200)).await;
-    assert_eq!(
-        read(&mut page, READ).await,
-        fixture["results"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["name"] == "expired-activation")
-            .unwrap()["expiredActivation"]
-    );
-    for (destination, expected) in [
-        (
-            "https://activation.test/next",
-            json!({"isActive":false,"hasBeenActive":true}),
-        ),
-        (
-            "https://other.test/next",
-            json!({"isActive":false,"hasBeenActive":false}),
-        ),
-    ] {
-        let mut next=PageSession::open_with_document_response_and_activation("<script>globalThis.initialActivation={isActive:navigator.userActivation.isActive,hasBeenActive:navigator.userActivation.hasBeenActive}</script>",destination,"","",10000,"",Default::default(),&[],BrowserStorage::default(),DocumentResponseMetadata::default(),Some(snapshot.clone())).await.unwrap();
-        assert_eq!(read(&mut next, "initialActivation").await, expected);
-        next.close();
-    }
+    let page = check_public_activation(page, fixture, probe).await;
     let mut fresh = PageSession::open("<body>", "https://activation.test/fresh", "", "", 10000)
         .await
         .unwrap();
@@ -86,6 +45,58 @@ async fn public_activation_has_chrome_brands_and_native_context_state() {
     );
     fresh.close();
     page.close();
+}
+
+fn check_public_activation(
+    mut page: PageSession,
+    fixture: Value,
+    probe: &'static str,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = PageSession>>> {
+    Box::pin(async move {
+        let expected_shape = fixture["activationShape"].clone();
+        assert_eq!(read(&mut page, probe).await, expected_shape);
+        assert_eq!(
+            read(&mut page, READ).await,
+            fixture["results"][0]["initialActivation"]
+        );
+        assert_eq!(read(&mut page,"(()=>{const value=navigator.userActivation;const getter=Object.getOwnPropertyDescriptor(UserActivation.prototype,'isActive').get;Object.defineProperty(navigator,'userActivation',{value:{isActive:true,hasBeenActive:true},configurable:true});let error;try{getter.call(navigator.userActivation)}catch(value){error=value.name}const result=[getter.call(value),error];delete navigator.userActivation;return result})()").await,json!([false,"TypeError"]));
+        page.input(&json!([{"click":"#activate"}])).await.unwrap();
+        assert_eq!(
+            read(&mut page, READ).await,
+            fixture["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["name"] == "trusted-click-location")
+                .unwrap()["requests"][0]["activation"]
+        );
+        let snapshot = page.navigation_activation_snapshot();
+        tokio::time::sleep(std::time::Duration::from_millis(5200)).await;
+        assert_eq!(
+            read(&mut page, READ).await,
+            fixture["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["name"] == "expired-activation")
+                .unwrap()["expiredActivation"]
+        );
+        for (destination, expected) in [
+            (
+                "https://activation.test/next",
+                json!({"isActive":false,"hasBeenActive":true}),
+            ),
+            (
+                "https://other.test/next",
+                json!({"isActive":false,"hasBeenActive":false}),
+            ),
+        ] {
+            let mut next=PageSession::open_with_document_response_and_activation("<script>globalThis.initialActivation={isActive:navigator.userActivation.isActive,hasBeenActive:navigator.userActivation.hasBeenActive}</script>",destination,"","",10000,"",Default::default(),&[],BrowserStorage::default(),DocumentResponseMetadata::default(),Some(snapshot.clone())).await.unwrap();
+            assert_eq!(read(&mut next, "initialActivation").await, expected);
+            next.close();
+        }
+        page
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]

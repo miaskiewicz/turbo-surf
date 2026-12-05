@@ -1,0 +1,798 @@
+diff --git a/src/ext.rs b/src/ext.rs
+index cf383a4..68faea3 100644
+--- a/src/ext.rs
++++ b/src/ext.rs
+@@ -53,3 +53,55 @@ impl fmt::Debug for Protocol {
+         self.value.fmt(f)
+     }
+ }
++
++/// Per-request HTTP/2 priority, linked to the newest active stream in
++/// the lowest eligible weight band. Weights use the wire range 0..=255 (1..=256).
++#[derive(Clone, Copy, Debug)]
++pub struct StreamPriority {
++    pub(crate) weight: u8,
++}
++
++impl StreamPriority {
++    /// Creates an exclusive dependency priority with the given wire weight.
++    pub const fn new(weight: u8) -> Self {
++        Self { weight }
++    }
++}
++
++/// Give the response header consumer a bounded receive turn before reading its body.
++/// The connection still writes queued requests. Reads resume on new request
++/// dispatch, body demand/drop, or the supplied runtime deadline, whichever is first.
++#[derive(Clone)]
++pub struct ResponseHeaderHandoff {
++    timer: std::sync::Arc<dyn Fn() -> HandoffDeadline + Send + Sync>,
++}
++
++pub(crate) type HandoffDeadline = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
++
++impl ResponseHeaderHandoff {
++    /// Supply a finite runtime sleep, created only after final response headers arrive.
++    /// The future must wake its poller when the receive turn expires.
++    /// The factory and the future's poll/drop run under the connection mutex;
++    /// they must not synchronously re-enter the same HTTP/2 connection.
++    pub fn new<F, T>(timer: F) -> Self
++    where
++        F: Fn() -> T + Send + Sync + 'static,
++        T: std::future::Future<Output = ()> + Send + 'static,
++    {
++        Self {
++            timer: std::sync::Arc::new(move || Box::pin(timer())),
++        }
++    }
++
++    pub(crate) fn deadline(&self) -> HandoffDeadline {
++        (self.timer)()
++    }
++}
++
++impl fmt::Debug for ResponseHeaderHandoff {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter
++            .debug_struct("ResponseHeaderHandoff")
++            .finish_non_exhaustive()
++    }
++}
+diff --git a/src/proto/connection.rs b/src/proto/connection.rs
+index 89ec584..16655e1 100644
+--- a/src/proto/connection.rs
++++ b/src/proto/connection.rs
+@@ -355,6 +355,7 @@ where
+             }
+             ready!(self.poll_ready(cx))?;
+ 
++            ready!(self.inner.streams.as_dyn().poll_response_header_handoff(cx));
+             match self
+                 .inner
+                 .as_dyn()
+diff --git a/src/proto/streams/stream.rs b/src/proto/streams/stream.rs
+index cd5a661..028b757 100644
+--- a/src/proto/streams/stream.rs
++++ b/src/proto/streams/stream.rs
+@@ -24,6 +24,9 @@ pub(super) struct Stream {
+     /// Current state of the stream
+     pub state: State,
+ 
++    pub request_priority: Option<crate::ext::StreamPriority>,
++    pub response_header_handoff: Option<crate::ext::ResponseHeaderHandoff>,
++
+     /// Set to `true` when the stream is counted against the connection's max
+     /// concurrent streams.
+     pub is_counted: bool,
+@@ -161,6 +164,8 @@ impl Stream {
+         Stream {
+             id,
+             state: State::default(),
++            request_priority: None,
++            response_header_handoff: None,
+             ref_count: 0,
+             is_counted: false,
+ 
+diff --git a/src/proto/streams/streams.rs b/src/proto/streams/streams.rs
+index 4f4b69e..3a84a1c 100644
+--- a/src/proto/streams/streams.rs
++++ b/src/proto/streams/streams.rs
+@@ -97,6 +97,21 @@ struct Inner {
+ 
+     /// Priority of the headers stream
+     priorities: Option<Priorities>,
++
++    read_handoff: Option<ReadHandoff>,
++}
++
++struct ReadHandoff {
++    stream: StreamId,
++    deadline: crate::ext::HandoffDeadline,
++}
++impl fmt::Debug for ReadHandoff {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter
++            .debug_struct("ReadHandoff")
++            .field("stream", &self.stream)
++            .finish_non_exhaustive()
++    }
+ }
+ 
+ #[derive(Debug)]
+@@ -246,6 +261,12 @@ where
+         use super::stream::ContentLength;
+ 
+         let protocol = request.extensions_mut().remove::<Protocol>();
++        let response_header_handoff = request
++            .extensions_mut()
++            .remove::<crate::ext::ResponseHeaderHandoff>();
++        let priority = request
++            .extensions_mut()
++            .remove::<crate::ext::StreamPriority>();
+ 
+         // Clear before taking lock, incase extensions contain a StreamRef.
+         request.extensions_mut().clear();
+@@ -305,6 +326,29 @@ where
+             }
+         }
+ 
++        stream.request_priority = priority;
++        stream.response_header_handoff = response_header_handoff;
++        let dependency = priority
++            .map(|priority| {
++                let mut parent = None;
++                me.store.for_each(|existing| {
++                    if existing.state.is_closed() {
++                        return;
++                    }
++                    if let Some(band) = existing
++                        .request_priority
++                        .filter(|p| p.weight >= priority.weight)
++                    {
++                        // Chrome chooses the lowest eligible band, then its newest stream.
++                        let candidate = (band.weight, std::cmp::Reverse(existing.id));
++                        parent = Some(parent.map_or(candidate, |best| candidate.min(best)));
++                    }
++                });
++                let dependency = parent.map_or(StreamId::zero(), |(_, id)| id.0);
++                frame::StreamDependency::new(dependency, priority.weight, true)
++            })
++            .or(me.headers_stream_dependency);
++
+         // Convert the message
+         let headers = client::Peer::convert_send_message(
+             stream_id,
+@@ -312,7 +356,7 @@ where
+             protocol,
+             end_of_stream,
+             me.headers_pseudo_order.clone(),
+-            me.headers_stream_dependency,
++            dependency,
+         )?;
+ 
+         let mut stream = me.store.insert(stream.id, stream);
+@@ -334,6 +378,8 @@ where
+             return Err(err.into());
+         }
+ 
++        me.read_handoff = None;
++
+         // Given that the stream has been initialized, it should not be in the
+         // closed state.
+         debug_assert!(!stream.state.is_closed());
+@@ -383,7 +429,36 @@ impl<B> DynStreams<'_, B> {
+     pub fn recv_headers(&mut self, frame: frame::Headers) -> Result<(), Error> {
+         let mut me = self.inner.lock();
+ 
+-        me.recv_headers(self.peer, self.send_buffer, frame)
++        let id = frame.stream_id();
++        let handoff = !self.peer.is_server() && !frame.is_end_stream() && !frame.is_informational();
++        me.recv_headers(self.peer, self.send_buffer, frame)?;
++        if handoff && me.counts.can_inc_num_send_streams() {
++            if let Some(mut stream) = me.store.find_mut(&id) {
++                if stream.state.is_recv_streaming() {
++                    if let Some(handoff) = stream.response_header_handoff.take() {
++                        me.read_handoff = Some(ReadHandoff {
++                            stream: id,
++                            deadline: handoff.deadline(),
++                        });
++                    }
++                }
++            }
++        }
++        Ok(())
++    }
++
++    pub fn poll_response_header_handoff(&self, cx: &mut Context) -> Poll<()> {
++        let mut me = self.inner.lock();
++        let pending = me.read_handoff.as_mut().map_or(false, |handoff| {
++            handoff.deadline.as_mut().poll(cx).is_pending()
++        });
++        if pending && me.actions.conn_error.is_none() {
++            me.actions.task = Some(cx.waker().clone());
++            Poll::Pending
++        } else {
++            me.read_handoff = None;
++            Poll::Ready(())
++        }
+     }
+ 
+     pub fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
+@@ -443,6 +518,19 @@ impl<B> DynStreams<'_, B> {
+ }
+ 
+ impl Inner {
++    fn release_read_handoff(&mut self, key: store::Key) {
++        if self
++            .read_handoff
++            .as_ref()
++            .map_or(false, |handoff| handoff.stream == self.store[key].id)
++        {
++            self.read_handoff = None;
++            if let Some(task) = self.actions.task.take() {
++                task.wake();
++            }
++        }
++    }
++
+     fn new(peer: peer::Dyn, config: Config) -> Arc<Mutex<Self>> {
+         Arc::new(Mutex::new(Inner {
+             counts: Counts::new(peer, &config),
+@@ -457,6 +545,7 @@ impl Inner {
+             headers_stream_dependency: config.headers_stream_dependency,
+             headers_pseudo_order: config.headers_pseudo_order,
+             priorities: config.priorities,
++            read_handoff: None,
+         }))
+     }
+ 
+@@ -1016,6 +1105,8 @@ impl Inner {
+             }
+         };
+ 
++        self.release_read_handoff(key);
++
+         let stream = self.store.resolve(key);
+         let mut send_buffer = send_buffer.inner.lock();
+         let send_buffer = &mut *send_buffer;
+@@ -1193,6 +1284,8 @@ impl<B> StreamRef<B> {
+         let mut me = self.opaque.inner.lock();
+         let me = &mut *me;
+ 
++        me.release_read_handoff(self.opaque.key);
++
+         let stream = me.store.resolve(self.opaque.key);
+         let mut send_buffer = self.send_buffer.inner.lock();
+         let send_buffer = &mut *send_buffer;
+@@ -1480,6 +1573,8 @@ impl OpaqueStreamRef {
+         let mut me = self.inner.lock();
+         let me = &mut *me;
+ 
++        me.release_read_handoff(self.key);
++
+         let mut stream = me.store.resolve(self.key);
+ 
+         me.actions.recv.poll_data(cx, &mut stream)
+@@ -1489,6 +1584,8 @@ impl OpaqueStreamRef {
+         let mut me = self.inner.lock();
+         let me = &mut *me;
+ 
++        me.release_read_handoff(self.key);
++
+         let mut stream = me.store.resolve(self.key);
+ 
+         me.actions.recv.poll_trailers(cx, &mut stream)
+@@ -1528,6 +1625,8 @@ impl OpaqueStreamRef {
+         let mut me = self.inner.lock();
+         let me = &mut *me;
+ 
++        me.release_read_handoff(self.key);
++
+         let mut stream = me.store.resolve(self.key);
+         stream.is_recv = false;
+         me.actions.recv.clear_recv_buffer(&mut stream);
+@@ -1587,6 +1686,9 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
+ 
+     let me = &mut *me;
+     me.refs -= 1;
++    if me.store[key].ref_count == 1 {
++        me.release_read_handoff(key);
++    }
+     let mut stream = me.store.resolve(key);
+ 
+     tracing::trace!("drop_stream_ref; stream={:?}", stream);
+diff --git a/tests/h2-tests/tests/header_handoff.rs b/tests/h2-tests/tests/header_handoff.rs
+new file mode 100644
+index 0000000..4e55801
+--- /dev/null
++++ b/tests/h2-tests/tests/header_handoff.rs
+@@ -0,0 +1,315 @@
++use h2_support::prelude::*;
++
++fn request(method: &str, handoff: bool) -> Request<()> {
++    let mut request = Request::builder()
++        .method(method)
++        .uri("https://example.com/")
++        .body(())
++        .unwrap();
++    request
++        .extensions_mut()
++        .insert(h2::ext::StreamPriority::new(219));
++    if handoff {
++        request
++            .extensions_mut()
++            .insert(h2::ext::ResponseHeaderHandoff::new(|| {
++                tokio::time::sleep(std::time::Duration::from_millis(10))
++            }));
++    }
++    request
++}
++
++fn expected(id: u32, method: &str, parent: u32) -> frame::Headers {
++    let mut headers: frame::Headers = frames::headers(id)
++        .request(method, "https://example.com/")
++        .eos()
++        .into();
++    headers.set_stream_dependency(frame::StreamDependency::new(parent.into(), 219, true));
++    headers.set_end_stream();
++    headers
++}
++
++#[tokio::test]
++async fn next_request_is_queued_before_buffered_preflight_end() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++        // Both frames are already available; no server timing assumption.
++        srv.codec_mut()
++            .buffer(frames::headers(1).response(200).into())
++            .unwrap();
++        srv.codec_mut()
++            .buffer(frames::data(1, "ignored").eos().into())
++            .unwrap();
++        poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++        srv.recv_frame(expected(3, "PUT", 1)).await;
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let response = client
++                .send_request(request("OPTIONS", true), true)
++                .unwrap()
++                .0
++                .await
++                .unwrap();
++            assert!(
++                !response.body().is_end_stream(),
++                "END_STREAM must remain unread during the header handoff"
++            );
++            let put = client.send_request(request("PUT", false), true).unwrap().0;
++            let mut body = response.into_body();
++            assert_eq!(body.data().await.unwrap().unwrap(), "ignored");
++            assert!(body.data().await.is_none());
++            assert_eq!(put.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn body_demand_releases_handoff_without_a_followup() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++        srv.codec_mut()
++            .buffer(frames::headers(1).response(200).into())
++            .unwrap();
++        srv.codec_mut()
++            .buffer(frames::data(1, "body").eos().into())
++            .unwrap();
++        poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++        srv.recv_frame(expected(3, "GET", 0)).await;
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let mut body = client
++                .send_request(request("OPTIONS", true), true)
++                .unwrap()
++                .0
++                .await
++                .unwrap()
++                .into_body();
++            assert_eq!(body.data().await.unwrap().unwrap(), "body");
++            assert!(body.data().await.is_none());
++            assert_eq!(
++                client
++                    .send_request(request("GET", false), true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .status(),
++                200
++            );
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn dropping_handoff_body_unblocks_an_existing_multiplexed_response() {
++    use futures::StreamExt;
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++        srv.recv_frame(expected(3, "GET", 1)).await;
++        srv.codec_mut()
++            .buffer(frames::headers(1).response(200).into())
++            .unwrap();
++        srv.codec_mut()
++            .buffer(frames::headers(3).response(200).eos().into())
++            .unwrap();
++        poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++        let reset = srv.next().await.unwrap().unwrap();
++        assert_frame_eq(reset, frames::reset(1).reason(Reason::CANCEL));
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let first = client
++                .send_request(request("OPTIONS", true), true)
++                .unwrap()
++                .0;
++            let second = client.send_request(request("GET", false), true).unwrap().0;
++            drop(first.await.unwrap());
++            assert_eq!(second.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn exhausted_concurrency_and_unmarked_responses_do_not_pause_reads() {
++    for (handoff, max_concurrent) in [(true, Some(1)), (false, None)] {
++        let (io, mut srv) = mock::new();
++        let server = async move {
++            let mut settings = frame::Settings::default();
++            settings.set_max_concurrent_streams(max_concurrent);
++            srv.assert_client_handshake_with_settings(settings).await;
++            srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++            srv.codec_mut()
++                .buffer(frames::headers(1).response(200).into())
++                .unwrap();
++            srv.codec_mut()
++                .buffer(frames::data(1, "body").eos().into())
++                .unwrap();
++            poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++            srv.recv_frame(expected(3, "GET", 0)).await;
++            srv.send_frame(frames::headers(3).response(200).eos()).await;
++        };
++        let client = async move {
++            let (mut client, connection) = client::handshake(io).await.unwrap();
++            let requests = async move {
++                let mut body = client
++                    .send_request(request("OPTIONS", handoff), true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .into_body();
++                // Data is queued but stream closure must already allow the next request.
++                let second = client.send_request(request("GET", false), true).unwrap().0;
++                assert_eq!(body.data().await.unwrap().unwrap(), "body");
++                assert_eq!(second.await.unwrap().status(), 200);
++            };
++            join(requests, connection).await.1.unwrap();
++        };
++        join(server, client).await;
++    }
++}
++
++#[tokio::test]
++async fn informational_and_end_stream_headers_do_not_pause_reads() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++        srv.codec_mut()
++            .buffer(frames::headers(1).response(103).into())
++            .unwrap();
++        srv.codec_mut()
++            .buffer(frames::headers(1).response(204).eos().into())
++            .unwrap();
++        poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++        srv.recv_frame(expected(3, "GET", 0)).await;
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            assert_eq!(
++                client
++                    .send_request(request("OPTIONS", true), true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .status(),
++                204
++            );
++            assert_eq!(
++                client
++                    .send_request(request("GET", false), true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .status(),
++                200
++            );
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn held_body_cannot_stall_existing_response_ping_or_goaway() {
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        let (io, mut srv) = mock::new();
++        let server = async move {
++            srv.assert_client_handshake().await;
++            srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++            srv.recv_frame(expected(3, "GET", 1)).await;
++            for frame in [
++                frames::headers(1).response(200).into(),
++                frames::headers(3).response(200).eos().into(),
++                frames::ping([7; 8]).into(),
++                frames::go_away(3).into(),
++            ] {
++                srv.codec_mut().buffer(frame).unwrap();
++            }
++            poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++            srv.recv_frame(frames::ping([7; 8]).pong()).await;
++        };
++        let client = async move {
++            let (mut client, connection) = client::handshake(io).await.unwrap();
++            let requests = async move {
++                let first = client
++                    .send_request(request("OPTIONS", true), true)
++                    .unwrap()
++                    .0;
++                let second = client.send_request(request("GET", false), true).unwrap().0;
++                let held = first.await.unwrap();
++                assert_eq!(second.await.unwrap().status(), 200);
++                assert!(
++                    poll_fn(|cx| client.poll_ready(cx)).await.is_err(),
++                    "GOAWAY must be read while the first body remains held"
++                );
++                drop(held);
++            };
++            join(requests, connection).await.1.unwrap();
++        };
++        join(server, client).await;
++    })
++    .await
++    .expect("a held handoff body must not block unrelated connection work");
++}
++
++#[tokio::test]
++async fn held_body_cannot_stall_existing_stream_reset() {
++    tokio::time::timeout(std::time::Duration::from_secs(2), async {
++        let (io, mut srv) = mock::new();
++        let server = async move {
++            srv.assert_client_handshake().await;
++            srv.recv_frame(expected(1, "OPTIONS", 0)).await;
++            srv.recv_frame(expected(3, "GET", 1)).await;
++            srv.codec_mut()
++                .buffer(frames::headers(1).response(200).into())
++                .unwrap();
++            srv.codec_mut()
++                .buffer(frames::reset(3).reason(Reason::CANCEL).into())
++                .unwrap();
++            poll_fn(|cx| srv.codec_mut().flush(cx)).await.unwrap();
++            srv.recv_frame(frames::reset(1).reason(Reason::CANCEL))
++                .await;
++        };
++        let client = async move {
++            let (mut client, connection) = client::handshake(io).await.unwrap();
++            let requests = async move {
++                let first = client
++                    .send_request(request("OPTIONS", true), true)
++                    .unwrap()
++                    .0;
++                let second = client.send_request(request("GET", false), true).unwrap().0;
++                let held = first.await.unwrap();
++                assert_eq!(second.await.unwrap_err().reason(), Some(Reason::CANCEL));
++                drop(held);
++            };
++            join(requests, connection).await.1.unwrap();
++        };
++        join(server, client).await;
++    })
++    .await
++    .expect("a held handoff body must not block another stream's reset");
++}
+diff --git a/tests/h2-tests/tests/request_priority.rs b/tests/h2-tests/tests/request_priority.rs
+new file mode 100644
+index 0000000..19823d5
+--- /dev/null
++++ b/tests/h2-tests/tests/request_priority.rs
+@@ -0,0 +1,168 @@
++use futures::StreamExt;
++use h2_support::prelude::*;
++
++#[tokio::test]
++async fn priority_tracks_active_same_or_higher_weight_streams() {
++    let (io, mut srv) = mock::new();
++    // Chromium 156 PriorityLowerBound chooses the closest eligible band, not
++    // the most recently allocated stream across all higher bands.
++    let cases = [
++        (255, 0),
++        (219, 1),
++        (146, 3),
++        (182, 3),
++        (255, 1),
++        (219, 3),
++        (146, 5),
++        (182, 7),
++        (219, 11),
++        (255, 9),
++    ];
++    let server = async move {
++        srv.assert_client_handshake().await;
++        for (index, (weight, dependency)) in cases.iter().copied().enumerate() {
++            let id = index as u32 * 2 + 1;
++            let mut expected: frame::Headers = frames::headers(id)
++                .request("GET", "https://example.com/")
++                .eos()
++                .into();
++            expected.set_stream_dependency(frame::StreamDependency::new(
++                dependency.into(),
++                weight,
++                true,
++            ));
++            expected.set_end_stream();
++            srv.recv_frame(expected).await;
++        }
++        for id in (1..=19).step_by(2) {
++            srv.send_frame(frames::headers(id).response(200).eos())
++                .await;
++        }
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let mut responses = Vec::new();
++            for (weight, _) in cases {
++                let mut request = Request::get("https://example.com/").body(()).unwrap();
++                request
++                    .extensions_mut()
++                    .insert(h2::ext::StreamPriority::new(weight));
++                responses.push(client.send_request(request, true).unwrap().0);
++            }
++            for response in responses {
++                assert_eq!(response.await.unwrap().status(), 200);
++            }
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn priority_ignores_unmarked_and_closed_streams() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        srv.recv_frame(
++            frames::headers(1)
++                .request("GET", "https://example.com/")
++                .eos(),
++        )
++        .await;
++        for (id, weight) in [(3, 255), (5, 146)] {
++            let mut expected: frame::Headers = frames::headers(id)
++                .request("GET", "https://example.com/")
++                .into();
++            expected.set_stream_dependency(frame::StreamDependency::new(0.into(), weight, true));
++            expected.set_end_stream();
++            srv.recv_frame(expected).await;
++            srv.send_frame(frames::headers(id).response(200).eos())
++                .await;
++        }
++        srv.send_frame(frames::headers(1).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let first = client
++                .send_request(Request::get("https://example.com/").body(()).unwrap(), true)
++                .unwrap()
++                .0;
++            let mut retained = Vec::new();
++            for weight in [255, 146] {
++                let mut request = Request::get("https://example.com/").body(()).unwrap();
++                request
++                    .extensions_mut()
++                    .insert(h2::ext::StreamPriority::new(weight));
++                let response = client.send_request(request, true).unwrap().0.await.unwrap();
++                assert_eq!(response.status(), 200);
++                retained.push(response);
++            }
++            assert_eq!(first.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++#[tokio::test]
++async fn priority_skips_reset_streams_awaiting_retirement() {
++    let (io, mut srv) = mock::new();
++    let (sent, received) = tokio::sync::oneshot::channel();
++    let server = async move {
++        srv.assert_client_handshake().await;
++        let mut first: frame::Headers = frames::headers(1)
++            .request("GET", "https://example.com/")
++            .into();
++        first.set_stream_dependency(frame::StreamDependency::new(0.into(), 255, true));
++        srv.recv_frame(first).await;
++        sent.send(()).unwrap();
++        let mut next: frame::Headers = frames::headers(3)
++            .request("GET", "https://example.com/")
++            .into();
++        next.set_stream_dependency(frame::StreamDependency::new(0.into(), 219, true));
++        next.set_end_stream();
++        let first = srv.next().await.unwrap().unwrap();
++        let second = srv.next().await.unwrap().unwrap();
++        match first {
++            frame::Frame::Headers(_) => {
++                assert_frame_eq(first, next);
++                assert_frame_eq(second, frames::reset(1).reason(Reason::CANCEL));
++            }
++            _ => {
++                assert_frame_eq(first, frames::reset(1).reason(Reason::CANCEL));
++                assert_frame_eq(second, next);
++            }
++        }
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        let requests = async move {
++            let mut first = Request::get("https://example.com/").body(()).unwrap();
++            first
++                .extensions_mut()
++                .insert(h2::ext::StreamPriority::new(255));
++            let (response, mut body) = client.send_request(first, false).unwrap();
++            received.await.unwrap();
++            body.send_reset(Reason::CANCEL);
++            let mut next = Request::get("https://example.com/").body(()).unwrap();
++            next.extensions_mut()
++                .insert(h2::ext::StreamPriority::new(219));
++            assert_eq!(
++                client
++                    .send_request(next, true)
++                    .unwrap()
++                    .0
++                    .await
++                    .unwrap()
++                    .status(),
++                200
++            );
++            assert_eq!(response.await.unwrap_err().reason(), Some(Reason::CANCEL));
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}

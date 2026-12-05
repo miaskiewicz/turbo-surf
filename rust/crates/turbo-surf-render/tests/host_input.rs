@@ -701,36 +701,44 @@ async fn input_guard_requires_the_intended_control_before_typing() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn input_guard_rechecks_before_enter_and_releases_before_successful_submission() {
-    let mut page = guarded_input_page("", "").await;
-    page.input(&json!([
-        {"inputGuard":{"begin":"query","selector":"#q"}}, {"type":"query"},
-        {"inputGuard":"verify"}
-    ]))
-    .await
-    .unwrap();
-    page.eval("document.querySelector('#q').value='truncated'")
+    let page = guarded_input_page("", "").await;
+    check_input_guard_rechecks_before_enter_and_releases_before_successful_submission(page).await;
+}
+
+fn check_input_guard_rechecks_before_enter_and_releases_before_successful_submission(
+    mut page: PageSession,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(async move {
+        page.input(&json!([
+            {"inputGuard":{"begin":"query","selector":"#q"}}, {"type":"query"},
+            {"inputGuard":"verify"}
+        ]))
         .await
         .unwrap();
-    let error = page
-        .input(&json!([
+        page.eval("document.querySelector('#q').value='truncated'")
+            .await
+            .unwrap();
+        let error = page
+            .input(&json!([
+                {"inputGuard":"verify"}, {"inputGuard":"clear"}, {"press":"Enter"}
+            ]))
+            .await
+            .unwrap_err();
+        assert!(error.contains("expected focused query"), "{error}");
+        assert_eq!(page.eval_json_expression("submits").await.unwrap(), "0");
+        page.input(&json!([
+            {"inputGuard":{"begin":"!","selector":"#q"}}, {"type":"!"},
             {"inputGuard":"verify"}, {"inputGuard":"clear"}, {"press":"Enter"}
         ]))
         .await
-        .unwrap_err();
-    assert!(error.contains("expected focused query"), "{error}");
-    assert_eq!(page.eval_json_expression("submits").await.unwrap(), "0");
-    page.input(&json!([
-        {"inputGuard":{"begin":"!","selector":"#q"}}, {"type":"!"},
-        {"inputGuard":"verify"}, {"inputGuard":"clear"}, {"press":"Enter"}
-    ]))
-    .await
-    .unwrap();
-    assert_eq!(page.eval_json_expression("submits").await.unwrap(), "1");
-    let released = page
-        .input(&json!([{"inputGuard":"verify"}]))
-        .await
-        .unwrap_err();
-    assert!(released.contains("No retained input control"), "{released}");
+        .unwrap();
+        assert_eq!(page.eval_json_expression("submits").await.unwrap(), "1");
+        let released = page
+            .input(&json!([{"inputGuard":"verify"}]))
+            .await
+            .unwrap_err();
+        assert!(released.contains("No retained input control"), "{released}");
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -837,9 +845,21 @@ async fn host_file_selection_installs_genuine_files_with_trusted_events() {
         ])
     );
     assert_eq!(state["entries"], json!([["f", "a.txt"], ["f", "b.bin"]]));
+    page.input(&json!([{"files":{"selector":"#f","files":[]}}]))
+        .await
+        .unwrap();
+    let cleared: serde_json::Value = serde_json::from_str(&page.eval_json_expression(
+        "({length:document.querySelector('#f').files.length,value:document.querySelector('#f').value,events:observed.slice(-2)})"
+    ).await.unwrap()).unwrap();
+    assert_eq!(
+        cleared,
+        json!({"length":0,"value":"","events":[
+            ["input",true,true,true,false,"f"], ["change",true,true,false,false,"f"]
+        ]})
+    );
     for steps in [
         json!([{"files":{"selector":"#one","files":[{"name":"a"},{"name":"b"}]}}]),
-        json!([{"files":{"selector":"#one","files":[]}}]),
+        json!([{"files":{"selector":"#one","files":null}}]),
         json!([{"files":{"selector":"form","files":[{"name":"a"}]}}]),
     ] {
         assert!(page.input(&steps).await.is_err(), "{steps}");

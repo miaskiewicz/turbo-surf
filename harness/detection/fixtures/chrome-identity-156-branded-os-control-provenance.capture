@@ -1,0 +1,37 @@
+{
+  "downloadUrl": "https://dl.google.com/release2/chrome/hmx6fwnspbytmrtkulm2cctvey_156.0.8078.80/GoogleChrome-156.0.8078.80.dmg",
+  "archiveMetadata": {
+    "type": "chrome",
+    "version": "156.0.8078.80",
+    "arch": "mac_stable",
+    "size": 279005784,
+    "time": "2026-10-30 05:30:28",
+    "sha1": "F815D2EB088CA96C9E896B7732A93BE6DFF5C282",
+    "urls": [
+      "https://dl.google.com/release2/chrome/hmx6fwnspbytmrtkulm2cctvey_156.0.8078.80/GoogleChrome-156.0.8078.80.dmg",
+      "https://edgedl.me.gvt1.com/edgedl/release2/chrome/hmx6fwnspbytmrtkulm2cctvey_156.0.8078.80/GoogleChrome-156.0.8078.80.dmg",
+      "https://redirector.gvt1.com/edgedl/release2/chrome/hmx6fwnspbytmrtkulm2cctvey_156.0.8078.80/GoogleChrome-156.0.8078.80.dmg",
+      "https://www.google.com/dl/release2/chrome/hmx6fwnspbytmrtkulm2cctvey_156.0.8078.80/GoogleChrome-156.0.8078.80.dmg"
+    ]
+  },
+  "dmgPath": "/private/tmp/turbo-surf-branded-chrome156.0.8078.80.dmg",
+  "dmgSha256": "f805340c73f5e569124d0fd5e0c0b9a3eba81b76016198ea7703b349c0006d9a",
+  "appPath": "/private/tmp/turbo-surf-branded-chrome156-verified/Google Chrome.app",
+  "version": "156.0.8078.80",
+  "executableSha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93",
+  "bundleSha256": "0f0d61d5b1af788597942898aad95f8e4d7e39d481e5048de8e23996c7b4825d",
+  "expectedFrozenBundleSha256": "d6a91183c237faeb55d8d51a79d85de979e9bb637b38cf2fb92db57286331c7a",
+  "signature": {
+    "verified": true,
+    "command": "codesign --verify --deep --strict --verbose=2",
+    "trustServicesRequireUnsandboxed": true,
+    "authority": "Developer ID Application: Google LLC (EQHXZ8M8AV)",
+    "teamIdentifier": "EQHXZ8M8AV",
+    "timestamp": "2026-10-29 02:44:37",
+    "notarization": "stapled"
+  },
+  "notes": [
+    "Exact frozen fixture executable SHA256 match. Full app bundle differs from frozen historical installation state; do not claim exact bundle.",
+    "App copied using ditto --norsrc --noextattr. No source or fixtures overwritten. No browser executed by search agent."
+  ]
+}

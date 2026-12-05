@@ -15,7 +15,8 @@ const __baseLocationHref = ops.op_native_location_installed(__document)
   ? () => ops.op_document_location_url(__document)
   : Object.getOwnPropertyDescriptor(__baseLocation, "href").get;
 __documentRuntimeState.baseFallback = () => {
-  if (__documentRuntimeState.frame) return __documentRuntimeState.frame.url;
+  const frame = __documentRuntimeState.frame;
+  if (frame) return frame.inherited ? ops.op_auxiliary_fallback_base(__document) : frame.url;
   const location = __baseApply(__baseLocationHref, __baseLocation, []);
   return location === "about:blank" || location === "about:srcdoc"
     ? ops.op_auxiliary_fallback_base(__document) || location
@@ -127,14 +128,6 @@ function __documentBaseMutation(event, script) {
         event.attributeName === "http-equiv")
     )
       ops.op_csp_meta(doc, node);
-    // A mid-parse meta-CSP that newly requires Trusted Types flips V8's
-    // allow_generation_from_strings on via configure_csp_code_generation.
-    // The guest-side __installTtEvalShim was only installed at bootstrap and
-    // at op_csp_finish_parser, so the window between this meta-CSP and
-    // parser-done let raw `eval(...)` / `new Function(...)` run unmediated.
-    // __installTtEvalShim is idempotent (guards on __ttEvalShimInstalled).
-    // (surf#286)
-    if (ops.op_tt_eval_shim_required(doc)) globalThis.__installTtEvalShim();
     for (let candidate = 0; candidate < candidates.length; candidate++)
       if (candidates[candidate] === node) {
         handled[candidate] = true;

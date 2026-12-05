@@ -34,7 +34,10 @@ fn deny_code_generation<'s>(
     if let Some(message) = v8::String::new(scope, message) {
         context.set_error_message_for_code_generation_from_strings(message);
     }
-    v8::ModifyCodeGenerationFromStringsResult::default()
+    v8::ModifyCodeGenerationFromStringsResult {
+        codegen_allowed: false,
+        modified_source: None,
+    }
 }
 fn trusted_types_sink_label(scope: &v8::PinScope, source: v8::Local<v8::String>) -> &'static str {
     let mut prefix = vec![0; source.length().min(32)];
@@ -95,10 +98,10 @@ fn report_code_generation<'s>(
 
 fn authorize_code_generation<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    context: v8::Local<'s, v8::Context>,
     input: v8::Local<'s, v8::Value>,
     _is_code_like: bool,
 ) -> v8::ModifyCodeGenerationFromStringsResult<'s> {
+    let context = scope.get_current_context();
     let scope = &mut v8::ContextScope::new(scope, context);
     let Some(document) = authorization_document(scope, context) else {
         return deny_code_generation(
@@ -143,7 +146,10 @@ fn authorize_code_generation<'s>(
     let message=policy.eval_error_message().unwrap_or_else(||"Evaluating a string as JavaScript violates this document's Trusted Type assignment requirements.".into());
     let Some(source) = source else {
         if scope.has_terminated() || scope.is_execution_terminating() {
-            return v8::ModifyCodeGenerationFromStringsResult::default();
+            return v8::ModifyCodeGenerationFromStringsResult {
+                codegen_allowed: false,
+                modified_source: None,
+            };
         }
         // Chrome translates a failed or throwing default policy into this EvalError.
         scope.reset();
@@ -166,7 +172,10 @@ fn authorize_code_generation<'s>(
     let message = policy.eval_error_message().unwrap_or_else(|| "Evaluating a string as JavaScript violates this document's Trusted Type assignment requirements.".into());
     report_code_generation(scope, context, document, source, &policy, &report_only);
     if scope.has_terminated() || scope.is_execution_terminating() {
-        return v8::ModifyCodeGenerationFromStringsResult::default();
+        return v8::ModifyCodeGenerationFromStringsResult {
+            codegen_allowed: false,
+            modified_source: None,
+        };
     }
     if policy.allows_eval_with_trusted_types(policy.requires_trusted_types()) {
         v8::ModifyCodeGenerationFromStringsResult {

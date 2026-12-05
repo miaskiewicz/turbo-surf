@@ -8,9 +8,22 @@ const source = readFileSync(
   "utf8",
 );
 function queue() {
-  return vm.runInNewContext(
+  const owner = {},
+    notifications = [];
+  const result = vm.runInNewContext(
     `${source}\n({timers:__timers,push:__timerPush,splice:__timerSplice,clear:__timerClearQueue,next:__nextTimerIndex,base:__taskBaseFor})`,
+    {
+      __timerDocument: owner,
+      ops: {
+        op_timer_queue_pending(document, pending) {
+          assert.equal(document, owner, "queue reports its exact native document");
+          assert.equal(typeof pending, "boolean");
+          notifications.push(pending);
+        },
+      },
+    },
   );
+  return Object.assign(result, { notifications });
 }
 function referenceIndex(timers) {
   let best = 0;
@@ -128,4 +141,25 @@ test("ordered 4096-task burst has subquadratic production queue reads", (t) => {
   }
   t.diagnostic(`actual deadline reads: ${reads}`);
   assert.ok(reads < 4096 * 100, `actual deadline reads: ${reads}`);
+});
+
+test("native timer liveness lasts until the final queued task is removed", () => {
+  const first = queue(),
+    peer = queue();
+  assert.deepEqual(first.notifications, []);
+  first.push({ id: 1, due: 10, sequence: 1 });
+  first.push({ id: 2, due: 20, sequence: 2 });
+  peer.push({ id: 3, due: 5, sequence: 3 });
+  first.splice(0, 1);
+  assert.deepEqual(first.notifications, [true, true, true]);
+  assert.deepEqual(peer.notifications, [true]);
+  first.splice(0, 1);
+  assert.deepEqual(first.notifications, [true, true, true, false]);
+  assert.equal(peer.timers.length, 1);
+  first.splice(0, 0, { id: 4, due: 30, sequence: 4 });
+  first.clear();
+  first.clear();
+  assert.deepEqual(first.notifications, [true, true, true, false, true, false, false]);
+  peer.clear();
+  assert.deepEqual(peer.notifications, [true, false]);
 });

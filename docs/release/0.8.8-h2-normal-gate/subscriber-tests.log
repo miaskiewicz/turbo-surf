@@ -1,0 +1,24 @@
+   Compiling cfg-if v1.0.4
+   Compiling memchr v2.8.2
+   Compiling pin-project-lite v0.2.17
+   Compiling itoa v1.0.18
+   Compiling zmij v1.0.21
+   Compiling serde_core v1.0.228
+   Compiling thread_local v1.1.10
+   Compiling tracing v0.1.44
+   Compiling tracing-subscriber v0.3.23
+   Compiling serde_json v1.0.150
+   Compiling surf-trace-observer-tests v0.0.0 (/tmp/turbo-surf-trace-observer-tests)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.02s
+     Running unittests src/lib.rs (/tmp/turbo-surf-trace-observer-target/debug/deps/surf_trace_observer_tests-13008fbd090ffef5)
+
+running 6 tests
+test observer::tests::terminal_newline_disk_error_is_returned_after_json_write ... ok
+test observer::tests::terminal_flush_error_is_returned_after_complete_line_write ... ok
+test observer::tests::event_newline_disk_error_marks_capture_failed ... ok
+test observer::tests::write_and_terminal_errors_do_not_report_complete ... ok
+test observer::tests::install_is_opt_in_and_reports_file_or_subscriber_errors ... ok
+test observer::tests::epochs_fields_and_terminal_are_preserved_after_seal ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

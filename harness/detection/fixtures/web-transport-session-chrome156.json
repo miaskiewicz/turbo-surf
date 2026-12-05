@@ -1,0 +1,44 @@
+{
+  "browser": "Chrome/156.0.8078.47",
+  "v8": "15.6.75.19",
+  "probeSha256": "8e35e0a39e4c5161dcc1d89b95b42de1435f4b478b90eed81aa83ba6a63ef99f",
+  "collectorSha256": "99be7683fda6eacf155bc8a6e34120a004c74cb69f8fce25fa02658e0d6dde94",
+  "serverSha256": "df937e511f8bcb511468ba11de6586457d121b7ef337dba992cbc0fe74c011a0",
+  "result": {
+    "protocol": "echo",
+    "bidi": [
+      1,
+      2,
+      3
+    ],
+    "uni": [
+      4,
+      5
+    ],
+    "offered": [
+      8,
+      9
+    ],
+    "datagram": [
+      6,
+      7
+    ],
+    "done": [
+      100,
+      111,
+      110,
+      101
+    ],
+    "closed": {
+      "closeCode": 17,
+      "reason": "done"
+    }
+  },
+  "server": {
+    "origin": "http://127.0.0.1:<port>",
+    "path": "/echo",
+    "protocol": "\"echo\"",
+    "close_code": 17,
+    "reason": "done"
+  }
+}

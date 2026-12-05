@@ -29,6 +29,7 @@ jobs:
       - name: Test exact artifact routing and publication guards
         run: |
           python3 -B scripts/test_prepare_npm_release.py
+          python3 -B scripts/test_prepare_v8_sdk.py
           node --test scripts/smoke-napi-release.test.mjs
       - name: Test the offline release smoke supervisor
         run: python3 -B scripts/test_smoke_mcp_release.py
@@ -83,6 +84,9 @@ jobs:
         with:
           go-version: '1.26.4'
           cache: false
+      - name: Install pinned V8 158 SDK
+        shell: bash
+        run: python scripts/prepare-v8-sdk.py --target "${{ matrix.target }}" --directory "$RUNNER_TEMP/turbo-surf-v8-sdk"
       - name: Build the MCP binary and napi addon
         shell: bash
         run: |

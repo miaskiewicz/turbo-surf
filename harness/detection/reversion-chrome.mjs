@@ -28,6 +28,15 @@ import {
   versionOf,
 } from "./identity-diff.mjs";
 import { diffWss, measureNative, recordChrome } from "./wss-hello.mjs";
+import { collectNativeWithH2Trace, readNativeH2Evidence } from "./h2-native-battery.mjs";
+import { verifyPublishedH2Backend } from "./h2-published-backend.mjs";
+import { captureColorScheme, colorHost, gateColorScheme } from "./color-scheme-gate.mjs";
+import {
+  binarySha256,
+  gateH2Parity,
+  nativeSourceManifest,
+  parityGateFailed,
+} from "./h2-parity-gate.mjs";
 
 const run = promisify(execFile);
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -180,26 +189,91 @@ export async function freezeOracle(chrome) {
 }
 
 /** Build a workspace example and return its debug path. */
-async function buildExample(pkg, example) {
+export async function buildExample(pkg, example, { cargoConfig, buildOps = {} } = {}) {
+  const operations = {
+    run,
+    spawn,
+    verify: verifyPublishedH2Backend,
+    source: nativeSourceManifest,
+    write: writeJson,
+    ...buildOps,
+  };
   const manifest = join(ROOT, "rust/Cargo.toml");
-  await new Promise((done, fail) => {
-    const child = spawn(
+  const config = cargoConfig ? ["--config", cargoConfig] : [];
+  const source = operations.source(ROOT);
+  let backend;
+  if (example === "identity_battery") {
+    backend = await operations.verify({ root: ROOT, cargoConfig });
+    const packages = [
+      "turbo-surf-http2",
+      ...["core", "page", "view", "render", "transform", "mcp"].map((name) => `turbo-surf-${name}`),
+    ];
+    await operations.run(
       "cargo",
-      ["build", "--manifest-path", manifest, "-p", pkg, "--example", example],
-      { stdio: ["ignore", "inherit", "inherit"] },
+      [
+        "clean",
+        "--manifest-path",
+        manifest,
+        ...config,
+        ...packages.flatMap((name) => ["-p", name]),
+      ],
+      { cwd: ROOT },
+    );
+  }
+  await new Promise((done, fail) => {
+    const child = operations.spawn(
+      "cargo",
+      [
+        "build",
+        "--locked",
+        "--manifest-path",
+        manifest,
+        ...config,
+        "-p",
+        pkg,
+        "--example",
+        example,
+      ],
+      {
+        cwd: ROOT,
+        stdio: ["ignore", "inherit", "inherit"],
+        env: { ...process.env, TURBO_SURF_NATIVE_SOURCE_SHA256: source.sha256 },
+      },
     );
     child.on("error", fail);
     child.on("close", (code) =>
       code === 0 ? done() : fail(new Error(`cargo build exited ${code}`)),
     );
   });
-  return join(ROOT, `rust/target/debug/examples/${example}`);
+  const binary = join(
+    backend?.targetDirectory ??
+      (process.env.CARGO_TARGET_DIR
+        ? resolve(ROOT, process.env.CARGO_TARGET_DIR)
+        : join(ROOT, "rust/target")),
+    `debug/examples/${example}`,
+  );
+  if (example === "identity_battery") {
+    const producer = await operations.verify({
+      root: ROOT,
+      cargoConfig,
+      binaryPath: binary,
+    });
+    if (operations.source(ROOT).sha256 !== source.sha256)
+      throw new Error("native source changed during build");
+    operations.write(`${binary}.h2-build.json`, {
+      source,
+      binarySha256: producer.binarySha256,
+      backendArchiveSha256: producer.archiveSha256,
+      cleanBuild: true,
+    });
+  }
+  return binary;
 }
 
 /** Build (or locate) the native identity_battery example. */
-export async function nativeBinary(explicit) {
+export async function nativeBinary(explicit, options = {}) {
   if (explicit) return resolve(explicit);
-  return buildExample("turbo-surf-mcp", "identity_battery");
+  return buildExample("turbo-surf-mcp", "identity_battery", options);
 }
 
 /** Build (or locate) the core wss_hello example (the battery's wss: TLS row). */
@@ -376,6 +450,7 @@ export function printReport(report) {
   if (report.chromeDrift?.length)
     line(`\nChrome drift vs its fixture: ${report.chromeDrift.length} deltas`);
   if (report.parity) printParity(report.parity);
+  printProofGates(report);
   if (report.engine)
     line(`\nengine step: ${report.engine.status}; ${JSON.stringify(report.engineIdentity)}`);
   if (report.blockers?.length) printBlockers(report.blockers);
@@ -383,29 +458,139 @@ export function printReport(report) {
   if (report.reportPath) line(`report ${relative(ROOT, report.reportPath)}`);
 }
 
+function printProofGates(report) {
+  if (report.h2BehaviorGate)
+    line(
+      `H2 behavior gate: ${report.h2BehaviorGate.status}; remaining tells ${report.h2BehaviorGate.remainingTellCount}; ${report.h2BehaviorGate.failures.join(", ")}`,
+    );
+  if (report.h2Capture?.proofError || report.h2ProofError)
+    line(`H2 proof unavailable: ${report.h2ProofError ?? report.h2Capture.proofError}`);
+  if (report.colorSchemeGate)
+    line(
+      `Color scheme gate: ${report.colorSchemeGate.status}; ${report.colorSchemeGate.failures.join(", ")}`,
+    );
+}
+
 const NEWER = ["new-major", "new-build"];
 
 /** `--check` exit code from a finished check report (newer Chrome first, then drift). */
 export function checkExit(report) {
   if (NEWER.includes(report.status)) return EXIT.newer;
-  if (report.chromeDrift?.length) return EXIT.chromeDrift;
-  if (report.parity?.summary.tell) return EXIT.nativeDrift;
+  if ((report.chromeDrift?.length ?? 0) > (report.colorSchemeGate?.satisfiedChromeDriftCount ?? 0))
+    return EXIT.chromeDrift;
+  if (parityGateFailed(report)) return EXIT.nativeDrift;
   return EXIT.ok;
 }
 
+/** Wire exact capture proof into the ordinary battery gate, without changing its diff. */
+export async function applyNativeH2Gate(
+  report,
+  chrome,
+  native,
+  binary,
+  evidence = null,
+  options = {},
+) {
+  try {
+    if (evidence)
+      evidence = await (options.readEvidence ?? readNativeH2Evidence)(native, binary, evidence, {
+        root: ROOT,
+        cargoConfig: options.cargoConfig,
+      });
+  } catch (error) {
+    evidence = null;
+    report.h2ProofError = String(error.message);
+  }
+  report.h2BehaviorGate = gateH2Parity(report.parity, native, {
+    chrome,
+    evidence,
+    binary: binarySha256(binary),
+    source: nativeSourceManifest(ROOT),
+    collector: collectorHashes(),
+  });
+}
+
+function lifecycleEvidence(cli) {
+  const path = cli.flag("--h2-lifecycle-evidence");
+  if (!path || !existsSync(path)) return null;
+  try {
+    return readJson(path);
+  } catch {
+    return null;
+  }
+}
+
+export function colorCheckPins(binary, chrome) {
+  return {
+    host: colorHost(),
+    source: nativeSourceManifest(ROOT),
+    binary: binarySha256(binary),
+    chromeBinary: binarySha256(chrome.executable),
+    chromeVersion: chrome.version,
+    collector: collectorHashes(),
+  };
+}
+
+const CHECK_OPERATIONS = {
+  collect,
+  nativeBinary,
+  collectNativeWithH2Trace,
+  withWssRow,
+  applyNativeH2Gate,
+  pins: colorCheckPins,
+  now: Date.now,
+};
+
 // CI / scheduled mode: never writes fixtures, the registry or oracles.
-async function checkMode(cli, report, { major, baseline }) {
+export async function checkMode(cli, report, { major, baseline }, operations = CHECK_OPERATIONS) {
   if (cli.has("--offline")) return NEWER.includes(report.status) ? EXIT.newer : EXIT.ok;
-  const measured = await collect({ chrome: report.chrome.executable });
+  const binary =
+    !cli.has("--skip-native") && baseline
+      ? await operations.nativeBinary(cli.flag("--native"), {
+          cargoConfig: cli.flag("--h2-cargo-config"),
+        })
+      : null;
+  const control = binary
+    ? await captureColorScheme({
+        chrome: () => operations.collect({ chrome: report.chrome.executable }),
+        native: () =>
+          operations.collectNativeWithH2Trace(binary, {
+            root: ROOT,
+            cargoConfig: cli.flag("--h2-cargo-config"),
+          }),
+        pins: () => operations.pins(binary, report.chrome),
+        now: operations.now,
+      })
+    : null;
+  const measured =
+    control?.measured ?? (await operations.collect({ chrome: report.chrome.executable }));
   const own = existsSync(fixturePath(major)) ? readJson(fixturePath(major)) : null;
   if (own && versionOf(own).full === report.chrome.version)
     report.chromeDrift = drift(own, measured);
-  if (!cli.has("--skip-native") && baseline) {
-    const native = await collect({ native: await nativeBinary(cli.flag("--native")) });
-    report.parity = await withWssRow(
+  if (control) {
+    const captured = control.captured;
+    const native = captured.native;
+    report.h2Capture = { directory: captured.directory, proofError: captured.proofError };
+    report.parity = await operations.withWssRow(
       diffParity(baseline, native, { knownGaps: readJson(KNOWN_GAPS) }),
       cli,
       report.registryDefault,
+    );
+    report.colorSchemeGate = gateColorScheme(
+      baseline,
+      native,
+      report.parity,
+      report.chromeDrift ?? [],
+      control.evidence,
+      control.context,
+    );
+    await operations.applyNativeH2Gate(
+      report,
+      baseline,
+      native,
+      binary,
+      lifecycleEvidence(cli) ?? captured.evidence,
+      { cargoConfig: cli.flag("--h2-cargo-config") },
     );
   }
   return checkExit(report);
@@ -446,11 +631,27 @@ function releaseBlockers(report, { baseline, fixture, major, previousRelease }) 
 }
 
 async function nativeParity(cli, report, fixture) {
-  const native = await collect({ native: await nativeBinary(cli.flag("--native")) });
+  const binary = await nativeBinary(cli.flag("--native"), {
+    cargoConfig: cli.flag("--h2-cargo-config"),
+  });
+  const captured = await collectNativeWithH2Trace(binary, {
+    root: ROOT,
+    cargoConfig: cli.flag("--h2-cargo-config"),
+  });
+  const native = captured.native;
+  report.h2Capture = { directory: captured.directory, proofError: captured.proofError };
   report.parity = await withWssRow(
     diffParity(fixture, native, { knownGaps: readJson(KNOWN_GAPS) }),
     cli,
     versionOf(fixture).major,
+  );
+  await applyNativeH2Gate(
+    report,
+    fixture,
+    native,
+    binary,
+    lifecycleEvidence(cli) ?? captured.evidence,
+    { cargoConfig: cli.flag("--h2-cargo-config") },
   );
   report.engineIdentity = {
     chromeV8: fixture.browser.v8,
@@ -512,7 +713,7 @@ async function reversion(cli, report, { registry, major, baseline }) {
   const native = cli.has("--skip-native") ? null : await nativeParity(cli, report, fixture);
   writeTransport(report, { registry, major, fixture, native });
   await formatJson(report.written.filter((path) => path.endsWith(".json")));
-  return report.parity?.summary.tell ? EXIT.nativeDrift : EXIT.ok;
+  return parityGateFailed(report) ? EXIT.nativeDrift : EXIT.ok;
 }
 
 /** `has(name)` / `flag(name)` (the value after `name`) over a CLI argument list. */
@@ -527,7 +728,7 @@ export async function main(argv) {
   const cli = cliArgs(argv);
   if (!cli.flag("--chrome")) {
     console.error(
-      "Usage: node reversion-chrome.mjs --chrome <Chrome.app|executable> [--check] [--offline] [--native <identity_battery>] [--native-wss <wss_hello>] [--skip-native] [--skip-wss] [--skip-engine] [--engine-mode --resolve|--check] [--fixture-only]",
+      "Usage: node reversion-chrome.mjs --chrome <Chrome.app|executable> [--check] [--offline] [--native <identity_battery>] [--h2-lifecycle-evidence <proof.json>] [--h2-cargo-config <cargo-config>] [--native-wss <wss_hello>] [--skip-native] [--skip-wss] [--skip-engine] [--engine-mode --resolve|--check] [--fixture-only]",
     );
     return EXIT.usage;
   }

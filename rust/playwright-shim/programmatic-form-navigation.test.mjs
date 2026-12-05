@@ -28,6 +28,10 @@ async function fixture(heldBody, run) {
     entered = resolve;
   });
   const server = createServer((request, response) => {
+    if (request.url === "/favicon.ico") {
+      response.writeHead(404).end();
+      return;
+    }
     requests.push([request.method, request.url]);
     response.setHeader("content-type", "text/html");
     if (request.url.startsWith("/result")) {

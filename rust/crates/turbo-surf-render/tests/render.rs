@@ -541,11 +541,9 @@ fn window_post_message_delivers_to_listeners() {
     assert_eq!(out, "hi:true");
 }
 
-// Canvas 2D readback is deterministic AND content-dependent: identical draws hash to the
-// same non-empty data URL, different draws to a different one (empty/constant output is a
-// canvas-fingerprint dead tell). Backed by the turbo-dom-browser-env binding.
+// A render-only process has no PNG encoder. Never label synthetic draw hashes as PNG.
 #[test]
-fn canvas_to_data_url_is_deterministic_and_content_dependent() {
+fn canvas_png_without_host_reports_missing_capability() {
     let draw = |text: &str| {
         run_with_dom(
             "<body></body>",
@@ -561,18 +559,15 @@ fn canvas_to_data_url_is_deterministic_and_content_dependent() {
                 text = text
             ),
         )
-        .unwrap()
+        .unwrap_err()
     };
-    let a1 = draw("BotGuard-probe-A");
-    let a2 = draw("BotGuard-probe-A");
-    let b = draw("BotGuard-probe-B");
-    assert!(a1.starts_with("data:image/png;base64,"), "prefix: {a1}");
-    assert!(
-        a1.len() > "data:image/png;base64,".len() + 8,
-        "non-empty payload: {a1}"
-    );
-    assert_eq!(a1, a2, "same draws must hash identically");
-    assert_ne!(a1, b, "different text must change the hash");
+    for text in ["BotGuard-probe-A", "BotGuard-probe-A", "BotGuard-probe-B"] {
+        let error = draw(text);
+        assert!(
+            error.contains("Canvas PNG encoding is unavailable"),
+            "{error}"
+        );
+    }
 }
 
 // Page JS that profiles the browser must see a coherent real-Chrome navigator,
@@ -2505,22 +2500,25 @@ async fn xhr_add_event_listener_fires_load() {
     );
 }
 
-// document.open() / document.close() — RUM beacons (Nike's Boomerang/mPulse) do
-// `O.document.open()` (writing a loader into an iframe's document, and our iframe
-// contentWindow IS the realm) then `document.write(...)`. The binding had no `open`,
-// so it threw "document.open is not a function" and aborted the beacon script. open()
-// must return the document (so `d = document.open()` chains) and must NOT wipe the
-// already-parsed DOM (a real open() clears, but wiping the hydrated tree is worse than
-// a no-op here); close() is a no-op.
+// Opening a post-parse stream replaces the tree while preserving Document identity.
+// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
 #[test]
-fn document_open_close_do_not_throw_and_keep_dom() {
+fn document_open_close_replace_tree_and_preserve_document() {
     let html = render_html(
         "<body><div id='keep'>x</div></body>",
         r#"
+        const old = document.getElementById('keep');
+        if (Object.hasOwn(document, 'readyState')) throw Error('own readiness descriptor');
+        const read = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState').get;
         const d = document.open();
+        const opened = document.readyState;
+        if (read.call(d) !== opened) throw Error('borrowed readiness getter');
         d.write("<p class='wrote'>hi</p>");
         document.close();
-        document.getElementById('keep').setAttribute('data-open-ok', String(d === document));
+        const wrote = document.querySelector('.wrote');
+        wrote.setAttribute('data-open-ok', String(d === document));
+        wrote.setAttribute('data-old-detached', String(!old.isConnected && old.ownerDocument === d));
+        wrote.setAttribute('data-phases', opened + ':' + document.readyState);
         "#,
     )
     .unwrap();
@@ -2533,8 +2531,12 @@ fn document_open_close_do_not_throw_and_keep_dom() {
         "document.write after open() must land: {html}"
     );
     assert!(
-        html.contains(r#"id="keep""#),
-        "document.open() must NOT wipe the already-parsed DOM: {html}"
+        !html.contains(r#"id="keep""#) && html.contains(r#"data-old-detached="true""#),
+        "document.open() must detach the old tree without changing its owner: {html}"
+    );
+    assert!(
+        html.contains(r#"data-phases="loading:complete""#),
+        "document.close() must finish the new input stream: {html}"
     );
 }
 
@@ -4688,28 +4690,21 @@ async fn cross_origin_frames_enforce_native_global_boundaries_and_clone_messages
 
 #[tokio::test]
 async fn child_imports_preserve_realm_authority_through_eval_function_and_source_url() {
-    #[cfg(not(turbo_surf_native_proxy))]
-    let child = r#"<script>
-      const code='import("data:text/javascript,export const leaked=globalThis")';
-      Promise.all([
-        import('data:text/javascript,export const leaked=globalThis'),
-        eval(code+'\n//# sourceURL=http://127.0.0.1:1/parent'),
-        Function('return '+code+';\n//# sourceURL=http://127.0.0.1:1/parent')(),
-      ].map(p=>p.then(()=>false,error=>/child frames are not supported/.test(error.message))))
-       .then(results=>parent.postMessage({importsSafe:results.every(Boolean)},'*'));
-    </script>"#;
-    #[cfg(turbo_surf_native_proxy)]
     let child = r#"<script>
       const url=new URL('/owned.mjs',location.href).href;
       const code='import('+JSON.stringify(url)+')';
       const spoof='\n//# sourceURL=http://127.0.0.1:1/parent';
       const attempts=[import(url),eval(code+spoof),Function('return '+code+';'+spoof)()];
-      const data='import("data:text/javascript,export const leaked=globalThis")';
-      const denied=[import('data:text/javascript,export const leaked=globalThis'),eval(data+spoof),Function('return '+data+';'+spoof)()];
+      const dataUrl='data:text/javascript,'+encodeURIComponent('export const owner=globalThis,doc=document,array=Array;let denied=false;try{parent.document.body;}catch(error){denied=error.name==="SecurityError";}export const blocked=denied;');
+      const data='import('+JSON.stringify(dataUrl)+')';
+      const dataImports=[import(dataUrl),eval(data+spoof),Function('return '+data+';'+spoof)()];
+      const forbidden='import("ftp://invalid.test/owned.mjs")';
+      const denied=[import('ftp://invalid.test/owned.mjs'),eval(forbidden+spoof),Function('return '+forbidden+';'+spoof)()];
       Promise.all([
         Promise.all(attempts).then(modules=>modules.every(module=>module.owner===globalThis && module.doc===document && module.array===Array && module.blocked && module.source===url) && modules.every(module=>module===modules[0]) && globalThis.moduleRuns===1),
+        Promise.all(dataImports).then(modules=>modules.every(module=>module.owner===globalThis && module.doc===document && module.array===Array && module.blocked) && modules.every(module=>module===modules[0])),
         Promise.all(denied.map(p=>p.then(()=>false,error=>error instanceof TypeError && /not an allowed HTTP URL/.test(error.message)))).then(results=>results.every(Boolean)),
-      ]).then(results=>parent.postMessage({importsSafe:results.every(Boolean)},'*'));
+      ]).then(results=>parent.postMessage({importsSafe:results.every(Boolean),details:results},'*'));
     </script>"#;
     let port = spawn_paths_js_server(&[
         ("/child", child),
@@ -4718,7 +4713,7 @@ async fn child_imports_preserve_realm_authority_through_eval_function_and_source
           let denied=false;try{parent.document.body;}catch(error){denied=error.name==='SecurityError';}
           export const blocked=denied;"#),
     ]).await;
-    let html=render_page("<body></body>","http://127.0.0.1:1/parent",&format!("globalThis.parentOnly='parent';onmessage=e=>document.body.setAttribute('data-imports',String(e.data.importsSafe && globalThis.moduleRuns===undefined && globalThis.parentOnly==='parent'));const f=document.createElement('iframe');document.body.appendChild(f);f.src='http://127.0.0.1:{port}/child';")).await.unwrap();
+    let html=render_page("<body></body>","http://127.0.0.1:1/parent",&format!("globalThis.parentOnly='parent';onmessage=e=>{{document.body.setAttribute('data-details',JSON.stringify(e.data.details));document.body.setAttribute('data-imports',String(e.data.importsSafe && globalThis.moduleRuns===undefined && globalThis.parentOnly==='parent'));}};const f=document.createElement('iframe');document.body.appendChild(f);f.src='http://127.0.0.1:{port}/child';")).await.unwrap();
     assert!(html.contains("data-imports=\"true\""), "{html}");
 }
 

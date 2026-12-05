@@ -168,6 +168,10 @@ pub(crate) fn register_frame(scope: &mut v8::PinScope, context: v8::Local<v8::Co
     register_context(scope, context, "native iframe");
 }
 
+pub(crate) fn register_worker(scope: &mut v8::PinScope, context: v8::Local<v8::Context>) {
+    register_context(scope, context, "dedicated worker");
+}
+
 pub(crate) fn register_guest(scope: &mut v8::PinScope, context: v8::Local<v8::Context>) {
     register_context(scope, context, "guest page");
 }
@@ -308,7 +312,7 @@ impl ScriptInventory {
             }
         }
         let records = self.records.borrow();
-        let value = json!({"backend":"native V8 Inspector", "intrusive":true, "scripts":records.scripts.values().collect::<Vec<_>>(), "dropped":records.dropped,"sourceBytes":records.bytes,"pendingSources":records.requests.len(),"cpuProfileSaved":records.profile_saved,"cpuProfilePending":records.profile_request.is_some(),"cpuProfileSetup":{"requestedIntervalMicroseconds":(!records.profile_setup.is_empty()).then_some(1000),"commands":records.profile_setup.values().map(|(method,acknowledged)| json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()},"errors":records.failures,"coverage":"infrastructure and registered guest V8 contexts; native workers are unsupported"});
+        let value = json!({"backend":"native V8 Inspector", "intrusive":true, "scripts":records.scripts.values().collect::<Vec<_>>(), "dropped":records.dropped,"sourceBytes":records.bytes,"pendingSources":records.requests.len(),"cpuProfileSaved":records.profile_saved,"cpuProfilePending":records.profile_request.is_some(),"cpuProfileSetup":{"requestedIntervalMicroseconds":(!records.profile_setup.is_empty()).then_some(1000),"commands":records.profile_setup.values().map(|(method,acknowledged)| json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()},"errors":records.failures,"coverage":"infrastructure and registered guest V8 contexts; registered dedicated worker contexts included"});
         if let Err(error) = save(
             &self.directory.join("inventory.json"),
             serde_json::to_string_pretty(&value).unwrap().as_bytes(),

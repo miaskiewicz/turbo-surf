@@ -1,0 +1,5 @@
+{
+  "viewport": "() => {\n    try { return [ops.op_live_frame_dimension(globalThis, false, true), ops.op_live_frame_dimension(globalThis, true, true)]; }\n    catch { return null; }\n  }",
+  "matches": "() => ops.op_window_media_state(owner)===2 && __evalMedia(media, owner)",
+  "flip": "flip(now) { if (now === last) return false; last = now; return true; }"
+}

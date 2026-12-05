@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "releaseCandidate": "ce1b46c6",
+  "captureCommit": "7efa0e5ee672568334f6d1f41ff3b27c4d690f02",
+  "candidateTree": "1f447df9144a504d3098c68ee5d0bee422823bc4",
+  "treeEqualsReleaseCandidate": true,
+  "fontCommit": "1fa69f91429d69a996eff781ef0eef6dd623b299",
+  "scope": "One fresh diagnostic-only identity_battery build/capture on the exact joined candidate Rust source tree. Exact native H2 source adds logging only, no algorithm changes; logging can perturb timing. Complete prior Chrome client NetLog reused with identical collector/source/browser pins. No whole-engine equivalence claim.",
+  "buildCommand": "SURF_V8_SDK_VARIANT=default CARGO_TARGET_DIR=/private/tmp/turbo-surf-iframe-overlap-target CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 python3 /tmp/turbo-surf-v088-run.py cargo build -p turbo-surf-mcp --example identity_battery --config /tmp/turbo-surf-h2-final-joined-proof/config.toml --offline",
+  "buildSeconds": 23.79,
+  "sourceHashes": {
+    "runtime.rs": "7915b717437504ea7c9700b605cfec83073aa794a7c1183fae8dd271b3812c4d",
+    "font_resource_readiness.js": "4e5ac0eee47187875de10672e512d30ea115ecde0d3b48f034740299312d8d84",
+    "Cargo.lock": "ce397914cd5817be43a5652e577c11334fba7231367285e4a4b0ce7a0c50127c",
+    "nativeH2Original": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
+    "nativeH2Diagnostic": "16392d04b9faade68a1251bf6ff2fa26e5a3f228c34888b3e0d9e0c28a9e91a2",
+    "nativeH2LoggingPatch": "f6337dfc83d3ee1c12de4dedb33c7f952f94637668972bdace685936d9a81f2c"
+  },
+  "nativeSource": {
+    "fileCount": 1013,
+    "sha256": "514de384c13e7d75e08a2b484f7b680a3e7dcf4044db2d29e558565e1a4c300a",
+    "scope": "All rust .rs/.js/.mjs/.toml and Cargo.lock files excluding target, plus rust-toolchain.toml; sorted relative path NUL file SHA256 newline."
+  },
+  "actualNativeBinarySha256": "1862450ad436f5cf513e846bc8b88293169b708eb89db319cc395ece120a0a58",
+  "launcherSha256": "e972c892ab254f78deded83b6d90df99d2574735d75a0022159ddaaf4abe0917",
+  "buildIdentity": {
+    "crate": "0.8.7",
+    "impersonate": true,
+    "v8Version": "15.8.62.31-rusty",
+    "stableWindowProxy": true,
+    "defaultMajor": 156,
+    "reportedFullVersion": "156.0.8078.80",
+    "transportChromeMajor": 156,
+    "transportBaseChromeMajor": 154
+  },
+  "collector": {
+    "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+    "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+    "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+    "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+  },
+  "artifacts": {
+    "config.toml": "1d29d5e8588b71c84079fa62caf64e178d071476a82419468f8a28dbba3010d2",
+    "native-run.mjs": "5512231a0c7d5b9e2ae7a64a666cb82e76427d7269bf310e84e8066041a2cdd7",
+    "native.stderr": "9179256f0fbade7a42b9b1b8d30a7d2e8c8476daa1c97613769d6c98bf00a743",
+    "native-battery.json": "4ee1bf6d75bea4f45fb3d355e8c3bcbb27f641c35ecc8569225277df0b623f59",
+    "native-canonical.json": "96b5fdf8bf230ac285484448e159cd4a9eb559dc9b10c935a0930af1cd04652f",
+    "extract-lifecycle.py": "99d40a9d99f0b72ef4ab4dfafbf416cae3020027c1ea70a8f7b7b1ab70c098a0",
+    "source-manifest.py": "61b22c2cf358f9d793d694651b2ebdfd1268b6a0b37dc3aafc1b05f9dcd0fb36",
+    "compare.mjs": "975fea4eeedffec83d9cbf1053d63c6b019dac39afe37142292597721b3078b8",
+    "chrome-netlog-clean.json": "ca0e952f0a961a9c3ffa3fd5156aeeb527eb4ee3b3eb96bf126f61b37ee30ff9",
+    "chrome-netlog-clean-battery.json": "827c2a2a449b2a206bef941609e7772336db130211a7c6a0b883b76d03f6c2ac"
+  },
+  "nativeCaptureErrors": {
+    "errors": [],
+    "missing": [],
+    "pageErrors": []
+  },
+  "gate": {
+    "nativeColdDispatches": 16,
+    "chromeColdDispatches": 17,
+    "requiredRequestClasses": 16,
+    "allNativeWireDispatchesJoined": 23,
+    "nativeFailures": 0,
+    "chromeFailures": 0,
+    "sourceBound": true,
+    "nativeNormalizedEventsSha256": "1b047f0b5d38a2c1fc01bd0dfd5bbd56b861e475cd5a1d6ed2e6d0ff68e4d1c5",
+    "chromeNormalizedEventsSha256": "c3af488ba00f2dde46ccd67fdc7d3b1740535ad5de7b4024c7ffd97292d57a87"
+  },
+  "rawFrozenComparison": {
+    "rawDeltaCount": 22,
+    "rawSummary": {
+      "environment": 12,
+      "tell": 9,
+      "collector": 1
+    },
+    "classifiedAfterRetirement": {
+      "environment": 12,
+      "tell": 4,
+      "known-gap": 5,
+      "collector": 1
+    },
+    "h2RawTellCount": 1,
+    "h2RawTell": "fetch-post@A#POST#0 dependency expected1 actual0, both weight220/exclusivetrue",
+    "strictComparatorChanged": false,
+    "originalFrozenFixtureChanged": false,
+    "nonH2KnownGapsChanged": false
+  },
+  "wireAndClientEvents": [
+    {
+      "seq": 12,
+      "kind": "iframe",
+      "method": "GET",
+      "connection": 4,
+      "streamId": 11,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      },
+      "clientDispatchSourceIndex": 40,
+      "clientReceiveEndSourceIndexes": [43]
+    },
+    {
+      "seq": 13,
+      "kind": "fetch",
+      "method": "GET",
+      "connection": 4,
+      "streamId": 13,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      },
+      "clientDispatchSourceIndex": 44,
+      "clientReceiveEndSourceIndexes": [47]
+    },
+    {
+      "seq": 14,
+      "kind": "font-style",
+      "method": "GET",
+      "connection": 4,
+      "streamId": 15,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      },
+      "clientDispatchSourceIndex": 48,
+      "clientReceiveEndSourceIndexes": [51]
+    },
+    {
+      "seq": 15,
+      "kind": "font",
+      "method": "GET",
+      "connection": 4,
+      "streamId": 17,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      },
+      "clientDispatchSourceIndex": 52,
+      "clientReceiveEndSourceIndexes": [55]
+    },
+    {
+      "seq": 16,
+      "kind": "fetch-post",
+      "method": "POST",
+      "connection": 4,
+      "streamId": 19,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      },
+      "clientDispatchSourceIndex": 56,
+      "clientReceiveEndSourceIndexes": [60]
+    }
+  ],
+  "tests": {
+    "javascript": 35,
+    "moduleLinePercent": 100,
+    "moduleBranchPercent": 100,
+    "moduleFunctionPercent": 100,
+    "nativeFocusedControls": "Prior normal published-backend H2/preflight5/5 unchanged core/dependency sources; joined font42/42 tests/source pins in docs/release/0.8.8-font-admission/receipt.json. No full workspace build."
+  },
+  "rawArtifactDirectory": "/tmp/turbo-surf-h2-final-joined-proof"
+}

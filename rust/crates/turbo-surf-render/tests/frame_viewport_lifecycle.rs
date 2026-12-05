@@ -1,4 +1,3 @@
-#![cfg(turbo_surf_native_proxy)]
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

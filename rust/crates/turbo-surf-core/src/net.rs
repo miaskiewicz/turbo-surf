@@ -172,6 +172,14 @@ impl ResponseBody {
     ) -> Self {
         self.background_observed_impl(owner, observer, None, false)
     }
+    /// Discard a bounded response without blocking its caller; its owner can cancel it.
+    pub fn discard_in_background(
+        self,
+        owner: tokio::sync::watch::Receiver<bool>,
+        completion: ResponseCompletionObserver,
+    ) {
+        drop(self.background_observed_impl(owner, None, Some(completion), true));
+    }
     /// Download and observe transport completion independently of guest body pulls.
     pub fn background_observed(
         self,
@@ -425,8 +433,32 @@ pub struct ResponseObservation {
 }
 pub type ResponseObserver<'a> = dyn Fn(ResponseObservation) + Send + Sync + 'a;
 
-pub type BeforeRequestFuture =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), HttpError>> + Send>>;
+/// Native authorization state retained through the request's header exchange.
+/// Dropping it also releases owned preflight work on cache hits and cancellation.
+#[derive(Default)]
+pub struct BeforeRequestGuard(Option<Box<dyn FnOnce() + Send>>);
+impl BeforeRequestGuard {
+    pub fn new(release: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(release)))
+    }
+}
+impl std::fmt::Debug for BeforeRequestGuard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BeforeRequestGuard")
+            .finish_non_exhaustive()
+    }
+}
+impl Drop for BeforeRequestGuard {
+    fn drop(&mut self) {
+        if let Some(release) = self.0.take() {
+            release();
+        }
+    }
+}
+pub type BeforeRequestFuture = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<BeforeRequestGuard, HttpError>> + Send>,
+>;
 pub type BeforeRequest<'a> = dyn Fn(RequestContext, String, String, BTreeMap<String, String>) -> BeforeRequestFuture
     + Send
     + Sync
@@ -443,6 +475,8 @@ pub enum RedirectMode {
 pub struct FetchOptions<'a> {
     pub http_credentials: Option<&'a crate::http_auth::Credentials>,
     pub headers: BTreeMap<String, String>,
+    /// Author insertion order (XHR); None uses Fetch's sorted header order.
+    pub author_header_order: Option<Vec<String>>,
     /// Browser metadata for this request. Unspecified requests are top-level
     /// navigations; script/fetch/image callers should identify their context.
     pub context: Option<RequestContext>,
@@ -780,6 +814,8 @@ fn request_order(
     method: &str,
     headers: &BTreeMap<String, String>,
     restart: bool,
+    authored: &[String],
+    favicon: bool,
 ) -> Option<http::header::OrigHeaderMap> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -790,7 +826,29 @@ fn request_order(
     if restart && release.request_order(&format!("{class}-restart")).is_some() {
         class.push_str("-restart");
     }
-    let order = release.request_order(&class)?;
+    let base_class = class.strip_suffix("-hinted").unwrap_or(&class);
+    let dynamic = base_class == "cors" || base_class == "no-cors";
+    let order = if dynamic {
+        // A hinted GET recording omits POST-only network fields. The complete
+        // fetch template supplies their slots; Blink computes every hint slot.
+        release.request_order("cors")?
+    } else {
+        release.request_order(&class)?
+    };
+    if dynamic {
+        let mut map = http::header::OrigHeaderMap::new();
+        map.insert("Host");
+        map.insert("Connection");
+        for name in crate::header_order::compose(order, authored, headers) {
+            if favicon && name.eq_ignore_ascii_case("referer") {
+                map.insert("Referer");
+            } else {
+                map.insert(name);
+            }
+        }
+        return Some(map);
+    }
+
     let mut cache = CACHE
         .get_or_init(Default::default)
         .lock()
@@ -800,6 +858,8 @@ fn request_order(
             .entry(class)
             .or_insert_with(|| {
                 let mut map = http::header::OrigHeaderMap::new();
+                map.insert("Host");
+                map.insert("Connection");
                 for name in order {
                     map.insert(*name);
                 }
@@ -1048,11 +1108,45 @@ fn err(e: impl std::fmt::Display, code: ErrorCode) -> HttpError {
     HttpError::new(e.to_string(), code)
 }
 
+#[derive(Clone, Copy)]
+struct RequestPriority {
+    browser_value: &'static str,
+    authored: bool,
+    #[cfg(feature = "impersonate")]
+    favicon: bool,
+}
+
+impl RequestPriority {
+    fn from_options(opts: &FetchOptions<'_>) -> Self {
+        Self {
+            browser_value: opts
+                .context
+                .as_ref()
+                .unwrap_or(&RequestContext::default())
+                .priority(),
+            authored: opts
+                .headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("priority")),
+            #[cfg(feature = "impersonate")]
+            favicon: opts.context.as_ref().is_some_and(|context| context.favicon),
+        }
+    }
+}
+
+fn authored_header_order(opts: &FetchOptions<'_>) -> Vec<String> {
+    opts.author_header_order
+        .clone()
+        .unwrap_or_else(|| opts.headers.keys().cloned().collect())
+}
+
 /// One outgoing hop through the transport seam.
 struct Outgoing<'a> {
     method: &'a str,
     url: &'a str,
     headers: &'a BTreeMap<String, String>,
+    priority: RequestPriority,
+    author_header_order: Vec<String>,
     body: &'a Option<String>,
     body_bytes: &'a Option<Vec<u8>>,
     upload: Option<crate::upload_body::UploadBody>,
@@ -1066,34 +1160,58 @@ fn check_host_network_policy(url: &str) -> Result<(), HttpError> {
     crate::network_policy::check(url).map_err(|message| HttpError::new(message, ErrorCode::Network))
 }
 
-async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, HttpError> {
-    check_host_network_policy(hop.url)?;
-    if let Some(network) = &hop.network {
-        network
-            .check()
-            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
-    }
-    let Outgoing {
-        method,
-        url,
-        headers,
-        body,
-        body_bytes,
-        upload,
-        restart,
-        network,
-    } = hop;
+fn request_with_transport(
+    cl: &http::Client,
+    hop: &Outgoing<'_>,
+) -> Result<http::RequestBuilder, HttpError> {
+    let method = hop.method;
+    let url = hop.url;
+    let headers = hop.headers;
+    let priority = hop.priority;
+    let restart = hop.restart;
     let m = http::Method::from_bytes(method.as_bytes()).map_err(|e| err(e, ErrorCode::Network))?;
     // Without impersonation a streaming upload is forced onto HTTP/2 below.
-    let force_http2 = upload.is_some() && cfg!(not(feature = "impersonate"));
-    let wire = wire_headers(url, headers, force_http2);
-    let mut req = apply_headers(cl.request(m, url), &wire);
+    let force_http2 = hop.upload.is_some() && cfg!(not(feature = "impersonate"));
+    let mut wire = wire_headers(url, headers, force_http2);
+    if priority.authored {
+        wire.extend(
+            headers
+                .get("priority")
+                .map(|value| ("priority".to_owned(), value.clone())),
+        );
+    }
+    let req = apply_headers(cl.request(m, url), &wire);
     #[cfg(feature = "impersonate")]
-    if let Some(order) = request_order(method, &wire, restart) {
+    let mut req = req;
+    #[cfg(feature = "impersonate")]
+    {
+        req = req.http2_response_header_handoff(
+            method == "OPTIONS" && headers.contains_key("access-control-request-method"),
+        );
+        if !priority.authored {
+            req = req.http1_skip_headers(vec![http::header::HeaderName::from_static("priority")]);
+        }
+        if let Some(weight) = crate::transport_priority::wire_weight(priority.browser_value) {
+            req = req.http2_stream_priority(weight);
+        } else {
+            return Err(HttpError::new(
+                "Unsupported browser transport priority",
+                ErrorCode::Network,
+            ));
+        }
+    }
+    #[cfg(feature = "impersonate")]
+    if let Some(order) = request_order(
+        method,
+        &wire,
+        restart,
+        &hop.author_header_order,
+        priority.favicon,
+    ) {
         req = req.orig_headers(order);
     }
     #[cfg(not(feature = "impersonate"))]
-    let _ = restart;
+    let _ = (restart, priority.browser_value, &hop.author_header_order);
     // Fetch already chose a Range request's Accept-Encoding (identity, plus
     // dcb/dcz with a dictionary). wreq's decoder would overwrite it with bare
     // identity, so it owns no content coding for this request.
@@ -1101,6 +1219,27 @@ async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, Ht
     if wire.contains_key("range") {
         req = req.gzip(false).brotli(false).deflate(false).zstd(false);
     }
+    Ok(req)
+}
+
+async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, HttpError> {
+    check_host_network_policy(hop.url)?;
+    if let Some(network) = &hop.network {
+        network
+            .check()
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+    }
+    let mut req = request_with_transport(cl, &hop)?;
+    let Outgoing {
+        method,
+        url,
+        headers,
+        body,
+        body_bytes,
+        upload,
+        network,
+        ..
+    } = hop;
     let streaming_upload = upload.is_some();
     if let Some(upload) = upload {
         #[cfg(not(feature = "impersonate"))]
@@ -1633,11 +1772,12 @@ fn list_header(res: &http::Response, name: &str) -> Option<String> {
 }
 
 // State threaded through the manual-follow loop.
+#[derive(Clone)]
 struct Hop {
     url: String,
     method: String,
-    body: Option<String>,
-    body_bytes: Option<Vec<u8>>,
+    body: std::sync::Arc<Option<String>>,
+    body_bytes: std::sync::Arc<Option<Vec<u8>>>,
 }
 
 // Manual redirect following (when `max_redirects` is set): re-derives the Cookie
@@ -1778,88 +1918,218 @@ async fn cached_request(
     cached_request_once(opts, hop, client, true).await
 }
 
-/// Arguments to [`send_and_revalidate`] — the "no reusable cached response"
-/// path through [`cached_request_once`].
-struct SendAndRevalidate<'a, 'b> {
-    opts: &'a mut FetchOptions<'b>,
-    hop: &'a Hop,
-    client: &'a http::Client,
-    restart: bool,
-    headers: &'a mut BTreeMap<String, String>,
-    mode: CacheMode,
-    range_header: Option<&'a str>,
-    candidate: Option<(crate::http_cache::Entry, bool)>,
-    fill: Option<RangeFill>,
-    generation: u64,
-    cache: Option<&'a HttpCache>,
+/// The native task owns authorization, cache lookup and network dispatch. The
+/// page actor only applies its borrowed cookie/policy state after headers arrive.
+struct CacheExchange {
+    response: http::Response,
+    plan: CachePlan,
+    network: bool,
 }
 
-/// Merge revalidation / range / cache-control request headers from the
-/// candidate cached entry, then send the request. Split from
-/// [`cached_request_once`] to keep its cyclomatic complexity under the gate.
-async fn send_and_revalidate<'a, 'b>(
-    args: SendAndRevalidate<'a, 'b>,
-) -> Result<http::Response, HttpError> {
-    let SendAndRevalidate {
-        opts,
-        hop,
-        client,
-        restart,
-        headers,
-        mode,
-        range_header,
-        candidate,
-        fill,
-        generation,
-        cache,
-    } = args;
-    if mode == CacheMode::OnlyIfCached {
-        return Err(HttpError::new("HTTP cache miss", ErrorCode::Network));
-    }
-    apply_revalidation_headers(headers, &fill, range_header, candidate.as_ref());
-    apply_cache_control_mode(headers, mode);
-    let mut response = send(
-        client,
-        Outgoing {
-            method: &hop.method,
-            url: &hop.url,
+struct CachePlan {
+    headers: BTreeMap<String, String>,
+    mode: CacheMode,
+    eligible: bool,
+    generation: u64,
+    candidate: Option<(crate::http_cache::Entry, bool)>,
+    fill: Option<RangeFill>,
+    range_header: Option<String>,
+    selected_dictionary: Option<SelectedDictionary>,
+    dictionary_store: Option<DictionaryStore>,
+    dictionary_generation: u64,
+}
+
+/// Snapshot only native request inputs; cache bodies remain in their shared
+/// store and upload streams retain their existing bounded channel.
+struct NativeRequest {
+    authorization: Option<BeforeRequestFuture>,
+    hop: Hop,
+    client: http::Client,
+    headers: BTreeMap<String, String>,
+    context: Option<RequestContext>,
+    hints: Option<ClientHints>,
+    profile: Option<crate::fingerprint::Profile>,
+    cache: Option<HttpCache>,
+    dictionary_store: Option<DictionaryStore>,
+    mode: CacheMode,
+    partition: String,
+    bypass_consent: bool,
+    consent_socs: Option<String>,
+    priority: RequestPriority,
+    author_header_order: Vec<String>,
+    upload: Option<crate::upload_body::UploadBody>,
+    restart: bool,
+}
+
+impl NativeRequest {
+    fn new(opts: &mut FetchOptions<'_>, hop: &Hop, client: &http::Client, restart: bool) -> Self {
+        let authorization = opts.before_request.map(|before| {
+            before(
+                opts.context.clone().unwrap_or_default(),
+                hop.url.clone(),
+                hop.method.clone(),
+                opts.headers.clone(),
+            )
+        });
+        let mut headers = opts.headers.clone();
+        let context = opts.context.clone().unwrap_or_default();
+        if context.sends_credentials(&hop.url) {
+            if let Some(jar) = &opts.jar {
+                let cookie =
+                    jar.cookie_header_for_request(&hop.url, opts.now, &context, &hop.method);
+                if !cookie.is_empty() {
+                    headers.insert("cookie".into(), cookie);
+                }
+            }
+        }
+        if let Some(cache) = &opts.cache {
+            headers.extend(cache.validators(&hop.url));
+        }
+        Self {
+            authorization,
+            hop: hop.clone(),
+            client: client.clone(),
             headers,
-            body: &hop.body,
-            body_bytes: &hop.body_bytes,
+            context: opts.context.clone(),
+            hints: opts.client_hints.cloned(),
+            profile: opts.profile.cloned(),
+            cache: opts.http_cache.cloned(),
+            dictionary_store: opts.dictionary_store.cloned(),
+            mode: opts.cache_mode,
+            partition: opts.cache_partition.clone(),
+            bypass_consent: opts.bypass_consent,
+            consent_socs: opts.consent_socs.clone(),
+            priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             upload: opts.upload_body.take(),
             restart,
-            network: opts
-                .client_hints
-                .map(crate::request_context::ClientHints::network_conditions),
-        },
-    )
-    .await?;
-    if opts.response_side_effects.is_some() {
-        let effects = NetworkResponseEffects {
-            url: final_url(&response),
-            headers: response_headers_pairs(&response),
+        }
+    }
+
+    async fn exchange(mut self) -> Result<CacheExchange, HttpError> {
+        let _authorization = match self.authorization.take() {
+            Some(authorization) => Some(authorization.await?),
+            None => None,
         };
-        response.extensions_mut().insert(effects);
-    }
-    let raw_effects = response
-        .extensions()
-        .get::<NetworkResponseEffects>()
-        .cloned();
-    ingest_set_cookie(opts, &response, &hop.url);
-    if let Some(fill) = fill.filter(|_| response.status().as_u16() == 206) {
-        return finish_range_response(opts, hop, headers, response, fill, generation);
-    }
-    if response.status().as_u16() == 304 {
-        return finish_304_revalidation(
-            response,
-            candidate,
-            headers,
-            range_header,
-            raw_effects,
-            hop.method.as_str(),
-            cache,
+        let opts = FetchOptions {
+            headers: self.headers,
+            context: self.context,
+            client_hints: self.hints.as_ref(),
+            profile: self.profile.as_ref(),
+            http_cache: self.cache.as_ref(),
+            dictionary_store: self.dictionary_store.as_ref(),
+            cache_mode: self.mode,
+            cache_partition: self.partition,
+            bypass_consent: self.bypass_consent,
+            consent_socs: self.consent_socs,
+            ..Default::default()
+        };
+        let (mut plan, cached) = prepare_cache_exchange(&opts, &self.hop)?;
+        if let Some(response) = cached {
+            return Ok(CacheExchange {
+                response,
+                plan,
+                network: false,
+            });
+        }
+        apply_revalidation_headers(
+            &mut plan.headers,
+            &plan.fill,
+            plan.range_header.as_deref(),
+            plan.candidate.as_ref(),
         );
+        apply_cache_control_mode(&mut plan.headers, plan.mode);
+        let response = send(
+            &self.client,
+            Outgoing {
+                method: &self.hop.method,
+                url: &self.hop.url,
+                headers: &plan.headers,
+                priority: self.priority,
+                author_header_order: self.author_header_order,
+                body: &self.hop.body,
+                body_bytes: &self.hop.body_bytes,
+                upload: self.upload,
+                restart: self.restart,
+                network: self.hints.as_ref().map(ClientHints::network_conditions),
+            },
+        )
+        .await?;
+        Ok(CacheExchange {
+            response,
+            plan,
+            network: true,
+        })
     }
+}
+
+fn finish_cache_exchange(
+    opts: &mut FetchOptions<'_>,
+    hop: &Hop,
+    exchange: CacheExchange,
+) -> Result<http::Response, HttpError> {
+    let CacheExchange {
+        mut response,
+        plan,
+        network,
+    } = exchange;
+    let CachePlan {
+        headers,
+        mode,
+        eligible,
+        generation,
+        candidate,
+        fill,
+        range_header,
+        selected_dictionary,
+        dictionary_store,
+        dictionary_generation,
+    } = plan;
+    if network {
+        if opts.response_side_effects.is_some() {
+            let effects = NetworkResponseEffects {
+                url: final_url(&response),
+                headers: response_headers_pairs(&response),
+            };
+            response.extensions_mut().insert(effects);
+        }
+        let raw_effects = response
+            .extensions()
+            .get::<NetworkResponseEffects>()
+            .cloned();
+        ingest_set_cookie(opts, &response, &hop.url);
+        response = if let Some(fill) = fill.filter(|_| response.status().as_u16() == 206) {
+            finish_range_response(opts, hop, &headers, response, fill, generation)?
+        } else if response.status().as_u16() == 304 {
+            finish_304_revalidation(
+                response,
+                candidate,
+                &headers,
+                range_header.as_deref(),
+                raw_effects,
+                &hop.method,
+                opts.http_cache,
+            )?
+        } else {
+            response
+        };
+    }
+    attach_post_response_extensions(
+        opts,
+        hop,
+        &headers,
+        &mut response,
+        PostResponseContext {
+            cache: opts.http_cache,
+            mode,
+            eligible,
+            generation,
+            selected_dictionary,
+            dictionary_store,
+            dictionary_generation,
+            dictionary_context: &opts.context.clone().unwrap_or_default(),
+        },
+    );
     Ok(response)
 }
 
@@ -1982,15 +2252,21 @@ async fn cached_request_once(
     client: &http::Client,
     restart: bool,
 ) -> Result<http::Response, HttpError> {
-    if let Some(before) = opts.before_request {
-        before(
-            opts.context.clone().unwrap_or_default(),
-            hop.url.clone(),
-            hop.method.clone(),
-            opts.headers.clone(),
-        )
-        .await?;
-    }
+    let request = NativeRequest::new(opts, hop, client, restart);
+    let exchange = if request.authorization.is_some() {
+        crate::http_transport::run(request.exchange())
+            .await
+            .map_err(|error| err(error, ErrorCode::Network))??
+    } else {
+        request.exchange().await?
+    };
+    finish_cache_exchange(opts, hop, exchange)
+}
+
+fn prepare_cache_exchange(
+    opts: &FetchOptions<'_>,
+    hop: &Hop,
+) -> Result<(CachePlan, Option<http::Response>), HttpError> {
     let mut headers = build_headers(&hop.url, &hop.method, opts);
     // Fetch's HTTP-network-or-cache fetch: a Range request asks for identity
     // (Chrome 156 control `header-range-request` / `range-outside-match`).
@@ -2048,44 +2324,31 @@ async fn cached_request_once(
             validator: entry.strong_validator()?,
         })
     });
-    let mut res = if let Some(mut entry) = reusable {
+    let network = reusable.is_none();
+    if network && mode == CacheMode::OnlyIfCached {
+        return Err(HttpError::new("HTTP cache miss", ErrorCode::Network));
+    }
+    let response = reusable.map(|mut entry| {
         if hop.method == "HEAD" {
             entry.body.clear();
         }
         entry.response()
-    } else {
-        send_and_revalidate(SendAndRevalidate {
-            opts,
-            hop,
-            client,
-            restart,
-            headers: &mut headers,
-            mode,
-            range_header: range_header.as_deref(),
-            candidate,
-            fill,
-            generation,
-            cache,
-        })
-        .await?
-    };
-    attach_post_response_extensions(
-        opts,
-        hop,
-        &headers,
-        &mut res,
-        PostResponseContext {
-            cache,
+    });
+    Ok((
+        CachePlan {
+            headers,
             mode,
             eligible,
             generation,
+            candidate,
+            fill,
+            range_header,
             selected_dictionary,
             dictionary_store,
             dictionary_generation,
-            dictionary_context: &dictionary_context,
         },
-    );
-    Ok(res)
+        response,
+    ))
 }
 
 /// Inputs threaded into [`attach_post_response_extensions`] — a struct beats a
@@ -2278,8 +2541,8 @@ async fn follow_manually_response(
     let mut hop = Hop {
         url: start.to_string(),
         method: opts.method.clone().unwrap_or_else(|| "GET".to_string()),
-        body: opts.body.clone(),
-        body_bytes: opts.body_bytes.clone(),
+        body: std::sync::Arc::new(opts.body.clone()),
+        body_bytes: std::sync::Arc::new(opts.body_bytes.clone()),
     };
     for redirects in 0.. {
         check_request_policy(opts, &hop, redirects)?;
@@ -2383,8 +2646,9 @@ fn observe_response(opts: &FetchOptions<'_>, hop: &Hop, response: &http::Respons
             request_headers: opts.headers.clone(),
             request_body: hop
                 .body_bytes
+                .as_ref()
                 .clone()
-                .or_else(|| hop.body.as_ref().map(|b| b.as_bytes().to_vec())),
+                .or_else(|| hop.body.as_ref().as_ref().map(|b| b.as_bytes().to_vec())),
             status: response.status().as_u16(),
             status_text: status_text(response),
             headers: response_headers_pairs(response),
@@ -2548,14 +2812,14 @@ fn advance(hop: &Hop, res: &http::Response, loc: &str) -> Result<Hop, HttpError>
     let body = if method == hop.method {
         hop.body.clone()
     } else {
-        None
+        std::sync::Arc::new(None)
     };
     Ok(Hop {
         url: next.to_string(),
         body_bytes: if method == hop.method {
             hop.body_bytes.clone()
         } else {
-            None
+            std::sync::Arc::new(None)
         },
         method,
         body,
@@ -2582,6 +2846,8 @@ async fn follow_auto(
             method: &method,
             url,
             headers: &headers,
+            priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2824,6 +3090,8 @@ async fn fetch_typed_bytes_direct(
             method: &method,
             url,
             headers: &headers,
+            priority: RequestPriority::from_options(opts),
+            author_header_order: authored_header_order(opts),
             body: &opts.body,
             body_bytes: &opts.body_bytes,
             upload: None,
@@ -2911,6 +3179,121 @@ mod tests {
             .contains("client error (SendRequest): fixture peer reset"));
         assert!(error.message.ends_with("(url: http://localhost/script.js)"));
         assert_eq!(error.code, super::ErrorCode::Network);
+    }
+
+    #[test]
+    fn authored_header_order_preserves_xhr_and_sorts_fetch() {
+        let mut options = FetchOptions {
+            headers: BTreeMap::from([
+                ("x-zebra".into(), "last".into()),
+                ("accept".into(), "text/plain".into()),
+                ("x-alpha".into(), "first".into()),
+            ]),
+            ..Default::default()
+        };
+        assert_eq!(
+            authored_header_order(&options),
+            ["accept", "x-alpha", "x-zebra"]
+        );
+        options.author_header_order =
+            Some(vec!["x-zebra".into(), "accept".into(), "x-alpha".into()]);
+        assert_eq!(
+            authored_header_order(&options),
+            ["x-zebra", "accept", "x-alpha"]
+        );
+        options.author_header_order = Some(Vec::new());
+        assert!(authored_header_order(&options).is_empty());
+    }
+
+    #[cfg(feature = "impersonate")]
+    #[tokio::test]
+    async fn transport_priority_policy_keeps_author_headers_on_actual_http1() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await.unwrap());
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 203 Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+                requests.push(String::from_utf8(head).unwrap().to_ascii_lowercase());
+            }
+            requests
+        });
+        let client = build_client();
+        let headers = BTreeMap::from([("priority".into(), "u=0".into())]);
+        for authored in [false, true] {
+            let request = request_with_transport(
+                &client,
+                &Outgoing {
+                    method: "GET",
+                    url: &url,
+                    headers: &headers,
+                    author_header_order: Vec::new(),
+                    priority: RequestPriority {
+                        browser_value: "u=1",
+                        authored,
+                        #[cfg(feature = "impersonate")]
+                        favicon: false,
+                    },
+                    body: &None,
+                    body_bytes: &None,
+                    upload: None,
+                    restart: false,
+                    network: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(request.send().await.unwrap().status().as_u16(), 203);
+        }
+        let requests = server.await.unwrap();
+        assert!(!requests[0].contains("\r\npriority:"));
+        assert!(requests[1].contains("\r\npriority: u=0\r\n"));
+    }
+
+    #[cfg(feature = "impersonate")]
+    #[tokio::test]
+    async fn transport_priority_rejects_unmapped_internal_value_before_connecting() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let headers = BTreeMap::new();
+        let error = send(
+            &build_client(),
+            Outgoing {
+                method: "GET",
+                url: &url,
+                headers: &headers,
+                author_header_order: Vec::new(),
+                priority: RequestPriority {
+                    browser_value: "u=7",
+                    authored: false,
+                    #[cfg(feature = "impersonate")]
+                    favicon: false,
+                },
+                body: &None,
+                body_bytes: &None,
+                upload: None,
+                restart: false,
+                network: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.message, "Unsupported browser transport priority");
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -3020,6 +3403,13 @@ mod tests {
                 method: "PUT",
                 url: &url,
                 headers: &headers,
+                author_header_order: Vec::new(),
+                priority: RequestPriority {
+                    browser_value: "u=0",
+                    authored: false,
+                    #[cfg(feature = "impersonate")]
+                    favicon: false,
+                },
                 body: &None,
                 body_bytes: &Some(b"hello".to_vec()),
                 upload: None,
@@ -3063,26 +3453,26 @@ mod tests {
     #[cfg(feature = "impersonate")]
     #[test]
     fn per_request_order_follows_the_measured_class() {
-        let headers = BTreeMap::from([
-            ("sec-fetch-mode".to_string(), "no-cors".to_string()),
-            ("sec-fetch-dest".to_string(), "image".to_string()),
-        ]);
-        let order = request_order("GET", &headers, false);
-        match crate::browser::default_release().request_order("no-cors") {
-            Some(expected) => {
-                let names: Vec<String> = order
-                    .unwrap()
-                    .iter()
-                    .map(|(name, _)| name.as_str().to_string())
-                    .collect();
-                let expected: Vec<String> = expected
-                    .iter()
-                    .map(|name| name.to_ascii_lowercase())
-                    .collect();
-                assert_eq!(names, expected);
-            }
-            None => assert!(order.is_none()),
-        }
+        let expected = crate::browser::default_release()
+            .request_order("no-cors")
+            .unwrap();
+        let mut headers: BTreeMap<String, String> = expected
+            .iter()
+            .map(|name| (name.to_ascii_lowercase(), String::new()))
+            .collect();
+        headers.insert("sec-fetch-mode".into(), "no-cors".into());
+        headers.insert("sec-fetch-dest".into(), "image".into());
+        let names: Vec<_> = request_order("GET", &headers, false, &[], false)
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.as_str().to_owned())
+            .filter(|name| headers.contains_key(name))
+            .collect();
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        assert_eq!(names, expected);
     }
 
     #[test]
@@ -4152,6 +4542,13 @@ mod edge_tests {
                     method: "GET",
                     url: &url,
                     headers: &headers,
+                    author_header_order: Vec::new(),
+                    priority: RequestPriority {
+                        browser_value: "u=0",
+                        authored: false,
+                        #[cfg(feature = "impersonate")]
+                        favicon: false,
+                    },
                     body: &None,
                     body_bytes: &None,
                     upload: None,
@@ -4638,8 +5035,8 @@ mod http_auth_tests {
         let hop = Hop {
             url: origin,
             method: "POST".into(),
-            body: None,
-            body_bytes: None,
+            body: std::sync::Arc::new(None),
+            body_bytes: std::sync::Arc::new(None),
         };
         let client = build_follow_client(&options, false).unwrap();
         let Err(error) = request_with_auth(&mut options, &hop, &client, true).await else {

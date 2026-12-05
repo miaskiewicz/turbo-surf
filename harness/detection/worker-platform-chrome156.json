@@ -1,0 +1,91 @@
+{
+  "browser": "Chrome/156.0.8078.47",
+  "v8": "15.6.75.19",
+  "probeSha256": "09941a2924362a5cf8ba662003c7df6439087ff2f2a835e5b1cc6261347e65f8",
+  "collectorSha256": "b438e8d17917d1bd3ba1a94e543ae7e49a1bb4d33d9ce689d6f64b847776baea",
+  "flags": [
+    "--headless=new",
+    "--disable-background-networking",
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "errors": [],
+  "result": {
+    "inventory": {
+      "navigator": [
+        "hardwareConcurrency",
+        "appCodeName",
+        "appName",
+        "appVersion",
+        "platform",
+        "product",
+        "userAgent",
+        "language",
+        "languages",
+        "onLine",
+        "connection",
+        "constructor",
+        "hid",
+        "mediaCapabilities",
+        "permissions",
+        "serial",
+        "usb",
+        "deviceMemory",
+        "userAgentData",
+        "locks",
+        "storage",
+        "gpu",
+        "storageBuckets"
+      ],
+      "performance": [
+        "timeOrigin",
+        "onresourcetimingbufferfull",
+        "clearMarks",
+        "clearMeasures",
+        "clearResourceTimings",
+        "getEntries",
+        "getEntriesByName",
+        "getEntriesByType",
+        "mark",
+        "measure",
+        "setResourceTimingBufferSize",
+        "toJSON",
+        "now",
+        "constructor"
+      ]
+    },
+    "behavior": {
+      "illegal": 6,
+      "globals": {
+        "navigator": "TypeError",
+        "performance": "TypeError"
+      },
+      "cloneNames": {
+        "navigator": "DataCloneError",
+        "uaData": "DataCloneError",
+        "performance": "DataCloneError",
+        "mark": "DataCloneError",
+        "measure": "DataCloneError",
+        "observer": "DataCloneError"
+      },
+      "identity": true,
+      "ua": true,
+      "language": true,
+      "frozen": true,
+      "brands": true,
+      "high": true,
+      "realm": true,
+      "detail": 42,
+      "duration": 3,
+      "records": [["measure", "span", 3]],
+      "hidden": ["undefined", "undefined", "undefined", "undefined"]
+    }
+  }
+}

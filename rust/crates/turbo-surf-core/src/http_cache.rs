@@ -36,6 +36,7 @@ pub struct HttpCache(
 #[derive(Default)]
 struct CacheState {
     entries: Vec<Entry>,
+    missing_favicons: Vec<(String, String)>,
     generation: u64,
 }
 #[derive(Clone)]
@@ -261,6 +262,38 @@ impl Entry {
     }
 }
 impl HttpCache {
+    /// Remember missing icons within this cache partition for this browser session.
+    pub fn missing_favicon(&self, partition: &str, url: &str) -> bool {
+        let url = normalized_url(url);
+        self.0
+            .lock()
+            .unwrap()
+            .missing_favicons
+            .iter()
+            .any(|(p, u)| p == partition && u == &url)
+    }
+
+    /// Bind an icon request to the current cache-clear generation.
+    pub fn favicon_generation(&self) -> u64 {
+        self.generation()
+    }
+
+    /// Retire a missing icon unless its request predates a cache clear.
+    pub fn remember_missing_favicon(&self, partition: &str, url: &str, generation: u64) {
+        let mut state = self.0.lock().unwrap();
+        if state.generation != generation {
+            return;
+        }
+        let entry = (partition.to_owned(), normalized_url(url));
+        if state.missing_favicons.contains(&entry) {
+            return;
+        }
+        if state.missing_favicons.len() >= 512 {
+            state.missing_favicons.remove(0);
+        }
+        state.missing_favicons.push(entry);
+    }
+
     pub fn dictionary_store(&self) -> &crate::compression_dictionary::DictionaryStore {
         &self.1
     }
@@ -326,6 +359,9 @@ impl HttpCache {
         state
             .entries
             .retain(|entry| crate::request_context::origin(&entry.url).as_deref() != Some(&origin));
+        state
+            .missing_favicons
+            .retain(|(_, icon)| crate::request_context::origin(icon).as_deref() != Some(&origin));
         state.generation = state.generation.wrapping_add(1);
     }
     pub(crate) fn pending(
@@ -485,6 +521,28 @@ fn normalized_url(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_favicons_are_partitioned_bounded_and_cleared_by_origin() {
+        let cache = HttpCache::default();
+        let generation = cache.favicon_generation();
+        cache.remember_missing_favicon("site-a", "https://icon.test/missing#fragment", generation);
+        cache.remember_missing_favicon("site-a", "https://icon.test/missing", generation);
+        assert!(cache.missing_favicon("site-a", "https://icon.test/missing"));
+        assert!(!cache.missing_favicon("site-b", "https://icon.test/missing"));
+        cache.clear_response("https://other.test/", "\"cache\"");
+        assert!(cache.missing_favicon("site-a", "https://icon.test/missing"));
+        cache.remember_missing_favicon("site-b", "https://icon.test/stale", generation);
+        assert!(!cache.missing_favicon("site-b", "https://icon.test/stale"));
+        cache.clear_response("https://icon.test/", "\"cache\"");
+        assert!(!cache.missing_favicon("site-a", "https://icon.test/missing"));
+        let generation = cache.favicon_generation();
+        for i in 0..513 {
+            cache.remember_missing_favicon("site-a", &format!("https://icon.test/{i}"), generation);
+        }
+        assert!(!cache.missing_favicon("site-a", "https://icon.test/0"));
+        assert!(cache.missing_favicon("site-a", "https://icon.test/512"));
+    }
     fn entry(headers: &[(&str, String)]) -> Entry {
         Entry {
             key: "partition\nhttps://cache.test/".into(),

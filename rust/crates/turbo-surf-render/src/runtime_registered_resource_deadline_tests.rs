@@ -464,9 +464,24 @@ async fn registered_module_metadata_rejects_invalid_and_retired_owners_without_r
             let _document = host::enter_document_of(scope, element);
             assert_eq!(host::current_document_context(scope), Some(owner));
         }
-        let specifier =
+        let public_url =
             global_own(scope, owner, "nativeModuleSpecifier").to_rust_string_lossy(scope);
+        let document_url =
+            global_own(scope, owner, "nativeModuleSourceURL").to_rust_string_lossy(scope);
+        assert_eq!(public_url, document_url);
         let shared = JsRuntime::op_state_from(scope);
+        // Module credentials use the private cache identity, never import.meta.url.
+        let owner_id = owner.get_slot::<CspHandle>().unwrap().id;
+        let specifier = shared
+            .borrow()
+            .borrow::<InlineModules>()
+            .0
+            .borrow()
+            .iter()
+            .find(|(_, source)| source.owner == owner_id && source.code == code)
+            .map(|(specifier, _)| specifier.clone())
+            .unwrap();
+        assert_ne!(specifier, public_url);
         let credentials_count = owner
             .get_slot::<ModuleCredentials>()
             .unwrap()

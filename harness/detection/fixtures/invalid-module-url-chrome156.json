@@ -1,0 +1,13 @@
+{
+  "browser": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/156.0.8078.80",
+    "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "jsVersion": "15.6.75.27"
+  },
+  "sourceSha256": "12b55276f08aae3d004f9e0771c7e23dd1daf1996cd2b3f081c62109113a7e1f",
+  "executableSha256": "c6279ef2230d17c6007ea1dc5342b67b0e6b0860741392de8eb0306aaeced292",
+  "html": "<script>globalThis.events=[]</script>\n<svg><script type=\"module\" src=\"http://[\"></script></svg>\n<script type=\"module\">events.push('inline')</script>\n<script type=\"module\" src=\"http://[\" onerror=\"events.push('invalid')\"></script>\n<script type=\"module\" src=\"data:text/javascript,events.push('data')\"></script>",
+  "results": ["invalid", "inline", "data"]
+}

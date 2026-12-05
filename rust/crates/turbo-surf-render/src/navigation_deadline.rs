@@ -427,7 +427,7 @@ fn attempt_budget<'s>(
     let Some(source) = root.get_slot::<SourceLease>() else {
         return AttemptBudget::default();
     };
-    if !same_document(scope, root, &source.document) || source.settled.load(Ordering::Acquire) {
+    if !same_document(scope, root, &source.document) || source_goal_settled(scope, root, &source) {
         return AttemptBudget::default();
     }
     let pending = shared.borrow().try_borrow::<State>().is_some_and(|state| {
@@ -436,7 +436,8 @@ fn attempt_budget<'s>(
             .get(&source.target)
             .is_some_and(|load| load.generation == source.generation)
     });
-    if !pending {
+    // A module continuation can admit children after the document load phase.
+    if !pending && JsRuntime::module_context_pending_work(scope, root) != Some(true) {
         return AttemptBudget::default();
     }
     let Some(clock) = source.clock.clone() else {
@@ -616,6 +617,7 @@ pub(super) fn check_frame_attempt<'s>(
 }
 
 struct SourceLease {
+    goal_reached: std::cell::Cell<bool>,
     modules_cancelled: std::cell::Cell<bool>,
     clock: Option<Arc<Mutex<Clock>>>,
     expiry: Arc<AtomicBool>,
@@ -671,6 +673,7 @@ pub(super) fn capture_source_lease<'s>(
         }
     };
     context.set_slot(Rc::new(SourceLease {
+        goal_reached: std::cell::Cell::new(false),
         modules_cancelled: std::cell::Cell::new(false),
         clock,
         expiry,
@@ -681,6 +684,20 @@ pub(super) fn capture_source_lease<'s>(
         document,
     }));
     Ok(())
+}
+
+fn source_goal_settled<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    source: &SourceLease,
+) -> bool {
+    if source.goal_reached.get()
+        && (source.goal != ExecutionGoal::Complete
+            || JsRuntime::module_context_pending_work(scope, context) != Some(true))
+    {
+        source.settled.store(true, Ordering::Release);
+    }
+    source.settled.load(Ordering::Acquire)
 }
 
 pub(super) fn finish_source_goal(
@@ -701,7 +718,8 @@ pub(super) fn finish_source_goal(
         && source.goal == goal
         && same_document(scope, context, &source.document)
     {
-        source.settled.store(true, Ordering::Release);
+        source.goal_reached.set(true);
+        source_goal_settled(scope, context, &source);
     }
 }
 
@@ -1250,7 +1268,7 @@ pub(super) fn reconcile_expired_source_modules(
         return Ok(());
     };
     if source.modules_cancelled.get()
-        || source.settled.load(Ordering::Acquire)
+        || source_goal_settled(scope, context, &source)
         || source.target != target
         || !same_document(scope, context, &source.document)
     {
@@ -1276,7 +1294,7 @@ pub(super) fn reconcile_expired_source_modules(
                 .get(&target)
                 .is_some_and(|load| load.generation == source.generation)
         });
-    if !same_generation {
+    if !same_generation && JsRuntime::module_context_pending_work(scope, context) != Some(true) {
         return Ok(());
     }
     if context.get_slot::<NativePageModuleContext>().is_none() {
@@ -1875,3 +1893,7 @@ mod module_tests;
 #[cfg(test)]
 #[path = "navigation_deadline_coverage_contracts.rs"]
 mod coverage_contracts;
+
+#[cfg(test)]
+#[path = "navigation_deadline_input_tests.rs"]
+mod input_tests;

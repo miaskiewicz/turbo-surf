@@ -230,9 +230,8 @@ async fn page(port: u16) -> PageSession {
         &format!("http://127.0.0.1:{port}/"),
         "",
         "",
-        // ~20 frame loads and navigations over localhost; headroom for a loaded host
-        // and the #204 media-src Element.prototype.setAttribute wrap's per-op cost.
-        90000,
+        // Coverage instrumentation slows the ~20 frame loads on shared CI runners.
+        180000,
     )
     .await
     .unwrap()

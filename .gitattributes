@@ -20,6 +20,7 @@ rust/crates/turbo-surf-render/tests/*.rs text eol=lf
 /rust/crates/turbo-surf-napi/LICENSE -text -whitespace
 /rust/crates/turbo-surf-py/LICENSE -text -whitespace
 /rust/crates/turbo-surf-mcp/LICENSE -text -whitespace
+/rust/crates/turbo-surf-core/THIRD_PARTY_NOTICES.md -text -whitespace
 /rust/crates/turbo-surf-render/THIRD_PARTY_NOTICES.md -text -whitespace
 /rust/crates/turbo-surf-py/python/turbo_surf/THIRD_PARTY_NOTICES.md -text -whitespace
 
@@ -31,3 +32,4 @@ rust/crates/turbo-surf-py/python/turbo_surf/__init__.pyi text eol=lf
 
 # Unified diffs require a space prefix on empty context lines.
 harness/detection/engine-154/patches/*.patch -whitespace
+rust/release-deps/transport/patches/*.patch -whitespace

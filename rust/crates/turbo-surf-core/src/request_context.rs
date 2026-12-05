@@ -17,6 +17,7 @@ pub enum Destination {
     Document,
     Iframe,
     Script,
+    Worker,
     Style,
     Image,
     Font,
@@ -31,6 +32,7 @@ impl Destination {
             Destination::Document => "document",
             Destination::Iframe => "iframe",
             Destination::Script => "script",
+            Destination::Worker => "worker",
             Destination::Style => "style",
             Destination::Image => "image",
             Destination::Font => "font",
@@ -77,6 +79,10 @@ pub struct RequestContext {
     /// Redirect-tainted request Origin is distinct from the document's cookie site.
     pub origin_tainted: bool,
     pub redirect_site: Option<String>,
+    /// Captured layout viewport for this document request; absent for non-window clients.
+    pub viewport: Option<[u32; 2]>,
+    /// Favicons use image fetch metadata but a distinct browser priority.
+    pub favicon: bool,
 }
 
 impl Default for RequestContext {
@@ -101,6 +107,8 @@ impl RequestContext {
             opaque_origin: false,
             origin_tainted: false,
             redirect_site: None,
+            viewport: None,
+            favicon: false,
         }
     }
 
@@ -123,6 +131,8 @@ impl RequestContext {
             opaque_origin: false,
             origin_tainted: false,
             redirect_site: None,
+            viewport: None,
+            favicon: false,
         }
     }
 
@@ -267,14 +277,17 @@ impl RequestContext {
 
     // Incremental delivery helps document/fetch/image streams; blocking
     // scripts and styles prefer a complete response at their urgency.
-    fn priority(&self) -> &'static str {
+    pub(crate) fn priority(&self) -> &'static str {
+        if self.favicon {
+            return "u=1, i";
+        }
         crate::browser::default_release()
             .priority_for(self.destination.as_str())
             .unwrap_or(match self.destination {
                 Destination::Document | Destination::Iframe => "u=0, i",
                 // Chrome fetches web fonts at VeryHigh priority, like render-blocking CSS.
                 Destination::Style | Destination::Font => "u=0",
-                Destination::Script => "u=1",
+                Destination::Script | Destination::Worker => "u=1",
                 Destination::Image => "u=2, i",
                 Destination::Empty | Destination::Report => "u=1, i",
             })
@@ -389,7 +402,11 @@ pub fn trustworthy(url: &str) -> bool {
 }
 
 #[derive(Clone, Default)]
-pub struct ClientHints(Arc<HintState>, crate::network_conditions::NetworkConditions);
+pub struct ClientHints(
+    Arc<HintState>,
+    crate::network_conditions::NetworkConditions,
+    Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+);
 
 impl std::fmt::Debug for ClientHints {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -403,8 +420,7 @@ type ClientBuilderFactory =
 #[derive(Default)]
 struct HintState {
     origins: Mutex<BTreeMap<String, BTreeSet<String>>>,
-    // A pooled connection is driven by the Tokio runtime that created it.
-    // Keep one pool, replacing it when an embedder changes runtime.
+    // Pools belong to the HTTP runtime, shared by actor and native preflight work.
     client: Mutex<Option<(tokio::runtime::Id, crate::http_backend::Client)>>,
     builder: Option<Arc<ClientBuilderFactory>>,
     upload_client: Mutex<Option<(tokio::runtime::Id, crate::http_backend::Client)>>,
@@ -417,7 +433,17 @@ impl ClientHints {
     /// A browser context owns connectivity; API contexts share transport identity
     /// and cookies while keeping an independent online state.
     pub fn with_independent_network_conditions(&self) -> Self {
-        Self(self.0.clone(), Default::default())
+        Self(self.0.clone(), Default::default(), self.2.clone())
+    }
+    /// Read this owner's effective media override without sharing it with other
+    /// owners of the origin opt-in store. True means dark, false means light,
+    /// and None retains the native host default.
+    pub fn with_color_scheme(
+        mut self,
+        read: impl Fn() -> Option<bool> + Send + Sync + 'static,
+    ) -> Self {
+        self.2 = Some(Arc::new(read));
+        self
     }
     pub fn network_conditions(&self) -> crate::network_conditions::NetworkConditions {
         self.1.clone()
@@ -428,7 +454,7 @@ impl ClientHints {
     pub fn set_offline(&self, offline: bool) -> bool {
         self.1.set_offline(offline)
     }
-    /// Configure a trusted host transport while preserving per-runtime pools and hints.
+    /// Configure a trusted host transport while preserving native transport pools and hints.
     /// Manual redirect admission is enforced after this builder factory returns.
     pub fn with_client_builder(
         builder: impl Fn() -> Result<crate::http_backend::ClientBuilder, crate::net::HttpError>
@@ -442,6 +468,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
         )
     }
     /// A transport that trusts `der` (an embedder or test CA) on top of the default
@@ -458,6 +485,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
         )
     }
     /// The session's extra DER trust anchor, when it was configured with one.
@@ -467,12 +495,12 @@ impl ClientHints {
     pub(crate) fn manual_client(
         &self,
     ) -> Result<crate::http_backend::Client, crate::net::HttpError> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| crate::net::HttpError {
-                message: "HTTP transport requires an entered Tokio runtime".into(),
+        let _transport =
+            crate::http_transport::enter().map_err(|message| crate::net::HttpError {
+                message,
                 code: crate::net::ErrorCode::Network,
-            })?
-            .id();
+            })?;
+        let runtime = tokio::runtime::Handle::current().id();
         let mut client = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
         if client.as_ref().is_none_or(|(owner, _)| *owner != runtime) {
             let created = if let Some(builder) = &self.0.builder {
@@ -493,12 +521,12 @@ impl ClientHints {
     pub(crate) fn upload_client(
         &self,
     ) -> Result<crate::http_backend::Client, crate::net::HttpError> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| crate::net::HttpError {
-                message: "HTTP transport requires an entered Tokio runtime".into(),
+        let _transport =
+            crate::http_transport::enter().map_err(|message| crate::net::HttpError {
+                message,
                 code: crate::net::ErrorCode::Network,
-            })?
-            .id();
+            })?;
+        let runtime = tokio::runtime::Handle::current().id();
         let mut client = self
             .0
             .upload_client
@@ -542,6 +570,26 @@ impl ClientHints {
         }
     }
 
+    /// Avoid forcing child layout when its origin did not request viewport hints.
+    pub fn requests_viewport(&self, source: &str) -> bool {
+        origin(source).is_some_and(|origin| {
+            self.0
+                .origins
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&origin)
+                .is_some_and(|names| {
+                    [
+                        "viewport-width",
+                        "sec-ch-viewport-width",
+                        "sec-ch-viewport-height",
+                    ]
+                    .iter()
+                    .any(|name| names.contains(*name))
+                })
+        })
+    }
+
     pub fn headers(
         &self,
         target: &str,
@@ -570,10 +618,12 @@ impl ClientHints {
         // trustworthy(target) above admitted only parsed http(s) URLs, which have a
         // tuple origin.
         let origin = origin(target).expect("a trustworthy URL has a tuple origin");
+        // Read host preferences before locking the shared origin store.
+        let color_scheme = self.2.as_ref().and_then(|read| read());
         let origins = self.0.origins.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(requested) = origins.get(&origin) {
             for name in requested {
-                if let Some(value) = hint_value(name, profile) {
+                if let Some(value) = hint_value(name, profile, context.viewport, color_scheme) {
                     headers.insert(name.clone(), value);
                 }
             }
@@ -582,7 +632,12 @@ impl ClientHints {
     }
 }
 
-fn hint_value(name: &str, profile: &Profile) -> Option<String> {
+fn hint_value(
+    name: &str,
+    profile: &Profile,
+    viewport: Option<[u32; 2]>,
+    color_scheme: Option<bool>,
+) -> Option<String> {
     let value = match name {
         "sec-ch-ua-arch" => format!("\"{}\"", profile.architecture()),
         "sec-ch-ua-bitness" => "\"64\"".into(),
@@ -595,12 +650,22 @@ fn hint_value(name: &str, profile: &Profile) -> Option<String> {
             crate::fingerprint::brand_header(profile.chrome_major, profile.full_version, true)
         }
         "device-memory" | "sec-ch-device-memory" => profile.device_memory.to_string(),
+        "sec-ch-viewport-width" | "viewport-width" => viewport?[0].to_string(),
+        "sec-ch-viewport-height" => viewport?[1].to_string(),
         "sec-ch-dpr" => crate::fingerprint::DEVICE_PIXEL_RATIO.to_string(),
         // Match the render tier's estimated NetworkInformation defaults.
         "downlink" => "10".into(),
         "rtt" => "50".into(),
         "ect" => "4g".into(),
-        "sec-ch-prefers-color-scheme" => "light".into(),
+        "sec-ch-prefers-color-scheme" => color_scheme
+            .map_or_else(crate::host_preferences::color_scheme, |dark| {
+                if dark {
+                    "dark"
+                } else {
+                    "light"
+                }
+            })
+            .into(),
         "sec-ch-prefers-reduced-motion" => "no-preference".into(),
         _ => return None,
     };
@@ -648,38 +713,28 @@ mod tests {
     fn browser_pool_does_not_depend_on_a_parked_previous_runtime() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
-        let (stop, stopped) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut sockets = Vec::new();
-            while stopped.try_recv().is_err() && Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut socket, _)) => {
-                        socket.set_nonblocking(false).unwrap();
-                        socket
-                            .set_read_timeout(Some(Duration::from_secs(1)))
-                            .unwrap();
-                        let mut request = Vec::new();
-                        let mut byte = [0];
-                        while !request.ends_with(b"\r\n\r\n") {
-                            socket.read_exact(&mut byte).unwrap();
-                            request.push(byte[0]);
-                        }
-                        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: keep-alive\r\n\r\nx").unwrap();
-                        sockets.push(socket);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
-                    Err(error) => panic!("fixture accept: {error}"),
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            for _ in 0..2 {
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") {
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
                 }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: keep-alive\r\n\r\nx",
+                    )
+                    .unwrap();
             }
-            sockets.len()
         });
         let hints = ClientHints::default();
         let runtime = || {
@@ -707,11 +762,9 @@ mod tests {
         let initial = first.block_on(fetch());
         // `first` stays alive but no longer drives its pooled connection.
         let subsequent = second.block_on(fetch());
-        stop.send(()).unwrap();
-        let connections = server.join().unwrap();
+        server.join().unwrap();
         assert_eq!(initial.unwrap().unwrap().html, "x");
         assert_eq!(subsequent.unwrap().unwrap().html, "x");
-        assert_eq!(connections, 2);
     }
 
     #[test]
@@ -874,6 +927,21 @@ mod tests {
     }
 
     #[test]
+    fn favicon_uses_image_metadata_and_chrome_priority() {
+        let mut icon = RequestContext::resource(
+            "https://example.com/",
+            Destination::Image,
+            RequestMode::NoCors,
+        );
+        let image_priority = icon.priority();
+        icon.favicon = true;
+        let headers = icon.headers("https://example.com/favicon.ico", "GET");
+        assert_eq!(headers["sec-fetch-dest"], "image");
+        assert_eq!(headers["priority"], "u=1, i");
+        assert_ne!(image_priority, icon.priority());
+    }
+
+    #[test]
     fn schemeful_site_uses_public_suffix_wildcards_and_exceptions() {
         let ctx = RequestContext::resource(
             "https://a.example.co.uk",
@@ -908,6 +976,94 @@ mod tests {
             "same-site"
         );
         assert!(!same_site("http://example.com", "https://example.com"));
+    }
+
+    #[test]
+    fn context_color_scheme_is_negotiated_without_mutating_shared_hints() {
+        let hints = ClientHints::default();
+        let profile = crate::fingerprint::profile_at(311);
+        let context = RequestContext::default();
+        let url = "https://scheme.test/";
+        let light = hints.clone().with_color_scheme(|| Some(false));
+        assert!(!light
+            .headers(url, &context, &profile)
+            .contains_key("sec-ch-prefers-color-scheme"));
+        hints.observe(
+            url,
+            Some("Sec-CH-Prefers-Color-Scheme, Unknown-Hint"),
+            false,
+        );
+        for (choice, expected) in [
+            (Some(false), "light"),
+            (Some(true), "dark"),
+            (None, crate::host_preferences::color_scheme()),
+        ] {
+            let configured = hints.clone().with_color_scheme(move || choice);
+            assert_eq!(
+                configured.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+                expected
+            );
+            assert_eq!(
+                configured
+                    .with_independent_network_conditions()
+                    .headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+                expected
+            );
+        }
+        assert!(!hints
+            .headers(url, &context, &profile)
+            .contains_key("unknown-hint"));
+        assert_eq!(
+            hints.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+            crate::host_preferences::color_scheme()
+        );
+        assert_eq!(
+            light.headers(url, &context, &profile)["sec-ch-prefers-color-scheme"],
+            "light"
+        );
+        let cross_origin =
+            RequestContext::resource("https://other.test/", Destination::Empty, RequestMode::Cors);
+        assert!(!light
+            .headers(url, &cross_origin, &profile)
+            .contains_key("sec-ch-prefers-color-scheme"));
+    }
+
+    #[test]
+    fn viewport_hints_use_the_request_snapshot_and_origin_opt_in() {
+        let hints = ClientHints::default();
+        let profile = crate::fingerprint::default_profile();
+        let url = "https://viewport.test/page";
+        let mut context = RequestContext::resource(url, Destination::Empty, RequestMode::Cors);
+        context.viewport = Some([731, 419]);
+        assert!(!hints.requests_viewport("data:text/plain,no-origin"));
+        assert!(!hints.requests_viewport(url));
+        assert!(!hints
+            .headers(url, &context, &profile)
+            .contains_key("sec-ch-viewport-width"));
+        hints.observe(url, Some("sec-ch-ua,unknown"), false);
+        assert!(!hints.requests_viewport(url));
+        hints.observe(
+            url,
+            Some("sec-ch-viewport-width,viewport-width,sec-ch-viewport-height"),
+            false,
+        );
+        assert!(hints.requests_viewport(url));
+        assert!(!hints.requests_viewport("https://other.test/"));
+        let headers = hints.headers(url, &context, &profile);
+        assert_eq!(headers["sec-ch-viewport-width"], "731");
+        assert_eq!(headers["viewport-width"], "731");
+        assert_eq!(headers["sec-ch-viewport-height"], "419");
+        context.viewport = Some([0, 0]);
+        assert_eq!(
+            hints.headers(url, &context, &profile)["sec-ch-viewport-width"],
+            "0"
+        );
+        context.viewport = None;
+        let headers = hints.headers(url, &context, &profile);
+        assert!(!headers.contains_key("sec-ch-viewport-width"));
+        assert!(!headers.contains_key("sec-ch-viewport-height"));
+        hints.observe(url, None, true);
+        assert!(!hints.requests_viewport(url));
     }
 
     #[test]
@@ -1087,7 +1243,7 @@ mod configured_transport_tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn configured_transport_factory_reuses_only_the_current_runtime_pool() {
+    async fn configured_transport_factory_shares_the_http_runtime_pool() {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
         let hints = ClientHints::with_client_builder(move || {
@@ -1107,10 +1263,10 @@ mod configured_transport_tests {
         })
         .join()
         .unwrap();
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
         hints.manual_client().unwrap();
         hints.manual_client().unwrap();
-        assert_eq!(calls.load(Ordering::Relaxed), 3);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]

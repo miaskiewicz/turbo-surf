@@ -1,0 +1,344 @@
+{
+  "schemaVersion": 1,
+  "policy": "Reviewed authenticated-entrypoint unreachable outcomes only. Raw Inspector/Node coverage remains unchanged. This ledger does not alter instrumentation, gates, thresholds or CI. Re-review on any bound source/dependency/configuration change; a measured nonzero outcome invalidates its classification.",
+  "candidate": "6a1b465c5acd826b5fa7c07ff319fa720627f101",
+  "fixedSourceCommit": "7c3b126",
+  "testCommits": ["ae178571", "7c3b126"],
+  "proof": "docs/coverage/local-history-js-guards.md",
+  "configuration": {
+    "turboDomV8Version": "158.0.0",
+    "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+    "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+    "cfgTurboSurfNativeProxy": false
+  },
+  "dependencies": [
+    {
+      "path": "rust/Cargo.lock",
+      "sha256": "832c98a5ef72f8dbb89ac468aa3cc0f3d938d460161e15f48b0581bbe5b92261"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+      "sha256": "8f1da73efcf8547896827215098b3bf7cbcbf536f093db218adc0f664b95efc9"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_history_same_document.rs",
+      "sha256": "05dd290c3b049592b8af28f7eb11bfd57ea8982e06d6fa6b01bf93f2ff5376c2"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_history.rs",
+      "sha256": "7c279b9013bfe76d7d3ce33380a48a405bbd8ae93790373fa84d544e44ad6786"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/native_history.rs",
+      "sha256": "2ab50490c2c42219af1024b1b9b7afbc486f0ddb9d2d4309774c9780e4dcbb52"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/native_history_ops.rs",
+      "sha256": "29abfbae465c50b447c6cf35e7d38af4169126ccd2656091984c988c9640bfc1"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+      "sha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/private_boundary.rs",
+      "sha256": "b84f0fe6fb0296d79952bef81c6ff4a228aaa952f66513237bc135591eed5909"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/private_infrastructure.rs",
+      "sha256": "a4d330400de1c4a691b426f4be6940d635085b7ccd0065fda5633809caeb16ac"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/crypto_clone.rs",
+      "sha256": "89716f57b175ef659ea48d443af7aaa97d8fa90c980a2d8ff4dad1649ba5972d"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/tests/frame_history_cancellation.rs",
+      "sha256": "12fdc7c8864ea771a8704bb33f3a8b41f3902c8c4b410c53bc5c9bae7ffb036a"
+    }
+  ],
+  "measurement": {
+    "method": "V8 Inspector Profiler.startPreciseCoverage(callCount=true,detailed=true), production native runtime; exact compiled guest-source extraction; Node internal TestCoverage summary",
+    "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+    "measurementOnlyPatchSha256": "78b6d7e08178211e4c1689862e9538276d23adebd469311a8bb30be5bf889156",
+    "compiledSourceRecordCount": 267,
+    "preciseCoverageInputCount": 67,
+    "rawFullFileTotals": {
+      "totalLineCount": 1346,
+      "totalBranchCount": 239,
+      "totalFunctionCount": 157,
+      "coveredLineCount": 885,
+      "coveredBranchCount": 184,
+      "coveredFunctionCount": 91,
+      "coveredLinePercent": 65.75037147102526,
+      "coveredBranchPercent": 76.98744769874477,
+      "coveredFunctionPercent": 57.961783439490446
+    },
+    "rawRequestedUncoveredOutcomeCount": 5,
+    "reviewedUnreachableOutcomeCount": 5,
+    "testSuites": [
+      {
+        "name": "frame_history_provenance",
+        "passed": 5,
+        "failed": 0
+      },
+      {
+        "name": "retained_pages",
+        "passed": 22,
+        "failed": 0
+      },
+      {
+        "name": "stdio_retained",
+        "passed": 8,
+        "failed": 0
+      },
+      {
+        "name": "coverage_history_followup_contracts",
+        "passed": 2,
+        "failed": 0
+      },
+      {
+        "name": "coverage_history_public_guards",
+        "passed": 3,
+        "failed": 0
+      },
+      {
+        "name": "coverage_native_history",
+        "passed": 3,
+        "failed": 0
+      },
+      {
+        "name": "frame_history_cancellation",
+        "passed": 13,
+        "failed": 0
+      }
+    ],
+    "artifactHashes": [
+      {
+        "path": "/tmp/turbo-surf-history-js-validation/original-reentry-receipt.json",
+        "sha256": "a2aed966e664f92a66e8ba84340de58408d12b57b6a67eca739c8de6b17c9baa"
+      },
+      {
+        "path": "/tmp/turbo-surf-history-js-validation/original-reentry-failure.log",
+        "sha256": "a1866008d804007919037afd28c25f6c74c09523c8520343c951eedfec5361be"
+      },
+      {
+        "path": "/tmp/turbo-surf-history-original-reentry.rs",
+        "sha256": "7a3f92e845847a3554f8fcf8cbc6bbff0e8a7e1785e57ba675c871ef2681f490"
+      },
+      {
+        "path": "/tmp/turbo-surf-history-final-validation/window_location/summary.json",
+        "sha256": "b015c071f42a5f81c8cee127efd40e15d7125271529088185a939eefbed396f3"
+      },
+      {
+        "path": "/tmp/turbo-surf-history-final-validation/window_location/manifest.json",
+        "sha256": "de6259562a755e10d759c6f32927654659b6e776172977f9f17ff28ed1ce5bb0"
+      },
+      {
+        "path": "/tmp/turbo-surf-history-final-validation/receipt.json",
+        "sha256": "3694def4c51099eca2d7a0da88af95267c51d284d641f7e8d2f63b8dcd5350e4"
+      },
+      {
+        "path": "/tmp/turbo-surf-6a1b465-validation/js-measurement-copy.json",
+        "sha256": "a7574c23904bc3f619942422352622ce82c3f522d075df0f1a4eed1e1549f1a1"
+      },
+      {
+        "path": "/tmp/turbo-surf-6a1b465-validation/actual-build-sdk-attestation.json",
+        "sha256": "93f2933824fa58f8d8cd48cd1afe261d708aa4d9f68dc900d32854be23a22f12"
+      },
+      {
+        "path": "/tmp/turbo-surf-v088-extract-combined-input-coverage.py",
+        "sha256": "58295ad1e79c64a16d70db00ed096f9436b840bcee50249df442a3325550ae3e"
+      },
+      {
+        "path": "/tmp/turbo-surf-v088-summarize-combined-input-coverage.cjs",
+        "sha256": "e17d66a9ee2d82e2773a92e59a1f7a49a52243225c2e6c565e2731aa4dafdebb"
+      }
+    ],
+    "preservation": "All five outcome raw counts stay zero. Full-file raw branch coverage stays 184/239. Unchanged uncovered outcomes remain outside this review. No raw or adjusted full-file 100% claim is made."
+  },
+  "entries": [
+    {
+      "id": "HISTORY-JS-307",
+      "path": "rust/crates/turbo-surf-render/src/window_location.js",
+      "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+      "function": "__G.historyTraverseDelta",
+      "condition": "nativeHistory || (delta !== -1 && delta !== 1)",
+      "outcome": "nativeHistory or delta outside +/-1",
+      "classification": "reviewed-unreachable-through-authenticated-public-entrypoints",
+      "rawCount": 0,
+      "rawRangeRecordCount": 21,
+      "rawFunctionCalls": 31,
+      "rawNodeLineCount": 31,
+      "rawNodeBranchesOnLine": [
+        {
+          "line": 307,
+          "count": 5
+        },
+        {
+          "line": 307,
+          "count": 0
+        }
+      ],
+      "range": {
+        "startOffsetUtf16": 10761,
+        "endOffsetUtf16": 10773,
+        "start": [307, 57],
+        "endExclusive": [307, 69],
+        "text": "return null;",
+        "sha256": "4ad2292cb6c5c2d31325739acfa4452421493ab7819e55fbaef0c55ac99bab33"
+      },
+      "invariant": "Only production caller is PageSession::begin_document_local_history. begin_document_history rejects deltas outside -1..1 and invokes the local helper only for nonzero delta. begin_document_local_history requires FrameHost in the selected context before calling historyTraverseDelta. Child contexts keep nativeHistory=false; root lacks FrameHost.",
+      "sourceReferences": [
+        "src/document_navigation.rs::begin_document_history",
+        "src/frame_history_same_document.rs::begin_document_local_history",
+        "src/native_history.rs::actual"
+      ]
+    },
+    {
+      "id": "HISTORY-JS-324",
+      "path": "rust/crates/turbo-surf-render/src/window_location.js",
+      "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+      "function": "__G.historyExportLocal",
+      "condition": "nativeHistory",
+      "outcome": "nativeHistory=true export",
+      "classification": "reviewed-unreachable-through-authenticated-public-entrypoints",
+      "rawCount": 0,
+      "rawRangeRecordCount": 80,
+      "rawFunctionCalls": 80,
+      "rawNodeLineCount": 80,
+      "rawNodeBranchesOnLine": [
+        {
+          "line": 324,
+          "count": 0
+        }
+      ],
+      "range": {
+        "startOffsetUtf16": 11337,
+        "endOffsetUtf16": 11406,
+        "start": [324, 24],
+        "endExclusive": [324, 93],
+        "text": "throw new ErrorType(\"Local frame history requires a child document\");",
+        "sha256": "1053b158a5a4d4af0593c263ec2aec4e149049a734472b14e9b5df081339aecd"
+      },
+      "invariant": "Only production caller frame_history::capture_local obtains a HistorySlot owned by a child document before resolving the private capability. Native history activation excludes FrameParent contexts. Export is never exposed to guest code.",
+      "sourceReferences": [
+        "src/frame_history.rs::capture_local",
+        "src/window_location.js::historyExportLocal",
+        "src/native_history.rs::actual"
+      ]
+    },
+    {
+      "id": "HISTORY-JS-344",
+      "path": "rust/crates/turbo-surf-render/src/window_location.js",
+      "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+      "function": "__G.historyImportLocal",
+      "condition": "nativeHistory",
+      "outcome": "nativeHistory=true import",
+      "classification": "reviewed-unreachable-through-authenticated-public-entrypoints",
+      "rawCount": 0,
+      "rawRangeRecordCount": 22,
+      "rawFunctionCalls": 22,
+      "rawNodeLineCount": 22,
+      "rawNodeBranchesOnLine": [
+        {
+          "line": 344,
+          "count": 0
+        }
+      ],
+      "range": {
+        "startOffsetUtf16": 12054,
+        "endOffsetUtf16": 12123,
+        "start": [344, 24],
+        "endExclusive": [344, 93],
+        "text": "throw new ErrorType(\"Local frame history requires a child document\");",
+        "sha256": "1053b158a5a4d4af0593c263ec2aec4e149049a734472b14e9b5df081339aecd"
+      },
+      "invariant": "frame_history::import_local runs in the new owning child frame context during frame-history restoration. Top-level native history does not call this local helper; FrameParent prevents native history activation.",
+      "sourceReferences": [
+        "src/frame_history.rs::import_local",
+        "src/frame_history.rs::prepare",
+        "src/window_location.js::historyImportLocal",
+        "src/native_history.rs::actual"
+      ]
+    },
+    {
+      "id": "HISTORY-JS-353",
+      "path": "rust/crates/turbo-surf-render/src/window_location.js",
+      "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+      "function": "__G.historyImportLocal",
+      "condition": "!snapshot || !arrayIsArray(snapshot.entries) || !snapshot.entries.length || !integer(snapshot.index) || snapshot.index < 0 || snapshot.index >= snapshot.entries.length",
+      "outcome": "malformed snapshot rejection",
+      "classification": "reviewed-unreachable-through-authenticated-public-entrypoints",
+      "rawCount": 0,
+      "rawRangeRecordCount": 22,
+      "rawFunctionCalls": 22,
+      "rawNodeLineCount": 22,
+      "rawNodeBranchesOnLine": [
+        {
+          "line": 353,
+          "count": 0
+        }
+      ],
+      "range": {
+        "startOffsetUtf16": 12349,
+        "endOffsetUtf16": 12410,
+        "start": [353, 7],
+        "endExclusive": [353, 68],
+        "text": "throw new ErrorType(\"Invalid native frame history snapshot\");",
+        "sha256": "bde5a77e87e5e3262bee4343ac163210e8a510366cb617d079ca2a94776f97af"
+      },
+      "invariant": "Imported state is a host-owned CloneSnapshot built only from historyExportLocal. Export creates a private array from closure-owned nonempty entries and its in-range integer index. Rust serializes it before retention and deserializes exactly that CloneSnapshot. Guest history state is nested serialized data, never the outer snapshot. Captured Array.isArray and Number.isInteger prevent guest builtin replacement from forging admission. No malformed outer snapshot can be supplied through public page/session APIs. The fixed Navigation.begin now checks entryAvailable after guest navigate dispatch and aborts if the original traversal destination was removed or replaced, before traverseEntry can set its destination index. This closes the public reentrancy counterexample; this classification does not apply to the original6a source.",
+      "sourceReferences": [
+        "src/frame_history.rs::capture_local",
+        "src/frame_history.rs::import_local",
+        "src/window_location.js::historyExportLocal",
+        "src/window_location.js::historyImportLocal"
+      ]
+    },
+    {
+      "id": "HISTORY-JS-778",
+      "path": "rust/crates/turbo-surf-render/src/window_location.js",
+      "sourceSha256": "38e23199859fc29afd8b9d6c4d4475133edf3c9861fb1b75ffd0f6d230241471",
+      "function": "traverseEntry",
+      "condition": "selectedMutation.local !== entry.hostId",
+      "outcome": "native selection returns a different local id",
+      "classification": "reviewed-unreachable-through-authenticated-public-entrypoints",
+      "rawCount": 0,
+      "rawRangeRecordCount": 3,
+      "rawFunctionCalls": 27,
+      "rawNodeLineCount": 1,
+      "rawNodeBranchesOnLine": [
+        {
+          "line": 778,
+          "count": 0
+        }
+      ],
+      "range": {
+        "startOffsetUtf16": 27802,
+        "endOffsetUtf16": 27927,
+        "start": [778, 9],
+        "endExclusive": [781, 11],
+        "text": "throw new Exception(\n          \"Native history traversal did not select its entry\",\n          \"InvalidStateError\",\n        );",
+        "sha256": "170d795fb98fe3dee036aceba65321d1fadceea7e10602d81415a2721e718f2a"
+      },
+      "invariant": "native_history_ops::select validates actual bound top-level ownership, selects only an entry with requested group/local identity, then mutation_response builds a null-prototype own-data record with that exact local u32. Both ownership/selection failures throw through nativeCall before this comparison. The operation has no guest callback between successful selection and return; its private returned record is inaccessible to guest code. Retirement or closure yields an error, not a mismatched success record.",
+      "sourceReferences": [
+        "src/native_history_ops.rs::select",
+        "src/native_history_ops.rs::selection",
+        "src/native_history.rs::actual",
+        "src/native_history.rs::mutation_response",
+        "src/window_location.js::nativeCall"
+      ]
+    }
+  ],
+  "postMeasurementTestModuleGuardReview": {
+    "reviewedHead": "403a7a57",
+    "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+    "measuredRuntimeSha256": "8049ebbc33881ebd29aeff8f4a44de4acdc73fa22dae1ab7cf6d946b7f0c584e",
+    "activeRuntimeSha256": "da003632ad5692f2852693d1128a07dd1dc4ecd5871d2316461b6aee4134a688",
+    "change": "Only #[cfg(test)] added before host_input_registration_tests. Normal library builds omit an unused test assertion helper; test builds keep the same fixture.",
+    "invariants": "No changed production history caller or capability registration, bootstrap Document capture, closure state producer, FrameParent/FrameHost/HistorySlot/ActiveDocument writer, handle/token/generation producer, clone snapshot path, native selection or SDK configuration.",
+    "coverageProvenance": "The measured candidate/fixed-source identities, measurement.sourceSha256, raw totals, zero-count ranges, artifact hashes and original failure proof remain unchanged. This active dependency-pin refresh is a static review of the cfg(test)-only delta, not a new native Inspector, Rust or combined workspace measurement."
+  }
+}

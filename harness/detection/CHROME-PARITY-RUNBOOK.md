@@ -32,7 +32,7 @@ review. Run timed checks sequentially; do not overlap builds, Chrome collectors 
 
 | Surface | How to enable it | How to verify it |
 | --- | --- | --- |
-| Native V8 155 and native WindowProxy | Prepare and build through `engine-155/build.py`; ordinary Cargo builds use the stock SDK. | Actual `--build-info` engine version and `stableWindowProxy`; SDK provenance and smoke logs. |
+| Default V8 158 and native WindowProxy | Use the verified published SDK setup in the root README. The `engine-155/build.py` path is historical. | Actual `--build-info` engine version and `stableWindowProxy`; `default_engine_chrome` and native ownership tests. |
 | wreq/BoringSSL transport | MCP/NAPI `impersonate` feature, normally on by default; keep it explicit in parity builds. | `features.impersonate` and both transport-major fields; request/response evidence. |
 | Chromium trust-anchor IDs | MCP `trust-anchors` or `turbo-surf-core/trust-anchors`. This is a compatibility alias for the transport profile. | `features.trustAnchors`; do not infer a separate implementation from the alias. |
 | Real GPU and canvas text | `gpu-metal` and `coretext`, both off by default. MCP and NAPI install their compiled hooks. | Both feature booleans plus actual WebGL readback and text/pixel probes. |

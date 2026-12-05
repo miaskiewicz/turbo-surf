@@ -21,6 +21,8 @@
     HashChange = globalThis.HashChangeEvent;
   const arrayPush = Array.prototype.push,
     arraySplice = Array.prototype.splice,
+    arrayIsArray = Array.isArray,
+    integer = Number.isInteger,
     arrayIndexOf = Array.prototype.indexOf,
     arrayMap = Array.prototype.map,
     arrayFindIndex = Array.prototype.findIndex,
@@ -301,11 +303,78 @@
     }
     return false;
   };
+  __G.historyTraverseDelta = (delta, key) => {
+    if (nativeHistory || (delta !== -1 && delta !== 1)) return null;
+    const target = index + delta;
+    if (target < 0 || target >= entries.length) return null;
+    return new HostPromise((resolve, reject) => {
+      traverseTo(
+        target,
+        { __proto__: null, driverActive: () => ops.op_driver_navigation_active(__document, key) },
+        { __proto__: null, resolve, reject },
+      );
+    });
+  };
+  __G.historyReloadRequest = () => ({
+    __proto__: null,
+    url: activeEntry().url,
+    get: activeEntry().reloadGet === true,
+  });
+  __G.historyExportLocal = (truncateForward = false) => {
+    if (nativeHistory) throw new ErrorType("Local frame history requires a child document");
+    const saved = privateArray();
+    const count = truncateForward ? index + 1 : entries.length;
+    for (let at = 0; at < count; at++) {
+      const entry = entries[at];
+      saved[at] = {
+        __proto__: null,
+        hostId: entry.hostId,
+        key: entry.key,
+        id: entry.id,
+        url: entry.url,
+        serialized: entry.serialized,
+        navState: entry.navState,
+        scroll: entry.scroll,
+        reloadGet: entry.reloadGet === true,
+      };
+    }
+    return { __proto__: null, entries: saved, index, entrySerial, initialEntry };
+  };
+  __G.historyImportLocal = (snapshot, direction = 0) => {
+    if (nativeHistory) throw new ErrorType("Local frame history requires a child document");
+    if (
+      !snapshot ||
+      !arrayIsArray(snapshot.entries) ||
+      !snapshot.entries.length ||
+      !integer(snapshot.index) ||
+      snapshot.index < 0 ||
+      snapshot.index >= snapshot.entries.length
+    )
+      throw new ErrorType("Invalid native frame history snapshot");
+    const selected =
+      direction < 0 ? snapshot.entries.length - 1 : direction > 0 ? 0 : snapshot.index;
+    const restored = privateArray();
+    for (let at = 0; at < snapshot.entries.length; at++) restored[at] = snapshot.entries[at];
+    const nextState = deserialize(restored[selected].serialized);
+    moveTo(restored[selected].url);
+    entries = restored;
+    index = selected;
+    entrySerial = snapshot.entrySerial;
+    initialEntry = snapshot.initialEntry;
+    stateObject = nextState;
+    changes = changeList();
+    crossDocument = null;
+    return true;
+  };
   ops.op_set_host_capabilities({
     __proto__: null,
     historyActivate: __G.historyActivate,
     restoreHistoryState: __G.restoreHistoryState,
     historyTraverse: __G.traverseHistoryEntry,
+    historyTraverseDelta: __G.historyTraverseDelta,
+    historyExportLocal: __G.historyExportLocal,
+    historyReloadRequest: __G.historyReloadRequest,
+    historyImportLocal: __G.historyImportLocal,
   });
   const activeEntry = () => entries[index];
   const appendEntry = (entry) => {
@@ -332,7 +401,13 @@
     const oldURL = url();
     const from = activeEntry();
     const entry = stamp(
-      { __proto__: null, url: href, serialized: null, scroll: activeEntry().scroll },
+      {
+        __proto__: null,
+        url: href,
+        serialized: null,
+        scroll: from.scroll,
+        reloadGet: from.reloadGet === true,
+      },
       replace ? from.key : null,
       pending.navState,
     );
@@ -667,7 +742,7 @@
     });
     const from = activeEntry();
     const entry = stamp(
-      { __proto__: null, url: target, serialized, scroll: from.scroll },
+      { __proto__: null, url: target, serialized, scroll: from.scroll, reloadGet: true },
       kind === "replace" ? from.key : null,
     );
     const nativeCommit = prepareEntry(kind, entry);
@@ -681,40 +756,52 @@
   }
   // A same-document traversal: navigate, currententrychange and navigatesuccess, then
   // popstate and a queued hashchange, as Chrome 156 orders them.
-  function traverseTo(target, nav) {
+  function traverseEntry(wanted, nav) {
+    if (nav?.driverActive && !nav.driverActive()) return 0;
+    const destination = apply(arrayFindIndex, entries, [(entry) => entry.hostId === wanted]);
+    if (destination < 0 || destination === index) return 0;
+    const entry = entries[destination];
+    const pending = navigationHooks.begin("traverse", entry.url, {
+      __proto__: null,
+      ...nav,
+      index: destination,
+      entry,
+    });
+    if (!pending) return 0;
+    const nextState = deserialize(entry.serialized);
+    const oldURL = url();
+    const from = activeEntry();
+    let selectedMutation = null;
+    if (nativeHistory) {
+      selectedMutation = nativeCall(ops.op_history_select, [__document, entry.hostId]);
+      if (selectedMutation.local !== entry.hostId)
+        throw new Exception(
+          "Native history traversal did not select its entry",
+          "InvalidStateError",
+        );
+    }
+    index = destination;
+    if (!nativeHistory && entry.url !== oldURL) moveTo(entry.url);
+    stateObject = nextState;
+    if (selectedMutation) acknowledgeMutation(selectedMutation.transaction);
+    navigationHooks.committed("traverse", from, pending);
+    navigationHooks.settle(pending, false);
+    trusted(new PopState("popstate", { state: nextState }));
+    hashChange(oldURL, entry.url);
+    return entry.hostId;
+  }
+  function traverseTo(target, nav, completion) {
     const wanted = entries[target]?.hostId;
     return task(() => {
-      const destination = apply(arrayFindIndex, entries, [(entry) => entry.hostId === wanted]);
-      if (destination < 0 || destination === index) return 0;
-      const entry = entries[destination];
-      const pending = navigationHooks.begin("traverse", entry.url, {
-        __proto__: null,
-        ...nav,
-        index: destination,
-        entry,
-      });
-      if (!pending) return 0;
-      const nextState = deserialize(entry.serialized);
-      const oldURL = url();
-      const from = activeEntry();
-      let selectedMutation = null;
-      if (nativeHistory) {
-        selectedMutation = nativeCall(ops.op_history_select, [__document, entry.hostId]);
-        if (selectedMutation.local !== entry.hostId)
-          throw new Exception(
-            "Native history traversal did not select its entry",
-            "InvalidStateError",
-          );
+      if (!completion) return traverseEntry(wanted, nav);
+      try {
+        const result = traverseEntry(wanted, nav);
+        completion.resolve(result !== 0);
+        return result;
+      } catch (error) {
+        completion.reject(error);
+        return 0;
       }
-      index = destination;
-      if (!nativeHistory && entry.url !== oldURL) moveTo(entry.url);
-      stateObject = nextState;
-      if (selectedMutation) acknowledgeMutation(selectedMutation.transaction);
-      navigationHooks.committed("traverse", from, pending);
-      navigationHooks.settle(pending, false);
-      trusted(new PopState("popstate", { state: nextState }));
-      hashChange(oldURL, entry.url);
-      return entry.hostId;
     });
   }
   const nativeStatus = () => nativeCall(ops.op_history_status, [__document]);
@@ -954,6 +1041,8 @@
   const sameDocumentURL = (href) => withoutFragment(href) === withoutFragment(url());
   const hashChanged = (href) =>
     sameDocumentURL(href) && fragmentOf(href) !== null && fragmentOf(href) !== fragmentOf(url());
+  // A navigate listener can replace the pending destination.
+  const entryAvailable = (entry, at) => !entry || entries[at] === entry;
   navigationHooks = {
     __proto__: null,
     // Fire navigate; null when it was canceled (its promises reject with AbortError).
@@ -994,7 +1083,11 @@
         intercepted: !!state.intercepted,
         navState: nav.navState,
       };
-      if (event.defaultPrevented && !nav.uncancelable) {
+      if (
+        (event.defaultPrevented && !nav.uncancelable) ||
+        (nav.driverActive && !nav.driverActive()) ||
+        !entryAvailable(entry, nav.index)
+      ) {
         const error = new Exception("Navigation was aborted", "AbortError");
         controller.abort(error);
         failed(result, error);

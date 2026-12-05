@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 1,
+  "scope": "Final local Chrome reversion acceptance for #112. Full ordinary --check, fresh signed Chrome brackets, untraced native identity and a separate production-backend H2 behavior control. No publication or complete browser-parity claim.",
+  "validatedHead": "dbcc28ea7add1b61b32ef10d5e378c31b77d4666",
+  "committedTreeBeforeEvidence": "ed0f0fd7ce4f27ad7db00636c1ed38c69aeae2b9",
+  "nativeSource": {
+    "fileCount": 1016,
+    "sha256": "06da4ddbff94c7a45ff19907af49e5a144439f9f220d6237299ee95301c371e6"
+  },
+  "runtimeSourceAndBinaryUnchangedDuringGate": true,
+  "chrome": {
+    "executable": "/private/tmp/turbo-surf-branded-chrome156-verified/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "browser": {
+      "product": "Chrome/156.0.8078.80",
+      "v8": "15.6.75.27",
+      "revision": "@fb096c0011f9d50f0a264a9376420cdea9c421e3",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+      "executableSha256": "3f0acaf1e585195596d73ffa1824baa72c3c3ac115b5cfc43d789030a3f23d93"
+    },
+    "environment": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "osRelease": "27.3.0"
+    },
+    "signatureProvenance": "harness/detection/fixtures/chrome-identity-156-branded-os-control-provenance.capture",
+    "exactHistoricalExecutable": true,
+    "exactHistoricalBundle": false,
+    "currentBundleSha256": "0f0d61d5b1af788597942898aad95f8e4d7e39d481e5048de8e23996c7b4825d"
+  },
+  "baseline": {
+    "originalFixture": "harness/detection/fixtures/chrome-identity-156-original-2026-11-05.json",
+    "originalSha256": "127daa02331e41a1838067c3c65a06709232c4aa66c5b00f09da83e4a2f533fc",
+    "refreshedFixture": "harness/detection/fixtures/chrome-identity-156.json",
+    "refreshedSha256": "b10abc343a7cdc4128877c8b4b81ccf416381e40c04d8f872017bf6713964f50",
+    "provenance": "harness/detection/fixtures/chrome-identity-156-os-refresh.json",
+    "refresh": "Five OS values and three theme headers only, measured with exact signed branded156 and independently corroborated by branded158; historical identity, transport and capture timestamps preserved."
+  },
+  "sdk": {
+    "target": "aarch64-apple-darwin",
+    "variant": "simdutf",
+    "archiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+    "bindingSha256": "bf963f8bbf30922dd5792f836042dcae7f1cd9a1f23fb894e408c9be5a82ba34",
+    "existingNativeSdkReused": true
+  },
+  "native": {
+    "binary": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/identity_battery",
+    "binarySha256": "75d1ee1988f2fc36b666332da7c06483b0395746af57357a8e583da161b6e756",
+    "build": {
+      "crate": "0.8.7",
+      "nativeSourceSha256": "06da4ddbff94c7a45ff19907af49e5a144439f9f220d6237299ee95301c371e6",
+      "impersonate": true,
+      "v8Version": "15.8.62.31-rusty",
+      "stableWindowProxy": true,
+      "defaultMajor": 156,
+      "reportedFullVersion": "156.0.8078.80",
+      "transportChromeMajor": 156,
+      "transportBaseChromeMajor": 154
+    },
+    "buildProvenance": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/identity_battery.h2-build.json",
+    "wssBinarySha256": "d84a45d1769f7c2fb2efa0c81b9716ca5006bdecdb43071b047c9114ed086ff5"
+  },
+  "fullGate": {
+    "command": "python3 /tmp/turbo-surf-v088-run.py node harness/detection/reversion-chrome.mjs --chrome '/private/tmp/turbo-surf-branded-chrome156-verified/Google Chrome.app/Contents/MacOS/Google Chrome' --check --h2-cargo-config /tmp/turbo-surf-h2-bounded-archive-stage/config.toml --native /private/tmp/turbo-surf-v088-final-112-ac7b4d23/identity_battery --native-wss /private/tmp/turbo-surf-v088-final-112-ac7b4d23/wss_hello",
+    "exitCode": 0,
+    "chromeDriftCount": 0,
+    "rawParitySummary": {
+      "environment": 12,
+      "tell": 1,
+      "known-gap": 5,
+      "collector": 1,
+      "oracle-https": 2
+    },
+    "rawTellRows": [
+      {
+        "area": "request",
+        "type": "stream-priority",
+        "tier": "render",
+        "kind": "fetch-post",
+        "key": "fetch-post@A#POST#0",
+        "expected": {
+          "exclusive": true,
+          "dependency": 1,
+          "weight": 220
+        },
+        "actual": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220
+        },
+        "class": "tell"
+      }
+    ],
+    "h2Behavior": {
+      "status": "pass",
+      "rawTellCount": 1,
+      "remainingTellCount": 0,
+      "failures": [],
+      "nativeDispatchCount": 16,
+      "chromeDispatchCount": 17,
+      "untracedClientLifetimeDirectlyVerified": false
+    },
+    "sameHostColorScheme": {
+      "status": "pass",
+      "failures": [],
+      "nativeTellRowsSatisfied": 0,
+      "chromeDriftRowsSatisfied": 0
+    },
+    "allCapturesComplete": true
+  },
+  "currentH2Fixture": {
+    "path": "harness/detection/fixtures/h2-priority-lifetimes-chrome156.json",
+    "sha256": "876468d280918c488961145322c045e46e6c6d3ff19c0b20c921684124dd0c12",
+    "source": {
+      "fileCount": 1016,
+      "sha256": "06da4ddbff94c7a45ff19907af49e5a144439f9f220d6237299ee95301c371e6"
+    },
+    "producerSha256": "75d1ee1988f2fc36b666332da7c06483b0395746af57357a8e583da161b6e756",
+    "rawTraceSha256": "5aaeff58f3921018a5f63653c1a04b2d5300986f958ac0e98c74f172fda98635",
+    "eventsSha256": "e4636cdfdc80b8d8ec3bffd4c170bd6fd4d8741637328eb47a25ac2bd3a8d59e",
+    "refreshedFrom": "Actual verified lifecycle from the final green capture, including new native events and pins; no old trace was relabeled."
+  },
+  "engine158SemanticCheck": {
+    "chrome": {
+      "product": "Chrome/158.0.8127.107",
+      "v8": "15.8.62.84",
+      "revision": "@03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "executableSha256": "cfcdabbec617150497f8b8f5842aaec7c239754b2e3edf73f418915867e5499a"
+    },
+    "capture": "harness/detection/fixtures/chrome-identity-158-branded-os-control-2026-12-04.capture",
+    "captureSha256": "9a37d12d35e345f5c7fb56d8826f5ed0b2c3d1c53feea18f072b8428682ca089",
+    "nativeV8": "15.8.62.31-rusty",
+    "enginePatchDifferenceAcceptedByUser": true,
+    "checks": [
+      {
+        "path": "engine",
+        "matches": true
+      },
+      {
+        "path": "intl",
+        "matches": true
+      },
+      {
+        "path": "features.builtins",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Array",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.String",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Object",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Math",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Promise",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Intl",
+        "matches": true
+      },
+      {
+        "path": "features.prototypes.Iterator",
+        "matches": true
+      }
+    ],
+    "allMatch": true
+  },
+  "releaseProfile": {
+    "command": "python3 /tmp/turbo-surf-v088-run.py cargo build --manifest-path rust/Cargo.toml --config /tmp/turbo-surf-h2-bounded-archive-stage/config.toml --locked --offline --release --target aarch64-apple-darwin -p turbo-surf-mcp --message-format=json-render-diagnostics",
+    "buildExit": 0,
+    "profile": {
+      "opt_level": "3",
+      "debuginfo": 0,
+      "debug_assertions": false,
+      "overflow_checks": false,
+      "test": false
+    },
+    "binary": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/release/turbo-surf-mcp",
+    "binarySha256": "e79d3475eea46117d01cf9f51ed7f077ae0d11a6df664f3698cdc7859a78b607",
+    "smokeExit": 0,
+    "smokeSourceCommit": "dbcc28ea7add1b61b32ef10d5e378c31b77d4666",
+    "reportedVersion": "0.8.7",
+    "initializeVerified": true,
+    "nativeDomCryptoStreamsAndPrivateJsVerified": true,
+    "artifactUnchanged": true
+  },
+  "tests": {
+    "focusedJavaScript": {
+      "passed": 45,
+      "failed": 0,
+      "skipped": 0,
+      "log": "/private/tmp/turbo-surf-v088-final-112-dbcc28ea/js-focused.log"
+    },
+    "focusedRust": {
+      "passed": 16,
+      "failed": 0,
+      "cases": {
+        "nativeHostPreferences": 1,
+        "requestContextHints": 6,
+        "negotiatedColorScheme": 1,
+        "defaultEngineChrome": 2,
+        "hostMedia": 1,
+        "browserEmulation": 5
+      },
+      "logs": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23"
+    },
+    "rustFormat": {
+      "command": "cargo fmt --manifest-path rust/Cargo.toml --all --check",
+      "exit": 0
+    }
+  },
+  "localRawEvidence": {
+    "report": "/private/tmp/turbo-surf-v088-final-112-dbcc28ea/report.json",
+    "reportSha256": "c951747ddde56cbe833c774aa78cc0520d16717f5539a3589f026774784b9f62",
+    "captureDirectory": "/private/tmp/turbo-surf-v088-final-112-dbcc28ea/capture",
+    "chromeBeforeSha256": "63ee41085f33ae3bda7ec21ae30ac96d5f6c8283a3aa80d92dbe3620491c9b4b",
+    "chromeAfterSha256": "a6e32b2798af167423c04486965e66386a5c956610bfc7ffc848f2d39a57c58e",
+    "nativeArtifactSha256": "0aaabcbcc93e1164a91b846067b130f8fbf6b0bc9c8f1b74fb4f70cbe72f1874",
+    "releaseArtifactProfile": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/release-artifact.json",
+    "releaseSmoke": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/smoke-output/initialize.json",
+    "failedGateBeforeJsScopeFix": {
+      "report": "/private/tmp/turbo-surf-v088-final-112-ac7b4d23/report.json",
+      "exit": 12,
+      "failure": "Color gate required a native favicon row that remains an explicit known gap."
+    }
+  },
+  "limits": [
+    "Raw environment, known-gap, collector and oracle-https rows remain visible. Gate success does not claim their removal.",
+    "H2 lifetime proof covers the separate traced behavior control of the same production-backend binary; untraced lifetime is not directly verified.",
+    "The release-profile build reports current package version0.8.7. No release version bump, tag, push or publication occurred."
+  ]
+}

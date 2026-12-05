@@ -8,10 +8,13 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+pub mod checkpoints;
+mod named_sessions;
+
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use turbo_dom_parser::rtdom::serialize::serialize_inner;
 use turbo_dom_parser::rtdom::tree::Handle;
 use turbo_dom_parser::rtdom::Tree;
@@ -24,13 +27,30 @@ use turbo_surf_core::fingerprint;
 use turbo_surf_core::net::{fetch_bytes, fetch_html, FetchOptions};
 use turbo_surf_core::request_context::{ClientHints, Destination, RequestContext, RequestMode};
 use turbo_surf_core::robots::{RobotsCache, RobotsFetcher};
-use turbo_surf_page::{batch as batch_urls, TurboNavigator};
+use turbo_surf_page::{batch as batch_urls, favicon, TurboNavigator};
 use turbo_surf_view as view;
 use view::{Field, FieldType, QueryType, TextMode};
 
+mod artifact_tools;
+mod artifacts;
+mod downloads;
+mod file_payloads;
+pub use artifacts::{
+    sanitize_artifact_name, ArtifactDescriptor, SessionArtifact, MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACT_TOTAL_BYTES,
+};
 mod enid;
+mod human_input;
 mod render_policy;
+mod retained;
+mod retained_cursor;
+mod retained_schemas;
+mod retained_tools;
 mod root_navigation;
+mod snapshot_dom;
+mod snapshot_pixels;
+mod snapshot_tools;
+mod snapshot_views;
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -97,44 +117,51 @@ fn serp_marker(html: &str) -> &'static str {
 
 // --- generic human-interaction driver (the `human_interact` MCP tool) ----------
 
-// In-page driver: resolves each step's CSS `selector` to an element + its box center (or uses
-// explicit coords), maps to the render-tier `__hi.sequence` step shape, plays it, and marks the
-// DOM done. Steps/options are passed as JSON expressions. Selector targets use the
-// available native geometry and retain their resolved element as the event target.
-const HUMAN_DRIVER_TMPL: &str = r#"((raw, __opts) => {
-  const q = (s) => { try { return s ? document.querySelector(s) : null; } catch (e) { return null; } };
-  const center = (el) => { try { const r = el.getBoundingClientRect(); return { x: Math.round((r.left || 0) + (r.width || 0) / 2), y: Math.round((r.top || 0) + (r.height || 0) / 2) }; } catch (e) { return { x: 0, y: 0 }; } };
-  const steps = (raw || []).map((st) => {
-    if (st.move) { const el = q(st.move.selector); const c = el ? center(el) : { x: 0, y: 0 }; return { move: { toX: st.move.toX != null ? st.move.toX : c.x, toY: st.move.toY != null ? st.move.toY : c.y, el } }; }
-    if (st.click !== undefined) return { click: (typeof st.click === "string") ? (q(st.click) || true) : true };
-    if (st.focus !== undefined) return { focus: (typeof st.focus === "string") ? (q(st.focus) || true) : true };
-    if (st.type != null) return { type: String(st.type) };
-    if (st.press != null) return { press: String(st.press) };
-    if (st.blur) return { blur: true };
-    if (st.wait != null) return { wait: st.wait };
-    return {};
-  });
-  // Native form commits are captured by the host. Preserve only an explicit JS
-  // location change when this gesture realm remains alive after its sequence.
-  const captureNav = () => {
-    try {
-      let jsNav = "";
-      try { jsNav = String(location.href || ""); } catch (e) {}
-      document.body.setAttribute("data-hi-location", jsNav);
-    } catch (e) {}
-    try { document.body.setAttribute("data-hi-done", "1"); } catch (e) {}
-  };
-  return __hi.sequence(document, steps, __opts).then(() => { captureNav(); });
-})"#;
+enum RenderProgram<'a> {
+    Script {
+        source: &'a str,
+        await_final: bool,
+    },
+    Human {
+        steps: &'a Value,
+        options: &'a Value,
+        deadline: tokio::time::Instant,
+    },
+}
 
-/// Serialize a JSON value for embedding as a JS expression: standard JSON plus escaping U+2028 /
-/// U+2029, which are valid in JSON strings but are JS line terminators (unescaped they break the
-/// surrounding program).
-fn js_safe_json(v: &Value) -> Result<String, String> {
-    Ok(serde_json::to_string(v)
-        .map_err(|e| e.to_string())?
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029"))
+impl RenderProgram<'_> {
+    fn deadline(&self) -> Option<tokio::time::Instant> {
+        match self {
+            Self::Human { deadline, .. } => Some(*deadline),
+            Self::Script { .. } => None,
+        }
+    }
+
+    async fn run(&self, page: &mut turbo_surf_render::PageSession) -> Result<(), String> {
+        let (source, await_final) = match self {
+            Self::Human {
+                steps,
+                options,
+                deadline,
+            } => return human_input::run(page, steps, options, *deadline).await,
+            Self::Script {
+                source,
+                await_final,
+            } => (source, await_final),
+        };
+        let mut programs = source
+            .split(turbo_surf_render::SCRIPT_BOUNDARY)
+            .filter(|program| !program.trim().is_empty())
+            .peekable();
+        while let Some(program) = programs.next() {
+            if *await_final && programs.peek().is_none() {
+                page.eval_expression(program).await?;
+            } else {
+                page.eval(program).await?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Saved interaction routines (named step-lists with `{param}` placeholders), e.g. `google-serp`.
@@ -192,7 +219,7 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
             ));
         }
         let mut opts = serde_json::Map::new();
-        for k in ["startDelay", "startJitter"] {
+        for k in ["startDelay", "startJitter", "timeout_ms"] {
             if let Some(v) = r.get(k) {
                 opts.insert(k.to_string(), v.clone());
             }
@@ -214,6 +241,17 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    favicon_task: Option<favicon::IconTask>,
+    favicon_urls: Vec<String>,
+    favicon_enabled: bool,
+    file_namespace: Option<String>,
+    download_captures: downloads::Captures,
+    download_artifacts: BTreeMap<String, downloads::Owner>,
+    live: Option<retained::LiveActor>,
+    snapshots: snapshot_views::SnapshotStore,
+    snapshot_document_generation: u64,
+    named_sessions: BTreeMap<String, Session>,
+    live_paint_html: Option<String>,
     pub url: String,
     tree: Option<Tree>,
     back: Vec<String>,
@@ -230,6 +268,10 @@ pub struct Session {
     mode: String,
     /// Hydrated-HTML trail (one entry per render/inject), newest last.
     dom_history: Vec<String>,
+    /// Flattened pixels belong to the same document as their indexes; old canvas
+    /// transform/path/paint state is never restored into a fresh JS session.
+    canvases: Arc<raster::CanvasContents>,
+    canvas_history: Vec<Arc<raster::CanvasContents>>,
     /// Session request targets and final native document-navigation destinations.
     requests: Vec<String>,
     /// Optional challenge solver (Hyper/Scrapfly), configured from env / `.env`.
@@ -281,62 +323,48 @@ pub struct Session {
     /// Capped at [`MAX_EVENTS`] with oldest-first eviction.
     event_log: std::collections::VecDeque<SessionEvent>,
     event_cursor: u64,
-    /// Bounded session artifact store (#525, minimum deliverable). Holds
-    /// opaque IDs → byte payloads with name + MIME metadata, used as the
-    /// upload source for a future `set_input_files` tool and the storage for
-    /// captured downloads. The target-coupled upload/download lifecycle
-    /// (triggering a real application input / download) depends on the fuller
-    /// retained PageSession in #523 and is deferred follow-up.
+    /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
-    artifact_generation: u64,
     artifact_total_bytes: u64,
 }
 
-/// A bounded session artifact (#525). Byte payload is kept in memory; agents
-/// read it back via `artifact_read`. Opaque IDs never recycle inside a session.
-#[derive(Clone, Debug)]
-pub struct SessionArtifact {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub bytes: Vec<u8>,
-    /// Seconds-since-epoch of registration.
-    pub created_at_secs: u64,
-}
+#[cfg(test)]
+mod favicon_session_tests {
+    use super::Session;
 
-/// A byte-less view of a `SessionArtifact` for `artifact_create` + listings.
-/// Lets the store keep the one copy of the payload the caller handed over
-/// without round-tripping the whole Vec<u8> back through the result.
-#[derive(Clone, Debug)]
-pub struct ArtifactDescriptor {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub size: usize,
-    pub created_at_secs: u64,
-}
+    #[tokio::test]
+    async fn manual_page_load_does_not_start_network_work() {
+        let mut session = Session::new();
+        session.load("https://example.test/", "<link rel=icon href='/x'>");
+        session.schedule_favicon();
+        assert!(session.favicon_task.is_none());
+        assert!(session.favicon_urls.is_empty());
+    }
 
-/// Per-artifact and aggregate caps for the session's artifact store. A caller
-/// that supplies more is rejected explicitly instead of silently truncating.
-pub const MAX_ARTIFACT_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_ARTIFACT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
-
-/// Sanitize a caller-supplied filename down to a bare basename with no path
-/// components, matching the issue's hard constraint that a download's suggested
-/// `../../name` cannot choose a host write path. Also drops embedded control
-/// bytes (NUL, newline, `\r`, DEL, …) so a downstream consumer that saves the
-/// name verbatim cannot be fooled by POSIX NUL truncation. Collapses empty
-/// results to a safe placeholder.
-pub fn sanitize_artifact_name(name: &str) -> String {
-    let basename = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let stripped: String = basename.chars().filter(|c| !c.is_control()).collect();
-    let trimmed = stripped
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_string();
-    if trimmed.is_empty() {
-        "artifact".to_string()
-    } else {
-        trimmed
+    #[tokio::test]
+    async fn unsupported_icon_scheme_and_media_do_not_fetch_the_icon() {
+        let mut session = Session::new();
+        session.load(
+            "https://example.test/",
+            "<link rel=icon href='javascript:alert(1)'>",
+        );
+        session.favicon_enabled = true;
+        session
+            .favicon_urls
+            .push("https://example.test/old.png".into());
+        session.schedule_favicon();
+        assert!(session.favicon_task.is_none());
+        assert!(session.favicon_urls.is_empty());
+        session.load(
+            "https://example.test/",
+            "<link rel=icon href='/x' media='(resolution:1dppx)'>",
+        );
+        session.favicon_enabled = true;
+        session.schedule_favicon();
+        assert_eq!(
+            session.favicon_urls,
+            vec!["https://example.test/favicon.ico"]
+        );
     }
 }
 
@@ -371,6 +399,84 @@ pub struct RetainedTarget {
     pub opener: Option<String>,
     /// Seconds-since-epoch of registration.
     pub created_at_secs: u64,
+}
+
+const MAX_RETAINED_CANVAS_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(serde::Deserialize)]
+struct CapturedCanvasFrame {
+    width: u32,
+    height: u32,
+    ops: String,
+}
+
+impl CapturedCanvasFrame {
+    fn has_pixels(&self) -> bool {
+        self.width != 0 && self.height != 0 && self.ops.trim() != "[]"
+    }
+
+    fn bytes(&self) -> Result<u64, String> {
+        u64::from(self.width)
+            .checked_mul(u64::from(self.height))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| "Canvas snapshot dimensions overflow the RGBA budget".to_owned())
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanvasSeedImage<'a> {
+    width: u32,
+    height: u32,
+    data: &'a [u8],
+    color_space: &'static str,
+    pixel_format: &'static str,
+}
+
+fn canvas_seed(content: &raster::CanvasContent) -> Result<String, String> {
+    let raster::CanvasContent::Rgba {
+        width,
+        height,
+        pixels,
+    } = content
+    else {
+        return Err("Retained canvas state must be a flattened RGBA bitmap".to_owned());
+    };
+    let image = CanvasSeedImage {
+        width: *width,
+        height: *height,
+        data: pixels,
+        color_space: "srgb",
+        pixel_format: "rgba-unorm8",
+    };
+    // Seed pixels only: an injection still starts with fresh JS globals and
+    // default transform/path/paint state, as the existing one-shot renderer does.
+    serde_json::to_string(&[("putImageData", (image, 0, 0, 0, 0, width, height))])
+        .map_err(|error| format!("Cannot encode retained canvas pixels: {error}"))
+}
+
+fn canvas_pixel_bytes(canvases: &raster::CanvasContents) -> Result<u64, String> {
+    let mut bytes = 0_u64;
+    for content in canvases.values() {
+        let raster::CanvasContent::Rgba { pixels, .. } = content else {
+            return Err("Retained canvas state must be a flattened RGBA bitmap".to_owned());
+        };
+        bytes = bytes.saturating_add(pixels.len() as u64);
+    }
+    Ok(bytes)
+}
+
+fn check_canvas_frame_budget(frames: &BTreeMap<usize, CapturedCanvasFrame>) -> Result<(), String> {
+    let mut bytes = 0_u64;
+    for frame in frames.values().filter(|frame| frame.has_pixels()) {
+        bytes = bytes.saturating_add(frame.bytes()?);
+        if bytes > MAX_RETAINED_CANVAS_BYTES {
+            return Err(
+                "Canvas snapshot exceeds the 64 MiB RGBA budget before rasterization".to_owned(),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Install process-global render hooks once: a raster-backed text measurer (system fonts on) that
@@ -418,6 +524,64 @@ pub fn initialize_render_hooks() {
 }
 
 impl Session {
+    async fn reap_favicon(&mut self) {
+        if self
+            .favicon_task
+            .as_ref()
+            .is_some_and(favicon::IconTask::finished)
+        {
+            if let Some(jar) = self.favicon_task.take().unwrap().finish().await {
+                self.jar.merge_request_changes(jar);
+            }
+        }
+    }
+
+    fn schedule_favicon(&mut self) {
+        if !self.favicon_enabled {
+            return;
+        }
+        // Enabling icon requests follows installation of a document tree.
+        let Some(tree) = self.tree.as_ref() else {
+            return;
+        };
+        let html = serialize_doc(tree);
+        let urls = turbo_surf_page::favicon::candidates(&html, &self.url, |media| {
+            turbo_surf_render::favicon_media_matches(
+                media,
+                self.viewport.width,
+                self.viewport.height,
+            )
+            .unwrap_or(false)
+        });
+        if urls == self.favicon_urls {
+            return;
+        }
+        self.favicon_task = None;
+        self.favicon_urls = urls.clone();
+        let candidates = urls
+            .into_iter()
+            .take(16)
+            .map(|url| {
+                let profile = self.profile_for(&url);
+                (url, profile)
+            })
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return;
+        }
+        let request = favicon::IconRequest {
+            document: self.url.clone(),
+            candidates,
+            headers: self.request_headers(),
+            jar: self.jar.fork_for_request(),
+            hints: self.client_hints.clone(),
+            cache: self.browsing_storage.http_cache(),
+            response_headers: self.response_headers.clone(),
+            response_effects: self.browsing_storage.response_storage_effects(),
+        };
+        self.favicon_task = Some(favicon::start(request));
+    }
+
     pub fn new() -> Self {
         initialize_render_hooks();
         Self {
@@ -460,12 +624,18 @@ impl Session {
 
     /// Inject a parsed tree (test seam, bypasses the network).
     pub fn load(&mut self, url: &str, html: &str) {
+        self.favicon_task = None;
+        self.favicon_urls.clear();
+        self.favicon_enabled = false;
+        self.live_paint_html = None;
         self.url = url.to_string();
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
         self.tree = Some(Tree::parse(html));
         self.response_headers.clear();
         self.response_metadata = turbo_surf_render::DocumentResponseMetadata::default();
         self.last_render_navigation_count = 0;
         self.indeterminate_input_indices.clear();
+        self.canvases = Arc::default();
         self.sync_root_target(url);
     }
 
@@ -516,6 +686,9 @@ impl Session {
             .remove(id)
             .ok_or_else(|| format!("unknown target: {id}"))?;
         if self.root_target.as_deref() == Some(id) {
+            self.favicon_task = None;
+            self.favicon_urls.clear();
+            self.favicon_enabled = false;
             self.root_target = None;
             self.tree = None;
             self.url.clear();
@@ -630,102 +803,6 @@ impl Session {
         }
     }
 
-    /// Register bytes as a bounded artifact (#525). Rejects empty inputs and
-    /// anything that would push the per-artifact or aggregate cap past its
-    /// limit. Opaque IDs never recycle inside a session. Returns a lightweight
-    /// descriptor (bytes stay owned by the store — no double-buffering of
-    /// the payload past the one copy the caller already made).
-    pub fn artifact_create(
-        &mut self,
-        bytes: Vec<u8>,
-        name: &str,
-        mime: &str,
-    ) -> Result<ArtifactDescriptor, String> {
-        if bytes.is_empty() {
-            return Err("artifact_create: bytes cannot be empty".into());
-        }
-        if bytes.len() > MAX_ARTIFACT_BYTES {
-            return Err(format!(
-                "artifact_create: {} bytes exceeds the per-artifact cap ({MAX_ARTIFACT_BYTES})",
-                bytes.len()
-            ));
-        }
-        let new_total = self.artifact_total_bytes.saturating_add(bytes.len() as u64);
-        if new_total > MAX_ARTIFACT_TOTAL_BYTES {
-            return Err(format!(
-                "artifact_create: would exceed the session aggregate cap ({MAX_ARTIFACT_TOTAL_BYTES})"
-            ));
-        }
-        self.artifact_generation = self.artifact_generation.wrapping_add(1);
-        let id = format!("artifact-{}", self.artifact_generation);
-        let created_at_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let safe_name = sanitize_artifact_name(name);
-        let safe_mime = if mime.trim().is_empty() {
-            "application/octet-stream".to_string()
-        } else {
-            mime.to_string()
-        };
-        self.artifact_total_bytes = new_total;
-        let descriptor = ArtifactDescriptor {
-            id: id.clone(),
-            name: safe_name.clone(),
-            mime: safe_mime.clone(),
-            size: bytes.len(),
-            created_at_secs,
-        };
-        self.artifacts.insert(
-            id,
-            SessionArtifact {
-                id: descriptor.id.clone(),
-                name: safe_name,
-                mime: safe_mime,
-                bytes,
-                created_at_secs,
-            },
-        );
-        Ok(descriptor)
-    }
-
-    /// Return every retained artifact's metadata in registration order (byte
-    /// payload omitted; agents fetch with `artifact_read`).
-    pub fn artifact_list(&self) -> Vec<Value> {
-        self.artifacts
-            .values()
-            .map(|a| {
-                json!({
-                    "id": a.id,
-                    "name": a.name,
-                    "mime": a.mime,
-                    "size": a.bytes.len(),
-                    "createdAtSecs": a.created_at_secs,
-                })
-            })
-            .collect()
-    }
-
-    /// Fetch a retained artifact by opaque ID.
-    pub fn artifact_read(&self, id: &str) -> Result<&SessionArtifact, String> {
-        self.artifacts
-            .get(id)
-            .ok_or_else(|| format!("unknown artifact: {id}"))
-    }
-
-    /// Drop a retained artifact by opaque ID, releasing its bytes toward the
-    /// aggregate cap. Returns the dropped metadata so callers can confirm.
-    pub fn artifact_delete(&mut self, id: &str) -> Result<SessionArtifact, String> {
-        let removed = self
-            .artifacts
-            .remove(id)
-            .ok_or_else(|| format!("unknown artifact: {id}"))?;
-        self.artifact_total_bytes = self
-            .artifact_total_bytes
-            .saturating_sub(removed.bytes.len() as u64);
-        Ok(removed)
-    }
-
     // Collect the tree-order indices (over `document.querySelectorAll('input')`) of
     // inputs whose IDL `indeterminate` flag is `true`. Best-effort: a parse / JSON
     // failure in the one-shot probe leaves the list empty (no IDL overlay). Guest
@@ -753,6 +830,7 @@ impl Session {
         response_metadata: turbo_surf_render::DocumentResponseMetadata,
     ) {
         self.load(url, html);
+        self.favicon_enabled = true;
         self.response_headers = headers;
         self.response_metadata = response_metadata;
     }
@@ -780,13 +858,26 @@ impl Session {
 
     // Fetch + parse into the session (UA / headers / cookie jar applied; the URL is
     // logged; the page's own JS is rendered when a JS mode is active).
-    async fn fetch_into(
+    // Construct navigation state before polling it, leaving stack room for V8 startup.
+    fn fetch_into<'a>(
+        &'a mut self,
+        url: &'a str,
+        method: Option<String>,
+        body: Option<String>,
+    ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
+        Box::pin(self.fetch_into_inner(url, method, body))
+    }
+
+    async fn fetch_into_inner(
         &mut self,
         url: &str,
         method: Option<String>,
         body: Option<String>,
     ) -> Result<Value, String> {
+        self.reap_favicon().await;
+        self.favicon_task = None;
         self.requests.push(url.to_string());
+        self.canvases = Arc::default();
         let profile = self.profile_for(url);
         let mut context = RequestContext::navigation(
             (!self.url.is_empty() && self.url != "about:blank").then(|| self.url.clone()),
@@ -832,6 +923,7 @@ impl Session {
         if self.render_mode() {
             self.render_current().await?;
         }
+        self.schedule_favicon();
         Ok(
             json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) }),
         )
@@ -1028,19 +1120,131 @@ impl Session {
     async fn render_current(&mut self) -> Result<(), String> {
         let html = self.tree.as_ref().map(serialize_doc).unwrap_or_default();
         let hydrated = self.render_script(&html, &self.url.clone(), "").await?;
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        self.record_rendered_snapshot(&hydrated);
         Ok(())
     }
 
-    async fn render_script(
-        &mut self,
-        html: &str,
-        base: &str,
-        script: &str,
-    ) -> Result<String, String> {
-        self.render_script_with_completion(html, base, script, false)
-            .await
+    // A regular factory drops construction storage before the render future is polled.
+    fn render_script<'a>(
+        &'a mut self,
+        html: &'a str,
+        base: &'a str,
+        script: &'a str,
+    ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<String, String>> + 'a>> {
+        Box::pin(self.render_script_with_completion(html, base, script, false))
+    }
+
+    fn record_rendered_snapshot(&mut self, html: &str) {
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
+        self.dom_history.push(html.to_string());
+        self.canvas_history.push(Arc::clone(&self.canvases));
+        self.tree = Some(Tree::parse(html));
+        self.schedule_favicon();
+    }
+
+    fn previous_canvases(&self, html: &str) -> Arc<raster::CanvasContents> {
+        if self
+            .tree
+            .as_ref()
+            .is_some_and(|tree| serialize_doc(tree) == html)
+        {
+            Arc::clone(&self.canvases)
+        } else {
+            Arc::default()
+        }
+    }
+
+    fn restore_canvases(
+        page: &mut turbo_surf_render::PageSession,
+        canvases: &raster::CanvasContents,
+    ) -> Result<(), String> {
+        if canvases.is_empty() || page.navigation_snapshot().0 != 0 {
+            return Ok(());
+        }
+        let logs: HashMap<_, _> = canvases
+            .iter()
+            .map(|(index, content)| canvas_seed(content).map(|seed| (*index, seed)))
+            .collect::<Result<_, _>>()?;
+        let encoded = serde_json::to_string(&logs)
+            .map_err(|error| format!("Cannot encode retained canvas snapshot: {error}"))?;
+        drop(logs);
+        let source = format!(
+            "__tsNs.restoreScreenshotCanvases({}); return null;",
+            serde_json::to_string(&encoded).map_err(|error| error.to_string())?
+        );
+        drop(encoded);
+        let root = page.auxiliary_root_id()?;
+        page.read_target_engine(root, &source).map(|_| ())
+    }
+
+    fn retained_canvas_bytes(
+        &self,
+        candidate: &Arc<raster::CanvasContents>,
+    ) -> Result<u64, String> {
+        let mut seen = HashSet::new();
+        let mut bytes = 0_u64;
+        for canvases in self
+            .canvas_history
+            .iter()
+            .chain(std::iter::once(&self.canvases))
+            .chain(std::iter::once(candidate))
+        {
+            if seen.insert(Arc::as_ptr(canvases)) {
+                bytes = bytes.saturating_add(canvas_pixel_bytes(canvases)?);
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn retain_canvases(
+        &self,
+        canvases: raster::CanvasContents,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let mut seen = HashSet::new();
+        let existing = std::iter::once(previous)
+            .chain(self.canvas_history.iter().rev())
+            .find(|stored| seen.insert(Arc::as_ptr(stored)) && stored.as_ref() == &canvases);
+        let retained = existing.map_or_else(|| Arc::new(canvases), Arc::clone);
+        if self.retained_canvas_bytes(&retained)? > MAX_RETAINED_CANVAS_BYTES {
+            return Err("Canvas history exceeds the 64 MiB retained RGBA budget".to_owned());
+        }
+        Ok(retained)
+    }
+
+    fn snapshot_canvases(
+        &self,
+        page: &mut turbo_surf_render::PageSession,
+        root: u64,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let values = page.read_target_engine(root, "return __tsNs.screenshotCanvasFrames();")?;
+        self.capture_canvas_values(&values, previous)
+    }
+
+    fn capture_canvas_values(
+        &self,
+        values: &str,
+        previous: &Arc<raster::CanvasContents>,
+    ) -> Result<Arc<raster::CanvasContents>, String> {
+        let frames: BTreeMap<usize, CapturedCanvasFrame> = serde_json::from_str(values)
+            .map_err(|error| format!("Invalid canvas snapshot: {error}"))?;
+        // Include offscreen painted canvases and validate the complete document
+        // BEFORE allocating any raster output. Retained history has a second cap.
+        check_canvas_frame_budget(&frames)?;
+        let mut canvases = raster::CanvasContents::new();
+        for (index, frame) in frames.into_iter().filter(|(_, frame)| frame.has_pixels()) {
+            let pixels = raster::canvas_ops_rgba(frame.width, frame.height, &frame.ops)?;
+            canvases.insert(
+                index,
+                raster::CanvasContent::Rgba {
+                    width: frame.width,
+                    height: frame.height,
+                    pixels,
+                },
+            );
+        }
+        self.retain_canvases(canvases, previous)
     }
 
     async fn render_script_with_completion(
@@ -1050,61 +1254,133 @@ impl Session {
         script: &str,
         await_final_program: bool,
     ) -> Result<String, String> {
-        let render_deadline = tokio::time::Instant::now()
-            + std::time::Duration::from_millis(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS);
-        // Keep initialization state off nested MCP dispatch frames so V8 lazy
-        // extension startup retains its native stack headroom.
-        let mut page = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
+        Box::pin(self.render_program(
             html,
             base,
-            &self.jar.storage_state(),
-            self.ua.as_deref().unwrap_or(""),
-            turbo_surf_render::DEFAULT_RENDER_BUDGET_MS,
-            "",
-            self.client_hints.clone(),
-            &self.response_headers,
-            self.browsing_storage.clone(),
-            self.response_metadata.clone(),
+            RenderProgram::Script {
+                source: script,
+                await_final: await_final_program,
+            },
         ))
-        .await?;
-        let mut program_error = None;
-        let mut programs = script
-            .split(turbo_surf_render::SCRIPT_BOUNDARY)
-            .filter(|program| !program.trim().is_empty())
-            .peekable();
-        while let Some(program) = programs.next() {
-            // The human driver returns its actual sequence Promise. Its completion
-            // is independent of DOM markers and the generic stable-DOM heuristic.
-            let result = if await_final_program && programs.peek().is_none() {
-                page.eval_expression(program).await
+        .await
+    }
+
+    fn open_render_program<'a>(
+        &'a self,
+        html: &'a str,
+        base: &'a str,
+        human_deadline: Option<tokio::time::Instant>,
+        render_deadline: tokio::time::Instant,
+        previous_canvases: &'a Arc<raster::CanvasContents>,
+    ) -> std::pin::Pin<
+        Box<impl std::future::Future<Output = Result<turbo_surf_render::PageSession, String>> + 'a>,
+    > {
+        Box::pin(async move {
+            let budget = human_deadline
+                .map(human_input::remaining_ms)
+                .transpose()?
+                .unwrap_or(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS);
+            // Keep initialization state off nested MCP dispatch frames so V8 lazy
+            // extension startup retains its native stack headroom.
+            let opening_cookies = self.jar.storage_state();
+            let opening = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
+                html,
+                base,
+                &opening_cookies,
+                self.ua.as_deref().unwrap_or(""),
+                budget,
+                "",
+                self.client_hints.clone(),
+                &self.response_headers,
+                self.browsing_storage.clone(),
+                self.response_metadata.clone(),
+            ));
+            let mut page = if human_deadline.is_some() {
+                tokio::time::timeout_at(render_deadline, opening)
+                    .await
+                    .map_err(|_| human_input::TIMEOUT.to_string())??
             } else {
-                page.eval(program).await
+                opening.await?
             };
-            if let Err(error) = result {
-                program_error = Some(error);
-                break;
+            if let Err(error) =
+                human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                    Self::restore_canvases(page, previous_canvases)
+                })
+            {
+                page.close();
+                return Err(error);
             }
-        }
-        if let Err(error) = root_navigation::finish(&mut page, render_deadline).await {
+            Ok(page)
+        })
+    }
+
+    async fn render_program(
+        &mut self,
+        html: &str,
+        base: &str,
+        program: RenderProgram<'_>,
+    ) -> Result<String, String> {
+        let previous_canvases = self.previous_canvases(html);
+        self.canvases = Arc::default();
+        let human_deadline = program.deadline();
+        let render_deadline = human_deadline.unwrap_or_else(|| {
+            tokio::time::Instant::now()
+                + std::time::Duration::from_millis(turbo_surf_render::DEFAULT_RENDER_BUDGET_MS)
+        });
+        let mut page = self
+            .open_render_program(
+                html,
+                base,
+                human_deadline,
+                render_deadline,
+                &previous_canvases,
+            )
+            .await?;
+        let mut program_error = Box::pin(program.run(&mut page)).await.err();
+        if let Err(error) =
+            human_input::finish_navigation(&mut page, human_deadline, render_deadline).await
+        {
             program_error.get_or_insert(error);
         }
+        // Never resume guest tasks after the caller's deadline while capturing failure.
+        self.indeterminate_input_indices =
+            match human_input::snapshot_indeterminate(&mut page, human_deadline).await {
+                Ok(indices) => indices,
+                Err(error) => {
+                    program_error.get_or_insert(error);
+                    Vec::new()
+                }
+            };
         let (count, url, metadata) = page.navigation_snapshot();
         let headers = page.response_headers_snapshot();
         let root = page.auxiliary_root_id()?;
-        let html = page.serialize_target(root)?;
+        let canvases = if program_error.is_none() {
+            human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                self.snapshot_canvases(page, root, &previous_canvases)
+            })
+        } else {
+            Ok(Arc::default())
+        };
+        if matches!(program, RenderProgram::Human { .. }) && program_error.is_none() && count == 0 {
+            if let Err(error) =
+                human_input::read_with_remaining(&mut page, human_deadline, |page| {
+                    let _ = page.read_engine("document.body.setAttribute('data-hi-done','1');null");
+                    Ok(())
+                })
+            {
+                program_error = Some(error);
+            }
+        }
+        let html = page.serialize_target(root);
         let cookies = page.cookies();
-        // Snapshot the live IDL `indeterminate` flag on `<input>` elements (tree-order
-        // over `document.querySelectorAll('input')`); the serialized HTML does not
-        // carry it, so a later screenshot forwards it via ScreenshotOptions.idl_states
-        // (turbo-dom#371).
-        self.indeterminate_input_indices = Self::snapshot_indeterminate_inputs(&mut page).await;
-        // #524 full-scope: pump console / pageerror / request / response events
-        // from the render's network log into the session event log before the
-        // PageSession drops. Redaction + body stripping happens inside
-        // `capture_network_events` so HttpOnly / auth header values never surface.
         let network_snapshot = page.drain_network_log();
         page.close();
         self.capture_network_events(&network_snapshot);
+        let html = html?;
+        let (canvases, capture_error) = match canvases {
+            Ok(canvases) => (canvases, None),
+            Err(error) => (Arc::default(), Some(error)),
+        };
         self.jar = CookieJar::from_storage_state(&cookies);
         self.last_render_navigation_count = count;
         if count > 0 {
@@ -1115,13 +1391,13 @@ impl Session {
             self.response_metadata = metadata;
             self.requests.push(self.url.clone());
         }
-        if let Some(error) = program_error {
+        if let Some(error) = program_error.or(capture_error) {
             if count > 0 {
-                self.dom_history.push(html.clone());
-                self.tree = Some(Tree::parse(&html));
+                self.record_rendered_snapshot(&html);
             }
             return Err(error);
         }
+        self.canvases = canvases;
         Ok(html)
     }
 
@@ -1161,6 +1437,7 @@ impl Session {
             .query_selector(selector)
             .ok_or_else(|| format!("no element matches {selector}"))?;
         f(tree, h);
+        self.snapshot_document_generation = self.snapshot_document_generation.wrapping_add(1);
         Ok(json!({ "ok": true }))
     }
 
@@ -1217,8 +1494,7 @@ impl Session {
         let html = serialize_doc(self.tree()?);
         let base = self.url.clone();
         let hydrated = self.render_script(&html, &base, script).await?;
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        self.record_rendered_snapshot(&hydrated);
         Ok(json!({ "ok": true }))
     }
 
@@ -1231,6 +1507,8 @@ impl Session {
     // together on a loaded page" capability; the google flow is just one saved routine.
     async fn human_interact(&mut self, args: &Value) -> Result<Value, String> {
         let (steps, routine_opts) = resolve_interaction_steps(args)?;
+        let budget = human_input::timeout_ms(args, &routine_opts)?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(budget);
         // Opts: explicit args win over the routine's defaults.
         let pick = |k: &str| args.get(k).or_else(|| routine_opts.get(k)).cloned();
         let mut opts = serde_json::Map::new();
@@ -1241,23 +1519,21 @@ impl Session {
                 }
             }
         }
-        // Inject as function arguments (not string-replace) + escape JS line terminators, so a
-        // step/query value can't break or clobber the driver program.
-        let steps_json = js_safe_json(&steps)?;
-        let opts_json = js_safe_json(&Value::Object(opts))?;
-        let driver = format!("({HUMAN_DRIVER_TMPL})({steps_json}, {opts_json})");
-        // The render pipeline hydrates the original script elements under the page policy
-        // before running the host interaction driver. Keep module/nonce/source metadata intact.
+        let options = Value::Object(opts);
         let html = serialize_doc(self.tree()?);
         let base = self.url.clone();
-        let b = turbo_surf_render::SCRIPT_BOUNDARY;
-        let script = format!("{}{b}{driver}", turbo_surf_render::HUMAN_INPUT_JS);
-        let hydrated = self
-            .render_script_with_completion(&html, &base, &script, true)
-            .await?;
-        let completed = hydrated.contains("data-hi-done=");
-        self.dom_history.push(hydrated.clone());
-        self.tree = Some(Tree::parse(&hydrated));
+        let hydrated = Box::pin(self.render_program(
+            &html,
+            &base,
+            RenderProgram::Human {
+                steps: &steps,
+                options: &options,
+                deadline,
+            },
+        ))
+        .await?;
+        let completed = self.last_render_navigation_count == 0;
+        self.record_rendered_snapshot(&hydrated);
         let n_steps = steps.as_array().map(|a| a.len()).unwrap_or(0);
         // A native form commit retires the gesture realm before its completion markers
         // can run. The response is already installed; replaying it would lose POST data
@@ -1464,14 +1740,28 @@ impl Session {
     // cascaded, unless `{ external_css: false }`. PNG comes back base64 (MCP
     // transports JSON text), SVG as the document string.
     async fn screenshot(&mut self, args: &Value) -> Result<Value, String> {
-        let html = match args.get("snapshot").and_then(Value::as_u64) {
-            Some(i) => self.dom_history.get(i as usize).cloned().ok_or_else(|| {
-                format!(
-                    "screenshot: snapshot {i} out of range (have {})",
-                    self.dom_history.len()
+        let (html, canvases) = match args.get("snapshot").and_then(Value::as_u64) {
+            Some(i) => {
+                let html = self.dom_history.get(i as usize).cloned().ok_or_else(|| {
+                    format!(
+                        "screenshot: snapshot {i} out of range (have {})",
+                        self.dom_history.len()
+                    )
+                })?;
+                (
+                    html,
+                    self.canvas_history
+                        .get(i as usize)
+                        .cloned()
+                        .unwrap_or_default(),
                 )
-            })?,
-            None => serialize_doc(self.tree()?),
+            }
+            None => (
+                self.live_paint_html
+                    .clone()
+                    .unwrap_or(serialize_doc(self.tree()?)),
+                Arc::clone(&self.canvases),
+            ),
         };
         check_dimensions("screenshot", args)?;
         let vp = raster::Viewport {
@@ -1528,6 +1818,7 @@ impl Session {
         options.full_page = full_page;
         options.fonts = fonts.as_ref();
         options.idl_states = idl_states.as_ref();
+        options.canvases = (!canvases.is_empty()).then_some(canvases.as_ref());
         match arg_str(args, "format").unwrap_or("png") {
             "svg" => {
                 let svg = raster::screenshot_svg_with_options(&html, &css, vp, &images, &options)?;
@@ -3329,7 +3620,7 @@ pub fn tools() -> Value {
              it as `after` to a later events_read and receive only post-clear \
              events",
         ),
-        // artifact store (#525, minimum deliverable)
+        // Bounded artifacts and retained-Page file transfer.
         (
             "artifact_create",
             "Register bounded caller-supplied bytes as a retained session \
@@ -3338,9 +3629,8 @@ pub fn tools() -> Value {
              'application/octet-stream'). The suggested name is sanitized to \
              a bare basename — a value like '../../etc/passwd' can never \
              choose a host write path. Per-artifact cap 32 MiB; aggregate \
-             session cap 128 MiB. The target-coupled set_input_files / real \
-             download capture lifecycle depends on the fuller #523 retained \
-             PageSession and is deferred follow-up",
+             session cap 128 MiB and 256 artifacts. Empty files are valid. \
+             Use set_input_files with an artifactId to attach it to a live input",
         ),
         (
             "artifact_list",
@@ -3448,8 +3738,10 @@ pub fn tools() -> Value {
         ("aria_snapshot", "YAML-ish ARIA snapshot of <body>"),
         (
             "snapshot",
-            "Combined orienting view (url/title/links/elements)",
+            "Combined orienting view; view: interactive|forms selects bounded controls with scoped refs. max_controls: 1..256 (default100), max_bytes:512..65536 (default32768). Saves one of eight baselines. Ref actions reject replaced documents.",
         ),
+        ("snapshot_diff", "Compare saved semantic snapshots: baseline/current IDs, max_bytes?; reports changed, added, removed controls. Partial captures never claim missing controls were removed."),
+        ("snapshot_compare", "Compare two image/png artifacts by decoded synthetic pixels: before/after artifact IDs. Encoded limit16MiB; pixel limit16megapixels. Returns dimensions and changed_pixels."),
         (
             "hydration_state",
             "No-JS hydration state (Next/JSON-LD/globals)",
@@ -3541,10 +3833,12 @@ pub fn tools() -> Value {
              string together move / click / focus / type / blur / wait steps — curved \
              browser-sampled (~12ms) mouse motion, a real mousedown→dwell→mouseup→click, \
              human-paced typing, hover (enter/leave) + focus/blur (+focusin/out), all \
-             script-dispatched and untrusted. Args: `steps` (array; each {move:{selector|\
+             delivered through the private native input device with trusted events. Args: `steps` (array; each {move:{selector|\
              toX,toY}} | {click:selector|true} | {focus:selector} | {type:'…'} | {blur:true} | \
              {wait:ms}) OR `routine` (saved preset, e.g. 'google-serp') + `params` ({query:'…'}); \
-             plus startDelay?/startJitter?. Events are dispatched in-isolate (no browser).",
+             plus startDelay?/startJitter?. Static timeout_ms is one 1–30000 ms deadline for \
+             setup, input and navigation (default 10000, or the routine preset; caller wins). \
+             Events are dispatched in-isolate (no browser).",
         ),
         (
             "set_fingerprint",
@@ -3605,6 +3899,12 @@ pub fn tools() -> Value {
         ),
         // session / network
         ("get_cookies", "Cookie jar as a storageState array"),
+        ("session_create", "Create isolated named session"),
+        ("session_delete", "Delete named session"),
+        ("session_list", "List named sessions"),
+        ("session_checkpoint", "Save encrypted checkpoint for explicit origins"),
+        ("session_restore", "Restore verified checkpoint into named session"),
+        ("checkpoint_delete", "Delete encrypted checkpoint"),
         ("set_cookie", "Add a cookie to the jar"),
         ("set_extra_headers", "Set extra request headers"),
         ("robots_check", "robots.txt allow check for a URL"),
@@ -3617,7 +3917,7 @@ pub fn tools() -> Value {
         ("crawl", "Crawl a site (BFS) → page records"),
         ("batch", "Fetch + parse a list of URLs concurrently"),
     ];
-    let list: Vec<Value> = specs
+    let mut list: Vec<Value> = specs
         .iter()
         .map(|(name, desc)| {
             json!({
@@ -3627,6 +3927,8 @@ pub fn tools() -> Value {
             })
         })
         .collect();
+    retained_tools::schemas(&mut list);
+    artifact_tools::schemas(&mut list);
     json!({ "tools": list })
 }
 
@@ -3771,9 +4073,56 @@ fn call_sync_session_tool(
     Some(Ok(out))
 }
 
+async fn refresh_checkpoint(session: &mut Session, name: &str, args: &Value) -> Result<(), String> {
+    if name == "session_checkpoint" {
+        let selected = args
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or("missing name")?;
+        session
+            .named_sessions
+            .get_mut(selected)
+            .ok_or("unknown session")?
+            .refresh_live_state()
+            .await?;
+    }
+    Ok(())
+}
+
 /// Run a tool by name, returning its result value (the caller wraps it in the
 /// MCP `content` envelope).
 pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    refresh_checkpoint(session, name, args).await?;
+    if let Some(result) = named_sessions::command(session, name, args) {
+        return result;
+    }
+    let session = if let Some(selected) = args.get("session_name") {
+        let selected = selected.as_str().ok_or("session_name must be a string")?;
+        session
+            .named_sessions
+            .get_mut(selected)
+            .ok_or("unknown session")?
+    } else {
+        session
+    };
+    session.reap_favicon().await;
+    session.prepare_file_state(name).await?;
+    if let Some(result) = snapshot_tools::call(session, name, args).await {
+        return result;
+    }
+    let resolved;
+    let args = if args.get("ref").is_some() {
+        resolved = snapshot_tools::resolve_args(session, args).await?;
+        &resolved
+    } else {
+        args
+    };
+    if let Some(result) = artifact_tools::call(session, name, args).await {
+        return result;
+    }
+    if let Some(result) = retained_tools::call(session, name, args).await {
+        return result;
+    }
     if let Some(res) = call_sync_session_tool(session, name, args) {
         return res;
     }
@@ -4077,21 +4426,31 @@ fn tool_set_headers(session: &mut Session, args: &Value) -> Result<Value, String
         .get("headers")
         .and_then(Value::as_object)
         .ok_or("set_extra_headers: missing 'headers' object")?;
+    let mut headers = session.headers.clone();
     for (k, v) in map {
         if let Some(s) = v.as_str() {
-            session.headers.insert(k.clone(), s.to_string());
+            headers.insert(k.clone(), s.to_string());
         }
     }
+    session
+        .browsing_storage
+        .context_emulation_handle()
+        .set_extra_http_headers(headers.clone())?;
+    session.headers = headers;
     Ok(json!({ "ok": true }))
 }
 
 fn tool_set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {
+    set_jar_cookie(&mut session.jar, args)
+}
+
+fn set_jar_cookie(jar: &mut CookieJar, args: &Value) -> Result<Value, String> {
     let name = arg_str(args, "name").ok_or("set_cookie: missing 'name'")?;
     let value = arg_str(args, "value").unwrap_or("");
     let domain = arg_str(args, "domain").unwrap_or("");
     let path = arg_str(args, "path").unwrap_or("/");
     let expires = args.get("expires").and_then(Value::as_f64);
-    session.jar.add(name, value, domain, path, expires);
+    jar.add(name, value, domain, path, expires);
     Ok(json!({ "ok": true }))
 }
 
@@ -4211,9 +4570,7 @@ fn initialize_result() -> Value {
 /// `Session::artifact_create`. Explicit per-arg errors replace silent defaults.
 fn artifact_create_from_args(session: &mut Session, args: &Value) -> Result<Value, String> {
     let bytes_b64 = arg_str(args, "bytesBase64").ok_or("artifact_create: missing 'bytesBase64'")?;
-    let bytes = BASE64
-        .decode(bytes_b64.as_bytes())
-        .map_err(|error| format!("artifact_create: invalid base64 — {error}"))?;
+    let bytes = file_payloads::decode_base64(bytes_b64, MAX_ARTIFACT_BYTES)?;
     let name = arg_str(args, "name").unwrap_or("artifact");
     let mime = arg_str(args, "mime").unwrap_or("");
     let descriptor = session.artifact_create(bytes, name, mime)?;
@@ -4393,6 +4750,19 @@ mod tests {
         assert!(
             opts.get("startDelay").is_some(),
             "routine carries startDelay: {opts}"
+        );
+        assert_eq!(opts["timeout_ms"], 30_000);
+        assert_eq!(
+            super::human_input::timeout_ms(&args, &opts).unwrap(),
+            30_000
+        );
+        let override_args =
+            json!({"routine":"google-serp","params":{"query":"rust"},"timeout_ms":40});
+        let (_, override_opts) = super::resolve_interaction_steps(&override_args).unwrap();
+        assert_eq!(override_opts["timeout_ms"], 30_000);
+        assert_eq!(
+            super::human_input::timeout_ms(&override_args, &override_opts).unwrap(),
+            40
         );
     }
 
@@ -4909,7 +5279,9 @@ mod tests {
                     let method = headers.split_whitespace().next().unwrap().to_string();
                     let body = String::from_utf8_lossy(&bytes[header_end..header_end + length])
                         .into_owned();
-                    wire.lock().unwrap().push((method.clone(), body));
+                    if headers.split_whitespace().nth(1) != Some("/favicon.ico") {
+                        wire.lock().unwrap().push((method.clone(), body));
+                    }
                     let (status, extra, html) = if method == "POST" {
                         ("201 Created", "Content-Security-Policy: script-src 'none'\r\nReferrer-Policy: no-referrer\r\nSet-Cookie: receipt=post; Path=/; HttpOnly\r\n", "<html><body id=posted>Posted<script>document.body.setAttribute('data-executed','yes')</script></body></html>")
                     } else {
@@ -5075,7 +5447,9 @@ mod tests {
                     let line = request.lines().next().unwrap();
                     let path = line.split_whitespace().nth(1).unwrap();
                     let method = line.split_whitespace().next().unwrap();
-                    wire.lock().unwrap().push(format!("{method} {path}"));
+                    if path != "/favicon.ico" {
+                        wire.lock().unwrap().push(format!("{method} {path}"));
+                    }
                     let (extra, attributes, control) = match path {
                         "/canceled" => (
                             "",
@@ -6032,6 +6406,27 @@ mod tests {
         turbo_surf_render::set_fingerprint("{}");
     }
 
+    #[test]
+    fn artifact_ids_reject_cross_session_reads_and_empty_files_round_trip() {
+        let mut first = Session::new();
+        let mut second = Session::new();
+        let first_id = first.artifact_create(vec![0, 255], "a.bin", "").unwrap().id;
+        let second_id = second.artifact_create(vec![1], "b.bin", "").unwrap().id;
+        assert_ne!(first_id, second_id);
+        assert!(second.artifact_read(&first_id).is_err());
+        assert!(first.artifact_read(&second_id).is_err());
+        let empty = first
+            .artifact_create(vec![], "empty.txt", "text/plain")
+            .unwrap();
+        assert_eq!(empty.size, 0);
+        assert_eq!(
+            first.artifact_read(&empty.id).unwrap().bytes,
+            Vec::<u8>::new()
+        );
+        first.artifact_delete(&empty.id).unwrap();
+        assert!(first.artifact_read(&empty.id).is_err());
+    }
+
     #[tokio::test]
     async fn artifact_store_round_trips_bytes_sanitizes_names_and_enforces_caps() {
         // #525 minimum: register, list, read, delete; empty + oversize + path
@@ -6069,15 +6464,16 @@ mod tests {
         // Metadata matches via list.
         let listed = call(&mut s, "artifact_list", json!({})).await;
         assert_eq!(listed["artifacts"].as_array().unwrap().len(), 1);
-        // Empty payload is rejected.
+        // An empty file is valid and can be removed normally.
         let empty = call_tool(
             &mut s,
             "artifact_create",
             &json!({ "bytesBase64": "", "name": "x" }),
         )
         .await
-        .unwrap_err();
-        assert!(empty.contains("empty"), "{empty}");
+        .unwrap();
+        assert_eq!(empty["size"], 0);
+        s.artifact_delete(empty["id"].as_str().unwrap()).unwrap();
         // Oversized payload is rejected without being stored.
         let huge = vec![0u8; MAX_ARTIFACT_BYTES + 1];
         let over = call_tool(
@@ -6256,6 +6652,7 @@ mod tests {
         let before = s.event_log.len();
         s.capture_network_events("not-json");
         s.capture_network_events("{\"shape\":\"object\"}");
+        s.capture_network_events(r#"[{"url":"https://x.test/missing-event"},{"event":42}]"#);
         assert_eq!(s.event_log.len(), before);
         // Pushing more than MAX_EVENTS entries evicts oldest-first.
         s.events_clear();
@@ -9505,3 +9902,7 @@ mod session_tool_tests {
         FORCE_TRACE.with(|f| f.set(false));
     }
 }
+
+#[cfg(test)]
+#[path = "canvas_capture_tests.rs"]
+mod canvas_capture_tests;

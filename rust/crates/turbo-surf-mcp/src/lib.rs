@@ -43,6 +43,9 @@ mod enid;
 // ===== extraction contract (#553) =====
 mod extract_contract;
 // ===== end extraction contract (#553) =====
+// ===== form plans (#548) =====
+mod form_plans;
+// ===== end form plans (#548) =====
 // ===== frame_map (#563) =====
 mod frame_map;
 // ===== end frame_map (#563) =====
@@ -373,6 +376,14 @@ pub struct Session {
     /// (`TURBO_SURF_JS_TRACE`), merged into `list_scripts` as exact execution
     /// evidence. `None` on the no-JS tier or when tracing was not enabled.
     rendered_script_inventory: Option<Value>,
+    // ===== form plans (#548) =====
+    /// Registered, not-yet-committed `form_plan` entries, keyed by minted plan
+    /// ID. Each binds the submission to a Page target + document generation so
+    /// `form_commit` can enforce a stale-confirmation guard and one-shot commit.
+    form_plans: std::collections::BTreeMap<String, form_plans::FormPlan>,
+    /// Monotonic plan counter; plan IDs never recycle within a session.
+    form_plan_seq: u64,
+    // ===== end form plans (#548) =====
 }
 
 #[cfg(test)]
@@ -4104,6 +4115,26 @@ pub fn tools() -> Value {
              truncated flagged). Requires a retained Page (create_page)",
         ),
         // ===== end workflows (#549) =====
+        // ===== form plans (#548) =====
+        (
+            "form_plan",
+            "Fill a live form's typed fields, read back each field's ACTUAL value \
+             + validity, and return a verified plan bound to the current document \
+             generation WITHOUT submitting. Builds on fill_many with typed fields \
+             (text/checkbox/radio/select/file; files via #525) and per-field \
+             readback; the fill is the native input device, not script-dispatched \
+             replay. Requires a retained Page (create_page). Commit the approval \
+             separately with form_commit.",
+        ),
+        (
+            "form_commit",
+            "Submit the form bound by a form_plan exactly once, enforcing the \
+             plan's Page target + document generation: a stale generation (the \
+             Page navigated after the plan) or a second commit of the same plan \
+             rejects. On submit it verifies the plan's declared url/text/selector \
+             postconditions → receipt. Requires the same retained Page.",
+        ),
+        // ===== end form plans (#548) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()

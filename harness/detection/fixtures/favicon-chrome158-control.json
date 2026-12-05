@@ -3,20 +3,20 @@
   "imageSha256": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
   "version": {
     "protocolVersion": "1.3",
-    "product": "Chrome/158.0.8127.107",
-    "revision": "@03768130ff041b65ae5b9ec12e4f1902756ffb44",
+    "product": "Chrome/158.0.8127.88",
+    "revision": "@0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-    "jsVersion": "15.8.62.84"
+    "jsVersion": "15.8.62.31"
   },
-  "sha256": "cfcdabbec617150497f8b8f5842aaec7c239754b2e3edf73f418915867e5499a",
+  "sha256": "61c256bd09e73a6a17198764d8c1965b58bc8de140c264f4175e798a087f2d97",
   "cases": {
     "fallback": [
       {
         "path": "/fallback",
         "headers": {
-          "host": "127.0.0.1:49692",
+          "host": "127.0.0.1:52265",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -33,17 +33,17 @@
       {
         "path": "/favicon.ico",
         "headers": {
-          "host": "127.0.0.1:49692",
+          "host": "127.0.0.1:52265",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49692/fallback",
+          "referer": "http://127.0.0.1:52265/fallback",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -53,9 +53,9 @@
       {
         "path": "/icon",
         "headers": {
-          "host": "127.0.0.1:49701",
+          "host": "127.0.0.1:52273",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -72,17 +72,17 @@
       {
         "path": "/icon.png",
         "headers": {
-          "host": "127.0.0.1:49701",
+          "host": "127.0.0.1:52273",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49701/icon",
+          "referer": "http://127.0.0.1:52273/icon",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -92,9 +92,9 @@
       {
         "path": "/two",
         "headers": {
-          "host": "127.0.0.1:49705",
+          "host": "127.0.0.1:52276",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -111,17 +111,17 @@
       {
         "path": "/two.png",
         "headers": {
-          "host": "127.0.0.1:49705",
+          "host": "127.0.0.1:52276",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49705/two",
+          "referer": "http://127.0.0.1:52276/two",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -129,17 +129,17 @@
       {
         "path": "/one.png",
         "headers": {
-          "host": "127.0.0.1:49705",
+          "host": "127.0.0.1:52276",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49705/two",
+          "referer": "http://127.0.0.1:52276/two",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -149,9 +149,9 @@
       {
         "path": "/sized",
         "headers": {
-          "host": "127.0.0.1:49708",
+          "host": "127.0.0.1:52279",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -168,17 +168,17 @@
       {
         "path": "/big.png",
         "headers": {
-          "host": "127.0.0.1:49708",
+          "host": "127.0.0.1:52279",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49708/sized",
+          "referer": "http://127.0.0.1:52279/sized",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -186,17 +186,17 @@
       {
         "path": "/small.png",
         "headers": {
-          "host": "127.0.0.1:49708",
+          "host": "127.0.0.1:52279",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49708/sized",
+          "referer": "http://127.0.0.1:52279/sized",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -206,9 +206,9 @@
       {
         "path": "/media",
         "headers": {
-          "host": "127.0.0.1:49713",
+          "host": "127.0.0.1:52282",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -225,17 +225,17 @@
       {
         "path": "/included.png",
         "headers": {
-          "host": "127.0.0.1:49713",
+          "host": "127.0.0.1:52282",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49713/media",
+          "referer": "http://127.0.0.1:52282/media",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -245,9 +245,9 @@
       {
         "path": "/media_only_not",
         "headers": {
-          "host": "127.0.0.1:49716",
+          "host": "127.0.0.1:52286",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -264,17 +264,17 @@
       {
         "path": "/favicon.ico",
         "headers": {
-          "host": "127.0.0.1:49716",
+          "host": "127.0.0.1:52286",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49716/media_only_not",
+          "referer": "http://127.0.0.1:52286/media_only_not",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -284,9 +284,9 @@
       {
         "path": "/media_last_not",
         "headers": {
-          "host": "127.0.0.1:49719",
+          "host": "127.0.0.1:52289",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -303,17 +303,17 @@
       {
         "path": "/included.png",
         "headers": {
-          "host": "127.0.0.1:49719",
+          "host": "127.0.0.1:52289",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49719/media_last_not",
+          "referer": "http://127.0.0.1:52289/media_last_not",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -323,9 +323,9 @@
       {
         "path": "/unsupported",
         "headers": {
-          "host": "127.0.0.1:49724",
+          "host": "127.0.0.1:52292",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -342,17 +342,17 @@
       {
         "path": "/unknown.bin",
         "headers": {
-          "host": "127.0.0.1:49724",
+          "host": "127.0.0.1:52292",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49724/unsupported",
+          "referer": "http://127.0.0.1:52292/unsupported",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -362,9 +362,9 @@
       {
         "path": "/shortcut",
         "headers": {
-          "host": "127.0.0.1:49727",
+          "host": "127.0.0.1:52295",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -381,17 +381,17 @@
       {
         "path": "/shortcut.ico",
         "headers": {
-          "host": "127.0.0.1:49727",
+          "host": "127.0.0.1:52295",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49727/shortcut",
+          "referer": "http://127.0.0.1:52295/shortcut",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -401,9 +401,9 @@
       {
         "path": "/invalid",
         "headers": {
-          "host": "127.0.0.1:49730",
+          "host": "127.0.0.1:52299",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -420,17 +420,17 @@
       {
         "path": "/favicon.ico",
         "headers": {
-          "host": "127.0.0.1:49730",
+          "host": "127.0.0.1:52299",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49730/invalid",
+          "referer": "http://127.0.0.1:52299/invalid",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -440,9 +440,9 @@
       {
         "path": "/frame",
         "headers": {
-          "host": "127.0.0.1:49734",
+          "host": "127.0.0.1:52302",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -459,9 +459,9 @@
       {
         "path": "/child",
         "headers": {
-          "host": "127.0.0.1:49734",
+          "host": "127.0.0.1:52302",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -470,7 +470,7 @@
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "navigate",
           "sec-fetch-dest": "iframe",
-          "referer": "http://127.0.0.1:49734/frame",
+          "referer": "http://127.0.0.1:52302/frame",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -478,17 +478,17 @@
       {
         "path": "/favicon.ico",
         "headers": {
-          "host": "127.0.0.1:49734",
+          "host": "127.0.0.1:52302",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49734/frame",
+          "referer": "http://127.0.0.1:52302/frame",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -498,9 +498,9 @@
       {
         "path": "/data",
         "headers": {
-          "host": "127.0.0.1:49737",
+          "host": "127.0.0.1:52306",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -519,9 +519,9 @@
       {
         "path": "/bad",
         "headers": {
-          "host": "127.0.0.1:49740",
+          "host": "127.0.0.1:52309",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -540,9 +540,9 @@
       {
         "path": "/missing",
         "headers": {
-          "host": "127.0.0.1:49744",
+          "host": "127.0.0.1:52312",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -559,17 +559,17 @@
       {
         "path": "/missing.png",
         "headers": {
-          "host": "127.0.0.1:49744",
+          "host": "127.0.0.1:52312",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49744/missing",
+          "referer": "http://127.0.0.1:52312/missing",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }
@@ -579,9 +579,9 @@
       {
         "path": "/relative",
         "headers": {
-          "host": "127.0.0.1:49747",
+          "host": "127.0.0.1:52315",
           "connection": "keep-alive",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"macOS\"",
           "upgrade-insecure-requests": "1",
@@ -598,17 +598,17 @@
       {
         "path": "/assets/relative.png",
         "headers": {
-          "host": "127.0.0.1:49747",
+          "host": "127.0.0.1:52315",
           "connection": "keep-alive",
           "sec-ch-ua-platform": "\"macOS\"",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-          "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+          "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
           "sec-ch-ua-mobile": "?0",
           "accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
           "sec-fetch-site": "same-origin",
           "sec-fetch-mode": "no-cors",
           "sec-fetch-dest": "image",
-          "referer": "http://127.0.0.1:49747/relative",
+          "referer": "http://127.0.0.1:52315/relative",
           "accept-encoding": "gzip, deflate, br, zstd",
           "accept-language": "en-US,en;q=0.9"
         }

@@ -222,3 +222,73 @@ test("the NAPI binding rejects malformed native-input payloads and unknown sessi
     await assert.rejects(native.liveReconcileHover(4294967295), /no such live session/);
   });
 });
+
+// --- Locator.selectText over the native DOM selection seam (#569) ------------
+
+test("selectText selects an input's value through the native select() (#569)", async () => {
+  await withPage(`<!doctype html><body><input id="f" value="hello world"></body>`, async (page) => {
+    await page.locator("#f").selectText();
+    // The native control selection spans the whole value.
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const input = document.getElementById("f");
+        return [input.selectionStart, input.selectionEnd];
+      }),
+      [0, "hello world".length],
+    );
+  });
+});
+
+test("selectText selects a non-editable element's text via a native Range (#569)", async () => {
+  await withPage(
+    `<!doctype html><body><p id="para">pick this text</p><p id="other">not this</p></body>`,
+    async (page) => {
+      await page.locator("#para").selectText();
+      assert.equal(await page.evaluate(() => document.getSelection().toString()), "pick this text");
+    },
+  );
+});
+
+test("selectText honors strict mode on multiple matches (#569)", async () => {
+  await withPage(
+    `<!doctype html><body><p class="dup">a</p><p class="dup">b</p></body>`,
+    async (page) => {
+      await assert.rejects(page.locator(".dup").selectText(), /strict mode violation/);
+    },
+  );
+});
+
+test("selectText throws when the locator matches nothing (#569)", async () => {
+  await withPage(`<!doctype html><body><p id="only">x</p></body>`, async (page) => {
+    await assert.rejects(page.locator("#missing").selectText(), /matched no elements/);
+  });
+});
+
+test("selectText rejects a frame-owned locator (top-level only) (#569)", async () => {
+  await withPage(
+    `<!doctype html><body><iframe srcdoc="<p id=t>frame text</p>"></iframe></body>`,
+    async (page) => {
+      await page.frameLocator("iframe").locator("#t").waitFor();
+      const child = page.frames().find((frame) => frame !== page);
+      assert.ok(child, "expected a child frame");
+      await assert.rejects(
+        child.locator("#t").selectText(),
+        /native selectText requires a top-level document locator/,
+      );
+    },
+  );
+});
+
+test("selectText is a clean no-op without a live session (#569)", async () => {
+  const page = newPage();
+  // No goto and hydration disabled → the page never goes live; selectText no-ops
+  // like the other live-only interactions, and the helper hits its session guard.
+  page._autoHydrate = false;
+  assert.equal(await page.locator("#x").selectText(), undefined);
+  assert.equal(await page._nativeSelectText(0), undefined);
+});
+
+test("the liveSelectText binding rejects an unknown session (#569)", async () => {
+  const native = require("../crates/turbo-surf-napi/index.js");
+  await assert.rejects(native.liveSelectText(4294967295, 0), /no such live session/);
+});

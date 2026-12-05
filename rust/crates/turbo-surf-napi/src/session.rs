@@ -1910,6 +1910,51 @@ pub fn live_reconcile_hover(id: u32) -> AsyncTask<LiveNativeInputTask> {
     })
 }
 
+/// Build the engine driver that selects the trusted-index element's text through the
+/// native DOM selection control (#569): an `<input>`/`<textarea>` uses the real native
+/// `select()`; any other element gets a `Range` over its node contents committed to the
+/// document `Selection`. This is the native selection seam (the #542 selection
+/// subsystem), never a synthetic `selectionchange`/event recreation. It runs as an
+/// engine body, so the driver result is read from `globalThis.__RESULT`
+/// (`"OK"`, or `"NO_MATCH"` when the resolved index no longer addresses an element).
+fn select_text_script(index: u32) -> String {
+    format!(
+        "const element = __tsNs.tcLocatorAll()[{index}];\
+         if (!element) {{ globalThis.__RESULT = \"NO_MATCH\"; }} else {{\
+           const doc = element.ownerDocument, view = doc.defaultView, tag = element.tagName;\
+           if ((tag === \"INPUT\" || tag === \"TEXTAREA\") && typeof element.select === \"function\") {{\
+             element.select();\
+           }} else {{\
+             const range = doc.createRange();\
+             range.selectNodeContents(element);\
+             const selection = view.getSelection();\
+             selection.removeAllRanges();\
+             selection.addRange(range);\
+           }}\
+           globalThis.__RESULT = \"OK\";\
+         }}"
+    )
+}
+
+/// Select the trusted-index element's text through the native DOM selection seam and
+/// await the driver (#569). Mirrors the #538 native-input bindings at the shim/NAPI
+/// boundary; it reuses the engine-eval job so the selection runs in the addressed
+/// target's main realm over the native `Selection`/`Range`/`select()` controls. Backs
+/// the Playwright-shim `Locator.selectText`.
+#[napi]
+pub fn live_select_text(id: u32, index: u32) -> AsyncTask<LiveEvalTask> {
+    AsyncTask::new(LiveEvalTask {
+        id,
+        script: select_text_script(index),
+        expression: false,
+        interaction: false,
+        navigation_baseline: None,
+        tracked: false,
+        collect: false,
+        engine: true,
+    })
+}
+
 pub struct LiveContentTask {
     id: u32,
     html: String,
@@ -2924,6 +2969,55 @@ mod native_input_tests {
             second.reason.contains("already dispatched"),
             "{}",
             second.reason
+        );
+    }
+
+    #[test]
+    fn select_text_script_drives_both_the_control_and_range_selection_seams() {
+        let script = select_text_script(3);
+        // Trusted-index resolution, the editable `select()` branch and the Range
+        // branch over node contents, all committed to the native document Selection.
+        assert!(script.contains("__tsNs.tcLocatorAll()[3]"), "{script}");
+        assert!(
+            script.contains("globalThis.__RESULT = \"NO_MATCH\""),
+            "{script}"
+        );
+        assert!(
+            script.contains("tag === \"INPUT\" || tag === \"TEXTAREA\""),
+            "{script}"
+        );
+        assert!(script.contains("element.select()"), "{script}");
+        assert!(
+            script.contains("range.selectNodeContents(element)"),
+            "{script}"
+        );
+        assert!(script.contains("selection.removeAllRanges()"), "{script}");
+        assert!(script.contains("selection.addRange(range)"), "{script}");
+        assert!(script.contains("globalThis.__RESULT = \"OK\""), "{script}");
+    }
+
+    #[test]
+    fn live_select_text_builds_the_engine_eval_driver() {
+        // Execute the binding (covers its body), then compute its engine-eval job with
+        // the same driver: an unknown session surfaces the live-registry rejection,
+        // proving the selection is wired to the engine-eval path rather than silently
+        // claiming a selection occurred.
+        let _task = live_select_text(1, 2);
+        let mut job = LiveEvalTask {
+            id: u32::MAX,
+            script: select_text_script(2),
+            expression: false,
+            interaction: false,
+            navigation_baseline: None,
+            tracked: false,
+            collect: false,
+            engine: true,
+        };
+        let error = job.compute().unwrap_err();
+        assert!(
+            error.reason.contains("no such live session"),
+            "{}",
+            error.reason
         );
     }
 

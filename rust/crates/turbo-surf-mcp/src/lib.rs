@@ -4875,6 +4875,8 @@ mod tests {
             .iter()
             .any(|tool| tool["name"] == "storage_inspect");
         assert!(found, "storage_inspect is advertised in tools()");
+    }
+
     // list_scripts (#562): the no-JS tier returns exact static metadata and null
     // execution evidence; a retained render inventory merges as exact evidence.
     #[tokio::test(flavor = "current_thread")]

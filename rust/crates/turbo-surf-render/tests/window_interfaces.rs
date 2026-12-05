@@ -1,8 +1,13 @@
 //! History/Location, VisualViewport/Screen/ScreenOrientation and the interface descriptor
-//! sweep against the authored Chrome 156 control
-//! (harness/detection/fixtures/window-interfaces-chrome156.json, captured by
+//! sweep against the authored Chrome 158 control
+//! (harness/detection/fixtures/window-interfaces-chrome158.json, captured by
 //! window-interfaces-chrome-control.mjs with a 1280x800 viewport, device scale 2 and a
-//! 1920x1080 screen).
+//! 1920x1080 screen). Re-grounded from the frozen Chrome 156 oracle to Chrome 158
+//! (turbo-dom 0.8.9's engine target): Chrome 158 added `Navigator.prototype.install`
+//! (now matched by the engine) and `Navigator.prototype.globalPrivacyControl` (not yet
+//! native; listed among the members other parity work still adds). The Privacy Sandbox
+//! ads APIs the engine carries are off by default on Chrome 158, so the capture enables
+//! them (see window-interfaces-chrome-control.mjs) to record their real 158 descriptors.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use turbo_surf_render::PageSession;
@@ -16,10 +21,10 @@ const TRANSPORTS: &str = include_str!("../../../../harness/detection/transports-
 // The saved control is only valid for the exact probe bytes Chrome executed.
 fn oracle(probe: &str, source: &str) -> Value {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../harness/detection/fixtures/window-interfaces-chrome156.json"
+        "../../../../harness/detection/fixtures/window-interfaces-chrome158.json"
     ))
     .unwrap();
-    assert_eq!(fixture["browser"], "Chrome/156.0.8078.47");
+    assert_eq!(fixture["browser"], "Chrome/158.0.8127.88");
     assert_eq!(fixture["errors"], serde_json::json!([]));
     assert_eq!(
         fixture["fixtures"][probe],
@@ -80,14 +85,14 @@ fn assert_same(actual: &Value, expected: &Value) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn history_and_location_match_chrome156() {
+async fn history_and_location_match_chrome158() {
     let actual = observe(HISTORY).await;
     let expected = oracle("history-location-probe.js", HISTORY);
     assert_same(&actual, &expected);
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn visual_viewport_screen_and_orientation_match_chrome156() {
+async fn visual_viewport_screen_and_orientation_match_chrome158() {
     let mut actual = observe(VIEWPORT).await;
     let expected = oracle("viewport-orientation-probe.js", VIEWPORT);
     // KNOWN_GAP (environment): CDP screen emulation reports the whole screen as available and
@@ -104,7 +109,7 @@ async fn visual_viewport_screen_and_orientation_match_chrome156() {
 // Members both engines expose must have Chrome's descriptors; native must expose no member
 // Chrome lacks. Members still missing natively belong to other parity work and are listed.
 #[tokio::test(flavor = "current_thread")]
-async fn interface_descriptors_match_chrome156() {
+async fn interface_descriptors_match_chrome158() {
     let actual = observe(SHAPES).await;
     let expected = oracle("interface-shapes-probe.js", SHAPES);
     let mut differences = vec![];
@@ -149,7 +154,7 @@ async fn interface_descriptors_match_chrome156() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn intersection_resize_and_performance_observers_match_chrome156() {
+async fn intersection_resize_and_performance_observers_match_chrome158() {
     let mut actual = observe(OBSERVERS).await;
     let expected = oracle("observers-probe.js", OBSERVERS);
     // KNOWN_GAP (environment): under CDP device-metrics emulation Chrome reports
@@ -215,7 +220,7 @@ async fn transport_server() -> String {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn file_reader_xhr_and_websocket_match_chrome156() {
+async fn file_reader_xhr_and_websocket_match_chrome158() {
     let origin = transport_server().await;
     let actual = observe_at(TRANSPORTS, &format!("{origin}/")).await;
     let mut expected = oracle("transports-probe.js", TRANSPORTS);

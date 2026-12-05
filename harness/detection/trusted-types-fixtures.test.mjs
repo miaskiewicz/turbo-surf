@@ -7,16 +7,18 @@ const source = (name) => readFileSync(new URL(`./${name}`, import.meta.url));
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 test("native Trusted Types controls pin independent case, probe and collector sources", () => {
-  // trusted-types was re-recorded on the frozen Chrome 156 headless shell after the #154 refactor.
+  // The sinks/code/lifecycle controls stay on the frozen Chrome 155/156 shell (#154); the
+  // values control was re-grounded to Chrome 158 (trusted-types-chrome158.json, the engine
+  // target) with createParserOptions, so it carries the 158 identity and file name.
   const chrome155 = ["Chrome/155.0.8059.80", "15.5.35.23"];
-  const chrome156 = ["HeadlessChrome/156.0.8078.47", "15.6.75.19"];
-  for (const [name, collector, count, [browser, v8]] of [
-    ["trusted-types", "trusted-types-chrome", 15, chrome156],
-    ["trusted-types-sinks", "trusted-types-chrome", 4, chrome155],
-    ["trusted-types-code", "trusted-types-code-chrome", 11, chrome155],
-    ["trusted-types-lifecycle", "trusted-types-lifecycle-chrome", 1, chrome155],
+  const chrome158 = ["Chrome/158.0.8127.107", "15.8.62.84"];
+  for (const [name, suffix, collector, count, [browser, v8]] of [
+    ["trusted-types", "chrome158", "trusted-types-chrome", 15, chrome158],
+    ["trusted-types-sinks", "chrome155", "trusted-types-chrome", 4, chrome155],
+    ["trusted-types-code", "chrome155", "trusted-types-code-chrome", 11, chrome155],
+    ["trusted-types-lifecycle", "chrome155", "trusted-types-lifecycle-chrome", 1, chrome155],
   ]) {
-    const control = JSON.parse(source(`${name}-chrome155.json`));
+    const control = JSON.parse(source(`${name}-${suffix}.json`));
     const cases = JSON.parse(source(`${name}-cases.json`));
     assert.equal(control.casesSha256, digest(source(`${name}-cases.json`)), name);
     assert.equal(control.probeSha256, digest(source(`${name}-probe.js`)), name);

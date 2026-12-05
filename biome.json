@@ -49,7 +49,7 @@
       "harness/detection/interface-shapes-probe.js",
       "harness/detection/observers-probe.js",
       "harness/detection/transports-probe.js",
-      "harness/detection/fixtures/window-interfaces-chrome156.json",
+      "harness/detection/fixtures/window-interfaces-chrome158.json",
       "harness/detection/sanitizer-*-probe.js",
       "harness/detection/sanitizer-declarative-scripts.html",
       "harness/detection/fixtures/sanitizer-chrome156.json",

@@ -151,7 +151,9 @@ test(
   },
 );
 
-for (const kind of ["keyboard", "mouse", "touch"]) {
+// keyboard and touchscreen stay on the synthetic guest path, so a raw press/tap
+// returns before the replacement HTML it triggers commits.
+for (const kind of ["keyboard", "touch"]) {
   test(`raw ${kind} returns before replacement HTML commit`, { timeout: 10000 }, async () => {
     await fixture(async ({ page, held, htmlRequested }) => {
       await page.locator("#q").focus();
@@ -159,9 +161,7 @@ for (const kind of ["keyboard", "mouse", "touch"]) {
       const action =
         kind === "keyboard"
           ? page.keyboard.press("Enter")
-          : kind === "mouse"
-            ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-            : page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+          : page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
       await bounded(action, `raw ${kind} incorrectly waited for replacement EOF`);
       await bounded(htmlRequested.promise, `raw ${kind} navigation did not progress`);
       held.get("html").end("</p>");
@@ -169,6 +169,28 @@ for (const kind of ["keyboard", "mouse", "touch"]) {
     });
   });
 }
+
+// page.mouse is now the trusted native pointer device (#538): a click that submits a
+// form drives the host input path, which follows the admitted navigation to its commit
+// (the engine's input contract, matching the Rust/MCP path) rather than returning before
+// commit like the retired guest dispatch. The click still owns exactly that navigation
+// and never waits for resource loading beyond it.
+test(
+  "native page.mouse click follows its own admitted navigation to commit",
+  { timeout: 10000 },
+  async () => {
+    await fixture(async ({ page, held, htmlRequested }) => {
+      await page.locator("#q").focus();
+      const box = await page.locator("button").boundingBox();
+      const action = page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      // The navigation is admitted (request reached the server) before the click resolves.
+      await bounded(htmlRequested.promise, "native mouse click did not admit its navigation");
+      held.get("html").end("</p>");
+      await bounded(action, "native mouse click did not complete after its navigation commit");
+      await page.waitForURL(/\/held-html/, { timeout: 1500 });
+    });
+  },
+);
 
 test(
   "press without a new signal does not await preexisting held own navigation",

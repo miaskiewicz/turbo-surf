@@ -86,6 +86,15 @@ export function liveDispatchEngine(
   script: string,
   navigationBaseline?: string,
 ): Promise<string>;
+/** Trusted native pointer input (move/down/up/click/wheel) to the addressed document.
+ * `commands` is a JSON array of merged MouseCommand objects; omitted per-command
+ * `modifiers` inherit the native held-keyboard state. Returns "null". */
+export function liveMouseInput(id: number, commands: string): Promise<string>;
+/** One native HTML5 drag-and-drop lifecycle in the addressed document. `command` is a
+ * JSON DragCommand ({source, target?, steps?, data?}). Returns "null". */
+export function liveDrag(id: number, command: string): Promise<string>;
+/** One owner-scoped native hover reconciliation pass; JSON {changed, revision}. */
+export function liveReconcileHover(id: number): Promise<string>;
 /** Bounded synchronous engine query; JSON-encode its return without draining the event loop. */
 export function liveReadEngine(id: number, script: string): string;
 /** Same non-pumping query, yielding Node while the native actor is busy. */

@@ -27,14 +27,15 @@ pub use session::{
     live_actor_close, live_auxiliary_adopt, live_auxiliary_configure, live_auxiliary_state,
     live_auxiliary_wait, live_close, live_close_opening_target, live_continue_initial_hydration,
     live_cookies, live_dialog_cancel, live_dialog_configure, live_dialog_respond,
-    live_dispatch_engine, live_eval, live_eval_engine, live_eval_engine_expression,
+    live_dispatch_engine, live_drag, live_eval, live_eval_engine, live_eval_engine_expression,
     live_eval_expression, live_eval_expression_tracked, live_image_assets,
-    live_initial_hydration_status, live_navigate_target, live_network_log,
+    live_initial_hydration_status, live_mouse_input, live_navigate_target, live_network_log,
     live_network_log_acknowledge, live_network_log_create, live_network_log_discard_handles,
     live_network_log_publish_intercepted, live_network_log_wait, live_network_log_wake, live_open,
     live_read_engine, live_read_engine_async, live_read_snapshot, live_read_snapshot_async,
-    live_resize, live_serialize, live_set_content, live_set_cookies, live_target_configure,
-    live_target_history_state, live_target_history_state_async, live_target_network_state,
+    live_reconcile_hover, live_resize, live_serialize, live_set_content, live_set_cookies,
+    live_target_configure, live_target_history_state, live_target_history_state_async,
+    live_target_network_state,
 };
 
 use napi::bindgen_prelude::*;

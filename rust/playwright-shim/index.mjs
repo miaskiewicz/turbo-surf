@@ -1725,12 +1725,23 @@ class Locator {
     return createJSHandle(this._page, descriptor);
   }
 
-  // Hover has no rendering effect here, but JS hover handlers (menu-open) are real.
-  // Drive the live app with mouseenter/over events; otherwise best-effort no-op.
-  async hover() {
+  // Hover (#538): resolve an actionable point with the same scroll-into-view/visibility
+  // contract as click, then drive the trusted native pointer move — which commits the
+  // merged shared CSS `:hover` chain and fires real pointer/mouse boundary events — in
+  // place of the retired `shimHoverTarget`/`tcApplyHover` attribute rewrite. A
+  // frame-owned locator keeps the legacy synthetic hover: a native hover needs a
+  // top-level-viewport point, which only the host derives across frame transforms.
+  async hover(opts = {}) {
     await this._prepareQuery();
     await this._page._ensureLive();
-    if (this._page._live) return void (await this._driveLive("hover"));
+    if (!this._page._live) return;
+    if (this._page instanceof Frame) return void (await this._driveLive("hover"));
+    await this.scrollIntoViewIfNeeded();
+    const box = await this.boundingBox();
+    if (!box) throw new InteractionTargetMissing();
+    const x = box.x + (opts.position?.x ?? box.width / 2);
+    const y = box.y + (opts.position?.y ?? box.height / 2);
+    await this.page().mouse.move(x, y);
   }
 
   // dispatchEvent(type) — fire a named DOM event into the live app (e.g. a row
@@ -1751,18 +1762,22 @@ class Locator {
     if (this._page._live) return void (await this._driveLive("setfiles", payload));
   }
 
-  // Drag source element to the target locator: resolve both in the live isolate,
-  // then drive a pointer+mouse+HTML5-drag sequence on source → target. No compositor,
-  // so there's no native drag image, but JS handlers (onDragStart/Over/Drop/End and
-  // pointer/mouse listeners) fire exactly as in a real browser (turbo-surf#227).
+  // Drag source element to the target locator through the trusted native HTML5
+  // drag-and-drop lifecycle (#538/#536): the host dispatches the real
+  // dragstart → drag/dragenter/dragover/dragleave → drop/dragend events with one
+  // operation-owned DataTransfer. As in a real browser, the source must be draggable
+  // (true/img/a[href]/draggable="true") — a non-draggable source surfaces a clear
+  // error, not a silent pointer-only fallback — and there is no OS drag image.
   async dragTo(target, _opts) {
     await this._prepareQuery();
     await this._page._ensureLive();
     if (!this._page._live) return;
+    if (this._page instanceof Frame || target._page !== this._page)
+      throw new Error("turbo-surf: native dragTo requires both locators in the same page document");
     const src = await this._resolveLiveIdx();
     const dst = await target._resolveLiveIdx();
     if (src == null || dst == null) throw new Error("turbo-surf: locator matched no elements");
-    await this._page._sessionEval(dragScript(src, dst));
+    await this._page._nativeDragByIndex(src, dst);
   }
 
   // Resolve against the same trusted open-shadow index used by input dispatch.
@@ -3850,6 +3865,63 @@ return String(globalThis.__RESULT ?? ""); })()`,
     else scheduleBindingDrain(this);
     return r;
   }
+
+  // Native trusted input (#538): route page.mouse / Locator.hover / dragTo through the
+  // merged host mouse/wheel/drag/hover stack over the live actor, not a guest-script
+  // dispatch. The addon owns the pointer device, CSS :hover chain and DataTransfer; the
+  // shim keeps no competing device state. Each refreshes the session HTML + bindings so a
+  // following read/locator sees the real post-input DOM (same contract as `_sessionEval`).
+  async _afterNativeInput() {
+    await this._refreshFromSession(false);
+    await this._drainBindings();
+  }
+  async _mouseInput(commands) {
+    if (this._session == null) return;
+    await native.liveMouseInput(this._session, JSON.stringify(commands));
+    await this._afterNativeInput();
+  }
+  async _nativeDrag(command) {
+    if (this._session == null) return;
+    await native.liveDrag(this._session, JSON.stringify(command));
+    await this._afterNativeInput();
+  }
+  async _reconcileHover() {
+    if (this._session == null) return null;
+    const receipt = JSON.parse(await native.liveReconcileHover(this._session));
+    await this._afterNativeInput();
+    return receipt;
+  }
+  // Native HTML5 drag between two resolved trusted-index elements. The host's drag
+  // `source`/`target` resolve by `document.querySelector`, so the shim marks the exact
+  // matched nodes with a unique `data-ts-drag` attribute (element identity only — the
+  // drag events themselves stay native/trusted), runs the native lifecycle, and clears
+  // the markers in a `finally`, even if a handler threw or navigated.
+  async _nativeDragByIndex(srcIdx, dstIdx) {
+    const token = "ts-drag-" + randomUUID();
+    const sMark = `${token}-s`;
+    const dMark = `${token}-d`;
+    const stamped = await this._sessionEval(`(() => {
+      const all = __tsNs.tcLocatorAll();
+      const s = all[${srcIdx}], d = all[${dstIdx}];
+      if (!s || !d) { globalThis.__RESULT = "NO_MATCH"; return; }
+      s.setAttribute("data-ts-drag", ${JSON.stringify(sMark)});
+      d.setAttribute("data-ts-drag", ${JSON.stringify(dMark)});
+      globalThis.__RESULT = "OK";
+    })();`);
+    if (stamped === "NO_MATCH") throw new Error("turbo-surf: locator matched no elements");
+    try {
+      await this._nativeDrag({
+        source: `[data-ts-drag=${JSON.stringify(sMark)}]`,
+        target: `[data-ts-drag=${JSON.stringify(dMark)}]`,
+      });
+    } finally {
+      await this._sessionEval(`(() => {
+        const sel = ${JSON.stringify(`[data-ts-drag="${sMark}"],[data-ts-drag="${dMark}"]`)};
+        for (const el of document.querySelectorAll(sel)) el.removeAttribute("data-ts-drag");
+        globalThis.__RESULT = "OK";
+      })();`);
+    }
+  }
   get _cookies() {
     return this._context._cookies;
   }
@@ -5576,94 +5648,53 @@ return String(globalThis.__RESULT ?? ""); })()`,
   }
 }
 
-// page.mouse — minimal state (x, y, button) + event dispatch at
-// `document.elementFromPoint(x, y)`. No live session → every call no-ops cleanly
-// (same shape as the keyboard). `click` = move → down → up (+ click), `dblclick`
-// adds a second click and a `dblclick`. `wheel(dx, dy)` fires a `wheel` event at
-// the current cursor target.
+// page.mouse — the trusted native pointer device (#538). move/down/up/click/dblclick
+// and wheel all route through the merged host mouse/wheel stack (`liveMouseInput`),
+// which dispatches `isTrusted` pointer/mouse/wheel events, owns the cross-call cursor,
+// button chord and CSS `:hover` state, and applies real scroll defaults — not a
+// guest-script `dispatchEvent` recreation. No live session → every call no-ops cleanly
+// (same shape as the keyboard). The shim keeps NO competing device state; the native
+// device is the single source of truth. `page.mouse` has no Playwright modifiers
+// option, so commands omit `modifiers` and inherit the native held-keyboard state.
 function makeMouse(page) {
-  const state = { x: 0, y: 0, button: 0, buttons: 0, detail: 1 };
-  const run = async (script) => {
+  const nativeButton = (opts) =>
+    opts?.button === "right" ? "right" : opts?.button === "middle" ? "middle" : "left";
+  const input = async (commands) => {
     if (!page._live) return;
-    await page._sessionEval(script);
+    await page._mouseInput(commands);
   };
-  const base = (extra = "") =>
-    `{ bubbles: true, cancelable: true, view: globalThis, clientX: ${state.x}, clientY: ${state.y}, screenX: ${state.x}, screenY: ${state.y}, button: ${state.button}, buttons: ${state.buttons}, detail: ${state.detail}${extra} }`;
-  // Re-read state.x/state.y on every dispatch — baking them at definition time
-  // sent every click/down/up/wheel to document.elementFromPoint(0,0) regardless
-  // of the preceding move(x, y).
-  const targetExpr = () =>
-    `(document.elementFromPoint(${state.x}, ${state.y}) || document.documentElement || document.body)`;
-  const dispatch = (pointerType, mouseType) => `(() => {
-    const t = ${targetExpr()};
-    if (!t) return;
-    const PE = globalThis.PointerEvent || globalThis.MouseEvent;
-    t.dispatchEvent(new PE(${JSON.stringify(pointerType)}, ${base(", pointerId: 1, isPrimary: true, pointerType: 'mouse'")}));
-    t.dispatchEvent(new MouseEvent(${JSON.stringify(mouseType)}, ${base()}));
-  })();`;
-  async function move(x, y) {
-    state.x = Math.round(x);
-    state.y = Math.round(y);
-    await run(dispatch("pointermove", "mousemove"));
+  // Preserve Playwright's documented move `steps` (default 1); finite fractional
+  // coordinates flow through to the native Move command unrounded.
+  async function move(x, y, opts = {}) {
+    await input([{ kind: "move", x, y, steps: opts.steps ?? 1 }]);
   }
-  const buttonValue = (opts) => (opts?.button === "right" ? 2 : opts?.button === "middle" ? 1 : 0);
-  const buttonMask = (button) => [1, 4, 2][button];
-  async function down(opts) {
-    state.detail = opts?.clickCount ?? 1;
-    state.button = buttonValue(opts);
-    const wasPressed = state.buttons !== 0;
-    state.buttons |= buttonMask(state.button);
-    await run(dispatch(wasPressed ? "pointermove" : "pointerdown", "mousedown"));
-    if (state.button === 2) {
-      await run(`(() => {
-        const t = ${targetExpr()};
-        if (t) t.dispatchEvent(new MouseEvent("contextmenu", ${base()}));
-      })();`);
-    }
+  async function down(opts = {}) {
+    await input([{ kind: "down", button: nativeButton(opts), click_count: opts.clickCount ?? 1 }]);
   }
-  async function up(opts) {
-    state.detail = opts?.clickCount ?? 1;
-    state.button = buttonValue(opts);
-    const mask = buttonMask(state.button);
-    const wasPressed = (state.buttons & mask) !== 0;
-    state.buttons &= ~mask;
-    await run(dispatch(state.buttons ? "pointermove" : "pointerup", "mouseup"));
-    if (wasPressed) {
-      await run(`(() => {
-        const t = ${targetExpr()};
-        if (!t) return;
-        const clickEvent = new MouseEvent(${JSON.stringify(state.button === 0 ? "click" : "auxclick")}, ${base()});
-        const accepted = t.dispatchEvent(clickEvent);
-        if (accepted && ${state.button === 0} && typeof __tsNs.dispatchAnchorDefault === "function")
-          __tsNs.dispatchAnchorDefault(t, clickEvent);
-      })();`);
-    }
+  async function up(opts = {}) {
+    await input([{ kind: "up", button: nativeButton(opts), click_count: opts.clickCount ?? 1 }]);
   }
-  async function click(x, y, opts) {
-    await move(x, y);
-    for (let count = 1; count <= (opts?.clickCount ?? 1); count++) {
-      const step = { ...opts, clickCount: count };
-      await down(step);
-      if (opts?.delay) await new Promise((resolve) => setTimeout(resolve, opts.delay));
-      await up(step);
-      if (count === 2 && state.button === 0) {
-        await run(`(() => {
-          const t = ${targetExpr()};
-          if (t) t.dispatchEvent(new MouseEvent("dblclick", ${base()}));
-        })();`);
-      }
-    }
+  // One native click command runs move → (down, delay, up) per count and emits the
+  // click/dblclick tail itself (incremental detail, dblclick at count 2), preserving
+  // Playwright's step/timing semantics without a shim-side loop.
+  async function click(x, y, opts = {}) {
+    await input([
+      {
+        kind: "click",
+        x,
+        y,
+        button: nativeButton(opts),
+        click_count: opts.clickCount ?? 1,
+        delay_ms: opts.delay ?? 0,
+        steps: opts.steps ?? 1,
+      },
+    ]);
   }
-  async function dblclick(x, y, opts) {
+  async function dblclick(x, y, opts = {}) {
     await click(x, y, { ...opts, clickCount: 2 });
   }
   async function wheel(dx, dy) {
-    if (!page._live) return;
-    await page._sessionEval(`(() => {
-      const t = ${targetExpr()};
-      if (!t) return;
-      t.dispatchEvent(new (globalThis.WheelEvent || globalThis.MouseEvent)("wheel", ${base(`, deltaX: ${Number(dx) || 0}, deltaY: ${Number(dy) || 0}, deltaMode: 0`)}));
-    })();`);
+    await input([{ kind: "wheel", delta_x: Number(dx) || 0, delta_y: Number(dy) || 0 }]);
   }
   return { move, down, up, click, dblclick, wheel };
 }
@@ -5775,47 +5806,6 @@ function cropScreenshot(png, clip, asSvg, deviceScale = 1, fullPage = false) {
   );
 }
 
-// Drag `srcIdx` to `dstIdx` (trusted locator-index positions). Fires the
-// full pointer+mouse sequence on source then target, plus the HTML5 drag/drop
-// lifecycle (dragstart on source → dragenter/dragover on target → drop on target
-// → dragend on source), all sharing one DataTransfer so a real app's handlers
-// can set/read types and data. No compositor, so no OS drag image (#227).
-function dragScript(srcIdx, dstIdx) {
-  return `(() => {
-    const all = __tsNs.tcLocatorAll();
-    const src = all[${srcIdx}];
-    const dst = all[${dstIdx}];
-    if (!src || !dst) { globalThis.__RESULT = "NO_MATCH"; return; }
-    const PE = globalThis.PointerEvent || globalThis.MouseEvent;
-    const dt = (typeof globalThis.DataTransfer === "function") ? new globalThis.DataTransfer() : null;
-    const pointerOpts = (t) => ({ bubbles: true, cancelable: true, view: globalThis, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: t === "pointerup" ? 0 : 1 });
-    const mouseOpts = (buttons) => ({ bubbles: true, cancelable: true, view: globalThis, button: 0, buttons });
-    const dragOpts = () => {
-      const o = { bubbles: true, cancelable: true, view: globalThis, button: 0 };
-      if (dt) o.dataTransfer = dt;
-      return o;
-    };
-    src.dispatchEvent(new PE("pointerdown", pointerOpts("pointerdown")));
-    src.dispatchEvent(new MouseEvent("mousedown", mouseOpts(1)));
-    const DE = globalThis.DragEvent || globalThis.MouseEvent;
-    if (!src.dispatchEvent(new DE("dragstart", dragOpts()))) {
-      src.dispatchEvent(new PE("pointerup", pointerOpts("pointerup")));
-      src.dispatchEvent(new MouseEvent("mouseup", mouseOpts(0)));
-      globalThis.__RESULT = "OK";
-      return;
-    }
-    dst.dispatchEvent(new PE("pointermove", pointerOpts("pointermove")));
-    dst.dispatchEvent(new MouseEvent("mousemove", mouseOpts(1)));
-    dst.dispatchEvent(new DE("dragenter", dragOpts()));
-    if (!dst.dispatchEvent(new DE("dragover", dragOpts()))) {
-      dst.dispatchEvent(new DE("drop", dragOpts()));
-    }
-    src.dispatchEvent(new DE("dragend", dragOpts()));
-    dst.dispatchEvent(new PE("pointerup", pointerOpts("pointerup")));
-    dst.dispatchEvent(new MouseEvent("mouseup", mouseOpts(0)));
-    globalThis.__RESULT = "OK";
-  })();`;
-}
 function makeResponse(r, ensureOpen = () => {}) {
   const headers = {};
   const entries = Array.isArray(r.headers) ? r.headers : Object.entries(r.headers ?? {});

@@ -215,8 +215,28 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use tokio::sync::mpsc::UnboundedSender as MpscSender;
 use turbo_surf_render::{
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryHostServices, AuxiliaryPageEventLog,
-    PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
+    MouseCommand, PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
 };
+
+/// One typed native trusted-input request delivered over the live actor (#538): the
+/// NAPI/Playwright-shim consumer of the merged native mouse/wheel/drag/hover stack.
+/// Each variant resolves the connection's addressed target's main document and drives
+/// the same host input path the Rust engine and MCP use — never a guest-script
+/// `dispatchEvent` recreation and never a second browser process.
+#[derive(Debug)]
+enum NativeInput {
+    /// Trusted pointer stream: move/down/up/click and `deltaMode=0` wheel, as the
+    /// merged [`MouseCommand`] protocol. Omitted per-command modifiers inherit the
+    /// native held-keyboard state (#542); an explicit list overrides it.
+    Mouse(Vec<MouseCommand>),
+    /// One native HTML5 drag-and-drop lifecycle (#536), forwarded as a `{"drag": …}`
+    /// input step so the render layer validates its `DragCommand` schema and owns the
+    /// one operation-scoped `DataTransfer`.
+    Drag(serde_json::Value),
+    /// One owner-scoped native hover reconciliation pass (#544): re-hit-test the
+    /// stationary cursor and recommit the shared CSS `:hover` chain after a mutation.
+    ReconcileHover,
+}
 
 enum LiveJob {
     ContinueInitial(SyncSender<std::result::Result<String, String>>),
@@ -257,6 +277,7 @@ enum LiveJob {
         AuxiliaryBootstrap,
         SyncSender<std::result::Result<(), String>>,
     ),
+    NativeInput(NativeInput, SyncSender<std::result::Result<String, String>>),
     CleanupNetwork,
     Close(SyncSender<std::result::Result<(), String>>),
 }
@@ -284,6 +305,7 @@ impl LiveJob {
             | Self::ExpressionTracked(_, reply)
             | Self::Serialize(reply)
             | Self::ImageAssets(_, reply)
+            | Self::NativeInput(_, reply)
             | Self::Cookies(reply) => {
                 let _ = reply.send(Err(error));
             }
@@ -906,10 +928,49 @@ impl TargetWorker<'_> {
                     })
                 });
             }
+            LiveJob::NativeInput(input, reply) => {
+                let _ = reply.send(self.native_input(input));
+            }
             LiveJob::Close(reply) => return self.close(reply),
             job => self.execute_script(job),
         }
         true
+    }
+    /// Drive one typed native trusted-input request against the addressed target's main
+    /// document. Mouse/drag run through the owning actor's async input path (navigation
+    /// draining included); hover reconciliation runs its own bounded maintenance pass.
+    /// A legacy root with no auxiliary document rejects explicitly rather than claiming
+    /// an action occurred.
+    fn native_input(&mut self, input: NativeInput) -> std::result::Result<String, String> {
+        self.target.with_auxiliary(|native_target| {
+            let document = self
+                .session
+                .documents(native_target)?
+                .into_iter()
+                .next()
+                .ok_or("Native Page has no document")?;
+            match input {
+                NativeInput::Mouse(commands) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session.mouse_input_in_document(&document, &commands),
+                )
+                .map(|()| String::from("null")),
+                NativeInput::Drag(step) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session.input_in_document(&document, &step),
+                )
+                .map(|()| String::from("null")),
+                NativeInput::ReconcileHover => {
+                    self.session
+                        .reconcile_hover(&document)
+                        .and_then(|reconcile| {
+                            serde_json::to_string(&reconcile).map_err(|error| error.to_string())
+                        })
+                }
+            }
+        })
     }
     fn execute_script(&mut self, job: LiveJob) {
         match job {
@@ -1767,6 +1828,85 @@ pub fn live_eval_engine_expression(id: u32, script: String) -> AsyncTask<LiveEva
         tracked: false,
         collect: false,
         engine: true,
+    })
+}
+
+/// Deliver one typed native trusted-input request to the live actor and await its
+/// receipt. Async: a pointer/drag step runs the app's own handlers and may admit a
+/// navigation, so Node's loop stays free while the native target works.
+pub struct LiveNativeInputTask {
+    id: u32,
+    request: Option<NativeInput>,
+}
+
+#[napi]
+impl Task for LiveNativeInputTask {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> Result<String> {
+        let request = self
+            .request
+            .take()
+            .ok_or_else(|| Error::from_reason("native input request already dispatched"))?;
+        let (reply, rx) = sync_channel(1);
+        live_send(self.id, LiveJob::NativeInput(request, reply)).map_err(Error::from_reason)?;
+        rx.recv()
+            .map_err(|_| Error::from_reason("live session dropped native input reply"))?
+            .map_err(Error::from_reason)
+    }
+
+    fn resolve(&mut self, _env: Env, out: String) -> Result<String> {
+        Ok(out)
+    }
+}
+
+/// Parse a JSON `MouseCommand` array into a typed native pointer request.
+fn mouse_request(commands: &str) -> std::result::Result<NativeInput, String> {
+    serde_json::from_str::<Vec<MouseCommand>>(commands)
+        .map(NativeInput::Mouse)
+        .map_err(|error| format!("Invalid mouse commands: {error}"))
+}
+
+/// Parse a JSON `DragCommand` object into a single `{"drag": …}` native input step.
+fn drag_request(command: &str) -> std::result::Result<NativeInput, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(command).map_err(|error| format!("Invalid drag command: {error}"))?;
+    Ok(NativeInput::Drag(serde_json::json!([{ "drag": value }])))
+}
+
+/// Deliver trusted native pointer input (move/down/up/click/wheel) to the live session's
+/// addressed document. `commands` is a JSON array of merged `MouseCommand` objects
+/// (`{"kind":"move","x":…,"y":…,"steps":…}`, `{"kind":"wheel","delta_x":…,"delta_y":…}`,
+/// …); omitted per-command `modifiers` inherit the native held-keyboard state.
+#[napi]
+pub fn live_mouse_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = mouse_request(&commands).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Drive one native HTML5 drag-and-drop lifecycle in the addressed document. `command`
+/// is a JSON `DragCommand` object (`{"source":…, "target"?:…, "steps"?:…, "data"?:…}`);
+/// the render layer validates it and owns the one operation-scoped `DataTransfer`.
+#[napi]
+pub fn live_drag(id: u32, command: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = drag_request(&command).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Run one owner-scoped native hover reconciliation pass in the addressed document and
+/// return its JSON `{changed, revision}` receipt (#544).
+#[napi]
+pub fn live_reconcile_hover(id: u32) -> AsyncTask<LiveNativeInputTask> {
+    AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::ReconcileHover),
     })
 }
 
@@ -2727,5 +2867,107 @@ mod driver_snapshot_tests {
         let (reply, rx) = sync_channel(1);
         LiveJob::EngineReadSnapshot(String::new(), reply).reject("target closed".into());
         assert_eq!(rx.recv().unwrap(), Err("target closed".into()));
+    }
+}
+
+#[cfg(test)]
+mod native_input_tests {
+    use super::*;
+
+    #[test]
+    fn mouse_request_admits_valid_commands_and_rejects_malformed_json() {
+        assert!(matches!(
+            mouse_request(r#"[{"kind":"move","x":1.5,"y":2.5,"steps":3}]"#).unwrap(),
+            NativeInput::Mouse(_)
+        ));
+        assert!(matches!(
+            mouse_request(r#"[{"kind":"wheel","delta_x":0,"delta_y":40}]"#).unwrap(),
+            NativeInput::Mouse(_)
+        ));
+        assert!(mouse_request("not json")
+            .unwrap_err()
+            .contains("Invalid mouse commands"));
+        assert!(live_mouse_input(1, r#"[{"kind":"up"}]"#.into()).is_ok());
+        assert!(live_mouse_input(1, "oops".into()).is_err());
+    }
+
+    #[test]
+    fn drag_request_wraps_the_command_and_rejects_malformed_json() {
+        match drag_request(r##"{"source":"#a","target":"#b","steps":2}"##).unwrap() {
+            NativeInput::Drag(step) => assert_eq!(
+                step,
+                serde_json::json!([{ "drag": { "source": "#a", "target": "#b", "steps": 2 } }])
+            ),
+            _ => panic!("expected a drag request"),
+        }
+        assert!(drag_request("{")
+            .unwrap_err()
+            .contains("Invalid drag command"));
+        assert!(live_drag(1, r##"{"source":"#a"}"##.into()).is_ok());
+        assert!(live_drag(1, "{".into()).is_err());
+    }
+
+    #[test]
+    fn native_input_task_rejects_unknown_session_then_double_dispatch() {
+        let mut task = LiveNativeInputTask {
+            id: u32::MAX,
+            request: Some(NativeInput::ReconcileHover),
+        };
+        let first = task.compute().unwrap_err();
+        assert!(
+            first.reason.contains("no such live session"),
+            "{}",
+            first.reason
+        );
+        let second = task.compute().unwrap_err();
+        assert!(
+            second.reason.contains("already dispatched"),
+            "{}",
+            second.reason
+        );
+    }
+
+    #[test]
+    fn native_input_on_a_legacy_root_rejects_every_variant_explicitly() {
+        crate::ensure_render_init();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut session = runtime
+            .block_on(PageSession::open(
+                "<body><button id='b'>b</button></body>",
+                "https://native-input.test/",
+                "",
+                "",
+                15000,
+            ))
+            .unwrap();
+        let _entered = runtime.enter();
+        let (_sender, cancellation) = tokio::sync::watch::channel(false);
+        let mut final_close = None;
+        let mut storage_work = false;
+        let mut worker = TargetWorker {
+            rt: &runtime,
+            session: &mut session,
+            target: LiveTarget::LegacyRoot,
+            primary: true,
+            logical_root: true,
+            cancellation,
+            final_close: &mut final_close,
+            storage_work: &mut storage_work,
+        };
+        for input in [
+            NativeInput::Mouse(vec![]),
+            NativeInput::Drag(serde_json::json!([])),
+            NativeInput::ReconcileHover,
+        ] {
+            let error = worker.native_input(input).unwrap_err();
+            assert!(
+                error.contains("Auxiliary contexts are unsupported"),
+                "{error}"
+            );
+        }
+        session.close();
     }
 }

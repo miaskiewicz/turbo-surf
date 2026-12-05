@@ -88,8 +88,10 @@ test("scrollIntoViewIfNeeded moves an offscreen target into the viewport", async
 test("hover enters newly hovered ancestors and preserves related targets on departure", async () => {
   const page = newPage();
   try {
+    // The trusted native hover moves the pointer to the element's geometric center, so
+    // the child must cover that center for hovering the parent to enter the child too.
     await page.setContent(
-      '<div id="parent"><span id="child">child</span></div><button id="other">other</button><script>window.hoverLog=[]; for(const id of ["parent","child"]) for(const type of ["pointerenter","mouseenter","pointerleave","mouseleave"]) document.getElementById(id).addEventListener(type,e=>hoverLog.push([id,e.type,e.relatedTarget?.id||null]));</script>',
+      '<div id="parent" style="width:100px;height:100px"><span id="child" style="display:block;width:100px;height:100px">child</span></div><button id="other">other</button><script>window.hoverLog=[]; for(const id of ["parent","child"]) for(const type of ["pointerenter","mouseenter","pointerleave","mouseleave"]) document.getElementById(id).addEventListener(type,e=>hoverLog.push([id,e.type,e.relatedTarget?.id||null]));</script>',
     );
     await page._ensureLive();
     await page.locator("#parent").hover();

@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
-          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
+          for file in .github/workflows/release.yml scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -109,7 +109,7 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
-          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
+          for file in .github/workflows/release.yml scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -193,7 +193,7 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
-          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
+          for file in .github/workflows/release.yml scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-python@v5
@@ -234,7 +234,7 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
-          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
+          for file in .github/workflows/release.yml scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
       - uses: actions/setup-python@v5
@@ -271,7 +271,7 @@ jobs:
         shell: bash
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
-          for file in scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
+          for file in .github/workflows/release.yml scripts/smoke-mcp-release.py scripts/test_smoke_mcp_release.py scripts/prepare-npm-release.py scripts/test_prepare_npm_release.py; do git show "$GITHUB_SHA:$file" > "$file"; done
       - uses: actions/setup-node@v4
         with: { node-version: 20, registry-url: 'https://registry.npmjs.org' }
       - uses: actions/setup-python@v5

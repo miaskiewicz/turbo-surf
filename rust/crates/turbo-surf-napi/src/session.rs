@@ -215,7 +215,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use tokio::sync::mpsc::UnboundedSender as MpscSender;
 use turbo_surf_render::{
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryHostServices, AuxiliaryPageEventLog,
-    MouseCommand, PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
+    DocumentHandle, MouseCommand, PageSession, PageSessionOptions, WindowTimerMode,
+    DEFAULT_RENDER_BUDGET_MS,
 };
 
 /// One typed native trusted-input request delivered over the live actor (#538): the
@@ -236,6 +237,71 @@ enum NativeInput {
     /// One owner-scoped native hover reconciliation pass (#544): re-hit-test the
     /// stationary cursor and recommit the shared CSS `:hover` chain after a mutation.
     ReconcileHover,
+    /// #570: the same three native inputs, but addressed to a child-frame document the
+    /// Playwright-shim named by its DOM frame path (the `querySelectorAll('iframe')`
+    /// index at each depth, from the addressed target's main document). The host still
+    /// owns the top-level pointer device, so coordinates stay top-level-viewport and
+    /// `mouse_input_in_document` / `input_in_document` convert them into the frame's
+    /// local coordinates — never a guest-script recreation in the child realm.
+    MouseInFrame(Vec<usize>, Vec<MouseCommand>),
+    /// One native HTML5 drag lifecycle resolved inside the addressed child-frame
+    /// document (its `source`/`target` selectors resolve in that document).
+    DragInFrame(Vec<usize>, serde_json::Value),
+    /// One owner-scoped hover reconciliation pass over the addressed child-frame
+    /// document.
+    ReconcileHoverInFrame(Vec<usize>),
+}
+
+/// The child-frame document identity the frame-addressed native inputs resolve against.
+/// Abstracted over the three [`DocumentHandle`] accessors so the pure path walk is unit
+/// tested without a live V8 session (handles carry no public constructor).
+trait FrameDocument {
+    fn token(&self) -> u64;
+    fn parent_token(&self) -> Option<u64>;
+    fn is_main_frame(&self) -> bool;
+}
+
+impl FrameDocument for DocumentHandle {
+    fn token(&self) -> u64 {
+        DocumentHandle::token(self)
+    }
+    fn parent_token(&self) -> Option<u64> {
+        DocumentHandle::parent_token(self)
+    }
+    fn is_main_frame(&self) -> bool {
+        DocumentHandle::is_main_frame(self)
+    }
+}
+
+/// Walk a DOM frame path to the live child document it names. `path` is the
+/// `querySelectorAll('iframe')` index at each depth from the target's main document, the
+/// same addressing the shim uses for frame realms; each depth selects the n-th live
+/// child of the current parent in `documents()` order (frame creation order, which is
+/// DOM order for statically authored frames). An empty path, a missing main document or
+/// an index past the live children rejects rather than retargeting the main document.
+fn resolve_frame_document<T: FrameDocument + Clone>(
+    documents: &[T],
+    path: &[usize],
+) -> std::result::Result<T, String> {
+    if path.is_empty() {
+        return Err("Frame input requires a non-empty frame path".into());
+    }
+    let mut parent = documents
+        .iter()
+        .find(|document| document.is_main_frame())
+        .ok_or("Native Page has no main document")?
+        .token();
+    let mut selected: Option<&T> = None;
+    for &index in path {
+        let child = documents
+            .iter()
+            .filter(|document| document.parent_token() == Some(parent))
+            .nth(index)
+            .ok_or("Frame path does not name a live child document")?;
+        parent = child.token();
+        selected = Some(child);
+    }
+    Ok(selected.expect("non-empty path selects a child").clone())
 }
 
 enum LiveJob {
@@ -968,6 +1034,36 @@ impl TargetWorker<'_> {
                         .and_then(|reconcile| {
                             serde_json::to_string(&reconcile).map_err(|error| error.to_string())
                         })
+                }
+                // #570: the frame-addressed inputs ignore the resolved main `document`
+                // and pick the named child instead, then drive the identical per-document
+                // host path (#537) the main-document arms use.
+                NativeInput::MouseInFrame(path, commands) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    run_target_job(
+                        self.rt,
+                        self.cancellation.clone(),
+                        self.session.mouse_input_in_document(&frame, &commands),
+                    )
+                    .map(|()| String::from("null"))
+                }
+                NativeInput::DragInFrame(path, step) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    run_target_job(
+                        self.rt,
+                        self.cancellation.clone(),
+                        self.session.input_in_document(&frame, &step),
+                    )
+                    .map(|()| String::from("null"))
+                }
+                NativeInput::ReconcileHoverInFrame(path) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    self.session.reconcile_hover(&frame).and_then(|reconcile| {
+                        serde_json::to_string(&reconcile).map_err(|error| error.to_string())
+                    })
                 }
             }
         })
@@ -1910,6 +2006,72 @@ pub fn live_reconcile_hover(id: u32) -> AsyncTask<LiveNativeInputTask> {
     })
 }
 
+/// Parse a JSON array of `querySelectorAll('iframe')` indices into a frame path. The
+/// shim emits non-negative integers; a malformed or empty path is refused so a frame
+/// input can never silently retarget the main document.
+fn frame_path(path: &str) -> std::result::Result<Vec<usize>, String> {
+    let parsed: Vec<usize> =
+        serde_json::from_str(path).map_err(|error| format!("Invalid frame path: {error}"))?;
+    if parsed.is_empty() {
+        return Err("Frame input requires a non-empty frame path".into());
+    }
+    Ok(parsed)
+}
+
+/// Deliver trusted native pointer input to the child-frame document named by `path`
+/// (#570). `commands` is the same merged `MouseCommand` array `live_mouse_input` takes;
+/// coordinates stay top-level-viewport and the host converts them into the frame's
+/// local coordinates.
+#[napi]
+pub fn live_mouse_input_in_frame(
+    id: u32,
+    path: String,
+    commands: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    let commands = serde_json::from_str::<Vec<MouseCommand>>(&commands)
+        .map_err(|error| Error::from_reason(format!("Invalid mouse commands: {error}")))?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::MouseInFrame(path, commands)),
+    }))
+}
+
+/// Drive one native HTML5 drag lifecycle inside the child-frame document named by `path`
+/// (#570); `command` is the same `DragCommand` object `live_drag` takes, resolved in the
+/// frame's own document.
+#[napi]
+pub fn live_drag_in_frame(
+    id: u32,
+    path: String,
+    command: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    let value: serde_json::Value = serde_json::from_str(&command)
+        .map_err(|error| Error::from_reason(format!("Invalid drag command: {error}")))?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::DragInFrame(
+            path,
+            serde_json::json!([{ "drag": value }]),
+        )),
+    }))
+}
+
+/// Run one owner-scoped hover reconciliation pass over the child-frame document named by
+/// `path` (#570) and return its JSON `{changed, revision}` receipt.
+#[napi]
+pub fn live_reconcile_hover_in_frame(
+    id: u32,
+    path: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::ReconcileHoverInFrame(path)),
+    }))
+}
+
 pub struct LiveContentTask {
     id: u32,
     html: String,
@@ -2788,6 +2950,114 @@ mod intercepted_owner_tests {
 }
 
 #[cfg(test)]
+mod frame_routing_tests {
+    use super::{frame_path, resolve_frame_document, FrameDocument, NativeInput};
+
+    /// A mock frame document: the three identity accessors `resolve_frame_document`
+    /// reads, so the pure path walk is tested without a live V8 session.
+    #[derive(Clone)]
+    struct Node {
+        token: u64,
+        parent: Option<u64>,
+    }
+    impl FrameDocument for Node {
+        fn token(&self) -> u64 {
+            self.token
+        }
+        fn parent_token(&self) -> Option<u64> {
+            self.parent
+        }
+        fn is_main_frame(&self) -> bool {
+            self.parent.is_none()
+        }
+    }
+
+    // Main doc (token 1) with two children (2, 3); child 3 owns a grandchild (4). The
+    // list order is the frame creation order the walk treats as sibling order.
+    fn tree() -> Vec<Node> {
+        vec![
+            Node {
+                token: 1,
+                parent: None,
+            },
+            Node {
+                token: 2,
+                parent: Some(1),
+            },
+            Node {
+                token: 3,
+                parent: Some(1),
+            },
+            Node {
+                token: 4,
+                parent: Some(3),
+            },
+        ]
+    }
+
+    #[test]
+    fn selects_direct_child_by_dom_index() {
+        assert_eq!(resolve_frame_document(&tree(), &[0]).unwrap().token, 2);
+        assert_eq!(resolve_frame_document(&tree(), &[1]).unwrap().token, 3);
+    }
+
+    #[test]
+    fn descends_nested_path_through_each_parent() {
+        assert_eq!(resolve_frame_document(&tree(), &[1, 0]).unwrap().token, 4);
+    }
+
+    #[test]
+    fn empty_path_is_refused_rather_than_retargeting_main() {
+        assert!(resolve_frame_document(&tree(), &[]).is_err());
+    }
+
+    #[test]
+    fn missing_main_document_is_rejected() {
+        let orphans = vec![Node {
+            token: 2,
+            parent: Some(1),
+        }];
+        assert!(resolve_frame_document(&orphans, &[0]).is_err());
+    }
+
+    #[test]
+    fn index_past_live_children_is_rejected() {
+        assert!(resolve_frame_document(&tree(), &[2]).is_err());
+        // A valid first hop whose next depth overruns the grandchildren.
+        assert!(resolve_frame_document(&tree(), &[1, 1]).is_err());
+    }
+
+    #[test]
+    fn frame_path_parses_indices_and_refuses_empty_or_malformed() {
+        assert_eq!(frame_path("[0,1]").unwrap(), vec![0, 1]);
+        assert!(frame_path("[]").is_err());
+        assert!(frame_path("not json").is_err());
+    }
+
+    #[test]
+    fn frame_path_round_trips_into_the_native_input_variants() {
+        // Guards the shim wire shape: a JSON path + command array land in the right
+        // frame-addressed variant.
+        let path = frame_path("[0]").unwrap();
+        let commands = serde_json::from_str::<Vec<super::MouseCommand>>(
+            r#"[{"kind":"move","x":1.0,"y":2.0}]"#,
+        )
+        .unwrap();
+        match NativeInput::MouseInFrame(path.clone(), commands) {
+            NativeInput::MouseInFrame(p, c) => {
+                assert_eq!(p, vec![0]);
+                assert_eq!(c.len(), 1);
+            }
+            _ => unreachable!(),
+        }
+        match NativeInput::ReconcileHoverInFrame(path) {
+            NativeInput::ReconcileHoverInFrame(p) => assert_eq!(p, vec![0]),
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod driver_snapshot_tests {
     use super::*;
 
@@ -2905,6 +3175,22 @@ mod native_input_tests {
             .contains("Invalid drag command"));
         assert!(live_drag(1, r##"{"source":"#a"}"##.into()).is_ok());
         assert!(live_drag(1, "{".into()).is_err());
+    }
+
+    #[test]
+    fn frame_addressed_bindings_accept_a_path_and_reject_bad_input() {
+        // Mouse: valid path + commands build a task; a bad path or bad commands reject.
+        assert!(live_mouse_input_in_frame(1, "[0]".into(), r#"[{"kind":"up"}]"#.into()).is_ok());
+        assert!(live_mouse_input_in_frame(1, "[]".into(), "[]".into()).is_err());
+        assert!(live_mouse_input_in_frame(1, "oops".into(), "[]".into()).is_err());
+        assert!(live_mouse_input_in_frame(1, "[0]".into(), "oops".into()).is_err());
+        // Drag: wraps the command and constructs the DragInFrame variant.
+        assert!(live_drag_in_frame(1, "[0,1]".into(), r##"{"source":"#a"}"##.into()).is_ok());
+        assert!(live_drag_in_frame(1, "[]".into(), r##"{"source":"#a"}"##.into()).is_err());
+        assert!(live_drag_in_frame(1, "[0]".into(), "{".into()).is_err());
+        // Reconcile: only the path is parsed.
+        assert!(live_reconcile_hover_in_frame(1, "[0]".into()).is_ok());
+        assert!(live_reconcile_hover_in_frame(1, "[]".into()).is_err());
     }
 
     #[test]

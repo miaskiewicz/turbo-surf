@@ -74,9 +74,12 @@ surfaces remain unavailable or approximate:
   non-draggable source surfaces a clear error instead of a silent pointer-only
   fallback. There is still no compositor (no OS drag image); scrolling and
   hit-testing use native layout and its admission limits. Frame-owned
-  `Locator.hover` keeps the legacy synthetic hover (a native hover needs a
-  top-level-viewport point that only the host derives across frame transforms);
-  `Locator.dispatchEvent` remains deliberately synthetic/untrusted by design.
+  `Locator.hover` and `Locator.dragTo` now route natively too (#570): the point
+  is composed to top-level-viewport coordinates and the input is addressed to the
+  owning child-frame document, which converts it back to the frame's local
+  coordinates (exact for untransformed frames; a CSS transform on an ancestor
+  iframe is the one approximation). `Locator.dispatchEvent` remains deliberately
+  synthetic/untrusted by design.
   `touchscreen` still dispatches synthetic pointer/touch events at
   `elementFromPoint(x, y)`.
   Without a live session every input call is a clean no-op. `keyboard` dispatches
@@ -258,14 +261,14 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `evaluate`, `evaluateAll` | ✅ | Resolve the indexed live match or full matched collection in the owning page realm; page effects persist. |
 | `ariaSnapshot` | ✅ | |
 | `dispatchEvent` | ✅ | Live app only: fires the named DOM event into the isolate (e.g. a row's `click`). Deliberately synthetic/untrusted (`isTrusted=false`) — unlike `hover`/`mouse`/`dragTo`, it is not routed through the native trusted stack. Static snapshot: no-op. |
-| `hover` | ✅ | Live app only: resolves an actionable point, then drives the **trusted native** pointer move (shared CSS `:hover` chain, real boundary events) (#538). Frame-owned locators keep the legacy synthetic hover. Static snapshot: no-op. |
+| `hover` | ✅ | Live app only: resolves an actionable point, then drives the **trusted native** pointer move (shared CSS `:hover` chain, real boundary events) (#538). Frame-owned locators route natively too (#570): the point is composed to top-level-viewport coordinates and addressed to the owning child-frame document. Static snapshot: no-op. |
 | `focus`, `blur` | ✅ | Live app only: calls `el.focus()` / `el.blur()` in the isolate so `document.activeElement` updates (and the app's focus/blur handlers fire). Static snapshot: no-op. `setContent(...)` opens or retains a live session, so focus and blur operate on its current native document. |
 | `scrollIntoViewIfNeeded` | ⚠️ | Calls native `scrollIntoView` with nearest/instant behavior; subject to native geometry admission. |
 | `highlight` | ⚠️ | No-op; no inspector overlay. |
 | `waitFor` | ⚠️ | Opens a live session and polls attached/detached/visible/hidden state with a deadline, re-draining between attempts. |
 | `boundingBox` | ⚠️ | Reads live native layout geometry; hidden or boxless elements return null. Unsupported geometry rejects rather than fabricating browser values. |
 | `screenshot` | ❌ | Throws — pixels. |
-| `dragTo` | ✅ | Live app only: runs the **trusted native** HTML5 drag-and-drop lifecycle (dragstart → drag/dragenter/dragover/dragleave → drop/dragend) with one operation-owned DataTransfer (#538/#536). Requires a draggable source (real-browser rule); both locators must be in the same page document. Static snapshot: no-op. |
+| `dragTo` | ✅ | Live app only: runs the **trusted native** HTML5 drag-and-drop lifecycle (dragstart → drag/dragenter/dragover/dragleave → drop/dragend) with one operation-owned DataTransfer (#538/#536). Requires a draggable source (real-browser rule); both locators must be in the same document — a frame-owned drag addresses the child document natively (#570). Static snapshot: no-op. |
 | `selectText` | ❌ | Throws — input hardware. |
 
 ## expect (5 assertion classes)

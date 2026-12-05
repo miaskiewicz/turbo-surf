@@ -53,7 +53,7 @@ environment presence and value hashes are retained without logging their values.
 the test process. Nested test probes inherit the caller's original `NODE_OPTIONS`
 and reporter behavior; the coverage gate never changes that environment variable.
 
-`scripts/js-coverage-scope.json` records 45 product files, including `cli.js`,
+`scripts/js-coverage-scope.json` records 46 product files, including `cli.js`,
 `index.js`, the NAPI loader, and Playwright shim runtime and runner utilities. Existing server and fixture utilities in that inventory
 remain measured. Test cases, the popup application fixture, developer harnesses
 and coverage tooling are outside this product scope. Error handling, unsupported

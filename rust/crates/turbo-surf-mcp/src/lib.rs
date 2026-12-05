@@ -40,6 +40,9 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+// ===== mcp collection (#550) =====
+mod collect;
+// ===== end mcp collection (#550) =====
 // ===== extraction contract (#553) =====
 mod extract_contract;
 // ===== end extraction contract (#553) =====
@@ -4135,6 +4138,24 @@ pub fn tools() -> Value {
              postconditions → receipt. Requires the same retained Page.",
         ),
         // ===== end form plans (#548) =====
+        // ===== mcp collection (#550) =====
+        (
+            "collect",
+            "Resumable collection over a paginated or virtualized list on a \
+             retained Page: read items matching item_selector, dedup by a \
+             caller-selected key (text | html | a named attribute), then advance \
+             one step at a time by native scroll (#535 trusted wheel) or by \
+             clicking an explicit pagination control, until an items/steps/time \
+             limit, a stalled list (no_progress) or an exhausted control stops \
+             it. Returns {items:[{key,text}], count, stop_reason \
+             (max_items|max_steps|max_time|no_progress|exhausted), steps, \
+             total_collected, cursor}. cursor is an opaque continuation scoped to \
+             the live Page, returned only when a limit stopped the run; pass it \
+             back to resume without re-emitting collected items (a cursor from \
+             another page is refused). Requires create_page retained mode; there \
+             is no static tier",
+        ),
+        // ===== end mcp collection (#550) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()

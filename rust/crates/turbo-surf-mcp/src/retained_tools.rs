@@ -161,6 +161,15 @@ async fn call_inner(
             ));
         }
         // ===== end frame_map (#563) =====
+        // ===== mcp collection (#550) =====
+        if name == "collect" {
+            return Some(Err(
+                "collect requires an opt-in retained Page (no static tier scrolls or \
+                 paginates); call create_page first"
+                    .into(),
+            ));
+        }
+        // ===== end mcp collection (#550) =====
         // ===== mcp native mouse (#539) =====
         if matches!(name, "mouse" | "mouse_actions" | "drag") {
             return Some(Err(format!(
@@ -349,6 +358,9 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         // ===== frame_map (#563) =====
         "frame_map" => crate::frame_map::run(session, args).await,
         // ===== end frame_map (#563) =====
+        // ===== mcp collection (#550) =====
+        "collect" => crate::collect::run(session, args).await,
+        // ===== end mcp collection (#550) =====
         // ===== scan_affordances (#560) =====
         "scan_affordances" => crate::scan_affordances::run(session, args).await,
         "element_handlers" => crate::scan_affordances::handlers(session, args).await,
@@ -636,6 +648,42 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         ));
     }
     // ===== end frame_map (#563) =====
+    // ===== mcp collection (#550) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "collect") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("collect properties");
+        properties.insert(
+            "item_selector".into(),
+            json!({"type":"string","minLength":1,"description":"CSS selector for the items to collect (read each read)."}),
+        );
+        properties.insert(
+            "key".into(),
+            json!({"type":"object","description":"Deduplication key. Default: trimmed text.","properties":{"source":{"enum":["text","html","attr"]},"attr":{"type":"string","minLength":1,"description":"Attribute name when source is \"attr\"; falls back to text when the element lacks it."}},"required":["source"],"additionalProperties":false}),
+        );
+        properties.insert(
+            "advance".into(),
+            json!({"type":"object","description":"How to reveal more items. Default: scroll by 600px.","oneOf":[{"properties":{"mode":{"const":"scroll"},"delta_y":{"type":"number","exclusiveMinimum":0,"description":"Vertical wheel delta per step (default 600)."}},"required":["mode"],"additionalProperties":false},{"properties":{"mode":{"const":"paginate"},"selector":{"type":"string","minLength":1,"description":"Next/more control; absence or a disabled control ends collection."}},"required":["mode","selector"],"additionalProperties":false}]}),
+        );
+        properties.insert(
+            "max_items".into(),
+            json!({"type":"integer","minimum":1,"maximum":5000,"default":200,"description":"Cap on NEW items this call; reaching it stops with a resumable cursor."}),
+        );
+        properties.insert(
+            "max_steps".into(),
+            json!({"type":"integer","minimum":0,"maximum":1000,"default":50,"description":"Cap on advance steps across the whole collection (carried by the cursor)."}),
+        );
+        properties.insert(
+            "max_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":60000,"default":10000,"description":"Wall-clock budget for this call in milliseconds."}),
+        );
+        properties.insert(
+            "cursor".into(),
+            json!({"type":"string","description":"Opaque continuation from a previous call; resumes on the same Page."}),
+        );
+        tool["inputSchema"]["additionalProperties"] = json!(false);
+    }
+    // ===== end mcp collection (#550) =====
     // ===== set_of_mark_screenshot (#561) =====
     for tool in list
         .iter_mut()

@@ -175,6 +175,13 @@ async fn call_inner(
             )));
         }
         // ===== end mcp keyboard+gestures (#543) =====
+        // ===== form plans (#548) =====
+        if matches!(name, "form_plan" | "form_commit") {
+            return Some(Err(format!(
+                "{name} requires an opt-in retained Page; call create_page first"
+            )));
+        }
+        // ===== end form plans (#548) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -358,6 +365,10 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         }
         "input_profile" => crate::retained_keyboard::run_input_profile(session, args),
         // ===== end mcp keyboard+gestures (#543) =====
+        // ===== form plans (#548) =====
+        "form_plan" => crate::form_plans::plan(session, args).await,
+        "form_commit" => crate::form_plans::commit(session, args).await,
+        // ===== end form plans (#548) =====
         _ => observe(session,name,args).await,
     }
 }
@@ -640,6 +651,9 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
     // ===== mcp keyboard+gestures (#543) =====
     crate::retained_keyboard::schemas(list);
     // ===== end mcp keyboard+gestures (#543) =====
+    // ===== form plans (#548) =====
+    crate::form_plans::schemas(list);
+    // ===== end form plans (#548) =====
     crate::retained_schemas::extend(list);
 }
 

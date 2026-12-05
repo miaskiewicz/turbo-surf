@@ -29,6 +29,13 @@ const executable =
 const profile = mkdtempSync(join(tmpdir(), "turbo-window-interfaces-"));
 const flags = [
   "--headless=new",
+  // Chrome 158 gates the Privacy Sandbox ads APIs (Protected Audience / Attribution
+  // Reporting) off by default; Chrome 156 exposed them to headless without flags. The
+  // engine (turbo-dom 0.8.9) still implements that surface, so enable the ads-API
+  // features to capture the real Chrome 158 descriptors the engine targets
+  // (joinAdInterestGroup/runAdAuction/... on Navigator, setAttributionReporting on
+  // XMLHttpRequest). The override alone is insufficient on 158; the explicit features are.
+  "--enable-features=PrivacySandboxAdsAPIsOverride,Fledge,InterestGroupStorage,AdInterestGroupAPI,FencedFrames,AttributionReporting,ConversionMeasurement",
   "--remote-debugging-pipe",
   "--user-data-dir=<fresh-profile>",
   "--no-first-run",

@@ -4096,7 +4096,10 @@ pub fn tools() -> Value {
              is EXACT on the render tier when the opt-in script inventory \
              (TURBO_SURF_JS_TRACE) captured it, and null on the no-JS tier — \
              never fabricated. Arg `frame?` filters by owning frame (the static \
-             tier exposes only `main`)",
+             tier exposes only `main`). Arg `nested?` (retained Page only) also \
+             reports scripts from same-origin child frames (friendly-iframe / ad \
+             frames), each tagged with its frame id/url/origin/path; cross-origin \
+             child frames stay invisible",
         ),
         // ===== set_of_mark_screenshot (#561) =====
         (
@@ -4187,6 +4190,7 @@ pub fn tools() -> Value {
     retained_tools::schemas(&mut list);
     artifact_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
+    list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     json!({ "tools": list })
 }
 

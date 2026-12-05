@@ -394,6 +394,13 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "form_plan" => crate::form_plans::plan(session, args).await,
         "form_commit" => crate::form_plans::commit(session, args).await,
         // ===== end form plans (#548) =====
+        // ===== list_scripts nested frames (#581) =====
+        // `nested` descends into same-origin child documents live; without it,
+        // list_scripts falls through to the main-frame read path unchanged.
+        "list_scripts" if crate::list_scripts::wants_nested(args) => {
+            crate::list_scripts::retained(session, args).await
+        }
+        // ===== end list_scripts nested frames (#581) =====
         // ===== storage_inspect frame addressing (#578) =====
         // Live read: top realm with no `frame`, else the addressed child document
         // (#564's resolver). Routed here so it never falls into `observe`'s

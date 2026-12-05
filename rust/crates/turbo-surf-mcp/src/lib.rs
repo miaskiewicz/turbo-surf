@@ -79,6 +79,9 @@ mod snapshot_views;
 // ===== storage_inspect (#566) =====
 mod storage_inspect;
 // ===== end storage_inspect (#566) =====
+// ===== workflows (#549) =====
+mod workflows;
+// ===== end workflows (#549) =====
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -4080,6 +4083,27 @@ pub fn tools() -> Value {
              (default 50, cap 200); truncated reports when the set was larger",
         ),
         // ===== end set_of_mark_screenshot (#561) =====
+        // ===== workflows (#549) =====
+        (
+            "workflow",
+            "Run an ordered, bounded workflow over the retained Page (#523): a \
+             list of steps, each naming a composable retained tool (navigation, \
+             waits, reads/extraction, form-value setters, or a mutating action) \
+             plus its args and an optional declared postcondition (expect: \
+             {url_contains} or {selector,present}). Steps run in order via the \
+             same per-tool dispatch; the run returns a per-step receipt \
+             {index,tool,status,idempotent,postcondition?,result?}, a stop_reason \
+             and a compact snapshot_delta (url/dom_len/title before→after). \
+             Non-idempotent steps (click/submit/eval/key/mouse/drag) are BLOCKED \
+             until approved per step (approve:true) or globally \
+             (approve_side_effects:true) — the side effect is never executed \
+             without a yes. The run stops at the first error, unmet \
+             postcondition, blocked step or the deadline (deadline_ms); completed \
+             receipts are preserved and the rest reported cancelled. The response \
+             is bounded by max_bytes (largest results shed newest-first, \
+             truncated flagged). Requires a retained Page (create_page)",
+        ),
+        // ===== end workflows (#549) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()

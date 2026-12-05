@@ -88,6 +88,9 @@ mod storage_inspect;
 // ===== workflows (#549) =====
 mod workflows;
 // ===== end workflows (#549) =====
+// ===== compact tool profile + guidance (#552) =====
+mod tool_profile;
+// ===== end compact tool profile (#552) =====
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -387,6 +390,13 @@ pub struct Session {
     /// Monotonic plan counter; plan IDs never recycle within a session.
     form_plan_seq: u64,
     // ===== end form plans (#548) =====
+    // ===== compact tool profile (#552) =====
+    /// The advertised tool surface for `tools/list`. Defaults to
+    /// [`tool_profile::Profile::Full`]; `Session::new` picks up the launch
+    /// override from `TURBO_SURF_MCP_PROFILE`, and `initialize` may narrow it per
+    /// client. Never restricts which tools are *callable* — only what is listed.
+    profile: tool_profile::Profile,
+    // ===== end compact tool profile (#552) =====
 }
 
 #[cfg(test)]
@@ -654,6 +664,8 @@ impl Session {
                 Some(Box::new(turbo_surf_render::V8PowEngine)),
                 Some(Box::new(turbo_surf_render::V8RecaptchaEngine)),
             ),
+            // Launch-time advertised surface (#552); unset env keeps Full.
+            profile: tool_profile::Profile::from_env(),
             ..Self::default()
         }
     }
@@ -4829,11 +4841,12 @@ pub fn parse_error() -> Value {
     err(Value::Null, PARSE_ERROR, "Parse error")
 }
 
-fn initialize_result() -> Value {
+fn initialize_result(profile: tool_profile::Profile) -> Value {
     json!({
         "protocolVersion": "2024-11-05",
-        "capabilities": { "tools": {} },
-        "serverInfo": { "name": "turbo-surf", "version": VERSION }
+        "capabilities": { "tools": {}, "resources": {} },
+        "serverInfo": { "name": "turbo-surf", "version": VERSION },
+        "instructions": tool_profile::instructions(profile)
     })
 }
 
@@ -4899,10 +4912,25 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
     Some(match method {
-        "initialize" => ok(id, initialize_result()),
+        "initialize" => {
+            // Optional per-client profile override (#552), layered over the
+            // launch-time `TURBO_SURF_MCP_PROFILE` default.
+            if let Some(selector) = params
+                .pointer("/capabilities/experimental/toolProfile")
+                .and_then(Value::as_str)
+            {
+                session.profile = tool_profile::Profile::parse(Some(selector));
+            }
+            ok(id, initialize_result(session.profile))
+        }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, tools()),
+        "tools/list" => ok(id, tool_profile::apply(tools(), session.profile)),
         "tools/call" => match tools_call(session, &params).await {
+            Ok(r) => ok(id, r),
+            Err(e) => err(id, INVALID_PARAMS, &e),
+        },
+        "resources/list" => ok(id, tool_profile::resources_list()),
+        "resources/read" => match tool_profile::read(&params) {
             Ok(r) => ok(id, r),
             Err(e) => err(id, INVALID_PARAMS, &e),
         },
@@ -8469,6 +8497,95 @@ mod tests {
         let (w, h) = measure_text_hook("probe", "sans-serif", 20.0);
         assert!(w > 0.0 && h > 0.0, "measure {w}x{h} should be non-zero");
     }
+
+    // ===== compact tool profile + guidance (#552) =====
+
+    #[tokio::test]
+    async fn initialize_advertises_version_guidance_and_resources() {
+        let mut s = Session::new();
+        let init = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+        )
+        .await
+        .unwrap();
+        // No override → the launch-time default (Full in the test environment).
+        assert_eq!(s.profile, tool_profile::Profile::Full);
+        let result = &init["result"];
+        assert!(result["capabilities"]["resources"].is_object());
+        let instructions = result["instructions"].as_str().unwrap();
+        assert!(instructions.contains(VERSION));
+        assert!(instructions.contains(tool_profile::WORKFLOW_URI));
+    }
+
+    #[tokio::test]
+    async fn initialize_honors_a_client_compact_profile_override() {
+        let mut s = Session::new();
+        let init = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"capabilities":{"experimental":{"toolProfile":"compact"}}}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.profile, tool_profile::Profile::Compact);
+        assert!(init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("compact"));
+        // tools/list now returns only the curated subset, strictly smaller.
+        let list = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        )
+        .await
+        .unwrap();
+        let compact_len = list["result"]["tools"].as_array().unwrap().len();
+        assert_eq!(compact_len, tool_profile::COMPACT_TOOLS.len());
+        // A full-profile-only tool stays callable despite being hidden.
+        assert!(!list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "eval_js"));
+        assert!(is_listed_tool("eval_js"));
+    }
+
+    #[tokio::test]
+    async fn resources_list_and_read_serve_the_workflow_on_demand() {
+        let mut s = Session::new();
+        let list = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            list["result"]["resources"][0]["uri"],
+            tool_profile::WORKFLOW_URI
+        );
+        let read = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":2,"method":"resources/read",
+                "params":{"uri":tool_profile::WORKFLOW_URI}}),
+        )
+        .await
+        .unwrap();
+        assert!(read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(VERSION));
+        // An unknown uri is an INVALID_PARAMS error, not a panic or empty read.
+        let bad = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":3,"method":"resources/read",
+                "params":{"uri":"turbo-surf://nope"}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bad["error"]["code"], INVALID_PARAMS);
+    }
+    // ===== end compact tool profile (#552) =====
 }
 
 #[cfg(test)]

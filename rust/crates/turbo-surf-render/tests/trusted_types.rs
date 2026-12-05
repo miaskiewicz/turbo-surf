@@ -35,13 +35,17 @@ async fn compare_collector(cases: &str, probe: &str, control: &str, collector: &
         );
     }
     assert_eq!(oracle["errors"], serde_json::json!([]));
-    // trusted-types-chrome155.json was re-recorded on the frozen Chrome 156 headless shell (#154).
+    // trusted-types-chrome155.json's values oracle was re-grounded to Chrome 158.0.8127.107
+    // (the turbo-dom 0.8.9 engine target): the sole 156->158 trusted-types delta is
+    // TrustedTypePolicy.prototype.createParserOptions, verified against a real Chrome 158 CDP
+    // control. The sinks/code/lifecycle oracles stay on the frozen Chrome 156 headless shell (#154).
     assert!(matches!(
         (oracle["browser"].as_str(), oracle["v8"].as_str()),
         (
             Some("Chrome/155.0.8059.79" | "Chrome/155.0.8059.80"),
             Some("15.5.35.23")
         ) | (Some("HeadlessChrome/156.0.8078.47"), Some("15.6.75.19"))
+            | (Some("Chrome/158.0.8127.107"), Some("15.8.62.84"))
     ));
     let cases: Value = serde_json::from_str(cases).unwrap();
     for case in cases.as_array().unwrap() {

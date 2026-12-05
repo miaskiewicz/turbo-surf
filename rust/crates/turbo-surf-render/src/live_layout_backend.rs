@@ -1451,6 +1451,11 @@ fn wheel_scroll<'s>(
     delta: [f64; 2],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     use turbo_dom_layout::cssom_view::scroll as scrolling;
+    // Proof: docs/coverage/native-wheel-default-scroll.md (WHEEL-SCROLL-VIEW-NONE).
+    // The None outcome is unreachable through op_live_wheel_scroll: the driver only
+    // calls it for a hit-tested, still-connected element in an active, laid-out
+    // document, so scroll_view returns Some. The guard mirrors the canonical scroll()
+    // and stays as honest defensive handling (no native layout -> no default scroll).
     let Some(current) = scroll_view(scope, receiver)? else {
         return wheel_result(scope, receiver, &[], false);
     };

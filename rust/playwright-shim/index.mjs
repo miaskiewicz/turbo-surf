@@ -5652,10 +5652,13 @@ return String(globalThis.__RESULT ?? ""); })()`,
 // and wheel all route through the merged host mouse/wheel stack (`liveMouseInput`),
 // which dispatches `isTrusted` pointer/mouse/wheel events, owns the cross-call cursor,
 // button chord and CSS `:hover` state, and applies real scroll defaults — not a
-// guest-script `dispatchEvent` recreation. No live session → every call no-ops cleanly
-// (same shape as the keyboard). The shim keeps NO competing device state; the native
-// device is the single source of truth. `page.mouse` has no Playwright modifiers
-// option, so commands omit `modifiers` and inherit the native held-keyboard state.
+// guest-script `dispatchEvent` recreation. The native entry is dispatch-only (#576): a
+// navigation-causing click returns once its events are dispatched, matching Playwright's
+// non-waiting `page.mouse`, and the background actor loop drains the admitted navigation
+// — wait-for-navigation stays the caller's explicit step. No live session → every call
+// no-ops cleanly (same shape as the keyboard). The shim keeps NO competing device state;
+// the native device is the single source of truth. `page.mouse` has no Playwright
+// modifiers option, so commands omit `modifiers` and inherit the native held-keyboard state.
 function makeMouse(page) {
   const nativeButton = (opts) =>
     opts?.button === "right" ? "right" : opts?.button === "middle" ? "middle" : "left";

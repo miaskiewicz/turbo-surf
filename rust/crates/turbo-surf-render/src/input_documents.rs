@@ -143,31 +143,65 @@ impl PageSession {
         Ok(result)
     }
 
-    /// Deliver input only to the physical document named by a host-issued reference.
+    /// Deliver input only to the physical document named by a host-issued reference,
+    /// following any navigation it admits to commit (the default driver contract the
+    /// Rust engine, MCP and HTML5 drag share).
     pub async fn input_in_document(
         &mut self,
         handle: &DocumentHandle,
         steps: &serde_json::Value,
     ) -> Result<(), String> {
+        self.deliver_in_document(handle, steps, true).await
+    }
+
+    /// Dispatch-only native input (#576): return once the trusted events are dispatched
+    /// and leave any admitted navigation for the background actor loop to drain, instead
+    /// of awaiting its commit. This restores Playwright's non-waiting `page.mouse` timing;
+    /// wait-for-navigation stays the caller's explicit step.
+    pub async fn input_in_document_no_follow(
+        &mut self,
+        handle: &DocumentHandle,
+        steps: &serde_json::Value,
+    ) -> Result<(), String> {
+        self.deliver_in_document(handle, steps, false).await
+    }
+
+    async fn deliver_in_document(
+        &mut self,
+        handle: &DocumentHandle,
+        steps: &serde_json::Value,
+        follow_navigation: bool,
+    ) -> Result<(), String> {
         let key = self.rt.activation_key();
         key.during(async {
             let selected = resolve(&mut self.rt, handle)?;
-            let snapshot = self
-                .rt
-                .op_state()
-                .borrow()
-                .borrow::<NetworkLog>()
-                .target_network_state(&handle.page.to_string());
-            let baseline = snapshot["navigationRevision"]
-                .as_str()
-                .ok_or("Native navigation baseline is unavailable")?
-                .to_owned();
+            // The follow path pins the owner's pre-dispatch navigation revision so it
+            // finishes exactly the signal this action admits. The no-follow path skips
+            // that capture and completion; the actor loop drains whatever it admits.
+            let baseline = if follow_navigation {
+                let snapshot = self
+                    .rt
+                    .op_state()
+                    .borrow()
+                    .borrow::<NetworkLog>()
+                    .target_network_state(&handle.page.to_string());
+                Some(
+                    snapshot["navigationRevision"]
+                        .as_str()
+                        .ok_or("Native navigation baseline is unavailable")?
+                        .to_owned(),
+                )
+            } else {
+                None
+            };
             self.input_selected(steps, selected).await?;
-            if let auxiliary_navigation::ActionCompletion::NavigationFailed(error) = self
-                .finish_target_action_since(handle.page, &baseline)
-                .await?
-            {
-                return Err(error);
+            if let Some(baseline) = baseline {
+                if let auxiliary_navigation::ActionCompletion::NavigationFailed(error) = self
+                    .finish_target_action_since(handle.page, &baseline)
+                    .await?
+                {
+                    return Err(error);
+                }
             }
             self.publish_auxiliary_state();
             Ok(())

@@ -5443,3 +5443,64 @@ fn scoped_css_nesting_in_shadow_styles_preserves_document_visibility_and_cssom()
         page.close();
     });
 }
+
+// storage_inspect (#566): the native IndexedDB summary reflects committed
+// databases — names, versions, object-store names and per-store record counts —
+// after the page's own writes commit, and is an empty array when nothing used
+// IndexedDB.
+#[tokio::test(flavor = "current_thread")]
+async fn indexeddb_summary_reports_committed_databases_and_record_counts() {
+    let html = r#"<body><script>
+        const open = indexedDB.open('inspect_db', 2);
+        open.onupgradeneeded = (event) => {
+            const db = event.target.result;
+            const items = db.createObjectStore('items', { keyPath: 'id' });
+            items.add({ id: 1, name: 'alpha' });
+            items.add({ id: 2, name: 'beta' });
+            items.add({ id: 3, name: 'gamma' });
+            db.createObjectStore('empty', { keyPath: 'id' });
+        };
+    </script></body>"#;
+    let mut session = PageSession::open(
+        html,
+        "https://inspect.test/",
+        "",
+        "",
+        DEFAULT_RENDER_BUDGET_MS,
+    )
+    .await
+    .expect("session opens");
+    // Drain the event loop so the IndexedDB open/upgrade transaction commits.
+    session.eval("globalThis.__RESULT = ''").await.unwrap();
+    let summary = session.indexeddb_summary();
+    let dbs = summary.as_array().expect("summary is an array");
+    assert_eq!(dbs.len(), 1, "one database: {summary}");
+    assert_eq!(dbs[0]["name"], "inspect_db");
+    assert_eq!(dbs[0]["version"], 2.0);
+    let stores = dbs[0]["objectStores"].as_array().unwrap();
+    let counts: std::collections::BTreeMap<&str, &serde_json::Value> = stores
+        .iter()
+        .map(|store| (store["name"].as_str().unwrap(), &store["recordCount"]))
+        .collect();
+    assert_eq!(counts["items"], 3, "items has three records: {summary}");
+    assert_eq!(
+        counts["empty"], 0,
+        "empty store has zero records: {summary}"
+    );
+    session.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn indexeddb_summary_is_empty_without_any_database() {
+    let mut session = PageSession::open(
+        "<body>no storage here</body>",
+        "https://inspect.test/",
+        "",
+        "",
+        DEFAULT_RENDER_BUDGET_MS,
+    )
+    .await
+    .expect("session opens");
+    assert_eq!(session.indexeddb_summary(), serde_json::json!([]));
+    session.close();
+}

@@ -54,8 +54,10 @@ mod retained_tools;
 mod root_navigation;
 mod snapshot_dom;
 mod snapshot_pixels;
+// ===== storage_inspect (#566) =====
 mod snapshot_tools;
 mod snapshot_views;
+mod storage_inspect;
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -331,6 +333,11 @@ pub struct Session {
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
+    /// Client-storage snapshot captured at the end of the last render (#566):
+    /// `{ localStorage, sessionStorage, indexedDB_summary }`. `None` until a JS
+    /// render runs; reset on each navigation so `storage_inspect` reflects the
+    /// current page. Cookies are read live from the jar, not from here.
+    storage_capture: Option<serde_json::Value>,
 }
 
 #[cfg(test)]
@@ -641,6 +648,9 @@ impl Session {
         self.last_render_navigation_count = 0;
         self.indeterminate_input_indices.clear();
         self.canvases = Arc::default();
+        // storage_inspect (#566): a fresh navigation clears the stale capture so
+        // the tool reflects the page now loading, not the previous one.
+        self.storage_capture = None;
         self.sync_root_target(url);
     }
 
@@ -1379,6 +1389,9 @@ impl Session {
         let html = page.serialize_target(root);
         let cookies = page.cookies();
         let network_snapshot = page.drain_network_log();
+        // storage_inspect (#566): snapshot client storage while the isolate is
+        // live (reads only — no event-loop pumping), for a later read-only tool.
+        self.storage_capture = storage_inspect::capture(&mut page);
         page.close();
         self.capture_network_events(&network_snapshot);
         let html = html?;
@@ -3904,6 +3917,15 @@ pub fn tools() -> Value {
         ),
         // session / network
         ("get_cookies", "Cookie jar as a storageState array"),
+        // ===== storage_inspect (#566) =====
+        (
+            "storage_inspect",
+            "Read the live page's client storage: { cookies, localStorage, \
+             sessionStorage, indexedDB_summary }. Cookies always reflect the jar; \
+             the JS stores are captured from the last render (null on the no-JS \
+             tier). indexedDB_summary lists each database's name/version, object \
+             store names and an approximate per-store record count (no full dumps)",
+        ),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
         ("session_list", "List named sessions"),
@@ -4268,6 +4290,8 @@ async fn call_network_or_read_tool(
         "get_cookies" => {
             serde_json::from_str(&session.jar.storage_state()).map_err(|e| e.to_string())
         }
+        // ===== storage_inspect (#566) =====
+        "storage_inspect" => storage_inspect::inspect(session),
         "set_cookie" => tool_set_cookie(session, args),
         "fetch_raw" => session
             .fetch_body(arg_str(args, "url").ok_or("fetch_raw: missing 'url'")?)
@@ -4691,6 +4715,102 @@ mod tests {
 
     async fn call(s: &mut Session, name: &str, args: Value) -> Value {
         call_tool(s, name, &args).await.unwrap()
+    }
+
+    // ===== storage_inspect (#566) =====
+    // A localhost page that plants a cookie (response header), local/session
+    // storage and an IndexedDB database (two records in `items`, one empty
+    // store) so a rendered `storage_inspect` has all four surfaces to report.
+    async fn spawn_storage_server() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await.unwrap_or(0);
+                    let body = "<html><body><script>\
+                        localStorage.setItem('ls_key', 'ls_value');\
+                        sessionStorage.setItem('ss_key', 'ss_value');\
+                        const open = indexedDB.open('inspect_db', 1);\
+                        open.onupgradeneeded = (event) => {\
+                            const db = event.target.result;\
+                            const items = db.createObjectStore('items', { keyPath: 'id' });\
+                            items.add({ id: 1, name: 'alpha' });\
+                            items.add({ id: 2, name: 'beta' });\
+                            db.createObjectStore('empty', { keyPath: 'id' });\
+                        };\
+                        </script></body></html>";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: sid=synthetic-1; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.flush().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_reports_cookies_and_js_storage_after_render() {
+        let port = spawn_storage_server().await;
+        let mut s = Session::new();
+        s.mode = "js".into();
+        s.goto(&format!("http://127.0.0.1:{port}/")).await.unwrap();
+        let out = call(&mut s, "storage_inspect", json!({})).await;
+        // Cookie comes from the response header, through the jar.
+        let cookies = out["cookies"].as_array().expect("cookies array");
+        assert!(
+            cookies
+                .iter()
+                .any(|c| c["name"] == "sid" && c["value"] == "synthetic-1"),
+            "cookie reported: {out}"
+        );
+        assert_eq!(out["localStorage"]["ls_key"], "ls_value", "{out}");
+        assert_eq!(out["sessionStorage"]["ss_key"], "ss_value", "{out}");
+        let dbs = out["indexedDB_summary"].as_array().expect("idb array");
+        assert_eq!(dbs.len(), 1, "one database: {out}");
+        assert_eq!(dbs[0]["name"], "inspect_db");
+        let counts: std::collections::BTreeMap<&str, &Value> = dbs[0]["objectStores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|store| (store["name"].as_str().unwrap(), &store["recordCount"]))
+            .collect();
+        assert_eq!(counts["items"], 2, "items record count: {out}");
+        assert_eq!(counts["empty"], 0, "empty store record count: {out}");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_is_honest_on_the_no_js_tier() {
+        let port = spawn_storage_server().await;
+        let mut s = Session::new();
+        // Default (no-js) tier: cookies still flow, JS storage is null (not run).
+        s.goto(&format!("http://127.0.0.1:{port}/")).await.unwrap();
+        let out = call(&mut s, "storage_inspect", json!({})).await;
+        let cookies = out["cookies"].as_array().expect("cookies array");
+        assert!(
+            cookies.iter().any(|c| c["name"] == "sid"),
+            "cookie reported: {out}"
+        );
+        assert_eq!(out["localStorage"], Value::Null, "{out}");
+        assert_eq!(out["sessionStorage"], Value::Null, "{out}");
+        assert_eq!(out["indexedDB_summary"], Value::Null, "{out}");
+    }
+
+    #[test]
+    fn storage_inspect_tool_is_registered_with_a_schema() {
+        let tools = tools();
+        let found = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "storage_inspect");
+        assert!(found, "storage_inspect is advertised in tools()");
     }
 
     #[tokio::test(flavor = "current_thread")]

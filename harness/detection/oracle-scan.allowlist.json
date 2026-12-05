@@ -1,0 +1,54 @@
+{
+  "note": "Allowlist for oracle-scan.mjs. Oracles matching an allowlist glob are reported as INTENTIONALLY-FROZEN instead of actionable-stale; `ignore` globs are not oracles at all (transient run dumps). More-specific entries come first so the precise reason wins. As a Chrome family is re-grounded to the current target, remove its entry so the gate starts enforcing currency on it. Workflow: docs/ORACLE-RECAPTURE.md.",
+  "ignore": ["**/*-LAST-RUN.json", "**/engine-154/profiles/**"],
+  "allowlist": [
+    {
+      "pattern": "**/trusted-types-chrome155.json",
+      "reason": "Mid-158-update: the main trusted-types oracle is being re-grounded from the frozen Chrome 156 headless shell to Chrome 158 in a parallel change (TrustedTypePolicy.createParserOptions). Allowlisted so this scan does not fail on a file another change is fixing; remove this entry once it lands at 158."
+    },
+    {
+      "pattern": "**/trusted-types-sinks-chrome*.json",
+      "reason": "Intentionally frozen on the Chrome 156 headless shell per #154 (the trusted-types sink oracle; see rust/crates/turbo-surf-render/tests/trusted_types.rs)."
+    },
+    {
+      "pattern": "**/trusted-types-code-chrome*.json",
+      "reason": "Intentionally frozen on the Chrome 156 headless shell per #154 (the trusted-types code-sink oracle; see rust/crates/turbo-surf-render/tests/trusted_types.rs)."
+    },
+    {
+      "pattern": "**/trusted-types-lifecycle-chrome*.json",
+      "reason": "Intentionally frozen on the Chrome 156 headless shell per #154 (the trusted-types lifecycle oracle; see rust/crates/turbo-surf-render/tests/trusted_types.rs)."
+    },
+    {
+      "pattern": "**/API-SHAPE.json",
+      "reason": "Chrome 155 API-surface inventory; re-recorded through the api-inventory harness and pinned by its own hashes, not re-grounded to the V8 behaviour target."
+    },
+    {
+      "pattern": "**/API-INVENTORY.json",
+      "reason": "Chrome 155 API-surface inventory; re-recorded through the api-inventory harness and pinned by its own hashes, not re-grounded to the V8 behaviour target."
+    },
+    {
+      "pattern": "**/AUDIO-VALIDATION.json",
+      "reason": "Chrome 155 audio-contract validation record; pinned by harness/detection/verify-audio-sources.py, not re-grounded to the V8 behaviour target."
+    },
+    {
+      "pattern": "**/TRANSPORT-HELLO.json",
+      "reason": "Chrome 154 transport (TLS/H2 hello) baseline; the per-major TRANSPORT-<major>.json records carry the moving identity, this one is the frozen reference."
+    },
+    {
+      "pattern": "**/*155*.json",
+      "reason": "Chrome 155-era parity control; re-grounded only when its probe source changes (collectorSha256-pinned), and predates the Chrome 156 emulated-identity baseline."
+    },
+    {
+      "pattern": "**/*155*.capture",
+      "reason": "Chrome 155-era parity control; re-grounded only when its probe source changes, and predates the Chrome 156 emulated-identity baseline."
+    },
+    {
+      "pattern": "**/*156*.json",
+      "reason": "Chrome 156 baseline: turbo-surf's current emulated-identity stable (turbo-surf-core browser_releases.json defaultMajor=156) and the frozen 156 headless shell (#154); not re-grounded to the 158 V8 behaviour reference by design."
+    },
+    {
+      "pattern": "**/*156*.capture",
+      "reason": "Chrome 156 branded OS-control baseline; the prior branded reference kept alongside the current target for identity-delta diffing (chrome158-inventory.test.mjs)."
+    }
+  ]
+}

@@ -47,6 +47,8 @@ mod mouse_commands;
 pub use mouse_commands::{HoverReconcile, MouseButton, MouseCommand, MouseModifier};
 #[path = "initial_cursor.rs"]
 mod initial_cursor;
+#[path = "native_drag.rs"]
+mod native_drag;
 #[path = "native_hover.rs"]
 mod native_hover;
 pub use initial_cursor::InitialCursorPolicy;
@@ -10135,6 +10137,11 @@ deno_core::extension!(
         op_dispatch_host_event,
         op_host_pointer,
         native_hover::op_host_hover_commit,
+        native_drag::op_host_drag_begin,
+        native_drag::op_host_drag_associate,
+        native_drag::op_host_drag_disassociate,
+        native_drag::op_host_drag_finish,
+        native_drag::op_host_drag_dispose,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,

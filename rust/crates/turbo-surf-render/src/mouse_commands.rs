@@ -200,17 +200,57 @@ impl MouseCommand {
     }
 }
 
+/// One initial string datum (`{ type, value }`) a native HTML5 drag seeds its store with.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DragDatum {
+    #[serde(rename = "type")]
+    pub r#type: String,
+    pub value: String,
+}
+
+/// A native HTML5 drag-and-drop command, distinct from held-pointer dragging: it dispatches
+/// the trusted `dragstart` → `drag`/`dragenter`/`dragover`/`dragleave` → `drop`/`dragend`
+/// lifecycle with one operation-owned `DataTransfer`. Source and the optional drop target
+/// resolve in the one dispatching document (same owning document; a cross-document endpoint is
+/// not expressible here until an explicit ownership/transfer contract exists). `steps` bounds
+/// the interpolated `dragover` samples walked from the source to the target.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DragCommand {
+    source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
+    #[serde(default = "one")]
+    steps: u32,
+    #[serde(default)]
+    data: Vec<DragDatum>,
+}
+
+impl DragCommand {
+    fn validate(&self) -> Result<(), String> {
+        if !(1..=1000).contains(&self.steps) {
+            return Err("HTML5 drag steps must be an integer from 1 to 1000".into());
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn validated_steps(steps: &serde_json::Value) -> Result<serde_json::Value, String> {
     let mut steps = steps.clone();
     let values = steps.as_array_mut().ok_or("Input steps must be an array")?;
     for step in values {
-        let Some(command) = step.get_mut("mouse") else {
-            continue;
-        };
-        let parsed: MouseCommand = serde_json::from_value(command.clone())
-            .map_err(|error| format!("Invalid mouse command: {error}"))?;
-        parsed.validate()?;
-        *command = serde_json::to_value(parsed).map_err(|error| error.to_string())?;
+        if let Some(command) = step.get_mut("mouse") {
+            let parsed: MouseCommand = serde_json::from_value(command.clone())
+                .map_err(|error| format!("Invalid mouse command: {error}"))?;
+            parsed.validate()?;
+            *command = serde_json::to_value(parsed).map_err(|error| error.to_string())?;
+        } else if let Some(command) = step.get_mut("drag") {
+            let parsed: DragCommand = serde_json::from_value(command.clone())
+                .map_err(|error| format!("Invalid drag command: {error}"))?;
+            parsed.validate()?;
+            *command = serde_json::to_value(parsed).map_err(|error| error.to_string())?;
+        }
     }
     Ok(steps)
 }

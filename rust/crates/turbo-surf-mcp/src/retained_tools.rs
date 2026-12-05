@@ -394,6 +394,12 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "form_plan" => crate::form_plans::plan(session, args).await,
         "form_commit" => crate::form_plans::commit(session, args).await,
         // ===== end form plans (#548) =====
+        // ===== storage_inspect frame addressing (#578) =====
+        // Live read: top realm with no `frame`, else the addressed child document
+        // (#564's resolver). Routed here so it never falls into `observe`'s
+        // static-tree projection, which has no storage surface.
+        "storage_inspect" => crate::storage_inspect::inspect(session, args).await,
+        // ===== end storage_inspect frame addressing (#578) =====
         _ => observe(session,name,args).await,
     }
 }

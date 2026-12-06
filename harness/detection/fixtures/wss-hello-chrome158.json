@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "browser": {
+    "product": "Chrome/158.0.8127.108",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+  },
+  "executableSha256": "ba5c0957218608175ae9a97f6641b9ba6228cda4c32145e79b07a4a511ba3065",
+  "collector": "c75528d771ad9a5cc1200e45817485fdc876c888a4e2cbff941160a04f1d2107",
+  "flags": [
+    "--remote-debugging-pipe",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "note": "Loopback ClientHello only (127.0.0.1 listener closes after the record). https = top-level navigation, wss = new WebSocket() from about:blank. Raw records keep randoms and key shares; views drop GREASE and the ECH payload length.",
+  "raw": {
+    "https": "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",
+    "wss": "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"
+  },
+  "views": {
+    "https": {
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47, 53
+        ],
+        "cipherGrease": true,
+        "extensions": [
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [4588, 29, 23, 24],
+            "grease": true
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+            "grease": true
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [772, 771],
+            "grease": true
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ],
+            "keyShareGreaseCount": 1
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 65037
+          },
+          {
+            "type": 65281,
+            "length": 1
+          }
+        ],
+        "extensionGreaseCount": 2
+      },
+      "ja4": "t13i1516h2_8daaf6152771_cb7bf5808d99",
+      "ja3n": "3a1fa25737348931cccd305b3d0dfdc6",
+      "alpn": ["h2", "http/1.1"],
+      "applicationSettings": {
+        "codepoint": 17613,
+        "protocols": ["h2"]
+      },
+      "certificateCompression": [2],
+      "groups": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+      "keyShareGroups": [4588, 29],
+      "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+      "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+    },
+    "wss": {
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47, 53
+        ],
+        "cipherGrease": true,
+        "extensions": [
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [4588, 29, 23, 24],
+            "grease": true
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+            "grease": true
+          },
+          {
+            "type": 16,
+            "length": 11,
+            "protocols": ["http/1.1"]
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [772, 771],
+            "grease": true
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ],
+            "keyShareGreaseCount": 1
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 65037
+          },
+          {
+            "type": 65281,
+            "length": 1
+          }
+        ],
+        "extensionGreaseCount": 2
+      },
+      "ja4": "t13i1515h1_8daaf6152771_5b37b36a67c0",
+      "ja3n": "8ecd4615387254c184f8c37f9458538e",
+      "alpn": ["http/1.1"],
+      "applicationSettings": null,
+      "certificateCompression": [2],
+      "groups": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+      "keyShareGroups": [4588, 29],
+      "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+      "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+    }
+  }
+}

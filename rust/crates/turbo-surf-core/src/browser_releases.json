@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "note": "Measured Chrome release identities, newest first. build.rs compiles this into browser::RELEASES. Edit through harness/detection/reversion-chrome.mjs; see harness/detection/CHROME-REVERSION.md.",
-  "defaultMajor": 156,
+  "defaultMajor": 158,
   "releases": [
     {
       "major": 158,
-      "fullVersion": "158.0.8127.107",
+      "fullVersion": "158.0.8127.108",
       "headerOrder": [
         "sec-ch-ua",
         "sec-ch-ua-mobile",
@@ -214,12 +214,11 @@
         "style": "u=0"
       },
       "evidence": {
-        "fixture": "harness/detection/fixtures/chrome-identity-158-branded-os-control-2026-12-04.capture",
-        "browser": "Chrome/158.0.8127.107",
+        "fixture": "harness/detection/fixtures/chrome-identity-158.json",
+        "browser": "Chrome/158.0.8127.108",
         "v8": "15.8.62.84",
-        "collectedAt": "2026-12-04T02:18:53.371Z",
-        "bundleSha256": "9a37d12d35e345f5c7fb56d8826f5ed0b2c3d1c53feea18f072b8428682ca089",
-        "note": "Frozen branded Chrome 158 identity capture. Transport (TLS JA4/JA3N, H2 settings/preamble/akamai, priority frames) is byte-identical to the shipping Chrome 156 oracle (0 transportView deltas on A/h2, B/h1, W/h1); the pinned Chrome154 transport recipe therefore already reproduces the Chrome 158 wire. Headers/accept/priority derived by identity-diff.measuredRelease from the capture; sec-ch-ua/UA GREASE is generated for major 158 by fingerprint::brand_versions. defaultMajor stays 156 until the native identity battery + h2 gate are re-run against the 158 oracle (needs the all-feature V8 build)."
+        "collectedAt": "2026-12-06T15:24:24.154Z",
+        "bundleSha256": "c74b4d7f0368d6d64dc1ec7d4e3bdb7db84a6e1ca68c6294235d7e220325211e"
       }
     },
     {

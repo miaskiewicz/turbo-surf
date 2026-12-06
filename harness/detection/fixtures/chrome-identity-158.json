@@ -1,0 +1,5464 @@
+{
+  "schemaVersion": 1,
+  "subject": "chrome",
+  "collectedAt": "2026-12-06T16:54:08.785Z",
+  "browser": {
+    "product": "Chrome/158.0.8127.108",
+    "v8": "15.8.62.84",
+    "revision": "@5ff9b21a37fbc784561076fb23670ae4694bb605",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "executableSha256": "ba5c0957218608175ae9a97f6641b9ba6228cda4c32145e79b07a4a511ba3065",
+    "bundleSha256": "c74b4d7f0368d6d64dc1ec7d4e3bdb7db84a6e1ca68c6294235d7e220325211e"
+  },
+  "flags": [
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--ignore-certificate-errors-spki-list=<ephemeral-loopback-spki>",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "collector": {
+    "chrome-identity-battery.mjs": "ecdf3ab9d6688d448bcea88135b0711b34c81b468246e55af4a168be179c25da",
+    "chrome-identity-probe.js": "fae8f16807d6ad34e79acf9843f0146854f02415be1865b81ca9683404f5f5eb",
+    "identity-server.mjs": "087bac7120a1195f9899270bf73182e54dd9a5b1085761d1d93e9b7294140d2a",
+    "identity-wire.mjs": "7fca1a2e4cfa37af33097e6db5e8dfeba5f2425c6b8473a812e704918da80778"
+  },
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "osRelease": "27.3.0"
+  },
+  "note": "Authored loopback battery only (127.0.0.1/localhost/::1). Fresh profile, no cookies, no remote traffic. ClientHello randoms and key shares are ephemeral.",
+  "missing": [],
+  "errors": [],
+  "pageErrors": [],
+  "requests": [
+    {
+      "tier": "chrome",
+      "kind": "nav",
+      "method": "GET",
+      "path": "/t/~/k/nav",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/nav"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "style",
+      "method": "GET",
+      "path": "/t/~/k/style",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/style"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "text/css,*/*;q=0.1"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "style"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "script",
+      "method": "GET",
+      "path": "/t/~/k/script",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/script"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "script"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 3,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "module",
+      "method": "GET",
+      "path": "/t/~/k/module",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/module"],
+        ["origin", "<A>"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "script"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 5,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "img",
+      "method": "GET",
+      "path": "/t/~/k/img",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/img"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "image"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 147
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "iframe",
+      "method": "GET",
+      "path": "/t/~/k/iframe",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/iframe"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-dest", "iframe"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "fetch",
+      "method": "GET",
+      "path": "/t/~/k/fetch",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/fetch"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 11,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "font-style",
+      "method": "GET",
+      "path": "/t/~/k/font-style",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/font-style"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "text/css,*/*;q=0.1"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "style"],
+        ["referer", "<A>/t/~/k/iframe"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "fetch-post",
+      "method": "POST",
+      "path": "/t/~/k/fetch-post",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "POST"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/fetch-post"],
+        ["content-length", "3"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["content-type", "application/x-www-form-urlencoded"],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["origin", "<A>"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 3,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 15,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "font",
+      "method": "GET",
+      "path": "/t/~/k/font",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/font"],
+        ["origin", "<A>"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "font"],
+        ["referer", "<A>/t/~/k/font-style"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "fetch-cors",
+      "method": "GET",
+      "path": "/t/~/k/fetch-cors",
+      "origin": "AX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<AX-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/fetch-cors"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["origin", "<A>"],
+        ["sec-fetch-site", "cross-site"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 2,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "fetch-preflight",
+      "method": "OPTIONS",
+      "path": "/t/~/k/fetch-preflight",
+      "origin": "AX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "OPTIONS"],
+        [":authority", "<AX-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/fetch-preflight"],
+        ["accept", "*/*"],
+        ["access-control-request-method", "PUT"],
+        ["access-control-request-headers", "content-type,x-battery"],
+        ["origin", "<A>"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-site", "cross-site"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 2,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "fetch-preflight",
+      "method": "PUT",
+      "path": "/t/~/k/fetch-preflight",
+      "origin": "AX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "PUT"],
+        [":authority", "<AX-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/fetch-preflight"],
+        ["content-length", "2"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["x-battery", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["content-type", "application/json"],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["origin", "<A>"],
+        ["sec-fetch-site", "cross-site"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 2,
+      "connection": 2,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 3,
+        "weight": 220
+      }
+    },
+    {
+      "tier": null,
+      "kind": "favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/favicon.ico"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "image"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "xhr",
+      "method": "GET",
+      "path": "/t/~/k/xhr",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/xhr"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 21,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "form-post",
+      "method": "POST",
+      "path": "/t/~/k/form-post",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "POST"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/form-post"],
+        ["content-length", "9"],
+        ["cache-control", "max-age=0"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        ["content-type", "application/x-www-form-urlencoded"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        ["origin", "<A>"],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-dest", "iframe"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 9,
+      "connection": 0,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "click-nav",
+      "method": "GET",
+      "path": "/t/~/k/click-nav",
+      "origin": "A",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<A-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/click-nav"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["referer", "<A>/t/~/k/nav"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 4,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "h1-nav",
+      "method": "GET",
+      "path": "/t/~/k/h1-nav",
+      "origin": "B",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<B-host>"],
+        ["Connection", "keep-alive"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["Upgrade-Insecure-Requests", "1"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "Accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["Sec-Fetch-Site", "none"],
+        ["Sec-Fetch-Mode", "navigate"],
+        ["Sec-Fetch-User", "?1"],
+        ["Sec-Fetch-Dest", "document"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["Cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 5,
+      "streamPriority": null
+    },
+    {
+      "tier": "chrome",
+      "kind": "http-nav",
+      "method": "GET",
+      "path": "/t/~/k/http-nav",
+      "origin": "D",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<D-host>"],
+        ["Connection", "keep-alive"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["Upgrade-Insecure-Requests", "1"],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "Accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["Sec-Fetch-Site", "none"],
+        ["Sec-Fetch-Mode", "navigate"],
+        ["Sec-Fetch-User", "?1"],
+        ["Sec-Fetch-Dest", "document"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["Cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": null,
+      "streamPriority": null
+    },
+    {
+      "tier": null,
+      "kind": "favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "origin": "B",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<B-host>"],
+        ["Connection", "keep-alive"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["Accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["Sec-Fetch-Site", "same-origin"],
+        ["Sec-Fetch-Mode", "no-cors"],
+        ["Sec-Fetch-Dest", "image"],
+        ["Referer", "<B>/t/~/k/h1-nav"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["Cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": 5,
+      "streamPriority": null
+    },
+    {
+      "tier": "chrome",
+      "kind": "ch-accept",
+      "method": "GET",
+      "path": "/t/~/k/ch-accept",
+      "origin": "C",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<C-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/ch-accept"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 7,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": null,
+      "kind": "favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "origin": "D",
+      "protocol": "http/1.1",
+      "headers": [
+        ["Host", "<D-host>"],
+        ["Connection", "keep-alive"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "User-Agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["Accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["Sec-Fetch-Site", "same-origin"],
+        ["Sec-Fetch-Mode", "no-cors"],
+        ["Sec-Fetch-Dest", "image"],
+        ["Referer", "<D>/t/~/k/http-nav"],
+        ["Accept-Encoding", "gzip, deflate, br, zstd"],
+        ["Accept-Language", "en-US,en;q=0.9"],
+        ["Cookie", "battery=1"]
+      ],
+      "bodyBytes": 0,
+      "connection": null,
+      "streamPriority": null
+    },
+    {
+      "tier": "chrome",
+      "kind": "ch-sub",
+      "method": "GET",
+      "path": "/t/~/k/ch-sub",
+      "origin": "C",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<C-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/ch-sub"],
+        [
+          "sec-ch-ua-full-version-list",
+          "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\""
+        ],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["device-memory", "32"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-dpr", "2"],
+        ["sec-ch-ua-model", "\"\""],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-form-factors", "\"Desktop\""],
+        ["sec-ch-ua-bitness", "\"64\""],
+        ["sec-ch-ua-wow64", "?0"],
+        ["sec-ch-ua-arch", "\"arm\""],
+        ["sec-ch-ua-full-version", "\"158.0.8127.108\""],
+        ["sec-ch-viewport-width", "1200"],
+        ["downlink", "1.75"],
+        ["ect", "4g"],
+        ["sec-ch-device-memory", "32"],
+        ["sec-ch-prefers-reduced-motion", "no-preference"],
+        ["sec-ch-prefers-color-scheme", "light"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        ["rtt", "150"],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
+        ["accept", "*/*"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "cors"],
+        ["sec-fetch-dest", "empty"],
+        ["referer", "<C>/t/~/k/ch-accept"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 7,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": null,
+      "kind": "favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "origin": "C",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<C-host>"],
+        [":scheme", "https"],
+        [":path", "/favicon.ico"],
+        [
+          "sec-ch-ua-full-version-list",
+          "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\""
+        ],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["device-memory", "32"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-dpr", "2"],
+        ["sec-ch-ua-model", "\"\""],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-form-factors", "\"Desktop\""],
+        ["sec-ch-ua-bitness", "\"64\""],
+        ["sec-ch-ua-wow64", "?0"],
+        ["sec-ch-ua-arch", "\"arm\""],
+        ["sec-ch-ua-full-version", "\"158.0.8127.108\""],
+        ["sec-ch-viewport-width", "1200"],
+        ["downlink", "1.75"],
+        ["ect", "4g"],
+        ["sec-ch-device-memory", "32"],
+        ["sec-ch-prefers-reduced-motion", "no-preference"],
+        ["sec-ch-prefers-color-scheme", "light"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        ["rtt", "150"],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
+        ["accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "image"],
+        ["referer", "<C>/t/~/k/ch-accept"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 7,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "ch-next",
+      "method": "GET",
+      "path": "/t/~/k/ch-next",
+      "origin": "C",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<C-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/ch-next"],
+        ["device-memory", "32"],
+        ["sec-ch-device-memory", "32"],
+        ["sec-ch-dpr", "2"],
+        ["sec-ch-viewport-width", "1200"],
+        ["rtt", "50"],
+        ["downlink", "1.5"],
+        ["ect", "4g"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-full-version", "\"158.0.8127.108\""],
+        ["sec-ch-ua-arch", "\"arm\""],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["sec-ch-ua-platform-version", "\"27.3.0\""],
+        ["sec-ch-ua-model", "\"\""],
+        ["sec-ch-ua-bitness", "\"64\""],
+        ["sec-ch-ua-wow64", "?0"],
+        [
+          "sec-ch-ua-full-version-list",
+          "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\""
+        ],
+        ["sec-ch-ua-form-factors", "\"Desktop\""],
+        ["sec-ch-prefers-color-scheme", "light"],
+        ["sec-ch-prefers-reduced-motion", "no-preference"],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["cookie", "battery=1"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 7,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "critical",
+      "method": "GET",
+      "path": "/t/~/k/critical",
+      "origin": "CX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<CX-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/critical"],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 9,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": "chrome",
+      "kind": "critical",
+      "method": "GET",
+      "path": "/t/~/k/critical",
+      "origin": "CX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<CX-host>"],
+        [":scheme", "https"],
+        [":path", "/t/~/k/critical"],
+        ["upgrade-insecure-requests", "1"],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "accept",
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["sec-ch-ua-arch", "\"arm\""],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "sec-ch-ua-full-version-list",
+          "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\""
+        ],
+        ["sec-fetch-site", "none"],
+        ["sec-fetch-mode", "navigate"],
+        ["sec-fetch-user", "?1"],
+        ["sec-fetch-dest", "document"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=0, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 9,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 256
+      }
+    },
+    {
+      "tier": null,
+      "kind": "favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "origin": "CX",
+      "protocol": "h2",
+      "headers": [
+        [":method", "GET"],
+        [":authority", "<CX-host>"],
+        [":scheme", "https"],
+        [":path", "/favicon.ico"],
+        [
+          "sec-ch-ua-full-version-list",
+          "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\""
+        ],
+        ["sec-ch-ua-arch", "\"arm\""],
+        ["sec-ch-ua-platform", "\"macOS\""],
+        [
+          "user-agent",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+        ],
+        [
+          "sec-ch-ua",
+          "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        ],
+        ["sec-ch-ua-mobile", "?0"],
+        ["accept", "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+        ["sec-fetch-site", "same-origin"],
+        ["sec-fetch-mode", "no-cors"],
+        ["sec-fetch-dest", "image"],
+        ["referer", "<CX>/t/~/k/critical"],
+        ["accept-encoding", "gzip, deflate, br, zstd"],
+        ["accept-language", "en-US,en;q=0.9"],
+        ["priority", "u=1, i"]
+      ],
+      "bodyBytes": 0,
+      "connection": 9,
+      "streamPriority": {
+        "exclusive": true,
+        "dependency": 0,
+        "weight": 220
+      }
+    }
+  ],
+  "connections": [
+    {
+      "id": 0,
+      "origin": "A",
+      "family": "IPv4",
+      "rawSha256": "c7368ee4533c0b6a37e4115e408ce20ce827a5478f2587c047e509ccacc90f7b",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          23130, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 2570,
+            "length": 0
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 14906,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [14906, 4588, 29, 23, 24]
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [6682, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [23130, 772, 771]
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 65037,
+            "length": 250
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 19018,
+            "length": 1
+          }
+        ],
+        "pointFormats": [0],
+        "pskModes": [1],
+        "certificateCompression": [2],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "echOuterType": 0,
+        "extensionOrder": [
+          2570, 11, 51, 10, 45, 13, 27, 17613, 51764, 18, 16, 5, 23, 43, 65281, 65037, 35, 19018
+        ],
+        "extensionNames": [
+          "ec_point_formats",
+          "key_share",
+          "supported_groups",
+          "psk_key_exchange_modes",
+          "signature_algorithms",
+          "compress_certificate",
+          "application_settings",
+          "trust_anchors",
+          "signed_certificate_timestamp",
+          "alpn",
+          "status_request",
+          "extended_master_secret",
+          "supported_versions",
+          "renegotiation_info",
+          "encrypted_client_hello",
+          "session_ticket"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,11-51-10-45-13-27-17613-51764-18-16-5-23-43-65281-65037-35,4588-29-23-24,0",
+        "ja3Hash": "ec93dfed91bb55a8c4aeb8cf7fb8606b",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,5-10-11-13-16-18-23-27-35-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "3a1fa25737348931cccd305b3d0dfdc6",
+        "ja4": "t13i1516h2_8daaf6152771_cb7bf5808d99",
+        "ja4Raw": "t13i1516h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "h2",
+      "pseudoOrder": [":method", ":authority", ":scheme", ":path"],
+      "h2": {
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"],
+        "settings": [
+          {
+            "id": 1,
+            "name": "HEADER_TABLE_SIZE",
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "name": "ENABLE_PUSH",
+            "value": 0
+          },
+          {
+            "id": 4,
+            "name": "INITIAL_WINDOW_SIZE",
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "name": "MAX_HEADER_LIST_SIZE",
+            "value": 262144
+          }
+        ],
+        "connectionWindowIncrement": 15663105,
+        "priorityFrames": [],
+        "firstHeadersPriority": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256
+        },
+        "akamai": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+      },
+      "h2Frames": [
+        {
+          "type": "SETTINGS",
+          "flags": 0,
+          "streamId": 0,
+          "length": 24,
+          "settings": [
+            {
+              "id": 1,
+              "value": 65536
+            },
+            {
+              "id": 2,
+              "value": 0
+            },
+            {
+              "id": 4,
+              "value": 6291456
+            },
+            {
+              "id": 6,
+              "value": 262144
+            }
+          ]
+        },
+        {
+          "type": "WINDOW_UPDATE",
+          "flags": 0,
+          "streamId": 0,
+          "length": 4,
+          "increment": 15663105
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 477,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "SETTINGS",
+          "flags": 1,
+          "streamId": 0,
+          "length": 0,
+          "ack": true,
+          "settings": []
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 116,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 5,
+          "length": 51,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 7,
+          "length": 66,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 5,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 9,
+          "length": 101,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 147
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 11,
+          "length": 44,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 13,
+          "length": 47,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 11,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 15,
+          "length": 70,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 17,
+          "length": 69,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 15,
+            "weight": 220
+          }
+        },
+        {
+          "type": "DATA",
+          "flags": 1,
+          "streamId": 17,
+          "length": 3
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 19,
+          "length": 75,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 21,
+          "length": 32,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 23,
+          "length": 34,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 21,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 25,
+          "length": 53,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "DATA",
+          "flags": 1,
+          "streamId": 25,
+          "length": 9
+        }
+      ],
+      "h2Error": null
+    },
+    {
+      "id": 2,
+      "origin": "A",
+      "family": "IPv6",
+      "rawSha256": "ef2251390d70e7e960d96e6e1ce99953a18d75e11330f52aa05f8406e1a2985d",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          43690, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 43690,
+            "length": 0
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [35466, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [14906, 772, 771]
+          },
+          {
+            "type": 65037,
+            "length": 282
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [10794, 4588, 29, 23, 24]
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 10794,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 0,
+            "length": 14
+          },
+          {
+            "type": 47802,
+            "length": 1
+          }
+        ],
+        "pskModes": [1],
+        "echOuterType": 0,
+        "pointFormats": [0],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "certificateCompression": [2],
+        "serverName": "localhost",
+        "extensionOrder": [
+          43690, 35, 13, 45, 16, 43, 65037, 11, 65281, 10, 51764, 5, 51, 17613, 27, 23, 18, 0, 47802
+        ],
+        "extensionNames": [
+          "session_ticket",
+          "signature_algorithms",
+          "psk_key_exchange_modes",
+          "alpn",
+          "supported_versions",
+          "encrypted_client_hello",
+          "ec_point_formats",
+          "renegotiation_info",
+          "supported_groups",
+          "trust_anchors",
+          "status_request",
+          "key_share",
+          "application_settings",
+          "compress_certificate",
+          "extended_master_secret",
+          "signed_certificate_timestamp",
+          "server_name"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 0,
+              "length": 14
+            },
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,35-13-45-16-43-65037-11-65281-10-51764-5-51-17613-27-23-18-0,4588-29-23-24,0",
+        "ja3Hash": "462e24d6a0eff53d8db9f9b11b72aad2",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,0-5-10-11-13-16-18-23-27-35-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "bd4930bd9b000ee684830e44bab76fdf",
+        "ja4": "t13d1517h2_8daaf6152771_cb7bf5808d99",
+        "ja4Raw": "t13d1517h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "h2",
+      "pseudoOrder": [":method", ":authority", ":scheme", ":path"],
+      "h2": {
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"],
+        "settings": [
+          {
+            "id": 1,
+            "name": "HEADER_TABLE_SIZE",
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "name": "ENABLE_PUSH",
+            "value": 0
+          },
+          {
+            "id": 4,
+            "name": "INITIAL_WINDOW_SIZE",
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "name": "MAX_HEADER_LIST_SIZE",
+            "value": 262144
+          }
+        ],
+        "connectionWindowIncrement": 15663105,
+        "priorityFrames": [],
+        "firstHeadersPriority": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 220
+        },
+        "akamai": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+      },
+      "h2Frames": [
+        {
+          "type": "SETTINGS",
+          "flags": 0,
+          "streamId": 0,
+          "length": 24,
+          "settings": [
+            {
+              "id": 1,
+              "value": 65536
+            },
+            {
+              "id": 2,
+              "value": 0
+            },
+            {
+              "id": 4,
+              "value": 6291456
+            },
+            {
+              "id": 6,
+              "value": 262144
+            }
+          ]
+        },
+        {
+          "type": "WINDOW_UPDATE",
+          "flags": 0,
+          "streamId": 0,
+          "length": 4,
+          "increment": 15663105
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 384,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "SETTINGS",
+          "flags": 1,
+          "streamId": 0,
+          "length": 0,
+          "ack": true,
+          "settings": []
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 114,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 36,
+          "streamId": 5,
+          "length": 74,
+          "endStream": false,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 3,
+            "weight": 220
+          }
+        },
+        {
+          "type": "DATA",
+          "flags": 1,
+          "streamId": 5,
+          "length": 2
+        }
+      ],
+      "h2Error": null
+    },
+    {
+      "id": 3,
+      "origin": "W",
+      "family": "IPv4",
+      "rawSha256": "980077a01b33be29a13aa27ccb66646db97894515ae4fe3c285fc0a146d3d8fe",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          2570, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 23130,
+            "length": 0
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 16,
+            "length": 11,
+            "protocols": ["http/1.1"]
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [51914, 4588, 29, 23, 24]
+          },
+          {
+            "type": 65037,
+            "length": 218
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [47802, 772, 771]
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [64250, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 51914,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 10794,
+            "length": 1
+          }
+        ],
+        "echOuterType": 0,
+        "pskModes": [1],
+        "pointFormats": [0],
+        "certificateCompression": [2],
+        "extensionOrder": [
+          23130, 65281, 16, 10, 65037, 43, 23, 13, 45, 5, 11, 35, 51764, 27, 18, 51, 10794
+        ],
+        "extensionNames": [
+          "renegotiation_info",
+          "alpn",
+          "supported_groups",
+          "encrypted_client_hello",
+          "supported_versions",
+          "extended_master_secret",
+          "signature_algorithms",
+          "psk_key_exchange_modes",
+          "status_request",
+          "ec_point_formats",
+          "session_ticket",
+          "trust_anchors",
+          "compress_certificate",
+          "signed_certificate_timestamp",
+          "key_share"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 11,
+              "protocols": ["http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,65281-16-10-65037-43-23-13-45-5-11-35-51764-27-18-51,4588-29-23-24,0",
+        "ja3Hash": "afd4d182784d62f132776f9cda8c06cf",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,5-10-11-13-16-18-23-27-35-43-45-51-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "8ecd4615387254c184f8c37f9458538e",
+        "ja4": "t13i1515h1_8daaf6152771_5b37b36a67c0",
+        "ja4Raw": "t13i1515h1_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "http/1.1",
+      "h2": null,
+      "h2Frames": null,
+      "h2Error": null
+    },
+    {
+      "id": 4,
+      "origin": "A",
+      "family": "IPv4",
+      "rawSha256": "99f7ef971a3e6a87cc06ef4cea09016a11782540407f8f2610505c48a4b5a768",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          6682, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 56026,
+            "length": 0
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [10794, 772, 771]
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [27242, 4588, 29, 23, 24]
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [23130, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 65037,
+            "length": 186
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 27242,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 35466,
+            "length": 1
+          },
+          {
+            "type": 41,
+            "length": 235
+          }
+        ],
+        "pointFormats": [0],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "echOuterType": 0,
+        "certificateCompression": [2],
+        "pskModes": [1],
+        "extensionOrder": [
+          56026, 43, 35, 65281, 10, 11, 13, 5, 17613, 16, 65037, 51, 51764, 18, 23, 27, 45, 35466,
+          41
+        ],
+        "extensionNames": [
+          "supported_versions",
+          "session_ticket",
+          "renegotiation_info",
+          "supported_groups",
+          "ec_point_formats",
+          "signature_algorithms",
+          "status_request",
+          "application_settings",
+          "alpn",
+          "encrypted_client_hello",
+          "key_share",
+          "trust_anchors",
+          "signed_certificate_timestamp",
+          "extended_master_secret",
+          "compress_certificate",
+          "psk_key_exchange_modes",
+          "pre_shared_key"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 41,
+              "length": 235
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,43-35-65281-10-11-13-5-17613-16-65037-51-51764-18-23-27-45-41,4588-29-23-24,0",
+        "ja3Hash": "922384613d963184db8b652b526ed110",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,5-10-11-13-16-18-23-27-35-41-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "019a3984e644876b935cea4d4bd210ff",
+        "ja4": "t13i1517h2_8daaf6152771_e2d80978ab2e",
+        "ja4Raw": "t13i1517h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,0029,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "h2",
+      "pseudoOrder": [":method", ":authority", ":scheme", ":path"],
+      "h2": {
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"],
+        "settings": [
+          {
+            "id": 1,
+            "name": "HEADER_TABLE_SIZE",
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "name": "ENABLE_PUSH",
+            "value": 0
+          },
+          {
+            "id": 4,
+            "name": "INITIAL_WINDOW_SIZE",
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "name": "MAX_HEADER_LIST_SIZE",
+            "value": 262144
+          }
+        ],
+        "connectionWindowIncrement": 15663105,
+        "priorityFrames": [],
+        "firstHeadersPriority": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256
+        },
+        "akamai": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+      },
+      "h2Frames": [
+        {
+          "type": "SETTINGS",
+          "flags": 0,
+          "streamId": 0,
+          "length": 24,
+          "settings": [
+            {
+              "id": 1,
+              "value": 65536
+            },
+            {
+              "id": 2,
+              "value": 0
+            },
+            {
+              "id": 4,
+              "value": 6291456
+            },
+            {
+              "id": 6,
+              "value": 262144
+            }
+          ]
+        },
+        {
+          "type": "WINDOW_UPDATE",
+          "flags": 0,
+          "streamId": 0,
+          "length": 4,
+          "increment": 15663105
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 526,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "SETTINGS",
+          "flags": 1,
+          "streamId": 0,
+          "length": 0,
+          "ack": true,
+          "settings": []
+        }
+      ],
+      "h2Error": null
+    },
+    {
+      "id": 5,
+      "origin": "B",
+      "family": "IPv4",
+      "rawSha256": "ea3e3bb6da70dace276dece7e803d3f41a85145941fcbccbfb8fba65d3fb1c4e",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          35466, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 19018,
+            "length": 0
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 31354,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [31354, 4588, 29, 23, 24]
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [27242, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [23130, 772, 771]
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 65037,
+            "length": 218
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 35466,
+            "length": 1
+          }
+        ],
+        "certificateCompression": [2],
+        "pointFormats": [0],
+        "pskModes": [1],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "echOuterType": 0,
+        "extensionOrder": [
+          19018, 65281, 51, 10, 27, 51764, 11, 18, 23, 13, 45, 43, 16, 17613, 5, 65037, 35, 35466
+        ],
+        "extensionNames": [
+          "renegotiation_info",
+          "key_share",
+          "supported_groups",
+          "compress_certificate",
+          "trust_anchors",
+          "ec_point_formats",
+          "signed_certificate_timestamp",
+          "extended_master_secret",
+          "signature_algorithms",
+          "psk_key_exchange_modes",
+          "supported_versions",
+          "alpn",
+          "application_settings",
+          "status_request",
+          "encrypted_client_hello",
+          "session_ticket"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,65281-51-10-27-51764-11-18-23-13-45-43-16-17613-5-65037-35,4588-29-23-24,0",
+        "ja3Hash": "fd28a073fe12c12e6a45c277353d6eed",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,5-10-11-13-16-18-23-27-35-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "3a1fa25737348931cccd305b3d0dfdc6",
+        "ja4": "t13i1516h2_8daaf6152771_cb7bf5808d99",
+        "ja4Raw": "t13i1516h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "http/1.1",
+      "h2": null,
+      "h2Frames": null,
+      "h2Error": null
+    },
+    {
+      "id": 7,
+      "origin": "C",
+      "family": "IPv4",
+      "rawSha256": "611ef40a03c7ca2327c1b111e80ec971358b7bdb5fb6b1fbbb2117b33a1d011a",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          19018, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 64250,
+            "length": 0
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [43690, 4588, 29, 23, 24]
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 43690,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [47802, 772, 771]
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [6682, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 65037,
+            "length": 218
+          },
+          {
+            "type": 23130,
+            "length": 1
+          }
+        ],
+        "pskModes": [1],
+        "pointFormats": [0],
+        "certificateCompression": [2],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "echOuterType": 0,
+        "extensionOrder": [
+          64250, 51764, 5, 23, 16, 45, 11, 10, 51, 43, 13, 27, 17613, 18, 35, 65281, 65037, 23130
+        ],
+        "extensionNames": [
+          "trust_anchors",
+          "status_request",
+          "extended_master_secret",
+          "alpn",
+          "psk_key_exchange_modes",
+          "ec_point_formats",
+          "supported_groups",
+          "key_share",
+          "supported_versions",
+          "signature_algorithms",
+          "compress_certificate",
+          "application_settings",
+          "signed_certificate_timestamp",
+          "session_ticket",
+          "renegotiation_info",
+          "encrypted_client_hello"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,51764-5-23-16-45-11-10-51-43-13-27-17613-18-35-65281-65037,4588-29-23-24,0",
+        "ja3Hash": "a3a5a2e58ef1f5a8e5938cafc1466467",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,5-10-11-13-16-18-23-27-35-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "3a1fa25737348931cccd305b3d0dfdc6",
+        "ja4": "t13i1516h2_8daaf6152771_cb7bf5808d99",
+        "ja4Raw": "t13i1516h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "h2",
+      "pseudoOrder": [":method", ":authority", ":scheme", ":path"],
+      "h2": {
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"],
+        "settings": [
+          {
+            "id": 1,
+            "name": "HEADER_TABLE_SIZE",
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "name": "ENABLE_PUSH",
+            "value": 0
+          },
+          {
+            "id": 4,
+            "name": "INITIAL_WINDOW_SIZE",
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "name": "MAX_HEADER_LIST_SIZE",
+            "value": 262144
+          }
+        ],
+        "connectionWindowIncrement": 15663105,
+        "priorityFrames": [],
+        "firstHeadersPriority": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256
+        },
+        "akamai": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+      },
+      "h2Frames": [
+        {
+          "type": "SETTINGS",
+          "flags": 0,
+          "streamId": 0,
+          "length": 24,
+          "settings": [
+            {
+              "id": 1,
+              "value": 65536
+            },
+            {
+              "id": 2,
+              "value": 0
+            },
+            {
+              "id": 4,
+              "value": 6291456
+            },
+            {
+              "id": 6,
+              "value": 262144
+            }
+          ]
+        },
+        {
+          "type": "WINDOW_UPDATE",
+          "flags": 0,
+          "streamId": 0,
+          "length": 4,
+          "increment": 15663105
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 490,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "SETTINGS",
+          "flags": 1,
+          "streamId": 0,
+          "length": 0,
+          "ack": true,
+          "settings": []
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 505,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 5,
+          "length": 120,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 7,
+          "length": 64,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        }
+      ],
+      "h2Error": null
+    },
+    {
+      "id": 9,
+      "origin": "C",
+      "family": "IPv6",
+      "rawSha256": "e691cbe4abdeb38ada199b32cbb385dc1914c43205d1fc5f008429f7e77dae17",
+      "hello": {
+        "recordVersion": 769,
+        "legacyVersion": 771,
+        "compressionMethods": [0],
+        "ciphers": [
+          31354, 4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157,
+          47, 53
+        ],
+        "extensions": [
+          {
+            "type": 43690,
+            "length": 0
+          },
+          {
+            "type": 27,
+            "length": 3
+          },
+          {
+            "type": 65037,
+            "length": 282
+          },
+          {
+            "type": 0,
+            "length": 14
+          },
+          {
+            "type": 11,
+            "length": 2
+          },
+          {
+            "type": 43,
+            "length": 7,
+            "values": [6682, 772, 771]
+          },
+          {
+            "type": 51,
+            "length": 1263,
+            "keyShares": [
+              {
+                "group": 27242,
+                "length": 1
+              },
+              {
+                "group": 4588,
+                "length": 1216
+              },
+              {
+                "group": 29,
+                "length": 32
+              }
+            ]
+          },
+          {
+            "type": 10,
+            "length": 12,
+            "values": [27242, 4588, 29, 23, 24]
+          },
+          {
+            "type": 65281,
+            "length": 1
+          },
+          {
+            "type": 5,
+            "length": 5
+          },
+          {
+            "type": 17613,
+            "length": 5
+          },
+          {
+            "type": 16,
+            "length": 14,
+            "protocols": ["h2", "http/1.1"]
+          },
+          {
+            "type": 23,
+            "length": 0
+          },
+          {
+            "type": 51764,
+            "length": 186,
+            "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+          },
+          {
+            "type": 35,
+            "length": 0
+          },
+          {
+            "type": 18,
+            "length": 0
+          },
+          {
+            "type": 45,
+            "length": 2
+          },
+          {
+            "type": 13,
+            "length": 26,
+            "values": [39578, 2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537]
+          },
+          {
+            "type": 35466,
+            "length": 1
+          }
+        ],
+        "certificateCompression": [2],
+        "echOuterType": 0,
+        "serverName": "localhost",
+        "pointFormats": [0],
+        "applicationSettings": {
+          "codepoint": 17613,
+          "protocols": ["h2"]
+        },
+        "pskModes": [1],
+        "extensionOrder": [
+          43690, 27, 65037, 0, 11, 43, 51, 10, 65281, 5, 17613, 16, 23, 51764, 35, 18, 45, 13, 35466
+        ],
+        "extensionNames": [
+          "compress_certificate",
+          "encrypted_client_hello",
+          "server_name",
+          "ec_point_formats",
+          "supported_versions",
+          "key_share",
+          "supported_groups",
+          "renegotiation_info",
+          "status_request",
+          "application_settings",
+          "alpn",
+          "extended_master_secret",
+          "trust_anchors",
+          "session_ticket",
+          "signed_certificate_timestamp",
+          "psk_key_exchange_modes",
+          "signature_algorithms"
+        ],
+        "supportedVersions": [772, 771],
+        "groups": [4588, 29, 23, 24],
+        "groupNames": ["X25519MLKEM768", "x25519", "secp256r1", "secp384r1"],
+        "keyShareGroups": [4588, 29],
+        "signatureAlgorithms": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+        "alpn": ["h2", "http/1.1"],
+        "trustAnchors": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f",
+        "normalized": {
+          "recordVersion": 769,
+          "legacyVersion": 771,
+          "compressionMethods": [0],
+          "ciphers": [
+            4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49171, 49172, 156, 157, 47,
+            53
+          ],
+          "cipherGrease": true,
+          "extensions": [
+            {
+              "type": 0,
+              "length": 14
+            },
+            {
+              "type": 5,
+              "length": 5
+            },
+            {
+              "type": 10,
+              "length": 12,
+              "values": [4588, 29, 23, 24],
+              "grease": true
+            },
+            {
+              "type": 11,
+              "length": 2
+            },
+            {
+              "type": 13,
+              "length": 26,
+              "values": [2308, 2309, 2310, 1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537],
+              "grease": true
+            },
+            {
+              "type": 16,
+              "length": 14,
+              "protocols": ["h2", "http/1.1"]
+            },
+            {
+              "type": 18,
+              "length": 0
+            },
+            {
+              "type": 23,
+              "length": 0
+            },
+            {
+              "type": 27,
+              "length": 3
+            },
+            {
+              "type": 35,
+              "length": 0
+            },
+            {
+              "type": 43,
+              "length": 7,
+              "values": [772, 771],
+              "grease": true
+            },
+            {
+              "type": 45,
+              "length": 2
+            },
+            {
+              "type": 51,
+              "length": 1263,
+              "keyShares": [
+                {
+                  "group": 4588,
+                  "length": 1216
+                },
+                {
+                  "group": 29,
+                  "length": 32
+                }
+              ],
+              "keyShareGreaseCount": 1
+            },
+            {
+              "type": 17613,
+              "length": 5
+            },
+            {
+              "type": 51764,
+              "length": 186,
+              "publicRootIds": "00b80582df1302010582df1302060582df13020d0582df13020e0582df13020f0582df1302120582df1302130582df13021408839a648c9b2d010708839a648c9b2d010808839a648c9b2d010908839a648c9b2d010a08839a648c9b2d010b08839a648c9b2d010c08839a648c9b2d010d08839a648c9b2d011208839a648c9b2d011304d679090104d679090404d679090504d679090604d679090704d679090804d679090a04d679090b04d679090c04d679090d04d679090f"
+            },
+            {
+              "type": 65037
+            },
+            {
+              "type": 65281,
+              "length": 1
+            }
+          ],
+          "extensionGreaseCount": 2
+        },
+        "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,27-65037-0-11-43-51-10-65281-5-17613-16-23-51764-35-18-45-13,4588-29-23-24,0",
+        "ja3Hash": "6ae61faa5d404b9b828ddb9017d11d44",
+        "ja3n": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,0-5-10-11-13-16-18-23-27-35-43-45-51-17613-51764-65037-65281,4588-29-23-24,0",
+        "ja3nHash": "bd4930bd9b000ee684830e44bab76fdf",
+        "ja4": "t13d1517h2_8daaf6152771_cb7bf5808d99",
+        "ja4Raw": "t13d1517h2_002f,0035,009c,009d,1301,1302,1303,c013,c014,c02b,c02c,c02f,c030,cca8,cca9_0005,000a,000b,000d,0012,0017,001b,0023,002b,002d,0033,44cd,ca34,fe0d,ff01_0904,0905,0906,0403,0804,0401,0503,0805,0501,0806,0601",
+        "rawBase64": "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"
+      },
+      "alpn": "h2",
+      "pseudoOrder": [":method", ":authority", ":scheme", ":path"],
+      "h2": {
+        "preamble": ["SETTINGS", "WINDOW_UPDATE"],
+        "settings": [
+          {
+            "id": 1,
+            "name": "HEADER_TABLE_SIZE",
+            "value": 65536
+          },
+          {
+            "id": 2,
+            "name": "ENABLE_PUSH",
+            "value": 0
+          },
+          {
+            "id": 4,
+            "name": "INITIAL_WINDOW_SIZE",
+            "value": 6291456
+          },
+          {
+            "id": 6,
+            "name": "MAX_HEADER_LIST_SIZE",
+            "value": 262144
+          }
+        ],
+        "connectionWindowIncrement": 15663105,
+        "priorityFrames": [],
+        "firstHeadersPriority": {
+          "exclusive": true,
+          "dependency": 0,
+          "weight": 256
+        },
+        "akamai": "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
+      },
+      "h2Frames": [
+        {
+          "type": "SETTINGS",
+          "flags": 0,
+          "streamId": 0,
+          "length": 24,
+          "settings": [
+            {
+              "id": 1,
+              "value": 65536
+            },
+            {
+              "id": 2,
+              "value": 0
+            },
+            {
+              "id": 4,
+              "value": 6291456
+            },
+            {
+              "id": 6,
+              "value": 262144
+            }
+          ]
+        },
+        {
+          "type": "WINDOW_UPDATE",
+          "flags": 0,
+          "streamId": 0,
+          "length": 4,
+          "increment": 15663105
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 1,
+          "length": 480,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "SETTINGS",
+          "flags": 1,
+          "streamId": 0,
+          "length": 0,
+          "ack": true,
+          "settings": []
+        },
+        {
+          "type": "RST_STREAM",
+          "flags": 0,
+          "streamId": 1,
+          "length": 4,
+          "errorCode": 8
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 3,
+          "length": 152,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 256
+          }
+        },
+        {
+          "type": "HEADERS",
+          "flags": 37,
+          "streamId": 5,
+          "length": 153,
+          "endStream": true,
+          "endHeaders": true,
+          "priority": {
+            "exclusive": true,
+            "dependency": 0,
+            "weight": 220
+          }
+        }
+      ],
+      "h2Error": null
+    }
+  ],
+  "js": {
+    "navigator": {
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "appVersion": "5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "appName": "Netscape",
+      "appCodeName": "Mozilla",
+      "product": "Gecko",
+      "productSub": "20030107",
+      "vendor": "Google Inc.",
+      "vendorSub": "",
+      "platform": "MacIntel",
+      "language": "en-US",
+      "languages": ["en-US", "en"],
+      "hardwareConcurrency": 18,
+      "deviceMemory": 32,
+      "maxTouchPoints": 0,
+      "webdriver": true,
+      "cookieEnabled": true,
+      "doNotTrack": null,
+      "pdfViewerEnabled": true,
+      "onLine": true,
+      "plugins": [
+        "PDF Viewer",
+        "Chrome PDF Viewer",
+        "Chromium PDF Viewer",
+        "Microsoft Edge PDF Viewer",
+        "WebKit built-in PDF"
+      ],
+      "mimeTypes": ["application/pdf", "text/pdf"],
+      "connectionType": "4g",
+      "ownKeys": []
+    },
+    "userAgentData": {
+      "brands": [
+        {
+          "brand": "Chromium",
+          "version": "158"
+        },
+        {
+          "brand": "Not.A/Brand",
+          "version": "24"
+        },
+        {
+          "brand": "Google Chrome",
+          "version": "158"
+        }
+      ],
+      "mobile": false,
+      "platform": "macOS",
+      "json": {
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "158"
+          },
+          {
+            "brand": "Not.A/Brand",
+            "version": "24"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "158"
+          }
+        ],
+        "mobile": false,
+        "platform": "macOS"
+      },
+      "high": {
+        "architecture": "arm",
+        "bitness": "64",
+        "brands": [
+          {
+            "brand": "Chromium",
+            "version": "158"
+          },
+          {
+            "brand": "Not.A/Brand",
+            "version": "24"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "158"
+          }
+        ],
+        "formFactors": ["Desktop"],
+        "fullVersionList": [
+          {
+            "brand": "Chromium",
+            "version": "158.0.8127.108"
+          },
+          {
+            "brand": "Not.A/Brand",
+            "version": "24.0.0.0"
+          },
+          {
+            "brand": "Google Chrome",
+            "version": "158.0.8127.108"
+          }
+        ],
+        "mobile": false,
+        "model": "",
+        "platform": "macOS",
+        "platformVersion": "27.3.0",
+        "uaFullVersion": "158.0.8127.108",
+        "wow64": false
+      }
+    },
+    "screen": {
+      "width": 1800,
+      "height": 1169,
+      "availWidth": 1800,
+      "availHeight": 1130,
+      "colorDepth": 30,
+      "pixelDepth": 30,
+      "devicePixelRatio": 2
+    },
+    "intl": {
+      "dateTime": {
+        "locale": "en-US",
+        "calendar": "gregory",
+        "numberingSystem": "latn",
+        "timeZone": "Europe/Lisbon"
+      },
+      "counts": {
+        "calendar": 18,
+        "collation": 10,
+        "currency": 159,
+        "numberingSystem": 78,
+        "timeZone": 418,
+        "unit": 45
+      },
+      "samples": {
+        "dateTime": "1/2/2020, 3:04:05 AM",
+        "dateLong": "Thursday, 2 January 2020",
+        "currency": "1.234,50 €",
+        "compact": "1.2M",
+        "relative": "1 day ago",
+        "list": "a, b, and c",
+        "region": "Myanmar (Burma)",
+        "plural": ["zero", "one", "two", "few", "many", "other"]
+      }
+    },
+    "engine": {
+      "stack": ["Error: probe", "    at probeFrame (<src>:<n>:<n>)"],
+      "stackTraceLimit": 10,
+      "messages": {
+        "nullProperty": "TypeError: Cannot read properties of null (reading 'value')",
+        "notFunction": "TypeError: value.missing is not a function",
+        "arrayLength": "RangeError: Invalid array length",
+        "json": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+        "bigint": "RangeError: The number 1.5 cannot be converted to a BigInt because it is not an integer",
+        "symbol": "TypeError: Cannot convert a Symbol value to a string",
+        "constAssign": "TypeError: Assignment to constant variable."
+      },
+      "functionSource": "function sample(a, b) {\n        return a + b;\n      }",
+      "nativeSource": "function max() { [native code] }"
+    },
+    "features": {
+      "builtins": {
+        "Array.fromAsync": "function",
+        "Atomics.pause": "function",
+        "AsyncDisposableStack": "function",
+        "DisposableStack": "function",
+        "Error.captureStackTrace": "function",
+        "Error.isError": "function",
+        "Float16Array": "function",
+        "Intl.DurationFormat": "function",
+        "Iterator": "function",
+        "Iterator.concat": "function",
+        "Iterator.zip": "function",
+        "JSON.rawJSON": "function",
+        "Map.prototype.getOrInsert": "function",
+        "Map.prototype.getOrInsertComputed": "function",
+        "Math.f16round": "function",
+        "Math.sumPrecise": "function",
+        "Promise.try": "function",
+        "RegExp.escape": "function",
+        "ShadowRealm": "undefined",
+        "SuppressedError": "function",
+        "Symbol.dispose": "symbol",
+        "Temporal": "object",
+        "Uint8Array.fromBase64": "function",
+        "Uint8Array.prototype.toHex": "function",
+        "WeakRef": "function"
+      },
+      "css": {
+        "anchor-name: --a": true,
+        "position-try-fallbacks: flip-block": true,
+        "interpolate-size: allow-keywords": true,
+        "field-sizing: content": true,
+        "text-box: trim-both cap alphabetic": true,
+        "reading-flow: flex-visual": true,
+        "corner-shape: squircle": true,
+        "dynamic-range-limit: standard": true,
+        "width: calc(sibling-index() * 1px)": true,
+        "color: if(style(--x: 1): red; else: blue)": true,
+        "clip-path: shape(from 0 0, line to 1px 1px)": true,
+        "scroll-marker-group: after": true,
+        "view-transition-class: a": true,
+        "text-wrap: pretty": true,
+        "color: contrast-color(red)": true,
+        "font-size: 1rcap": true,
+        "anchor-scope: all": true,
+        "overlay: auto": true,
+        "timeline-scope: --t": true,
+        "content-visibility: auto": true
+      },
+      "chrome": ["app", "csi", "loadTimes"],
+      "prototypes": {
+        "Array": [
+          "at",
+          "concat",
+          "constructor",
+          "copyWithin",
+          "entries",
+          "every",
+          "fill",
+          "filter",
+          "find",
+          "findIndex",
+          "findLast",
+          "findLastIndex",
+          "flat",
+          "flatMap",
+          "forEach",
+          "includes",
+          "indexOf",
+          "join",
+          "keys",
+          "lastIndexOf",
+          "length",
+          "map",
+          "pop",
+          "push",
+          "reduce",
+          "reduceRight",
+          "reverse",
+          "shift",
+          "slice",
+          "some",
+          "sort",
+          "splice",
+          "toLocaleString",
+          "toReversed",
+          "toSorted",
+          "toSpliced",
+          "toString",
+          "unshift",
+          "values",
+          "with"
+        ],
+        "String": [
+          "anchor",
+          "at",
+          "big",
+          "blink",
+          "bold",
+          "charAt",
+          "charCodeAt",
+          "codePointAt",
+          "concat",
+          "constructor",
+          "endsWith",
+          "fixed",
+          "fontcolor",
+          "fontsize",
+          "includes",
+          "indexOf",
+          "isWellFormed",
+          "italics",
+          "lastIndexOf",
+          "length",
+          "link",
+          "localeCompare",
+          "match",
+          "matchAll",
+          "normalize",
+          "padEnd",
+          "padStart",
+          "repeat",
+          "replace",
+          "replaceAll",
+          "search",
+          "slice",
+          "small",
+          "split",
+          "startsWith",
+          "strike",
+          "sub",
+          "substr",
+          "substring",
+          "sup",
+          "toLocaleLowerCase",
+          "toLocaleUpperCase",
+          "toLowerCase",
+          "toString",
+          "toUpperCase",
+          "toWellFormed",
+          "trim",
+          "trimEnd",
+          "trimLeft",
+          "trimRight",
+          "trimStart",
+          "valueOf"
+        ],
+        "Object": [
+          "assign",
+          "create",
+          "defineProperties",
+          "defineProperty",
+          "entries",
+          "freeze",
+          "fromEntries",
+          "getOwnPropertyDescriptor",
+          "getOwnPropertyDescriptors",
+          "getOwnPropertyNames",
+          "getOwnPropertySymbols",
+          "getPrototypeOf",
+          "groupBy",
+          "hasOwn",
+          "is",
+          "isExtensible",
+          "isFrozen",
+          "isSealed",
+          "keys",
+          "length",
+          "name",
+          "preventExtensions",
+          "prototype",
+          "seal",
+          "setPrototypeOf",
+          "values"
+        ],
+        "Math": [
+          "E",
+          "LN10",
+          "LN2",
+          "LOG10E",
+          "LOG2E",
+          "PI",
+          "SQRT1_2",
+          "SQRT2",
+          "abs",
+          "acos",
+          "acosh",
+          "asin",
+          "asinh",
+          "atan",
+          "atan2",
+          "atanh",
+          "cbrt",
+          "ceil",
+          "clz32",
+          "cos",
+          "cosh",
+          "exp",
+          "expm1",
+          "f16round",
+          "floor",
+          "fround",
+          "hypot",
+          "imul",
+          "log",
+          "log10",
+          "log1p",
+          "log2",
+          "max",
+          "min",
+          "pow",
+          "random",
+          "round",
+          "sign",
+          "sin",
+          "sinh",
+          "sqrt",
+          "sumPrecise",
+          "tan",
+          "tanh",
+          "trunc"
+        ],
+        "Promise": [
+          "all",
+          "allSettled",
+          "any",
+          "length",
+          "name",
+          "prototype",
+          "race",
+          "reject",
+          "resolve",
+          "try",
+          "withResolvers"
+        ],
+        "Intl": [
+          "Collator",
+          "DateTimeFormat",
+          "DisplayNames",
+          "DurationFormat",
+          "ListFormat",
+          "Locale",
+          "NumberFormat",
+          "PluralRules",
+          "RelativeTimeFormat",
+          "Segmenter",
+          "getCanonicalLocales",
+          "supportedValuesOf",
+          "v8BreakIterator"
+        ],
+        "Iterator": [
+          "constructor",
+          "drop",
+          "every",
+          "filter",
+          "find",
+          "flatMap",
+          "forEach",
+          "includes",
+          "join",
+          "map",
+          "reduce",
+          "some",
+          "take",
+          "toArray"
+        ],
+        "Navigator": [
+          "appCodeName",
+          "appName",
+          "appVersion",
+          "bluetooth",
+          "canShare",
+          "clearAppBadge",
+          "clipboard",
+          "connection",
+          "constructor",
+          "cookieEnabled",
+          "cpuPerformance",
+          "credentials",
+          "deviceMemory",
+          "devicePosture",
+          "doNotTrack",
+          "geolocation",
+          "getBattery",
+          "getGamepads",
+          "getInstalledRelatedApps",
+          "getUserMedia",
+          "gpu",
+          "hardwareConcurrency",
+          "hid",
+          "ink",
+          "install",
+          "javaEnabled",
+          "keyboard",
+          "language",
+          "languages",
+          "locks",
+          "login",
+          "managed",
+          "maxTouchPoints",
+          "mediaCapabilities",
+          "mediaDevices",
+          "mediaSession",
+          "mimeTypes",
+          "onLine",
+          "pdfViewerEnabled",
+          "permissions",
+          "platform",
+          "plugins",
+          "presentation",
+          "product",
+          "productSub",
+          "registerProtocolHandler",
+          "requestMIDIAccess",
+          "requestMediaKeySystemAccess",
+          "scheduling",
+          "sendBeacon",
+          "serial",
+          "serviceWorker",
+          "setAppBadge",
+          "share",
+          "storage",
+          "storageBuckets",
+          "unregisterProtocolHandler",
+          "usb",
+          "userActivation",
+          "userAgent",
+          "userAgentData",
+          "vendor",
+          "vendorSub",
+          "vibrate",
+          "virtualKeyboard",
+          "wakeLock",
+          "webdriver",
+          "webkitGetUserMedia",
+          "webkitPersistentStorage",
+          "webkitTemporaryStorage",
+          "windowControlsOverlay",
+          "xr"
+        ]
+      },
+      "globals": [
+        "0",
+        "1",
+        "AbortController",
+        "AbortSignal",
+        "AbsoluteOrientationSensor",
+        "AbstractRange",
+        "Accelerometer",
+        "AggregateError",
+        "AnalyserNode",
+        "Animation",
+        "AnimationEffect",
+        "AnimationEvent",
+        "AnimationPlaybackEvent",
+        "AnimationTimeline",
+        "AnimationTrigger",
+        "Array",
+        "ArrayBuffer",
+        "AsyncDisposableStack",
+        "Atomics",
+        "Attr",
+        "Audio",
+        "AudioBuffer",
+        "AudioBufferSourceNode",
+        "AudioContext",
+        "AudioData",
+        "AudioDecoder",
+        "AudioDestinationNode",
+        "AudioEncoder",
+        "AudioListener",
+        "AudioNode",
+        "AudioParam",
+        "AudioParamMap",
+        "AudioPlaybackStats",
+        "AudioProcessingEvent",
+        "AudioScheduledSourceNode",
+        "AudioSinkInfo",
+        "AudioWorklet",
+        "AudioWorkletNode",
+        "AuthenticatorAssertionResponse",
+        "AuthenticatorAttestationResponse",
+        "AuthenticatorResponse",
+        "BackgroundFetchManager",
+        "BackgroundFetchRecord",
+        "BackgroundFetchRegistration",
+        "BarProp",
+        "BarcodeDetector",
+        "BaseAudioContext",
+        "BatteryManager",
+        "BeforeInstallPromptEvent",
+        "BeforeUnloadEvent",
+        "BigInt",
+        "BigInt64Array",
+        "BigUint64Array",
+        "BiquadFilterNode",
+        "Blob",
+        "BlobEvent",
+        "Bluetooth",
+        "BluetoothCharacteristicProperties",
+        "BluetoothDevice",
+        "BluetoothRemoteGATTCharacteristic",
+        "BluetoothRemoteGATTDescriptor",
+        "BluetoothRemoteGATTServer",
+        "BluetoothRemoteGATTService",
+        "BluetoothUUID",
+        "Boolean",
+        "BroadcastChannel",
+        "BrowserCaptureMediaStreamTrack",
+        "ByteLengthQueuingStrategy",
+        "CDATASection",
+        "CSPViolationReportBody",
+        "CSS",
+        "CSSAnimation",
+        "CSSConditionRule",
+        "CSSContainerRule",
+        "CSSCounterStyleRule",
+        "CSSFontFaceRule",
+        "CSSFontFeatureValuesRule",
+        "CSSFontPaletteValuesRule",
+        "CSSFunctionDeclarations",
+        "CSSFunctionDescriptors",
+        "CSSFunctionRule",
+        "CSSGroupingRule",
+        "CSSImageValue",
+        "CSSImportRule",
+        "CSSKeyframeRule",
+        "CSSKeyframesRule",
+        "CSSKeywordValue",
+        "CSSLayerBlockRule",
+        "CSSLayerStatementRule",
+        "CSSMarginRule",
+        "CSSMathClamp",
+        "CSSMathInvert",
+        "CSSMathMax",
+        "CSSMathMin",
+        "CSSMathNegate",
+        "CSSMathProduct",
+        "CSSMathSum",
+        "CSSMathValue",
+        "CSSMatrixComponent",
+        "CSSMediaRule",
+        "CSSNamespaceRule",
+        "CSSNestedDeclarations",
+        "CSSNumericArray",
+        "CSSNumericValue",
+        "CSSPageRule",
+        "CSSPerspective",
+        "CSSPositionTryDescriptors",
+        "CSSPositionTryRule",
+        "CSSPositionValue",
+        "CSSPropertyRule",
+        "CSSPseudoElement",
+        "CSSRotate",
+        "CSSRule",
+        "CSSRuleList",
+        "CSSScale",
+        "CSSScopeRule",
+        "CSSSkew",
+        "CSSSkewX",
+        "CSSSkewY",
+        "CSSStartingStyleRule",
+        "CSSStyleDeclaration",
+        "CSSStyleRule",
+        "CSSStyleSheet",
+        "CSSStyleValue",
+        "CSSSupportsRule",
+        "CSSTransformComponent",
+        "CSSTransformValue",
+        "CSSTransition",
+        "CSSTranslate",
+        "CSSUnitValue",
+        "CSSUnparsedValue",
+        "CSSVariableReferenceValue",
+        "CSSViewTransitionRule",
+        "Cache",
+        "CacheStorage",
+        "CanvasCaptureMediaStreamTrack",
+        "CanvasGradient",
+        "CanvasPaintEvent",
+        "CanvasPattern",
+        "CanvasRenderingContext2D",
+        "CaptureController",
+        "CaretPosition",
+        "ChannelMergerNode",
+        "ChannelSplitterNode",
+        "ChapterInformation",
+        "CharacterBoundsUpdateEvent",
+        "CharacterData",
+        "Clipboard",
+        "ClipboardChangeEvent",
+        "ClipboardEvent",
+        "ClipboardItem",
+        "CloseEvent",
+        "CloseWatcher",
+        "CommandEvent",
+        "Comment",
+        "CompositionEvent",
+        "CompressionStream",
+        "ConstantSourceNode",
+        "ContentVisibilityAutoStateChangeEvent",
+        "ConvolverNode",
+        "CookieChangeEvent",
+        "CookieStore",
+        "CookieStoreManager",
+        "CountQueuingStrategy",
+        "CrashReportContext",
+        "CreateMonitor",
+        "Credential",
+        "CredentialsContainer",
+        "CropTarget",
+        "Crypto",
+        "CryptoKey",
+        "CustomElementRegistry",
+        "CustomEvent",
+        "CustomStateSet",
+        "DOMError",
+        "DOMException",
+        "DOMImplementation",
+        "DOMMatrix",
+        "DOMMatrixReadOnly",
+        "DOMParser",
+        "DOMPoint",
+        "DOMPointReadOnly",
+        "DOMQuad",
+        "DOMRect",
+        "DOMRectList",
+        "DOMRectReadOnly",
+        "DOMStringList",
+        "DOMStringMap",
+        "DOMTokenList",
+        "DataTransfer",
+        "DataTransferItem",
+        "DataTransferItemList",
+        "DataView",
+        "Date",
+        "DecompressionStream",
+        "DelayNode",
+        "DelegatedInkTrailPresenter",
+        "DeviceMotionEvent",
+        "DeviceMotionEventAcceleration",
+        "DeviceMotionEventRotationRate",
+        "DeviceOrientationEvent",
+        "DevicePosture",
+        "DigitalCredential",
+        "DisposableStack",
+        "Document",
+        "DocumentFragment",
+        "DocumentPictureInPicture",
+        "DocumentPictureInPictureEvent",
+        "DocumentTimeline",
+        "DocumentType",
+        "DragEvent",
+        "DynamicsCompressorNode",
+        "EditContext",
+        "Element",
+        "ElementGeometryUpdateEvent",
+        "ElementImage",
+        "ElementInternals",
+        "EncodedAudioChunk",
+        "EncodedVideoChunk",
+        "Error",
+        "ErrorEvent",
+        "EvalError",
+        "Event",
+        "EventCounts",
+        "EventSource",
+        "EventTarget",
+        "External",
+        "EyeDropper",
+        "FeaturePolicy",
+        "FederatedCredential",
+        "Fence",
+        "FencedFrameConfig",
+        "FetchLaterResult",
+        "File",
+        "FileList",
+        "FileReader",
+        "FileSystemDirectoryHandle",
+        "FileSystemFileHandle",
+        "FileSystemHandle",
+        "FileSystemObserver",
+        "FileSystemWritableFileStream",
+        "FinalizationRegistry",
+        "Float16Array",
+        "Float32Array",
+        "Float64Array",
+        "FocusEvent",
+        "FontData",
+        "FontFace",
+        "FontFaceSet",
+        "FontFaceSetLoadEvent",
+        "FormData",
+        "FormDataEvent",
+        "FragmentDirective",
+        "Function",
+        "GPU",
+        "GPUAdapter",
+        "GPUAdapterInfo",
+        "GPUBindGroup",
+        "GPUBindGroupLayout",
+        "GPUBuffer",
+        "GPUBufferUsage",
+        "GPUCanvasContext",
+        "GPUColorWrite",
+        "GPUCommandBuffer",
+        "GPUCommandEncoder",
+        "GPUCompilationInfo",
+        "GPUCompilationMessage",
+        "GPUComputePassEncoder",
+        "GPUComputePipeline",
+        "GPUDevice",
+        "GPUDeviceLostInfo",
+        "GPUError",
+        "GPUExternalTexture",
+        "GPUInternalError",
+        "GPUMapMode",
+        "GPUOutOfMemoryError",
+        "GPUPipelineError",
+        "GPUPipelineLayout",
+        "GPUQuerySet",
+        "GPUQueue",
+        "GPURenderBundle",
+        "GPURenderBundleEncoder",
+        "GPURenderPassEncoder",
+        "GPURenderPipeline",
+        "GPUSampler",
+        "GPUShaderModule",
+        "GPUShaderStage",
+        "GPUSupportedFeatures",
+        "GPUSupportedLimits",
+        "GPUTexture",
+        "GPUTextureUsage",
+        "GPUTextureView",
+        "GPUUncapturedErrorEvent",
+        "GPUValidationError",
+        "GainNode",
+        "Gamepad",
+        "GamepadButton",
+        "GamepadEvent",
+        "GamepadHapticActuator",
+        "Geolocation",
+        "GeolocationCoordinates",
+        "GeolocationPosition",
+        "GeolocationPositionError",
+        "GravitySensor",
+        "Gyroscope",
+        "HID",
+        "HIDConnectionEvent",
+        "HIDDevice",
+        "HIDInputReportEvent",
+        "HTMLAllCollection",
+        "HTMLAnchorElement",
+        "HTMLAreaElement",
+        "HTMLAudioElement",
+        "HTMLBRElement",
+        "HTMLBaseElement",
+        "HTMLBodyElement",
+        "HTMLButtonElement",
+        "HTMLCameraElement",
+        "HTMLCanvasElement",
+        "HTMLCollection",
+        "HTMLDListElement",
+        "HTMLDataElement",
+        "HTMLDataListElement",
+        "HTMLDetailsElement",
+        "HTMLDialogElement",
+        "HTMLDirectoryElement",
+        "HTMLDivElement",
+        "HTMLDocument",
+        "HTMLElement",
+        "HTMLEmbedElement",
+        "HTMLFencedFrameElement",
+        "HTMLFieldSetElement",
+        "HTMLFontElement",
+        "HTMLFormControlsCollection",
+        "HTMLFormElement",
+        "HTMLFrameElement",
+        "HTMLFrameSetElement",
+        "HTMLGeolocationElement",
+        "HTMLHRElement",
+        "HTMLHeadElement",
+        "HTMLHeadingElement",
+        "HTMLHtmlElement",
+        "HTMLIFrameElement",
+        "HTMLImageElement",
+        "HTMLInputElement",
+        "HTMLInstallElement",
+        "HTMLLIElement",
+        "HTMLLabelElement",
+        "HTMLLegendElement",
+        "HTMLLinkElement",
+        "HTMLMapElement",
+        "HTMLMarqueeElement",
+        "HTMLMediaElement",
+        "HTMLMenuElement",
+        "HTMLMetaElement",
+        "HTMLMeterElement",
+        "HTMLMicrophoneElement",
+        "HTMLModElement",
+        "HTMLOListElement",
+        "HTMLObjectElement",
+        "HTMLOptGroupElement",
+        "HTMLOptionElement",
+        "HTMLOptionsCollection",
+        "HTMLOutputElement",
+        "HTMLParagraphElement",
+        "HTMLParamElement",
+        "HTMLPictureElement",
+        "HTMLPreElement",
+        "HTMLProgressElement",
+        "HTMLQuoteElement",
+        "HTMLScriptElement",
+        "HTMLSelectElement",
+        "HTMLSelectedContentElement",
+        "HTMLSlotElement",
+        "HTMLSourceElement",
+        "HTMLSpanElement",
+        "HTMLStyleElement",
+        "HTMLTableCaptionElement",
+        "HTMLTableCellElement",
+        "HTMLTableColElement",
+        "HTMLTableElement",
+        "HTMLTableRowElement",
+        "HTMLTableSectionElement",
+        "HTMLTemplateElement",
+        "HTMLTextAreaElement",
+        "HTMLTimeElement",
+        "HTMLTitleElement",
+        "HTMLTrackElement",
+        "HTMLUListElement",
+        "HTMLUnknownElement",
+        "HTMLUserMediaElement",
+        "HTMLVideoElement",
+        "HashChangeEvent",
+        "Headers",
+        "Highlight",
+        "HighlightRegistry",
+        "History",
+        "IDBCursor",
+        "IDBCursorWithValue",
+        "IDBDatabase",
+        "IDBFactory",
+        "IDBIndex",
+        "IDBKeyRange",
+        "IDBObjectStore",
+        "IDBOpenDBRequest",
+        "IDBRecord",
+        "IDBRequest",
+        "IDBTransaction",
+        "IDBVersionChangeEvent",
+        "IIRFilterNode",
+        "IdentityCredential",
+        "IdentityCredentialError",
+        "IdentityProvider",
+        "IdleDeadline",
+        "IdleDetector",
+        "Image",
+        "ImageBitmap",
+        "ImageBitmapRenderingContext",
+        "ImageCapture",
+        "ImageData",
+        "ImageDecoder",
+        "ImageTrack",
+        "ImageTrackList",
+        "Infinity",
+        "Ink",
+        "InputDeviceCapabilities",
+        "InputDeviceInfo",
+        "InputEvent",
+        "InstallResultEvent",
+        "Int16Array",
+        "Int32Array",
+        "Int8Array",
+        "IntegrityViolationReportBody",
+        "InteractionContentfulPaint",
+        "InterestEvent",
+        "IntersectionObserver",
+        "IntersectionObserverEntry",
+        "Intl",
+        "Iterator",
+        "JSON",
+        "Keyboard",
+        "KeyboardEvent",
+        "KeyboardLayoutMap",
+        "KeyframeEffect",
+        "LanguageDetector",
+        "LanguageModel",
+        "LargestContentfulPaint",
+        "LaunchParams",
+        "LaunchQueue",
+        "LayoutShift",
+        "LayoutShiftAttribution",
+        "LinearAccelerationSensor",
+        "Location",
+        "Lock",
+        "LockManager",
+        "MIDIAccess",
+        "MIDIConnectionEvent",
+        "MIDIInput",
+        "MIDIInputMap",
+        "MIDIMessageEvent",
+        "MIDIOutput",
+        "MIDIOutputMap",
+        "MIDIPort",
+        "Map",
+        "Math",
+        "MathMLElement",
+        "MediaCapabilities",
+        "MediaDeviceInfo",
+        "MediaDevices",
+        "MediaElementAudioSourceNode",
+        "MediaEncryptedEvent",
+        "MediaError",
+        "MediaKeyMessageEvent",
+        "MediaKeySession",
+        "MediaKeyStatusMap",
+        "MediaKeySystemAccess",
+        "MediaKeys",
+        "MediaList",
+        "MediaMetadata",
+        "MediaQueryList",
+        "MediaQueryListEvent",
+        "MediaRecorder",
+        "MediaSession",
+        "MediaSource",
+        "MediaSourceHandle",
+        "MediaStream",
+        "MediaStreamAudioDestinationNode",
+        "MediaStreamAudioSourceNode",
+        "MediaStreamEvent",
+        "MediaStreamTrack",
+        "MediaStreamTrackAudioStats",
+        "MediaStreamTrackEvent",
+        "MediaStreamTrackGenerator",
+        "MediaStreamTrackProcessor",
+        "MediaStreamTrackVideoStats",
+        "MessageChannel",
+        "MessageEvent",
+        "MessagePort",
+        "MimeType",
+        "MimeTypeArray",
+        "MouseEvent",
+        "MutationObserver",
+        "MutationRecord",
+        "NaN",
+        "NamedNodeMap",
+        "NavigateEvent",
+        "Navigation",
+        "NavigationActivation",
+        "NavigationCurrentEntryChangeEvent",
+        "NavigationDestination",
+        "NavigationHistoryEntry",
+        "NavigationPrecommitController",
+        "NavigationPreloadManager",
+        "NavigationTransition",
+        "Navigator",
+        "NavigatorLogin",
+        "NavigatorManagedData",
+        "NavigatorUAData",
+        "NetworkInformation",
+        "Node",
+        "NodeFilter",
+        "NodeIterator",
+        "NodeList",
+        "NodeRange",
+        "NotRestoredReasonDetails",
+        "NotRestoredReasons",
+        "Notification",
+        "Number",
+        "OTPCredential",
+        "Object",
+        "Observable",
+        "OfflineAudioCompletionEvent",
+        "OfflineAudioContext",
+        "OffscreenCanvas",
+        "OffscreenCanvasRenderingContext2D",
+        "OpaqueRange",
+        "Option",
+        "OrientationSensor",
+        "Origin",
+        "OscillatorNode",
+        "OverconstrainedError",
+        "PageRevealEvent",
+        "PageSwapEvent",
+        "PageTransitionEvent",
+        "PannerNode",
+        "PasswordCredential",
+        "Path2D",
+        "PaymentAddress",
+        "PaymentManager",
+        "PaymentMethodChangeEvent",
+        "PaymentRequest",
+        "PaymentRequestUpdateEvent",
+        "PaymentResponse",
+        "Performance",
+        "PerformanceElementTiming",
+        "PerformanceEntry",
+        "PerformanceEventTiming",
+        "PerformanceLongAnimationFrameTiming",
+        "PerformanceLongTaskTiming",
+        "PerformanceMark",
+        "PerformanceMeasure",
+        "PerformanceNavigation",
+        "PerformanceNavigationTiming",
+        "PerformanceObserver",
+        "PerformanceObserverEntryList",
+        "PerformancePaintTiming",
+        "PerformanceResourceTiming",
+        "PerformanceScriptTiming",
+        "PerformanceServerTiming",
+        "PerformanceSoftNavigation",
+        "PerformanceTiming",
+        "PerformanceTimingConfidence",
+        "PeriodicSyncManager",
+        "PeriodicWave",
+        "PermissionStatus",
+        "Permissions",
+        "PermissionsPolicy",
+        "PictureInPictureEvent",
+        "PictureInPictureWindow",
+        "Plugin",
+        "PluginArray",
+        "PointerEvent",
+        "PopStateEvent",
+        "Presentation",
+        "PresentationAvailability",
+        "PresentationConnection",
+        "PresentationConnectionAvailableEvent",
+        "PresentationConnectionCloseEvent",
+        "PresentationConnectionList",
+        "PresentationReceiver",
+        "PresentationRequest",
+        "PressureObserver",
+        "PressureRecord",
+        "ProcessingInstruction",
+        "Profiler",
+        "ProgressEvent",
+        "Promise",
+        "PromiseRejectionEvent",
+        "ProtectedAudience",
+        "Proxy",
+        "PublicKeyCredential",
+        "PushManager",
+        "PushSubscription",
+        "PushSubscriptionOptions",
+        "QuotaExceededError",
+        "RTCCertificate",
+        "RTCDTMFSender",
+        "RTCDTMFToneChangeEvent",
+        "RTCDataChannel",
+        "RTCDataChannelEvent",
+        "RTCDtlsTransport",
+        "RTCEncodedAudioFrame",
+        "RTCEncodedVideoFrame",
+        "RTCError",
+        "RTCErrorEvent",
+        "RTCIceCandidate",
+        "RTCIceTransport",
+        "RTCPeerConnection",
+        "RTCPeerConnectionIceErrorEvent",
+        "RTCPeerConnectionIceEvent",
+        "RTCRtpReceiver",
+        "RTCRtpScriptTransform",
+        "RTCRtpSender",
+        "RTCRtpTransceiver",
+        "RTCSctpTransport",
+        "RTCSessionDescription",
+        "RTCStatsReport",
+        "RTCTrackEvent",
+        "RadioNodeList",
+        "Range",
+        "RangeError",
+        "ReadableByteStreamController",
+        "ReadableStream",
+        "ReadableStreamBYOBReader",
+        "ReadableStreamBYOBRequest",
+        "ReadableStreamDefaultController",
+        "ReadableStreamDefaultReader",
+        "ReferenceError",
+        "Reflect",
+        "RegExp",
+        "RelativeOrientationSensor",
+        "RemotePlayback",
+        "ReportBody",
+        "ReportingObserver",
+        "Request",
+        "ResizeObserver",
+        "ResizeObserverEntry",
+        "ResizeObserverSize",
+        "Response",
+        "RestrictionTarget",
+        "SVGAElement",
+        "SVGAngle",
+        "SVGAnimateElement",
+        "SVGAnimateMotionElement",
+        "SVGAnimateTransformElement",
+        "SVGAnimatedAngle",
+        "SVGAnimatedBoolean",
+        "SVGAnimatedEnumeration",
+        "SVGAnimatedInteger",
+        "SVGAnimatedLength",
+        "SVGAnimatedLengthList",
+        "SVGAnimatedNumber",
+        "SVGAnimatedNumberList",
+        "SVGAnimatedPreserveAspectRatio",
+        "SVGAnimatedRect",
+        "SVGAnimatedString",
+        "SVGAnimatedTransformList",
+        "SVGAnimationElement",
+        "SVGCircleElement",
+        "SVGClipPathElement",
+        "SVGComponentTransferFunctionElement",
+        "SVGDefsElement",
+        "SVGDescElement",
+        "SVGElement",
+        "SVGEllipseElement",
+        "SVGFEBlendElement",
+        "SVGFEColorMatrixElement",
+        "SVGFEComponentTransferElement",
+        "SVGFECompositeElement",
+        "SVGFEConvolveMatrixElement",
+        "SVGFEDiffuseLightingElement",
+        "SVGFEDisplacementMapElement",
+        "SVGFEDistantLightElement",
+        "SVGFEDropShadowElement",
+        "SVGFEFloodElement",
+        "SVGFEFuncAElement",
+        "SVGFEFuncBElement",
+        "SVGFEFuncGElement",
+        "SVGFEFuncRElement",
+        "SVGFEGaussianBlurElement",
+        "SVGFEImageElement",
+        "SVGFEMergeElement",
+        "SVGFEMergeNodeElement",
+        "SVGFEMorphologyElement",
+        "SVGFEOffsetElement",
+        "SVGFEPointLightElement",
+        "SVGFESpecularLightingElement",
+        "SVGFESpotLightElement",
+        "SVGFETileElement",
+        "SVGFETurbulenceElement",
+        "SVGFilterElement",
+        "SVGForeignObjectElement",
+        "SVGGElement",
+        "SVGGeometryElement",
+        "SVGGradientElement",
+        "SVGGraphicsElement",
+        "SVGImageElement",
+        "SVGLength",
+        "SVGLengthList",
+        "SVGLineElement",
+        "SVGLinearGradientElement",
+        "SVGMPathElement",
+        "SVGMarkerElement",
+        "SVGMaskElement",
+        "SVGMatrix",
+        "SVGMetadataElement",
+        "SVGNumber",
+        "SVGNumberList",
+        "SVGPathElement",
+        "SVGPatternElement",
+        "SVGPoint",
+        "SVGPointList",
+        "SVGPolygonElement",
+        "SVGPolylineElement",
+        "SVGPreserveAspectRatio",
+        "SVGRadialGradientElement",
+        "SVGRect",
+        "SVGRectElement",
+        "SVGSVGElement",
+        "SVGScriptElement",
+        "SVGSetElement",
+        "SVGStopElement",
+        "SVGStringList",
+        "SVGStyleElement",
+        "SVGSwitchElement",
+        "SVGSymbolElement",
+        "SVGTSpanElement",
+        "SVGTextContentElement",
+        "SVGTextElement",
+        "SVGTextPathElement",
+        "SVGTextPositioningElement",
+        "SVGTitleElement",
+        "SVGTransform",
+        "SVGTransformList",
+        "SVGUnitTypes",
+        "SVGUseElement",
+        "SVGViewElement",
+        "Sanitizer",
+        "Scheduler",
+        "Scheduling",
+        "Screen",
+        "ScreenDetailed",
+        "ScreenDetails",
+        "ScreenOrientation",
+        "ScriptProcessorNode",
+        "ScrollTimeline",
+        "SecurityPolicyViolationEvent",
+        "Selection",
+        "Sensor",
+        "SensorErrorEvent",
+        "Serial",
+        "SerialPort",
+        "ServiceWorker",
+        "ServiceWorkerContainer",
+        "ServiceWorkerRegistration",
+        "Set",
+        "ShadowRoot",
+        "SharedWorker",
+        "SnapEvent",
+        "SourceBuffer",
+        "SourceBufferList",
+        "SpeechGrammar",
+        "SpeechGrammarList",
+        "SpeechRecognition",
+        "SpeechRecognitionErrorEvent",
+        "SpeechRecognitionEvent",
+        "SpeechRecognitionPhrase",
+        "SpeechSynthesis",
+        "SpeechSynthesisErrorEvent",
+        "SpeechSynthesisEvent",
+        "SpeechSynthesisUtterance",
+        "SpeechSynthesisVoice",
+        "StaticRange",
+        "StereoPannerNode",
+        "Storage",
+        "StorageBucket",
+        "StorageBucketManager",
+        "StorageEvent",
+        "StorageManager",
+        "String",
+        "StylePropertyMap",
+        "StylePropertyMapReadOnly",
+        "StyleSheet",
+        "StyleSheetList",
+        "SubmitEvent",
+        "Subscriber",
+        "SubtleCrypto",
+        "Summarizer",
+        "SuppressedError",
+        "Symbol",
+        "SyncManager",
+        "SyntaxError",
+        "TaskAttributionTiming",
+        "TaskController",
+        "TaskPriorityChangeEvent",
+        "TaskSignal",
+        "Temporal",
+        "Text",
+        "TextDecoder",
+        "TextDecoderStream",
+        "TextEncoder",
+        "TextEncoderStream",
+        "TextEvent",
+        "TextFormat",
+        "TextFormatUpdateEvent",
+        "TextMetrics",
+        "TextTrack",
+        "TextTrackCue",
+        "TextTrackCueList",
+        "TextTrackList",
+        "TextUpdateEvent",
+        "TimeRanges",
+        "TimelineTrigger",
+        "TimelineTriggerRange",
+        "TimelineTriggerRangeList",
+        "ToggleEvent",
+        "Touch",
+        "TouchEvent",
+        "TouchList",
+        "TrackEvent",
+        "TransformStream",
+        "TransformStreamDefaultController",
+        "TransitionEvent",
+        "Translator",
+        "TreeWalker",
+        "TrustedHTML",
+        "TrustedHTMLParserOptions",
+        "TrustedScript",
+        "TrustedScriptURL",
+        "TrustedTypePolicy",
+        "TrustedTypePolicyFactory",
+        "TypeError",
+        "UIEvent",
+        "URIError",
+        "URL",
+        "URLPattern",
+        "URLSearchParams",
+        "USB",
+        "USBAlternateInterface",
+        "USBConfiguration",
+        "USBConnectionEvent",
+        "USBDevice",
+        "USBEndpoint",
+        "USBInTransferResult",
+        "USBInterface",
+        "USBIsochronousInTransferPacket",
+        "USBIsochronousInTransferResult",
+        "USBIsochronousOutTransferPacket",
+        "USBIsochronousOutTransferResult",
+        "USBOutTransferResult",
+        "Uint16Array",
+        "Uint32Array",
+        "Uint8Array",
+        "Uint8ClampedArray",
+        "UserActivation",
+        "VTTCue",
+        "ValidityState",
+        "VideoColorSpace",
+        "VideoDecoder",
+        "VideoEncoder",
+        "VideoFrame",
+        "VideoPlaybackQuality",
+        "ViewTimeline",
+        "ViewTransition",
+        "ViewTransitionTypeSet",
+        "Viewport",
+        "VirtualKeyboard",
+        "VirtualKeyboardGeometryChangeEvent",
+        "VisibilityStateEntry",
+        "VisualViewport",
+        "WGSLLanguageFeatures",
+        "WakeLock",
+        "WakeLockSentinel",
+        "WaveShaperNode",
+        "WeakMap",
+        "WeakRef",
+        "WeakSet",
+        "WebAssembly",
+        "WebGL2RenderingContext",
+        "WebGLActiveInfo",
+        "WebGLBuffer",
+        "WebGLContextEvent",
+        "WebGLFramebuffer",
+        "WebGLObject",
+        "WebGLProgram",
+        "WebGLQuery",
+        "WebGLRenderbuffer",
+        "WebGLRenderingContext",
+        "WebGLSampler",
+        "WebGLShader",
+        "WebGLShaderPrecisionFormat",
+        "WebGLSync",
+        "WebGLTexture",
+        "WebGLTransformFeedback",
+        "WebGLUniformLocation",
+        "WebGLVertexArrayObject",
+        "WebKitCSSMatrix",
+        "WebKitMutationObserver",
+        "WebSocket",
+        "WebSocketError",
+        "WebSocketStream",
+        "WebTransport",
+        "WebTransportBidirectionalStream",
+        "WebTransportDatagramDuplexStream",
+        "WebTransportError",
+        "WheelEvent",
+        "Window",
+        "WindowControlsOverlay",
+        "WindowControlsOverlayGeometryChangeEvent",
+        "Worker",
+        "Worklet",
+        "WritableStream",
+        "WritableStreamDefaultController",
+        "WritableStreamDefaultWriter",
+        "XMLDocument",
+        "XMLHttpRequest",
+        "XMLHttpRequestEventTarget",
+        "XMLHttpRequestUpload",
+        "XMLSerializer",
+        "XPathEvaluator",
+        "XPathExpression",
+        "XPathResult",
+        "XRAnchor",
+        "XRAnchorSet",
+        "XRBoundedReferenceSpace",
+        "XRCPUDepthInformation",
+        "XRCamera",
+        "XRCompositionLayer",
+        "XRCubeLayer",
+        "XRCylinderLayer",
+        "XRDOMOverlayState",
+        "XRDepthInformation",
+        "XREquirectLayer",
+        "XRFrame",
+        "XRHand",
+        "XRHitTestResult",
+        "XRHitTestSource",
+        "XRInputSource",
+        "XRInputSourceArray",
+        "XRInputSourceEvent",
+        "XRInputSourcesChangeEvent",
+        "XRJointPose",
+        "XRJointSpace",
+        "XRLayer",
+        "XRLayerEvent",
+        "XRLightEstimate",
+        "XRLightProbe",
+        "XRPlane",
+        "XRPlaneSet",
+        "XRPose",
+        "XRProjectionLayer",
+        "XRQuadLayer",
+        "XRRay",
+        "XRReferenceSpace",
+        "XRReferenceSpaceEvent",
+        "XRRenderState",
+        "XRRigidTransform",
+        "XRSession",
+        "XRSessionEvent",
+        "XRSpace",
+        "XRSubImage",
+        "XRSystem",
+        "XRTransientInputHitTestResult",
+        "XRTransientInputHitTestSource",
+        "XRView",
+        "XRViewerPose",
+        "XRViewport",
+        "XRVisibilityMaskChangeEvent",
+        "XRWebGLBinding",
+        "XRWebGLDepthInformation",
+        "XRWebGLLayer",
+        "XRWebGLSubImage",
+        "alert",
+        "atob",
+        "blur",
+        "btoa",
+        "caches",
+        "cancelAnimationFrame",
+        "cancelIdleCallback",
+        "captureEvents",
+        "chrome",
+        "clearInterval",
+        "clearTimeout",
+        "clientInformation",
+        "close",
+        "closed",
+        "confirm",
+        "console",
+        "cookieStore",
+        "crashReport",
+        "createImageBitmap",
+        "credentialless",
+        "crossOriginIsolated",
+        "crypto",
+        "customElements",
+        "decodeURI",
+        "decodeURIComponent",
+        "devicePixelRatio",
+        "document",
+        "documentPictureInPicture",
+        "encodeURI",
+        "encodeURIComponent",
+        "escape",
+        "eval",
+        "event",
+        "external",
+        "fence",
+        "fetch",
+        "fetchLater",
+        "find",
+        "focus",
+        "frameElement",
+        "frames",
+        "getComputedStyle",
+        "getScreenDetails",
+        "getSelection",
+        "globalThis",
+        "history",
+        "indexedDB",
+        "innerHeight",
+        "innerWidth",
+        "isFinite",
+        "isNaN",
+        "isSecureContext",
+        "launchQueue",
+        "length",
+        "localStorage",
+        "location",
+        "locationbar",
+        "matchMedia",
+        "menubar",
+        "moveBy",
+        "moveTo",
+        "name",
+        "navigation",
+        "navigator",
+        "offscreenBuffering",
+        "onabort",
+        "onafterprint",
+        "onanimationcancel",
+        "onanimationend",
+        "onanimationiteration",
+        "onanimationstart",
+        "onappinstalled",
+        "onauxclick",
+        "onbeforeinput",
+        "onbeforeinstallprompt",
+        "onbeforematch",
+        "onbeforeprint",
+        "onbeforetoggle",
+        "onbeforeunload",
+        "onbeforexrselect",
+        "onblur",
+        "oncancel",
+        "oncanplay",
+        "oncanplaythrough",
+        "onchange",
+        "onclick",
+        "onclose",
+        "oncommand",
+        "oncontentvisibilityautostatechange",
+        "oncontextlost",
+        "oncontextmenu",
+        "oncontextrestored",
+        "oncuechange",
+        "ondblclick",
+        "ondevicemotion",
+        "ondeviceorientation",
+        "ondeviceorientationabsolute",
+        "ondrag",
+        "ondragend",
+        "ondragenter",
+        "ondragleave",
+        "ondragover",
+        "ondragstart",
+        "ondrop",
+        "ondurationchange",
+        "onemptied",
+        "onended",
+        "onerror",
+        "onfocus",
+        "onformdata",
+        "ongamepadconnected",
+        "ongamepaddisconnected",
+        "ongotpointercapture",
+        "onhashchange",
+        "oninput",
+        "oninstallresult",
+        "oninvalid",
+        "onkeydown",
+        "onkeypress",
+        "onkeyup",
+        "onlanguagechange",
+        "onload",
+        "onloadeddata",
+        "onloadedmetadata",
+        "onloadstart",
+        "onlostpointercapture",
+        "onmessage",
+        "onmessageerror",
+        "onmousedown",
+        "onmouseenter",
+        "onmouseleave",
+        "onmousemove",
+        "onmouseout",
+        "onmouseover",
+        "onmouseup",
+        "onmousewheel",
+        "onoffline",
+        "ononline",
+        "onpagehide",
+        "onpagereveal",
+        "onpageshow",
+        "onpageswap",
+        "onpause",
+        "onplay",
+        "onplaying",
+        "onpointercancel",
+        "onpointerdown",
+        "onpointerenter",
+        "onpointerleave",
+        "onpointermove",
+        "onpointerout",
+        "onpointerover",
+        "onpointerrawupdate",
+        "onpointerup",
+        "onpopstate",
+        "onprogress",
+        "onratechange",
+        "onrejectionhandled",
+        "onreset",
+        "onresize",
+        "onscroll",
+        "onscrollend",
+        "onscrollsnapchange",
+        "onscrollsnapchanging",
+        "onsearch",
+        "onsecuritypolicyviolation",
+        "onseeked",
+        "onseeking",
+        "onselect",
+        "onselectionchange",
+        "onselectstart",
+        "onslotchange",
+        "onstalled",
+        "onstorage",
+        "onsubmit",
+        "onsuspend",
+        "ontimeupdate",
+        "ontoggle",
+        "ontransitioncancel",
+        "ontransitionend",
+        "ontransitionrun",
+        "ontransitionstart",
+        "onunhandledrejection",
+        "onunload",
+        "onvolumechange",
+        "onwaiting",
+        "onwebkitanimationend",
+        "onwebkitanimationiteration",
+        "onwebkitanimationstart",
+        "onwebkittransitionend",
+        "onwheel",
+        "open",
+        "opener",
+        "origin",
+        "originAgentCluster",
+        "outerHeight",
+        "outerWidth",
+        "pageXOffset",
+        "pageYOffset",
+        "parent",
+        "parseFloat",
+        "parseInt",
+        "performance",
+        "personalbar",
+        "postMessage",
+        "print",
+        "prompt",
+        "queryLocalFonts",
+        "queueMicrotask",
+        "releaseEvents",
+        "reportError",
+        "requestAnimationFrame",
+        "requestIdleCallback",
+        "requestResize",
+        "resizeBy",
+        "resizeTo",
+        "scheduler",
+        "screen",
+        "screenLeft",
+        "screenTop",
+        "screenX",
+        "screenY",
+        "scroll",
+        "scrollBy",
+        "scrollTo",
+        "scrollX",
+        "scrollY",
+        "scrollbars",
+        "self",
+        "sessionStorage",
+        "setInterval",
+        "setTimeout",
+        "showDirectoryPicker",
+        "showOpenFilePicker",
+        "showSaveFilePicker",
+        "speechSynthesis",
+        "status",
+        "statusbar",
+        "stop",
+        "structuredClone",
+        "styleMedia",
+        "toolbar",
+        "top",
+        "trustedTypes",
+        "undefined",
+        "unescape",
+        "viewport",
+        "visualViewport",
+        "webkitCancelAnimationFrame",
+        "webkitMediaStream",
+        "webkitRTCPeerConnection",
+        "webkitRequestAnimationFrame",
+        "webkitRequestFileSystem",
+        "webkitResolveLocalFileSystemURL",
+        "webkitSpeechGrammar",
+        "webkitSpeechGrammarList",
+        "webkitSpeechRecognition",
+        "webkitSpeechRecognitionError",
+        "webkitSpeechRecognitionEvent",
+        "webkitURL",
+        "window"
+      ]
+    }
+  }
+}

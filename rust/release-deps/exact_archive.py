@@ -21,11 +21,11 @@ ORDER = [("turbo-surf-deno-v8", "0.4.2"),
          ("turbo-surf-deno-crypto", "0.273.7"),
          ("turbo-surf-deno-webidl", "0.259.7"),
          ("turbo-surf-deno-web", "0.290.7")]
-TRANSPORT_ORDER = [("turbo-surf-http2", "0.5.22"),
-                   ("turbo-surf-wreq-proto", "0.2.8"),
-                   ("turbo-surf-wreq-rt", "0.2.2-rc.7"),
-                   ("turbo-surf-wreq", "0.16.7"),
-                   ("turbo-surf-wreq-util", "0.2.3")]
+TRANSPORT_ORDER = [("turbo-surf-http2", "0.5.23"),
+                   ("turbo-surf-wreq-proto", "0.2.9"),
+                   ("turbo-surf-wreq-rt", "0.2.2-rc.8"),
+                   ("turbo-surf-wreq", "0.16.8"),
+                   ("turbo-surf-wreq-util", "0.2.4")]
 GROUPS = (ORDER, TRANSPORT_ORDER)
 LIMIT = 64 * 1024 * 1024
 

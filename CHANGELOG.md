@@ -13,6 +13,8 @@
 - Attribute `network_inventory` requests per frame and add ResourceTiming timing and beacon/keepalive markers; add `ad_refresh_watch` to detect ad-slot refresh and creative swaps over time.
 - Add MCP workflow and extraction tools: `workflow` (ordered, bounded, approval-gated steps over the retained Page), `form_plan` / `form_commit` (verified live form fill with a separate, single-use commit), `collect` (resumable collection over paginated or virtualized lists), and `extract_contract` (selector-bound extraction validated against a JSON Schema with per-field evidence).
 - Add an opt-in compact MCP tool profile with version-matched workflow guidance (`TURBO_SURF_MCP_PROFILE=compact|full`); the compact surface advertises a curated subset while every tool stays callable by name.
+- Harden live-layout against real-world CSS so geometry capture no longer collapses whole pages: recurse `@layer`/`@scope` blocks and admit (or log-and-skip) `@counter-style`, `@font-feature-values`, `@property`, `@page` and `@view-transition` instead of aborting the stylesheet; resolve `resolution` / `-webkit-device-pixel-ratio` media queries against the device pixel ratio; and exclude `<style>`/`<script>` text from affordance accessible names. Wikipedia and Google now scan, click and navigate end-to-end.
+- Size native-input command budgets for human cadence so paced typing into JS-heavy fields (e.g. search autocomplete) no longer trips the session execution budget.
 - Re-ground the Chrome-parity oracles and the render-tier Navigator/global inventory to Chrome 158, pin turbo-dom 0.8.9, and raise the coverage fail-under to 95.0.
 
 ## [0.8.8] - 2026-12-04

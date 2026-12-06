@@ -74,11 +74,20 @@ function findConsent(report) {
   return { el: reject || accept || null, preferredReject: Boolean(reject), dialog };
 }
 
-// The search box is a textarea/input named q (Google's current markup).
-const findSearchBox = (report) =>
-  flatten(report).find(
-    (el) => /name:q|textarea|combobox|searchbox/i.test(textOf(el)) || el.tag === "textarea",
+// The search box is a textarea/input named q (Google's current markup). Google
+// ships several hidden decoy inputs/textareas (hidden tokens, a duplicate search
+// field), so require a visible element with a live-layout box and prefer the
+// combobox/searchbox role — otherwise a 0x0 decoy would be "found" and unclickable.
+const isSearchBox = (el) =>
+  /name:q|combobox|searchbox|pesq|search/i.test(textOf(el)) || el.tag === "textarea";
+const findSearchBox = (report) => {
+  const boxed = flatten(report).filter((el) => center(el.geometry) && el.visible !== false);
+  return (
+    boxed.find((el) => el.role === "combobox" || el.role === "searchbox") ||
+    boxed.find(isSearchBox) ||
+    null
   );
+};
 
 // Classify a (possibly session-bearing) navigation URL without printing it:
 // accept a google.com /search, or a /sorry/ challenge whose continue= proves the
@@ -121,10 +130,15 @@ function driver(client) {
 
 // 1) Retained owner (required first for every RETAINED-tier tool), then goto.
 async function openPage(d) {
-  const page = await d.json("create_page", {});
-  d.record("create_page", `retained owner target=${page.target}`);
-  const home = await d.json("goto", { url: HOMEPAGE });
-  d.record("goto", `homepage host=${new URL(home.url).hostname} status=${home.status ?? "?"}`);
+  // One-step create_page(url): its initial fetch runs no-js, and google serves the
+  // ungated homepage (the search box is laid out). create_page({}) then goto(url)
+  // instead pulls google's consent interstitial, where the homepage — and its search
+  // box — are display:none behind a modal the headless run never reveals.
+  const page = await d.json("create_page", { url: HOMEPAGE });
+  d.record(
+    "create_page",
+    `retained owner target=${page.target} host=${new URL(page.url).hostname}`,
+  );
 }
 
 // 2) Perceive: frame tree, affordances with live geometry, and a marked capture.
@@ -219,6 +233,19 @@ async function runSearch(d, scan) {
   d.record("keyboard", `typed query (${QUERY.length} chars) at human cadence`);
   const afterEnter = await d.json("keyboard", { action: "press", code: "Enter" });
   d.record("keyboard", "pressed Enter");
+  // Google's search box is a <textarea>, which does not implicitly submit on
+  // Enter; the real submit runs from a JS keydown handler. When Enter did not
+  // navigate (or the box had no clickable box on a consent-gated layout), fall
+  // back to a native form submit, which reaches /search or the /sorry/ challenge.
+  if (!classifyNavigation(afterEnter.url).ok) {
+    const submitted = await d.maybeJson("submit", {
+      selector: "form[role=search], form[action*=search], form",
+    });
+    if (submitted?.url) {
+      d.record("submit", "native form submit (Enter did not navigate)");
+      return submitted;
+    }
+  }
   return afterEnter;
 }
 

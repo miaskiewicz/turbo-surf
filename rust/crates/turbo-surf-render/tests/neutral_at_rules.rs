@@ -73,6 +73,15 @@ async fn live_layout_neutral_admission_matches_real_chrome_and_rejects_used_depe
                 | "view-transition-none"
         ) {
             assert_eq!(row, control, "{name}");
+        } else if name == "unknown-layer" {
+            // @layer blocks now contribute their child rules to live layout (real
+            // sites — e.g. MediaWiki/wikipedia — wrap most of their CSS in @layer, and
+            // the previous hard reject collapsed the whole document to a 0x0 box). The
+            // child rule applies, so the box is laid out (70px) rather than throwing.
+            // Cascade-layer PRIORITY is not yet modelled, so a layered rule wins by
+            // source order where Chrome keeps the unlayered 10px (control box [10,10]);
+            // that remaining fidelity gap is tracked for turbo-dom v0.9.0.
+            assert_eq!(row["box"], serde_json::json!([70, 10]), "{name}: {row}");
         } else {
             let message = row["message"]
                 .as_str()

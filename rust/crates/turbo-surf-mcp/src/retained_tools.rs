@@ -483,11 +483,89 @@ async fn navigate(
 }
 
 async fn input(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
+    let args = with_pacing_budget(args, &steps);
     let result = session
-        .live_command(args, LiveCommand::Input(steps))
+        .live_command(&args, LiveCommand::Input(steps))
         .await?;
     session.accept_live_snapshot(&result)?;
     Ok(public_snapshot(result))
+}
+
+/// Per discrete input event the command budget reserves this much wall-clock on top
+/// of pacing: each dispatched event (a typed key, a click) can re-enter the page and
+/// run a handler (wikipedia's search autocomplete fetches + renders suggestions on
+/// every keystroke), and with human cadence those handlers run per event rather than
+/// coalescing as they do under instant typing.
+const PER_EVENT_BUDGET_MS: u64 = 1_500;
+
+/// Human-cadence input both sleeps for host-driven pacing (keyboard `hold_ms`/
+/// `interval_ms`, mouse `delay_ms`, explicit `wait`) and re-enters the page once per
+/// event, yet all of it is charged against one wall-clock execution budget whose
+/// default (5s) is sized for a single quick command. Extend the command budget by the
+/// plan's pacing plus a per-event execution allowance so cadence typing does not trip
+/// the budget on JS-heavy inputs. Capped at `MAX_COMMAND_MS`; a plan with no pacing or
+/// events is unchanged.
+fn with_pacing_budget(args: &Value, steps: &Value) -> Value {
+    let (pacing, events) = plan_pacing_and_events(steps);
+    let extra = pacing.saturating_add(events.saturating_mul(PER_EVENT_BUDGET_MS));
+    if extra == 0 {
+        return args.clone();
+    }
+    let base = args
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(5_000);
+    let mut args = args.clone();
+    if let Value::Object(map) = &mut args {
+        let budget = base
+            .saturating_add(extra)
+            .min(crate::retained::MAX_COMMAND_MS);
+        map.insert("timeout_ms".into(), json!(budget));
+    }
+    args
+}
+
+/// Walk a native input plan, returning (host-driven pacing ms, discrete event count).
+/// Keyboard `type` paces and re-enters per character; `press`/`down`/`up`, clicks and
+/// drags are one event each; `wait`/`delay` steps only pace.
+fn plan_pacing_and_events(steps: &Value) -> (u64, u64) {
+    fn walk(value: &Value, pacing: &mut u64, events: &mut u64) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| walk(item, pacing, events)),
+            Value::Object(map) => {
+                if map.get("op").and_then(Value::as_str) == Some("type") {
+                    let chars = map
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map_or(0, |text| text.chars().count() as u64);
+                    let hold = map.get("hold_ms").and_then(Value::as_u64).unwrap_or(0);
+                    let interval = map.get("interval_ms").and_then(Value::as_u64).unwrap_or(0);
+                    *pacing =
+                        pacing.saturating_add(chars.saturating_mul(hold.saturating_add(interval)));
+                    *events = events.saturating_add(chars);
+                } else {
+                    for field in ["hold_ms", "delay_ms", "wait", "dwell_ms", "ms"] {
+                        if let Some(ms) = map.get(field).and_then(Value::as_u64) {
+                            *pacing = pacing.saturating_add(ms);
+                        }
+                    }
+                    // A keyboard/mouse/pointer step is one re-entrant event; a bare
+                    // `wait`/container object is not.
+                    if ["op", "action", "kind", "click", "press", "fill"]
+                        .iter()
+                        .any(|key| map.contains_key(*key))
+                    {
+                        *events = events.saturating_add(1);
+                    }
+                }
+                map.values().for_each(|child| walk(child, pacing, events));
+            }
+            _ => {}
+        }
+    }
+    let (mut pacing, mut events) = (0, 0);
+    walk(steps, &mut pacing, &mut events);
+    (pacing, events)
 }
 
 // ===== mcp native mouse (#539) =====
@@ -504,7 +582,10 @@ async fn mouse(
 }
 
 async fn drag(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
-    let result = session.live_command(args, LiveCommand::Drag(steps)).await?;
+    let args = with_pacing_budget(args, &steps);
+    let result = session
+        .live_command(&args, LiveCommand::Drag(steps))
+        .await?;
     session.accept_live_snapshot(&result)?;
     Ok(public_snapshot(result))
 }
@@ -996,6 +1077,46 @@ fn paint_projection(html: &str, controls: &Value) -> Result<(String, Vec<usize>)
 #[cfg(test)]
 mod coverage_tests {
     use super::*;
+
+    #[test]
+    fn pacing_budget_covers_cadence_and_per_event_execution() {
+        // A keyboard `type` with cadence contributes per-character pacing and one
+        // re-entrant event per character; the command budget must grow to cover both.
+        let steps =
+            json!([{"keyboard":{"op":"type","text":"horse","hold_ms":40,"interval_ms":90}}]);
+        let (pacing, events) = plan_pacing_and_events(&steps);
+        assert_eq!(pacing, 5 * (40 + 90));
+        assert_eq!(events, 5);
+        let args = with_pacing_budget(&json!({}), &steps);
+        assert_eq!(
+            args["timeout_ms"].as_u64().unwrap(),
+            5_000 + pacing + events * PER_EVENT_BUDGET_MS
+        );
+
+        // A click contributes its hold delay and one event.
+        let click = json!([{"action":"click","x":1.0,"y":2.0,"delay_ms":5}]);
+        assert_eq!(plan_pacing_and_events(&click), (5, 1));
+
+        // A bare wait only paces; it is not a re-entrant event.
+        assert_eq!(plan_pacing_and_events(&json!([{"wait":200}])), (200, 0));
+
+        // A plan with neither pacing nor events leaves the args untouched.
+        let read = json!([{"read":"all"}]);
+        assert_eq!(plan_pacing_and_events(&read), (0, 0));
+        assert_eq!(
+            with_pacing_budget(&json!({"timeout_ms":1234}), &read)["timeout_ms"],
+            1234
+        );
+
+        // The budget never exceeds the command ceiling.
+        let huge = json!([{"keyboard":{"op":"type","text":"x".repeat(10_000),"hold_ms":500,"interval_ms":500}}]);
+        assert_eq!(
+            with_pacing_budget(&json!({}), &huge)["timeout_ms"]
+                .as_u64()
+                .unwrap(),
+            crate::retained::MAX_COMMAND_MS
+        );
+    }
 
     #[test]
     fn validates_cursor_bounds_and_native_handle_domain() {

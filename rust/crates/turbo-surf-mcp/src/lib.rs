@@ -438,9 +438,11 @@ mod favicon_session_tests {
         session.schedule_favicon();
         assert!(session.favicon_task.is_none());
         assert!(session.favicon_urls.is_empty());
+        // A media condition that cannot be satisfied (color-gamut is not modeled, so
+        // it evaluates as no-match) skips the icon and falls back to favicon.ico.
         session.load(
             "https://example.test/",
-            "<link rel=icon href='/x' media='(resolution:1dppx)'>",
+            "<link rel=icon href='/x' media='(color-gamut:p3)'>",
         );
         session.favicon_enabled = true;
         session.schedule_favicon();

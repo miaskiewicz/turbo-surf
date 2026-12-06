@@ -6316,13 +6316,18 @@ mod tests {
             out.contains(r#"data-same="true""#),
             "repeat getContext returns the same object: {out}"
         );
+        // Default (no gpu-metal) builds present a Chrome-on-macOS ANGLE/Metal
+        // UNMASKED_RENDERER so a WebGL fingerprinter does not read a literal
+        // "turbo-surf" tell; gpu-metal builds report the real adapter.
+        const FALLBACK_RENDERER: &str =
+            "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)";
         #[cfg(feature = "gpu-metal")]
         let expected = raster::webgl_metadata()
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
             .and_then(|v| v["renderer"].as_str().map(str::to_string))
-            .unwrap_or_else(|| "turbo-surf (GPU unavailable)".into());
+            .unwrap_or_else(|| FALLBACK_RENDERER.into());
         #[cfg(not(feature = "gpu-metal"))]
-        let expected = "turbo-surf (GPU unavailable)".to_string();
+        let expected = FALLBACK_RENDERER.to_string();
         assert!(
             out.contains(expected.as_str()),
             "adapter renderer intact after repeat getContext: {out}"

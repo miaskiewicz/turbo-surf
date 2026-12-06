@@ -1934,14 +1934,14 @@ fn chrome_fingerprint_identity_is_coherent() {
 
     let renderer = v["renderer"].as_str().unwrap_or("");
     assert!(
-        renderer == "turbo-surf (GPU unavailable)",
-        "standalone render cannot invent a hardware identity: {renderer}"
+        renderer == "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+        "standalone render presents a Chrome-on-macOS WebGL identity: {renderer}"
     );
     assert!(
         !renderer.contains("SwiftShader"),
         "SwiftShader leak: {renderer}"
     );
-    assert_eq!(v["vendor"], "turbo-surf");
+    assert_eq!(v["vendor"], "Google Inc. (Apple)");
     assert_eq!(v["maxTex"], 16384);
     assert_eq!(v["extCount"], 39);
     assert_eq!(
@@ -3820,12 +3820,12 @@ fn webgl_does_not_invent_adapter_identity_without_host_metadata() {
     )
     .unwrap();
     assert!(
-        out.contains("WebKit||WebKit WebGL||turbo-surf"),
+        out.contains("WebKit||WebKit WebGL||Google Inc. (Apple)"),
         "standalone metadata: {out}"
     );
     assert!(
-        out.contains("turbo-surf (GPU unavailable)"),
-        "absent adapter must be explicit: {out}"
+        out.contains("ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"),
+        "absent adapter presents a Chrome-on-macOS renderer: {out}"
     );
     assert!(
         !out.contains("SwiftShader"),

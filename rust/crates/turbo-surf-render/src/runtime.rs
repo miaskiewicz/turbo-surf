@@ -15699,8 +15699,8 @@ __G.domSig = (() => {
       set("RENDERER", 0x1f01, "WebKit WebGL");
       set("VERSION", 0x1f02, is2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)");
       set("SHADING_LANGUAGE_VERSION", 0x8b8c, is2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)");
-      M.set(UNMASKED_VENDOR, adapter.vendor || "turbo-surf");
-      M.set(UNMASKED_RENDERER, adapter.renderer || "turbo-surf (GPU unavailable)");
+      M.set(UNMASKED_VENDOR, adapter.vendor || "Google Inc. (Apple)");
+      M.set(UNMASKED_RENDERER, adapter.renderer || "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)");
       set("MAX_TEXTURE_SIZE", 0x0d33, 16384);
       set("MAX_CUBE_MAP_TEXTURE_SIZE", 0x851c, 16384);
       set("MAX_RENDERBUFFER_SIZE", 0x84e8, 16384);

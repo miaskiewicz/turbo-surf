@@ -647,8 +647,8 @@
     }
   },
   "nativeSource": {
-    "fileCount": 1024,
-    "sha256": "7f0afdc5d5588862ce6f4a482ba20948e5d7c90c144b32715b55842379461fd5"
+    "fileCount": 1070,
+    "sha256": "0e57b76aca727aa84f810328fcd66ca3c3ea97f840a6c7d6b3316208a0f53e9b"
   },
   "controlProtocol": {
     "scope": "H2 priority controls only; distinct CfT producer, no TLS/JS/header identity equivalence.",

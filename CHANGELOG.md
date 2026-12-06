@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-06
+
+- Add a native trusted-input stack on the render tier: coordinate mouse (move/down/up/click/wheel), a cancellable wheel with a default scroll, native HTML5 drag-and-drop with an operation-owned DataTransfer, and one shared `:hover` boundary reconciled per owner.
+- Add a granular native keyboard — raw key down/up holds, modifier chords, per-key cadence, editing defaults and collapsed-caret delete — a pure gesture planner with human-likeness profiles, and a native `editing_user_input` seam that `fill` and canonical text input route through.
+- Expose the native input stack as retained-tier MCP tools: `mouse`, `mouse_actions`, `drag`, `keyboard`, `gestures` and `input_profile`. Each is addressed through the retained Page owner (requires `create_page`), drives trusted pointer/keyboard events (`isTrusted`, native device, not synthetic dispatch), and never echoes key text; `input_profile` and the `gestures` profile knobs tune the human-likeness model.
+- Route the Playwright shim's `page.mouse`/wheel/drag/hover, keyboard and `Locator.press`, `Locator.selectText`, child-frame/popup input, and no-follow `page.mouse` timing through the native input stack. See `rust/playwright-shim/LIMITATIONS.md`.
+- Add MCP perception tools: `scan_affordances` + `element_handlers` (grouped affordance taxonomy with live listener detection), `set_of_mark_screenshot` (numbered actionable-element overlay), `list_scripts` (page-wide script inventory, including nested same-origin frames), `frame_map` (live iframe tree with ad/tracker/embed classification), and `network_inventory` (structured per-request log).
+- Thread a `frame` address through the read/extract/snapshot/screenshot tools, surface the cross-origin frame tree from `documents()`, add `storage_inspect` (cookies + local/session/IndexedDB, per-frame), and add the `wait_for_text` and `wait_for_element_stable` real-time wait states.
+- Attribute `network_inventory` requests per frame and add ResourceTiming timing and beacon/keepalive markers; add `ad_refresh_watch` to detect ad-slot refresh and creative swaps over time.
+- Add MCP workflow and extraction tools: `workflow` (ordered, bounded, approval-gated steps over the retained Page), `form_plan` / `form_commit` (verified live form fill with a separate, single-use commit), `collect` (resumable collection over paginated or virtualized lists), and `extract_contract` (selector-bound extraction validated against a JSON Schema with per-field evidence).
+- Add an opt-in compact MCP tool profile with version-matched workflow guidance (`TURBO_SURF_MCP_PROFILE=compact|full`); the compact surface advertises a curated subset while every tool stays callable by name.
+- Re-ground the Chrome-parity oracles and the render-tier Navigator/global inventory to Chrome 158, pin turbo-dom 0.8.9, and raise the coverage fail-under to 95.0.
+
 ## [0.8.8] - 2026-12-04
 
 - Add retained native pages and frame-scoped controls, trusted pointer and keyboard input, and native coordinate mouse actions.

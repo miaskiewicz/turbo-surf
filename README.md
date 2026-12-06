@@ -9,7 +9,7 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.8 release candidate**. See the [changelog](./CHANGELOG.md) for
+Status: **v0.8.9 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 ## What can I do with it?
@@ -156,8 +156,13 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # fetch:       fetch_markdown, fetch_markdown_batch, fetch_json, fetch_raw
 # render/JS:   render, set_mode, eval_js, inject_js, latest_dom, dom_history,
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
-# targets:     list_targets, close_target            # #523 opaque Page IDs
+# targets:     list_targets, close_target, create_page, select_target, close_session
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
+# input:       mouse, mouse_actions, drag, keyboard, gestures, input_profile  # trusted native device (retained)
+# perception:  scan_affordances, element_handlers, set_of_mark_screenshot, list_scripts,
+#              frame_map, network_inventory, storage_inspect
+# live waits:  wait_for_selector, wait_for_text, wait_for_url, wait_for_element_stable, wait_for_load_state
+# workflow:    workflow, form_plan, form_commit, collect, extract_contract, ad_refresh_watch
 # artifacts:   artifact_create, artifact_list, artifact_read, artifact_delete
 # files:       set_input_files, download_arm, download_read, download_wait, download_delete
 # stealth:     stealth_status, set_fingerprint, analyze_akamai, probe_mint
@@ -197,6 +202,82 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
   Limitation: replacing the realm's `String` constructor can make the dependency's
   trusted Event constructor fail; the tool reports that error. File selection may
   already have changed before input/change event construction fails.
+
+### Trusted native input: mouse and keyboard
+
+A retained Page (`create_page`) owns a **trusted native input device** — real
+pointer and keyboard events (`isTrusted: true`, native cursor/button/modifier
+state that persists across calls), not synthetic `dispatchEvent`. Guest page JS
+cannot reach the device. Six retained-tier MCP tools drive it (each is addressed
+through the retained owner — `session_name`/`target`/`frame`/`timeout_ms` — and
+returns the post-input live-document snapshot; key text is never echoed in a
+receipt or error):
+
+- **`mouse`** — one raw primitive: `move`/`down`/`up`/`click`/`wheel`.
+  `move`/`click` go to viewport CSS `x,y`; `down`/`up`/`wheel` act at the retained
+  cursor. `button`, `click_count` (1–3), `delay_ms`, interpolation `steps` and a
+  `modifiers` override are supported.
+- **`mouse_actions`** — an ordered `actions` batch (up to 256) dispatched as one
+  atomic input turn, sharing the retained cursor/buttons/modifiers; a runtime
+  failure stops the sequence and non-idempotent clicks are never retried.
+- **`drag`** — one native HTML5 drag-and-drop (`dragstart`→`drag`/`dragenter`/
+  `dragover`→`drop`/`dragend`) with an operation-owned `DataTransfer`, distinct
+  from a held-pointer drag. Args: `source`, optional `destination`, `steps`, and
+  seeded string `data` items.
+- **`keyboard`** — one raw key event: `down`/`up`/`press`/`type`. `down`/`up`/
+  `press` take a physical US-QWERTY `code` (e.g. `KeyA`, `Enter`, `ShiftLeft`);
+  `press` accepts a modifier chord; `type` takes `text` with optional per-key
+  `hold_ms`/`interval_ms` cadence. `insert_text` is rejected as an explicit
+  unsupported capability (no guest-script fallback). Modifier and focus state
+  persist across calls and across the mouse/gesture tools.
+- **`gestures`** — a bounded, ordered human batch (`move_to`/`click`/`hover`/
+  `pointer_drag`/`wheel`/`focus`/`type`/`key_down`/`key_up`/`press`/`wait`)
+  serialized as one native input run. Pointer motion is planned by a native
+  gesture planner under a resolved **human-likeness profile** (library `human-v1`
+  → Page default → request → per-action); `direct` mode is instantaneous and
+  robotic. A `seed` makes planned motion and sampled timing deterministic.
+- **`input_profile`** — atomically `get`/`set`/`reset` the session-default gesture
+  profile (the Page precedence layer): path/curvature, velocity/ease,
+  motion budget, jitter, overshoot, speed/accel caps, and reaction/pause/hold/
+  inter-click/inter-key delay bands. `set` validates the complete resolved profile
+  before committing and carries no keys or text.
+
+The Playwright shim routes `page.mouse`/wheel/drag/hover, keyboard and
+`Locator.press`, `Locator.selectText`, and child-frame/popup input through this
+same native stack — see
+[LIMITATIONS.md](./rust/playwright-shim/LIMITATIONS.md).
+
+### Perception, frames, and workflows (retained Page)
+
+- `scan_affordances` groups a page/frame's actionable elements (form controls,
+  submission points, links, buttons/click-handlers, ARIA widgets, overlays,
+  load-more triggers), each with a stable ref and an effect-honesty tag; on a
+  retained Page it reads live listeners (`include_handlers`) and live-layout
+  geometry (`include_geometry`). `element_handlers` lists one element's listeners.
+- `set_of_mark_screenshot` draws numbered boxes over the actionable elements on a
+  synthetic screenshot and returns a legend mapping each mark to its ref/role/
+  name/bbox.
+- `frame_map` enumerates the live iframe tree (nested frames, src, same/cross-
+  origin, sandbox, geometry, loaded state, ad/tracker/embed classification).
+  `list_scripts` inventories every `<script>` (resolved src or inline hash, type,
+  attributes, classification, execution evidence), optionally descending into
+  nested same-origin frames.
+- A `frame` argument addresses a child document on the read/extract/snapshot/
+  `screenshot` tools; `storage_inspect` reports cookies + local/session storage
+  and an IndexedDB summary, per frame. `network_inventory` is a structured
+  per-request log with per-frame attribution, ResourceTiming, and beacon/keepalive
+  markers; `ad_refresh_watch` detects ad-slot refresh and creative swaps over time.
+- `wait_for_text` and `wait_for_element_stable` join the real-time wait states.
+- `workflow` runs an ordered, bounded, approval-gated sequence of retained tools;
+  `form_plan`/`form_commit` verify a live form fill and commit it once; `collect`
+  resumably collects items across a paginated or virtualized list; and
+  `extract_contract` validates a selector-bound extraction against a JSON Schema
+  with per-field evidence.
+
+An optional **compact tool profile** (`TURBO_SURF_MCP_PROFILE=compact`) advertises
+a curated browsing+extraction subset to cut schema tokens; every tool stays
+callable by name, and version-matched guidance is served over the
+`turbo-surf://workflow` MCP resource.
 
 The server speaks newline-delimited JSON-RPC 2.0 (MCP `2024-11-05`, `ping`
 included). A tool that runs and fails answers a normal result with `isError: true`

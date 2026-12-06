@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "collectedAt": "2026-12-06T15:24:24.154Z",
+  "collectedAt": "2026-12-06T23:05:24.290Z",
   "chromeVersion": "Chrome/158.0.8127.108",
   "v8": "15.8.62.84",
   "targetChromeMajor": 158,
@@ -21,7 +21,7 @@
   },
   "nativeBuild": {
     "crate": "0.8.9",
-    "nativeSourceSha256": "f0c46164c328f28a5eae92fdbfd54aaaae14dcb369bbdda3a3fe25da5376b384",
+    "nativeSourceSha256": "cc905f99280f681bb4e355aa431ae7d0c8c7683e1c50c86fc27fddabc3d904d7",
     "impersonate": true,
     "v8Version": "15.8.62.31-rusty",
     "stableWindowProxy": true,
@@ -33,13 +33,13 @@
   "rawRecords": {
     "chrome": {
       "fixture": "fixtures/transport-chrome158-client-hello.bin",
-      "sha256": "773b3210fc88e88c8f2a79ce640ca30643d8f93e92f9243308f3dadcc1ca1989",
-      "bytes": 1899
+      "sha256": "ee7e97b759098ec989d95189ff666ce132a373a7750e0e8fe6600b58de66d429",
+      "bytes": 1963
     },
     "native": {
       "fixture": "fixtures/transport-native158-client-hello.bin",
-      "sha256": "9a4c3b5e36c156f9d887262328538a8d786ee17f4bf64fb07bc51b1aed57fa9d",
-      "bytes": 1995
+      "sha256": "dde209b91d42fcffc72797265c8c72b116d9a6a23b710b28f9b6e208fbb7c5bb",
+      "bytes": 1963
     }
   },
   "tls": {
@@ -359,7 +359,6 @@
   "differences": [],
   "identityParity": {
     "environment": 13,
-    "tell": 2,
     "collector": 1
   }
 }

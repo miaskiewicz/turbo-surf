@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "scope": "Final joined #555 candidate 7ccba5f4 source. Normal untraced identity and a separate per-run traced control use the exact same source-attested binary. Published backend unpatched; untraced client lifetime is not directly verified. Raw strict identity comparison remains unchanged.",
   "sourceHashes": {
-    "nativeH2Published": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
-    "publishedArchive": "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7",
+    "nativeH2Published": "9b5ff9f142913750dee4e0e6edda35e1a71fcd6631e71215e8041b58d2706d41",
+    "publishedArchive": "35c6eaea88a827a5599a17ac99ca897ba169f56906e30a65946f6cbd311ef055",
     "nativeObserver": "389356b99cd74e44b97a7afc25ecf525bbf284b609e6909b29a21b6e2b492099"
   },
   "browser": {
@@ -648,7 +648,7 @@
   },
   "nativeSource": {
     "fileCount": 1070,
-    "sha256": "a3c1d818e11fb1c9e61ac5ce668456f2731356c95138c2c84131b2ebb5fc3ce2"
+    "sha256": "cc905f99280f681bb4e355aa431ae7d0c8c7683e1c50c86fc27fddabc3d904d7"
   },
   "controlProtocol": {
     "scope": "H2 priority controls only; distinct CfT producer, no TLS/JS/header identity equivalence.",

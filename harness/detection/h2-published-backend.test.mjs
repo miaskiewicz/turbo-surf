@@ -20,9 +20,9 @@ import { fileURLToPath } from "node:url";
 import { verifyPublishedH2Backend, verifyResolvedH2Package } from "./h2-published-backend.mjs";
 
 // Test-only original crates.io artifact, MIT licensed; never a runtime dependency.
-// https://crates.io/api/v1/crates/turbo-surf-http2/0.5.22/download
-const archive = fileURLToPath(new URL("./fixtures/turbo-surf-http2-0.5.22.crate", import.meta.url));
-const checksum = "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7";
+// https://crates.io/api/v1/crates/turbo-surf-http2/0.5.23/download
+const archive = fileURLToPath(new URL("./fixtures/turbo-surf-http2-0.5.23.crate", import.meta.url));
+const checksum = "35c6eaea88a827a5599a17ac99ca897ba169f56906e30a65946f6cbd311ef055";
 const source = "registry+https://github.com/rust-lang/crates.io-index";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const streams = "src/proto/streams/streams.rs";
@@ -42,7 +42,7 @@ async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), "h2-published-proof-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   execFileSync("tar", ["-xzf", archive, "-C", root]);
-  const packageRoot = path.join(root, "turbo-surf-http2-0.5.22");
+  const packageRoot = path.join(root, "turbo-surf-http2-0.5.23");
   const files = {};
   for (const name of await allFiles(packageRoot))
     files[name] = hash(await readFile(path.join(packageRoot, name)));
@@ -51,7 +51,7 @@ async function fixture(t) {
   await writeFile(checksumPath, JSON.stringify(manifest));
   const pkg = {
     name: "turbo-surf-http2",
-    version: "0.5.22",
+    version: "0.5.23",
     source,
     id: "resolved-http2",
     manifest_path: path.join(packageRoot, "Cargo.toml"),
@@ -74,7 +74,7 @@ async function fixture(t) {
       ],
     },
   };
-  const lock = `version = 4\n\n[[package]]\nname = "turbo-surf-http2"\nversion = "0.5.22"\nsource = "${source}"\nchecksum = "${checksum}"\n`;
+  const lock = `version = 4\n\n[[package]]\nname = "turbo-surf-http2"\nversion = "0.5.23"\nsource = "${source}"\nchecksum = "${checksum}"\n`;
   const rootManifest = Buffer.from("[workspace]\nmembers = []\n");
   const options = { metadata, lock, rootManifest, packageArchive: archive };
   await mkdir(path.join(root, "rust"));
@@ -99,7 +99,7 @@ test("authenticates original archive, every source file, manifests, lock and opt
   assert.equal(proof.verifiedFileCount, 67);
   assert.equal(
     proof.backendSourceSha256,
-    "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
+    "9b5ff9f142913750dee4e0e6edda35e1a71fcd6631e71215e8041b58d2706d41",
   );
   assert.equal(proof.backendSourceSha256, proof.publishedBackendSourceSha256);
   assert.equal(proof.manifestSha256, hash(await readFile(ctx.pkg.manifest_path)));
@@ -136,7 +136,7 @@ const identityMutations = [
   [
     "wrong version",
     (c) => {
-      c.pkg.version = "0.5.23";
+      c.pkg.version = "0.5.24";
     },
     /wrong package/,
   ],
@@ -185,7 +185,7 @@ const identityMutations = [
   [
     "wrong locked version",
     (c) => {
-      c.options.lock = c.options.lock.replace('version = "0.5.22"', 'version = "0.5.23"');
+      c.options.lock = c.options.lock.replace('version = "0.5.23"', 'version = "0.5.24"');
     },
     /locked version/,
   ],
@@ -415,13 +415,13 @@ test("discovers cached archive and skips non-directories and absent cache entrie
   await mkdir(path.join(cache, "a-empty"), { recursive: true });
   await mkdir(path.join(cache, "b-registry"));
   await writeFile(path.join(cache, "a-file"), "ignore");
-  await copyFile(archive, path.join(cache, "b-registry/turbo-surf-http2-0.5.22.crate"));
+  await copyFile(archive, path.join(cache, "b-registry/turbo-surf-http2-0.5.23.crate"));
   const restore = await fakeCargo(ctx);
   t.after(restore);
   const result = await verifyPublishedH2Backend({ root: ctx.root, cargoHome });
   assert.equal(result.archiveSha256, checksum);
   assert.ok(result.packageArchive.includes("b-registry"));
-  await rm(path.join(cache, "b-registry/turbo-surf-http2-0.5.22.crate"));
+  await rm(path.join(cache, "b-registry/turbo-surf-http2-0.5.23.crate"));
   await assert.rejects(verifyPublishedH2Backend({ root: ctx.root, cargoHome }), /not cached/);
 });
 
@@ -431,8 +431,8 @@ test("propagates cache errors without claiming production identity", async (t) =
   const cache = path.join(cargoHome, "registry/cache");
   await mkdir(path.join(cache, "bad"), { recursive: true });
   await symlink(
-    "turbo-surf-http2-0.5.22.crate",
-    path.join(cache, "bad/turbo-surf-http2-0.5.22.crate"),
+    "turbo-surf-http2-0.5.23.crate",
+    path.join(cache, "bad/turbo-surf-http2-0.5.23.crate"),
   );
   const restore = await fakeCargo(ctx);
   t.after(restore);

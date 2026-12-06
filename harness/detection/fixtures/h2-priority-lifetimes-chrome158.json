@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "scope": "Final joined #555 candidate 7ccba5f4 source. Normal untraced identity and a separate per-run traced control use the exact same source-attested binary. Published backend unpatched; untraced client lifetime is not directly verified. Raw strict identity comparison remains unchanged.",
   "sourceHashes": {
-    "nativeH2Published": "a67ac06aecf98b260afa538be47038a70354e4a1d55813e294716f8a8c3704f1",
-    "publishedArchive": "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7",
+    "nativeH2Published": "9b5ff9f142913750dee4e0e6edda35e1a71fcd6631e71215e8041b58d2706d41",
+    "publishedArchive": "35c6eaea88a827a5599a17ac99ca897ba169f56906e30a65946f6cbd311ef055",
     "nativeObserver": "389356b99cd74e44b97a7afc25ecf525bbf284b609e6909b29a21b6e2b492099"
   },
   "browser": {

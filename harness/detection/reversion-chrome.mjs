@@ -673,6 +673,20 @@ function writeTransport(report, { registry, major, fixture, native }) {
     report.parity,
     previousTransport && readJson(previousTransport),
   );
+  // The committed run records UNEXPLAINED tells: the H2 behavior gate rigorously
+  // explains dependency-only stream-priority deltas (native wire == native model,
+  // weight/exclusive match Chrome), so a passing gate leaves remainingTellCount.
+  // Persist that, not the raw count, to stay consistent with the reversion exit code.
+  if (transport.report.identityParity) {
+    const gate = report.h2BehaviorGate;
+    const unexplained =
+      gate && gate.status === "pass"
+        ? gate.remainingTellCount
+        : transport.report.identityParity.tell;
+    transport.report.identityParity = { ...transport.report.identityParity };
+    if (unexplained) transport.report.identityParity.tell = unexplained;
+    else delete transport.report.identityParity.tell;
+  }
   for (const { fixture: name, data } of Object.values(transport.raw)) {
     writeFileSync(join(here, name), data);
     report.written.push(join(here, name));

@@ -32,7 +32,7 @@ class DistributionContracts(unittest.TestCase):
                         'repository': {'workspace': True}, 'edition': {'workspace': True},
                         'description': 'FFI', 'links': 'btls', 'include': ['/src']},
             'build-dependencies': {'btls': {'workspace': True, 'features': ['b']}},
-            'target': {'cfg(windows)': {'dependencies': {'btls-sys': '0.5.6'}}},
+            'target': {'cfg(windows)': {'dependencies': {'btls': '0.5.6'}}},
             'features': {'prefix-symbols': ['btls/prefix-symbols']},
             'patch': {'crates-io': {'btls': {'path': '../somewhere'}}},
         }
@@ -43,7 +43,8 @@ class DistributionContracts(unittest.TestCase):
         self.assertEqual(result['lib']['name'], 'btls_sys')
         self.assertEqual(result['build-dependencies']['btls']['package'], 'turbo-surf-btls')
         self.assertEqual(result['build-dependencies']['btls']['features'], ['a', 'b'])
-        self.assertEqual(result['target']['cfg(windows)']['dependencies']['btls-sys']['version'], '=0.5.6')
+        self.assertEqual(result['target']['cfg(windows)']['dependencies']['btls'],
+                         {'version': '=0.5.6', 'package': 'turbo-surf-btls', 'path': '../turbo-surf-btls'})
         self.assertEqual(result['features'], original['features'])
         self.assertNotIn('patch', result)
         self.assertIn('patch', original)
@@ -64,12 +65,12 @@ class DistributionContracts(unittest.TestCase):
         self.assertEqual(result['features']['compio-rt'], ['wreq/compio-rt'])
         self.assertEqual(result['features']['emulation'], ['dep:brotli'])
         self.assertEqual(result['dependencies']['wreq'], {
-            'package': 'turbo-surf-wreq', 'version': '=0.16.7',
+            'package': 'turbo-surf-wreq', 'version': '=0.16.8',
             'path': '../turbo-surf-wreq', 'default-features': False})
         self.assertEqual(original['features']['default'], ['emulation'])
         self.assertEqual(result['package']['license'], 'Apache-2.0')
         self.assertEqual(result['lib']['name'], 'wreq_util')
-        self.assertEqual(result['package']['version'], '0.2.3')
+        self.assertEqual(result['package']['version'], '0.2.4')
         self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], '0.2.0')
         original['features']['tokio-rt'] = ['future-runtime']
         with self.assertRaisesRegex(ValueError, 'runtime policy changed'):
@@ -84,6 +85,11 @@ class DistributionContracts(unittest.TestCase):
             self.assertEqual(result['package']['version'], transport.PACKAGES[name])
             self.assertEqual(result['package']['metadata']['turbo-surf-upstream']['version'], upstream)
             for dependency in original['dependencies']:
+                if dependency == name:
+                    # A crate never self-depends in the published graph (prepare.py
+                    # drops the path-only self reference used by upstream tests).
+                    self.assertNotIn(dependency, result['dependencies'])
+                    continue
                 edge = result['dependencies'][dependency]
                 self.assertEqual(edge['package'], 'turbo-surf-' + dependency)
                 self.assertEqual(edge['version'], '=' + transport.PACKAGES[dependency])

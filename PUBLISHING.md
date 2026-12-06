@@ -55,9 +55,9 @@ Compiled core/MCP constants and NAPI/Python version functions use
 Check manifests and lockfile roots for the old version with `rg`; historical
 changelog entries and unrelated dependency versions must retain their own versions.
 
-## v0.8.8 candidate status
+## v0.8.9 candidate status
 
-The 0.8.8 candidate resolves all four Turbo-DOM 0.8.8 crates from crates.io. Run the
+The 0.8.9 candidate resolves all four Turbo-DOM 0.8.9 crates from crates.io. Run the
 release guard and actual package-consumer checks on the registry graph in the
 release PR before tagging.
 
@@ -78,7 +78,7 @@ release PR before tagging.
    compiled inputs and resolved feature graph still match.
 3. Complete the [actual packaged-consumer procedure](./rust/release-deps/surf-consumer/README.md).
    Require real-registry verification of the exact dependencies in the selected
-   release lockfile. For v0.8.8 the lockfile selects the published turbo-dom 0.8.8 family,
+   release lockfile. For v0.8.9 the lockfile selects the published turbo-dom 0.8.9 family,
    turbo-dom-v8 158.0.0, and the pinned Deno and transport distributions. See
    [Cargo.lock](./rust/Cargo.lock) for exact versions and checksums. Surf product
    tags do not publish those prerequisites.
@@ -325,8 +325,8 @@ patch identities, and required archive/registry verification.
 Core and render consume
 those published packages through explicit Cargo aliases; the transport
 and Deno families have no root source overrides. Development revisions of the
-four DOM crates are candidate evidence only. The v0.8.8 release must resolve
-their published 0.8.8 distributions, with no root Git patches or directory-source
+four DOM crates are candidate evidence only. The v0.8.9 release must resolve
+their published 0.8.9 distributions, with no root Git patches or directory-source
 replacement.
 
 Build development binaries with Rust 1.98.0 and the committed workspace lockfile
@@ -373,7 +373,7 @@ from `turbo-dom-raster`. The release guard
 requires the published registry graph described above. turbo-surf no longer
 depends on turbo-html2pdf.
 
-The release/v0.8.8 dependency update selects `turbo-dom-v8` 158.0.0,
+The release/0.8.9 dependency update selects `turbo-dom-v8` 158.0.0,
 `turbo-surf-deno-v8` 0.4.2 and `turbo-surf-deno-core` 0.412.7. Exactly one
 native V8 must remain in the graph (`scripts/check-single-v8.sh`). Source builds
 need the matching patched V8 158 SDK; Deno requires the `simdutf` variant.

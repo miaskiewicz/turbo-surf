@@ -1,4 +1,4 @@
-# Transport source closure for v0.8.8
+# Transport source closure for v0.8.9
 
 The maintained upstream wreq 0.16.x line is pinned at
 `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` (0.16.5). Upstream main at audit time was
@@ -9,11 +9,11 @@ netty. The maintained line preserves Surf's Rust 1.98 and wreq-proto interfaces.
 
 | Distribution | Version | Upstream |
 | --- | --- | --- |
-| turbo-surf-http2 | 0.5.22 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
-| turbo-surf-wreq-proto | 0.2.8 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
-| turbo-surf-wreq-rt | 0.2.2-rc.7 | wreq-rt 0.2.2-rc.4, same source revision |
-| turbo-surf-wreq | 0.16.7 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
-| turbo-surf-wreq-util | 0.2.3 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
+| turbo-surf-http2 | 0.5.23 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
+| turbo-surf-wreq-proto | 0.2.9 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
+| turbo-surf-wreq-rt | 0.2.2-rc.8 | wreq-rt 0.2.2-rc.4, same source revision |
+| turbo-surf-wreq | 0.16.8 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
+| turbo-surf-wreq-util | 0.2.4 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
 
 The native packages remain at their already published 0.5.6 versions: btls,
 btls-sys, and tokio-btls source `f5a8a483eca2e0b3f539f944604da3f8e14a910e`, with

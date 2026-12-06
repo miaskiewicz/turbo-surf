@@ -367,7 +367,7 @@ platform there's no prebuilt binary (build from a checkout as above).
 
 ## Looking like a real browser (fingerprint + anti-bot)
 
-The default profile reports **Chrome 156** through its UA and client hints
+The default profile reports **Chrome 158** through its UA and client hints
 (`sec-ch-ua`, `sec-fetch-*`, …), with a configured per-version header order
 and a corresponding `navigator` (`platform`, `vendor`,
 `webdriver: false`, plugins, `window.chrome`, native-`toString`, coherent
@@ -380,7 +380,7 @@ UA-CH, the navigation **header order** and the measured per-request-class orders
 `Accept`/`Priority` per destination — all of which Chrome changes across releases)
 lives in a data registry (`turbo-surf-core/src/browser_releases.json`, compiled into
 the `browser` module): one coherent, measured config per supported Chrome version,
-defaulting to Chrome 156.0.8078.80. Wire headers and the render-tier navigator read
+defaulting to Chrome 158.0.8127.108. Wire headers and the render-tier navigator read
 from it. A new release is measured and written by one command —
 [`harness/detection/reversion-chrome.mjs`](harness/detection/CHROME-REVERSION.md)
 runs the Chrome identity battery (TLS/H2/headers/client hints/JS identity) and
@@ -586,10 +586,11 @@ block/table layout residuals already filed there. Measurement history:
 **TLS/HTTP-2 fingerprint (`impersonate`).** rustls can't forge Chrome's
 JA3/JA4 + Akamai HTTP-2 fingerprint. The default MCP build uses BoringSSL
 (`wreq`) with the [upstream Chrome 154 profile](https://github.com/0x676e67/wreq-util/blob/5715529002738f46eea86a7271f918f9374d3582/src/emulate/profile/chrome/tls.rs)
-and the measured Chrome 156 navigation identity. Registry packages
-`turbo-surf-wreq` 0.16.7 and `turbo-surf-wreq-util` 0.2.3 retain the Rust aliases
-`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.22,
-`turbo-surf-wreq-proto` 0.2.8 and `turbo-surf-wreq-rt` 0.2.2-rc.7. BoringSSL
+and the measured Chrome 158 navigation identity. Registry packages
+`turbo-surf-wreq` 0.16.8 and `turbo-surf-wreq-util` 0.2.4 retain the Rust aliases
+`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.23
+(the Chrome opening-burst ACK fix), `turbo-surf-wreq-proto` 0.2.9 and
+`turbo-surf-wreq-rt` 0.2.2-rc.8. BoringSSL
 remains `turbo-surf-btls`, `turbo-surf-btls-sys` and `turbo-surf-tokio-btls` 0.5.6.
 The wreq base is upstream 0.16.5 (`bb52ee29`), with checksum-pinned patches for
 Chromium TLS capabilities, public connection metadata, post-ALPN HTTP/1 header
@@ -642,9 +643,9 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The release/v0.8.8 render tier selects `turbo-surf-deno-core` 0.412.7 and
+The release/0.8.9 render tier selects `turbo-surf-deno-core` 0.412.7 and
 `turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
-with `turbo-dom-browser-env` 0.8.8. Source builds require the matching patched
+with `turbo-dom-browser-env` 0.8.9. Source builds require the matching patched
 V8 158 SDK archive and binding with verified SHA-256 values; see the
 [Deno build requirements](rust/release-deps/deno/README.md#v8-158-candidates).
 The Deno core port validates startup flags and uses scoped local handles.
@@ -804,7 +805,7 @@ Fatal faults (malformed schema JSON, a render-tier failure) raise
 
 Current release performance has not been established by the historical benchmarks.
 The 0.6.0 consolidation and subsequent engine changes invalidate using those numbers
-as a v0.8.8 speed claim. Current same-workload validation and profiling must identify
+as a v0.8.9 speed claim. Current same-workload validation and profiling must identify
 the exact source, build profile, workload, passing case counts and timing conditions. The last measured (pre-consolidation) runs
 — the Playwright-routine comparison against Chromium/Firefox/WebKit and the
 crawler-vs-crawler races — are kept in
@@ -841,8 +842,8 @@ To run the full CI workflow without a PR, use **Actions → CI → Run workflow*
 select the branch, or dispatch it with GitHub CLI:
 
 ```sh
-gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/v0.8.8
-gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/v0.8.8 --event workflow_dispatch
+gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.9
+gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.9 --event workflow_dispatch
 ```
 
 Replace the ref with your branch. It must contain the `workflow_dispatch` trigger;
@@ -854,8 +855,8 @@ PR CI (`.github/workflows/ci.yml`) runs on ubuntu:
 - **lint + test** on Node 22 (launcher lint, the Rust workspace, and Playwright shim).
 - **Coverage, blocking**: a sharded `cargo tarpaulin` (`coverage-shard` matrix: render,
   mcp, and core+view+page+transform), merged by the `coverage` job, which fails below the
-  workspace `fail-under` (93.0, `rust/tarpaulin.toml`) or any per-crate floor in
-  `rust/coverage-floors.json` — render 93.7, core 99.4, mcp 99.6, view 99.9, page and
+  workspace `fail-under` (95.0, `rust/tarpaulin.toml`) or any per-crate floor in
+  `rust/coverage-floors.json` — render 94.0, core 99.5, mcp 99.7, view 99.9, page and
   transform 100; the napi/py bindings are excluded.
 - **Complexity, blocking**: `complexity / rust` and `complexity / js` (cc <= 15 per function)
   gate the workflow; one limit for the whole repo, no allow-list.

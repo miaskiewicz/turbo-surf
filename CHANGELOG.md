@@ -16,6 +16,8 @@
 - Harden live-layout against real-world CSS so geometry capture no longer collapses whole pages: recurse `@layer`/`@scope` blocks and admit (or log-and-skip) `@counter-style`, `@font-feature-values`, `@property`, `@page` and `@view-transition` instead of aborting the stylesheet; resolve `resolution` / `-webkit-device-pixel-ratio` media queries against the device pixel ratio; and exclude `<style>`/`<script>` text from affordance accessible names. Wikipedia and Google now scan, click and navigate end-to-end.
 - Size native-input command budgets for human cadence so paced typing into JS-heavy fields (e.g. search autocomplete) no longer trips the session execution budget.
 - Re-ground the Chrome-parity oracles and the render-tier Navigator/global inventory to Chrome 158, pin turbo-dom 0.8.9, and raise the coverage fail-under to 95.0.
+- Upgrade the measured Chrome oracle to 158.0.8127.108 (V8 15.8.62.84) and flip the default fingerprint major to 158; the Chrome 158 HTTP/2 and network wire behavior is proven identical to 156.
+- Adopt the published Chrome-158 transport closure: bump `turbo-surf-http2` to 0.5.23 (Chrome opening-burst ACK fix), with `turbo-surf-wreq` 0.16.8, `turbo-surf-wreq-util` 0.2.4, `turbo-surf-wreq-proto` 0.2.9 and `turbo-surf-wreq-rt` 0.2.2-rc.8.
 
 ## [0.8.8] - 2026-12-04
 

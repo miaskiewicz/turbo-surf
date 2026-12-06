@@ -201,6 +201,28 @@ mod tests {
     }
 
     #[test]
+    fn chrome158_entry_is_a_drop_in_over_chrome156_on_the_proven_shared_wire() {
+        let r158 = release(158);
+        let r156 = release(156);
+        // Exact match, not a fallback.
+        assert_eq!(r158.major, 158);
+        assert!(r158.full_version.starts_with("158."));
+        // Chrome 156 and Chrome 158 oracle transports are byte-identical (same JA4/JA3N,
+        // H2 settings/preamble/akamai, priority frames: 0 transportView deltas), so the
+        // 158 release reuses the measured Chrome154 transport recipe exactly as 156 does.
+        assert_eq!(r158.transport_base_major, r156.transport_base_major);
+        assert_eq!(r158.transport_base_major, 154);
+        // The measured header identity is the same as 156 (only the version strings and
+        // the major-seeded sec-ch-ua GREASE differ; see fingerprint::brand_versions).
+        assert_eq!(r158.header_order, r156.header_order);
+        assert_eq!(r158.navigation_accept, r156.navigation_accept);
+        assert_eq!(r158.request_orders, r156.request_orders);
+        assert_eq!(r158.destination_accept, r156.destination_accept);
+        assert_eq!(r158.destination_priority, r156.destination_priority);
+        assert_eq!(r158.default_device_memory, r156.default_device_memory);
+    }
+
+    #[test]
     fn chrome155_navigation_fields_preserve_the_measured_wire_order_and_image_accept() {
         let current = release(155);
         let position = |name: &str| current.header_order.iter().position(|h| *h == name);

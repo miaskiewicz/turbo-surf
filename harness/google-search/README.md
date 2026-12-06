@@ -30,6 +30,37 @@ establishes organic SERP access. A completed routine without navigation fails.
 Keep raw live logs private until reviewed: Google URLs and page stderr can carry
 session values. No cookie store or page dump is collected by this harness.
 
+## Native-controls runner (v0.8.9 discrete tools)
+
+`serp-native.mjs` collects a SERP with the v0.8.9 RETAINED-tier perception +
+input tools instead of the baked-in `human_interact` `google-serp` routine. It
+drives the full discrete flow an agent would:
+
+```
+create_page -> goto -> frame_map -> scan_affordances(include_geometry)
+  -> set_of_mark_screenshot -> input_profile(set human-v1)
+  -> gestures (human motion / consent click, or focus-by-selector fallback)
+  -> mouse_actions (focus the search box at its live rect)
+  -> keyboard (type the query, then press Enter) -> verify navigation
+```
+
+Run it (opt-in, live network; no browser or solver is started):
+
+```sh
+TURBO_SURF_MCP_BIN=/absolute/path/to/turbo-surf-mcp RUN_LIVE_GOOGLE=1 \
+  node harness/google-search/serp-native.mjs
+```
+
+It honors the same navigation rule as `search.test.mjs` (a google.com
+`/search` or a `/sorry/` challenge whose `continue` proves the query) and prints
+only the host, pathname, and whether the query round-tripped — never the raw,
+session-bearing navigation URL or child stderr. Without the opt-in it exits 0
+with a skip line. Exit code: 0 SERP/challenge reached, 1 no SERP, 2 tool error.
+
+Google serves a geo-IP consent interstitial (an `aria-modal` dialog) before
+search; the runner reports whether it was clickable, detected-but-not-clickable
+(no live-layout geometry), or absent, rather than pretending it cleared.
+
 ## Offline checks
 
 The deterministic runner check serves authored localhost HTML, then drives the

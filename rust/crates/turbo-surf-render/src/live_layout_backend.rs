@@ -243,6 +243,7 @@ impl crate::live_stylesheets::Conditions for Viewport {
             width: self.width,
             height: self.height,
             initial_font_size: 16.0,
+            device_scale: self.device_scale as f32,
             host: self.host,
         }
         .matches(query)

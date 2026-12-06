@@ -42,6 +42,21 @@ fn modern_at_rules_do_not_collapse_layout() {
 }
 
 #[test]
+fn resolution_media_queries_do_not_abort_layout() {
+    // Retina / resolution media queries (the wikipedia breaker) must produce a
+    // valid laid-out box, never an error or a zeroed geometry. Whether the inner
+    // rule wins depends on the device pixel ratio; either way the box is positive.
+    for css in [
+        "@media (-webkit-min-device-pixel-ratio:1.5){#b{width:5px}}",
+        "@media (min-resolution:2dppx){#b{width:5px}}",
+        "@media (resolution:1dppx){#b{width:7px}}",
+    ] {
+        let width = box_width(css).unwrap_or_else(|e| panic!("{css}: {e}"));
+        assert!(width > 0, "{css} must not zero the box (got {width})");
+    }
+}
+
+#[test]
 fn layer_and_scope_blocks_apply_their_child_rules() {
     assert_eq!(
         box_width("@layer base{#b{width:201px}}"),

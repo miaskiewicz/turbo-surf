@@ -7,6 +7,32 @@ use lightningcss::media_query::{
 };
 use lightningcss::stylesheet::ParserOptions;
 use lightningcss::values::length::{Length, LengthValue};
+use lightningcss::values::resolution::Resolution;
+
+/// A CSS `<resolution>` in dots-per-px (`resolution`/`device-pixel-ratio` are
+/// compared in dppx, where 1dppx == 96dpi).
+fn resolution_dppx(resolution: &Resolution) -> f64 {
+    match resolution {
+        Resolution::Dpi(dpi) => f64::from(*dpi) / 96.0,
+        Resolution::Dpcm(dpcm) => f64::from(*dpcm) * 2.54 / 96.0,
+        Resolution::Dppx(dppx) => f64::from(*dppx),
+    }
+}
+
+/// Log an unmodeled standard media feature once per distinct feature, then let it
+/// evaluate as unknown. Keeps a page full of the same retina query to one line.
+fn log_unsupported_media_feature(feature: &str) {
+    thread_local! {
+        static WARNED: std::cell::RefCell<std::collections::HashSet<String>> =
+            std::cell::RefCell::new(std::collections::HashSet::new());
+    }
+    let first_time = WARNED.with(|warned| warned.borrow_mut().insert(feature.to_string()));
+    if first_time {
+        eprintln!(
+            "turbo-surf live layout: unmodeled media feature evaluates as no-match ({feature})"
+        );
+    }
+}
 
 /// Native capabilities captured before guest scripts. Appearance refreshes at
 /// media reads. None means unavailable, never an inferred negative answer.
@@ -155,6 +181,8 @@ pub(crate) struct ViewportMedia {
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) initial_font_size: f32,
+    /// Device pixel ratio, in dppx, for `resolution` / `-webkit-device-pixel-ratio`.
+    pub(crate) device_scale: f32,
     pub(crate) host: HostMedia,
 }
 
@@ -329,9 +357,19 @@ impl ViewportMedia {
             MediaFeatureName::Standard(Feature::Width) => Ok(Some(f64::from(self.width))),
             MediaFeatureName::Standard(Feature::Height) => Ok(Some(f64::from(self.height))),
             MediaFeatureName::Standard(Feature::Orientation) => Ok(Some(1.0)),
-            MediaFeatureName::Standard(feature) => Err(format!(
-                "native live layout media requires host capability {feature:?}"
-            )),
+            // resolution / -webkit-device-pixel-ratio resolve to the device pixel
+            // ratio in dppx (parity with the browser-env matchMedia binding).
+            MediaFeatureName::Standard(Feature::Resolution | Feature::WebKitDevicePixelRatio) => {
+                Ok(Some(f64::from(self.device_scale)))
+            }
+            // Any other standard numeric feature we do not model (e.g. color-gamut)
+            // evaluates as unknown — never matching, like an unknown author feature —
+            // and is logged once. It must not abort layout: a single such query
+            // otherwise zeroed the whole document's geometry.
+            MediaFeatureName::Standard(feature) => {
+                log_unsupported_media_feature(&format!("{feature:?}"));
+                Ok(None)
+            }
             // Unknown author-defined feature names evaluate as unknown (never a
             // match, including under `not`); they differ from known host features.
             MediaFeatureName::Custom(_) | MediaFeatureName::Unknown(_) => Ok(None),
@@ -349,6 +387,11 @@ impl ViewportMedia {
                 .to_px()
                 .map(|value| Some(f64::from(value)))
                 .ok_or("native media length requires unresolved font/viewport/calc units".into()),
+            // resolution values (2dppx, 192dpi) and the unitless -webkit-device-
+            // pixel-ratio number both compare in dppx.
+            MediaFeatureValue::Resolution(resolution) => Ok(Some(resolution_dppx(resolution))),
+            MediaFeatureValue::Number(number) => Ok(Some(f64::from(*number))),
+            MediaFeatureValue::Integer(number) => Ok(Some(f64::from(*number))),
             _ => Ok(None),
         }
     }
@@ -445,6 +488,7 @@ mod tests {
             width: 800.0,
             height: 600.0,
             initial_font_size: 16.0,
+            device_scale: 1.0,
             host: HostMedia::default(),
         }
     }
@@ -520,6 +564,7 @@ mod tests {
             width: 600.0,
             height: 600.0,
             initial_font_size: 16.0,
+            device_scale: 1.0,
             host: HostMedia::default(),
         };
         assert!(square.matches("(orientation: portrait)").unwrap());
@@ -611,17 +656,61 @@ mod tests {
             .is_err());
     }
     #[test]
-    fn media_queries_reject_trailing_tokens_and_preserve_known_host_capability_errors() {
+    fn media_queries_reject_trailing_tokens_and_unmodeled_features_are_no_match() {
         let view = viewport();
         assert!(!view.matches("screen trailing-token").unwrap());
         assert!(!view.matches("(width:800px) trailing-token").unwrap());
         assert!(view.matches("(width:800px)").unwrap());
-        for query in ["(resolution:1dppx)", "(color-gamut:srgb)"] {
-            assert!(view.matches(query).unwrap_err().contains("host capability"));
-        }
+        // A standard numeric feature we still do not model (color-gamut) evaluates
+        // as unknown — no match — never aborting layout.
+        assert!(!view.matches("(color-gamut:srgb)").unwrap());
         assert!(!view.matches("(1px < unknown-feature < 1000px)").unwrap());
         assert!(view.matches("(1px < width < 1000px)").unwrap());
         assert!(view.matches("screen, (resolution:1dppx)").unwrap());
+    }
+
+    #[test]
+    fn resolution_and_device_pixel_ratio_resolve_against_the_device_scale() {
+        // At DPR 1 the viewport is exactly 1dppx.
+        let standard = viewport();
+        assert!(standard.matches("(resolution:1dppx)").unwrap());
+        assert!(standard.matches("(max-resolution:1dppx)").unwrap());
+        assert!(!standard.matches("(min-resolution:1.5dppx)").unwrap());
+        assert!(!standard
+            .matches("(-webkit-min-device-pixel-ratio:1.5)")
+            .unwrap());
+        // A retina viewport (DPR 2) matches high-resolution and webkit DPR queries,
+        // and resolves dpi/dpcm units (192dpi == 2dppx).
+        let retina = ViewportMedia {
+            device_scale: 2.0,
+            ..viewport()
+        };
+        assert!(retina.matches("(min-resolution:1.5dppx)").unwrap());
+        assert!(retina.matches("(resolution:192dpi)").unwrap());
+        assert!(retina
+            .matches("(-webkit-min-device-pixel-ratio:1.5)")
+            .unwrap());
+        assert!(retina.matches("(-webkit-device-pixel-ratio:2)").unwrap());
+        assert!(!retina.matches("(max-resolution:1dppx)").unwrap());
+    }
+
+    #[test]
+    fn resolution_dppx_converts_every_unit() {
+        // CSSNumber is f32, so compare with an f32-scale tolerance.
+        assert!((resolution_dppx(&Resolution::Dppx(2.0)) - 2.0).abs() < 1e-6);
+        assert!((resolution_dppx(&Resolution::Dpi(192.0)) - 2.0).abs() < 1e-6);
+        assert!((resolution_dppx(&Resolution::Dpcm(96.0 / 2.54)) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn unmodeled_media_feature_logs_once_then_evaluates_no_match() {
+        // Exercises the dedup logger: repeated unmodeled features never match and
+        // never abort, and logging a second identical feature is a no-op.
+        let view = viewport();
+        assert!(!view.matches("(color-gamut:p3)").unwrap());
+        assert!(!view.matches("(color-gamut:p3)").unwrap());
+        log_unsupported_media_feature("TestFeature");
+        log_unsupported_media_feature("TestFeature");
     }
 
     #[test]

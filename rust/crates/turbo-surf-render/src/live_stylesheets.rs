@@ -368,6 +368,16 @@ mod tests {
             rules.contains(&".x{width:10px}".to_string()),
             "surrounding rule must still apply: {rules:?}"
         );
+        // A type-0 at-rule that is neither a grouping block nor a recognized resource
+        // (no child list, definition cannot classify it) is logged and skipped, not
+        // fatal — the surrounding rule still applies.
+        let unknown = sheet(serde_json::json!({"rules":[
+            {"type":0,"cssText":"@weird-at-rule foo{bar:baz}","prelude":"@weird-at-rule foo"},
+            {"type":1,"cssText":".y{width:11px}"}]}));
+        assert_eq!(
+            active_rules(&[unknown], &TestConditions).unwrap(),
+            [".y{width:11px}"]
+        );
     }
     #[test]
     fn imports_with_unmatched_media_are_skipped_and_unmapped_rule_types_are_skipped() {

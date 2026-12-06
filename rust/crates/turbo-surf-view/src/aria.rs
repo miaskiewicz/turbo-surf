@@ -355,6 +355,18 @@ mod tests {
     }
 
     #[test]
+    fn text_of_skips_comment_node_children() {
+        // A comment child is neither a text nor an element node, so it exercises
+        // the catch-all branch of collect_rendered_text and its content must not
+        // leak into the rendered text.
+        let tree = Tree::parse("<div id='d'>before<!--skip me-->after</div>");
+        assert_eq!(
+            text_of(&tree, tree.get_element_by_id("d").unwrap()),
+            "beforeafter"
+        );
+    }
+
+    #[test]
     fn accessible_names_use_idref_order_native_labels_and_valid_empty_references() {
         let tree = Tree::parse("<button id='named' aria-label='wrong' aria-labelledby='a b'>Fallback</button><span id='a' hidden>Pay</span><span id='b'>employees</span><label for='field'>Employee</label><label for='field'>name</label><input id='field'><label>Wrapped<input id='wrapped'></label><button id='empty' aria-labelledby='blank' aria-label='wrong'>fallback</button><span id='blank'></span><button id='self' aria-labelledby='self'>Self text</button>");
         for (id, expected) in [

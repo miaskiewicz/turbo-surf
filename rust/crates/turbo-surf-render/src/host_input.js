@@ -673,6 +673,30 @@
     if (ascii >= 48 && ascii <= 57) return "Digit" + char;
     return char === " " ? "Space" : "";
   }
+  // Native editing owns caret, live value ranges and selectionchange bookkeeping.
+  const replaceControlSelection = __G.replaceControlSelection;
+  // Insert one typed character into the focused editable text control. A selection-supporting
+  // control (text/search/textarea) routes through the binding's editing seam, which owns
+  // beforeinput -> native value edit -> input and re-resolves the live focused control after any
+  // beforeinput listener ran. A selectionless control (e.g. number/email) exposes no editable range
+  // to that seam, so — like fillControl — it fires its own cancelable beforeinput, inserts through
+  // the select-free value-range seam with the live focused control re-resolved, then fires input.
+  function typeInsert(target, getters, char) {
+    if (apply(getters.selectionStart, target, []) !== null) {
+      if (editingInput(target, "insertText", char) === 0)
+        throw new Error("Trusted typing requires native text control editing");
+      return;
+    }
+    const init = { data: char, inputType: "insertText", bubbles: true, composed: true };
+    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+    if (
+      !apply(connected, target, []) ||
+      apply(activeElement, document, []) !== target ||
+      !replaceControlSelection(target, char)
+    )
+      throw new Error("Trusted typing requires native text control editing");
+    fire(target, "InputEvent", "input", init);
+  }
   async function edit(target, text, run, timing) {
     const getters = editingControl(target);
     if (!getters || apply(getters.disabled, target, []) || apply(getters.readOnly, target, []))
@@ -704,11 +728,9 @@
           keyCode: ascii,
         })
       ) {
-        // The binding's editing seam owns beforeinput -> native value edit -> input, with the
-        // live focused control re-resolved after beforeinput. A guest-canceled beforeinput edits
-        // nothing; an unreachable control means typing could not reach editable text.
-        if (editingInput(target, "insertText", char) === 0)
-          throw new Error("Trusted typing requires native text control editing");
+        // A guest-canceled beforeinput edits nothing; an unreachable control means typing could
+        // not reach editable text.
+        typeInsert(target, getters, char);
       }
       await wait(cadence ? cadence.dwell : 110);
       if (run !== activeRun) return;

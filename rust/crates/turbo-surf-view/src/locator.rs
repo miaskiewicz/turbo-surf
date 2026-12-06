@@ -204,7 +204,10 @@ pub fn by_attr_text(tree: &Tree, attr: &str, want: &str, mode: TextMode) -> Vec<
     tree.query_selector_all(&format!("[{attr}]"))
         .iter()
         .copied()
-        .filter(|&h| tree.get_attribute(h, attr).is_some_and(|v| matcher.matches(v)))
+        .filter(|&h| {
+            tree.get_attribute(h, attr)
+                .is_some_and(|v| matcher.matches(v))
+        })
         .collect()
 }
 

@@ -403,7 +403,7 @@ satisfied by changing strings:
 
 - **The V8/JS-engine version.** Error message wording, builtins (`Iterator.zip`,
   `Iterator.prototype.includes`), ICU data counts and stack shapes come from the
-  embedded V8. The default V8 158 passes the frozen Chrome 156 engine rows, so
+  embedded V8. The default V8 15.8 (Chrome 158) passes the frozen Chrome 156 engine rows, so
   the old `js-engine-version` tolerance is removed. Patching messages or adding
   builtin shims would make behavior and identity disagree.
 - **`CSS.supports`.** It must answer from turbo-dom's real parser. If it said `true`
@@ -418,7 +418,7 @@ satisfied by changing strings:
 - **Missing behaviour.** Don't emit requests to look busy. Favicon and web-font
   gaps stay gaps until the behaviour really exists.
 
-The Chrome156 default fixture has an explicit `composite-environment-refresh` provenance
+The Chrome156 fixture has an explicit `composite-environment-refresh` provenance
 record in `fixtures/chrome-identity-156-os-refresh.json`. Five OS values and three color-scheme headers were
 refreshed from the independently retained exact branded Chrome156 capture on
 macOS27.3, independently confirmed with branded Chrome158: JS `platformVersion`, three request platform-version headers and the

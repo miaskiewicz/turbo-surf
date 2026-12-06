@@ -217,7 +217,7 @@
         "fixture": "harness/detection/fixtures/chrome-identity-158.json",
         "browser": "Chrome/158.0.8127.108",
         "v8": "15.8.62.84",
-        "collectedAt": "2026-12-06T15:24:24.154Z",
+        "collectedAt": "2026-12-06T16:54:08.785Z",
         "bundleSha256": "c74b4d7f0368d6d64dc1ec7d4e3bdb7db84a6e1ca68c6294235d7e220325211e"
       }
     },

@@ -33,8 +33,12 @@ pub(crate) fn prepare_sheet(
         if rule.kind == 1 {
             rule.scoped = Some(prepare_rule(tree, document, root, graph, rule)?);
         }
-        // Keyframe percentages are animation steps, never DOM selectors.
-        let grouping = matches!(rule.kind, 4 | 12) || crate::live_stylesheets::is_container(rule);
+        // Grouping blocks whose children are ordinary rules: @media/@supports (4/12),
+        // and every unnamed-type (0) block with a child list — @container, @layer,
+        // @scope. Their child selectors need scope provenance too; a resource at-rule
+        // (@font-face/@keyframes) is type 5/7 with no DOM-selector children, so it is
+        // excluded. Keyframe percentages are animation steps, never DOM selectors.
+        let grouping = matches!(rule.kind, 4 | 12) || (rule.kind == 0 && rule.rules.is_some());
         if let Some(rules) = rule.rules.as_mut().filter(|_| grouping) {
             let mut nested = SheetSnapshot {
                 cycle: false,

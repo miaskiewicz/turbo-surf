@@ -99,16 +99,65 @@ fn append_rules(
                 resource: None,
                 containers: containers.to_vec(),
             }),
-            0 | 5 | 7 => result.push(resource_rule(rule)?),
-            _ => {
-                return Err(format!(
-                    "native live layout does not support CSS rule type {}",
-                    rule.kind
-                ))
-            }
+            0 | 5 | 7 => append_resource_or_block(rule, conditions, containers, result)?,
+            // A novel rule type (e.g. a future at-rule the CSSOM gives a legacy
+            // number we do not map) is logged and skipped, never fatal.
+            _ => skip_unsupported_rule(rule),
         }
     }
     Ok(())
+}
+
+/// A CSSOM unnamed-type (0) rule is either a block that wraps ordinary rules —
+/// `@layer`, `@scope`, and other grouping blocks contribute their children in
+/// place, like `@media` — or a resource definition (`@font-face`, `@keyframes`,
+/// `@property`, `@view-transition`, …). An unrecognized definition is logged and
+/// skipped, never fatal: a single novel at-rule anywhere on the page must not
+/// zero the whole document's layout (observed with `@layer`/`@counter-style` on
+/// wikipedia, which collapsed every element to a 0x0 box).
+fn append_resource_or_block(
+    rule: &RuleSnapshot,
+    conditions: &impl Conditions,
+    containers: &[crate::live_container_queries::Query],
+    result: &mut Vec<ActiveRule>,
+) -> Result<(), String> {
+    if rule.kind == 0 {
+        if let Some(children) = rule.rules.as_deref() {
+            return append_rules(children, conditions, containers, result);
+        }
+    }
+    match resource_rule(rule) {
+        Ok(active) => result.push(active),
+        Err(_) => skip_unsupported_rule(rule),
+    }
+    Ok(())
+}
+
+/// Log a skipped rule once per distinct at-rule / type, then continue. Keyed by
+/// the prelude's leading token (`@layer`, `@counter-style`, …) or the numeric
+/// type, so a page full of the same unsupported rule logs a single line.
+fn skip_unsupported_rule(rule: &RuleSnapshot) {
+    thread_local! {
+        static WARNED: std::cell::RefCell<std::collections::HashSet<String>> =
+            std::cell::RefCell::new(std::collections::HashSet::new());
+    }
+    let label = rule
+        .prelude
+        .as_deref()
+        .map(str::trim)
+        .filter(|prelude| !prelude.is_empty())
+        .map(|prelude| {
+            prelude
+                .split_whitespace()
+                .next()
+                .unwrap_or(prelude)
+                .to_string()
+        })
+        .unwrap_or_else(|| format!("CSS rule type {}", rule.kind));
+    let first_time = WARNED.with(|warned| warned.borrow_mut().insert(label.clone()));
+    if first_time {
+        eprintln!("turbo-surf live layout: skipping unsupported CSS rule ({label})");
+    }
 }
 
 /// An `@container` block: its children apply under one more enclosing query.
@@ -278,13 +327,50 @@ mod tests {
         assert!(active_rules(&[malformed], &TestConditions)
             .unwrap_err()
             .contains("trusted prelude"));
-        let unknown = sheet(serde_json::json!({"rules":[{"type":0,"cssText":"@layer x{}"}]}));
-        assert!(active_rules(&[unknown], &TestConditions)
-            .unwrap_err()
-            .contains("rule type 0"));
+        // An empty @layer block (type 0, no child list) carries no layout selectors;
+        // it is admitted as a known inert rule, never fatal.
+        let empty_layer = sheet(
+            serde_json::json!({"rules":[{"type":0,"cssText":"@layer x{}","prelude":"@layer x"}]}),
+        );
+        assert_eq!(
+            active_rules(&[empty_layer], &TestConditions).unwrap(),
+            ["@layer x{}"]
+        );
+    }
+
+    #[test]
+    fn layer_and_scope_blocks_contribute_their_child_rules_in_place() {
+        // @layer / @scope arrive as type-0 blocks with a child list; their ordinary
+        // rules must apply (MediaWiki wraps layout styles in @layer), interleaved in
+        // source order with following top-level rules.
+        let layered = sheet(serde_json::json!({"rules":[
+            {"type":0,"cssText":"@layer base{.x{width:20px}}","prelude":"@layer base",
+             "rules":[{"type":1,"cssText":".x{width:20px}"}]},
+            {"type":0,"cssText":"@scope (.c){.y{width:30px}}","prelude":"@scope (.c)",
+             "rules":[{"type":1,"cssText":".y{width:30px}"}]},
+            {"type":1,"cssText":".z{width:40px}"}]}));
+        assert_eq!(
+            active_rules(&[layered], &TestConditions).unwrap(),
+            [".x{width:20px}", ".y{width:30px}", ".z{width:40px}"]
+        );
+    }
+
+    #[test]
+    fn known_inert_at_rules_are_admitted_not_fatal() {
+        // Type-0 at-rules that do not affect layout boxes (@counter-style,
+        // @font-feature-values, @page, @property, …) are admitted as inert, so the
+        // surrounding layout rules keep applying instead of the whole sheet aborting.
+        let mixed = sheet(serde_json::json!({"rules":[
+            {"type":0,"cssText":"@counter-style t{system:cyclic;symbols:\"x\"}","prelude":"@counter-style t"},
+            {"type":1,"cssText":".x{width:10px}"}]}));
+        let rules = active_rules(&[mixed], &TestConditions).unwrap();
+        assert!(
+            rules.contains(&".x{width:10px}".to_string()),
+            "surrounding rule must still apply: {rules:?}"
+        );
     }
     #[test]
-    fn imports_with_unmatched_media_are_skipped_and_unhandled_rule_types_are_refused() {
+    fn imports_with_unmatched_media_are_skipped_and_unmapped_rule_types_are_skipped() {
         let print_import = sheet(serde_json::json!({"rules":[
             {"type":3,"cssText":"@import url(p.css) print;","media":"print","styleSheet":{"rules":[{"type":1,"cssText":".x{width:10px}"}]}},
             {"type":3,"cssText":"@import url(gone.css);","media":""},
@@ -293,11 +379,16 @@ mod tests {
             active_rules(&[print_import], &TestConditions).unwrap(),
             [".x{width:20px}"]
         );
+        // A CSSOM rule type we do not map is logged and skipped, never fatal: a
+        // following ordinary rule still applies.
         for kind in [2, 6, 10, 11] {
-            let rule = sheet(serde_json::json!({"rules":[{"type":kind,"cssText":"@x{}"}]}));
+            let rule = sheet(serde_json::json!({"rules":[
+                {"type":kind,"cssText":"@x{}"},
+                {"type":1,"cssText":".x{width:5px}"}]}));
             assert_eq!(
-                active_rules(&[rule], &TestConditions).unwrap_err(),
-                format!("native live layout does not support CSS rule type {kind}")
+                active_rules(&[rule], &TestConditions).unwrap(),
+                [".x{width:5px}"],
+                "unmapped rule type {kind} must be skipped, not fatal"
             );
         }
     }

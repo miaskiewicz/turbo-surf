@@ -120,7 +120,7 @@ export async function readNativeH2Evidence(
   );
   const parsed = readPublishedH2Trace(traceText, raw);
   const lifecycle = structuredClone(
-    read(join(root, "harness/detection/fixtures/h2-priority-lifetimes-chrome156.json")),
+    read(join(root, "harness/detection/fixtures/h2-priority-lifetimes-chrome158.json")),
   );
   lifecycle.nativeSource = source;
   lifecycle.nativeBuild = native.build;

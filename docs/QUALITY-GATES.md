@@ -28,7 +28,7 @@ Use an isolated `CARGO_TARGET_DIR` for concurrent work and the matching addon
 output when running shim tests; do not reuse a test candidate's build directory.
 Default, feature-specific and native SDK builds are distinct configurations; see
 [build features](./BUILD-FEATURES.md) and the
-[Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md).
+[Chrome parity runbook](../harness/detection/CHROME-REVERSION.md).
 
 ## JavaScript host coverage
 

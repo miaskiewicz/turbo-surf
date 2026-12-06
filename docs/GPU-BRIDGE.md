@@ -46,7 +46,7 @@ CoreText-only and combined profiles in the
 [validation matrix](BUILD-FEATURES.md#current-engine-validation-matrix). The
 `detection_trace --build-info` diagnostic reports compiled `gpuMetal`/`coretext`
 booleans and the actual V8 version. Historical alternate-SDK procedures in the
-[parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md) are separate
+[parity runbook](../harness/detection/CHROME-REVERSION.md) are separate
 reference builds; they are not evidence that the current optional profile passed.
 Selecting an SDK alone does not install GPU hooks.
 

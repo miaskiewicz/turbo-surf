@@ -1,5 +1,5 @@
 {
-  "note": "Allowlist for oracle-scan.mjs. Oracles matching an allowlist glob are reported as INTENTIONALLY-FROZEN instead of actionable-stale; `ignore` globs are not oracles at all (transient run dumps). More-specific entries come first so the precise reason wins. As a Chrome family is re-grounded to the current target, remove its entry so the gate starts enforcing currency on it. Workflow: docs/ORACLE-RECAPTURE.md.",
+  "note": "Allowlist for oracle-scan.mjs. Oracles matching an allowlist glob are reported as INTENTIONALLY-FROZEN instead of actionable-stale; `ignore` globs are not oracles at all (transient run dumps). More-specific entries come first so the precise reason wins. As a Chrome family is re-grounded to the current target, remove its entry so the gate starts enforcing currency on it. Workflow: harness/detection/CHROME-REVERSION.md.",
   "ignore": ["**/*-LAST-RUN.json", "**/engine-154/profiles/**"],
   "allowlist": [
     {

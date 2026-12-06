@@ -329,7 +329,7 @@ cargo build --release -p turbo-surf-napi   # build the .node addon (then node ad
 
 See [`../harness/detection/README.md`](../harness/detection/README.md) for a fresh-jar
 Chrome/native comparison with all native fingerprint/raster features enabled.
-The [Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md) lists
+The [Chrome parity runbook](../harness/detection/CHROME-REVERSION.md) lists
 the SDK setup, every required opt-in, executable/addon selection and validation order.
 `PageSession::open_with_init_script` installs opt-in diagnostics before page scripts;
 `TURBO_SURF_HTTP_TRACE` records native application HTTP requests, responses and decoded

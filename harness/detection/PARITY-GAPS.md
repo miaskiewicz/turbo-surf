@@ -14,7 +14,7 @@ and combined validation are recorded. Work left outside PR26 is tracked in
 has its dedicated [issue #27](https://github.com/miaskiewicz/turbo-surf/issues/27).
 Do not close either issue merely because the PR merges.
 
-Reproduce the current configuration with the [Chrome155 parity runbook](./CHROME-PARITY-RUNBOOK.md); it separates required opt-ins and measured evidence from remaining parity gaps.
+Reproduce the current configuration with the [Chrome155 parity runbook](./CHROME-REVERSION.md); it separates required opt-ins and measured evidence from remaining parity gaps.
 
 Browser-identity gaps (wire headers, client hints, TLS/H2, JS identity) against the
 default Chrome release are measured by the identity battery and listed, each with

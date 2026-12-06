@@ -30,7 +30,7 @@ capture's actual browser/V8 identity; those earlier controls remain historical.
 The frozen .85 oracle now measures actual V815.5.35.25, so its engine patch differs
 from the native15.5.35.23-rusty SDK. The source profile is not silently relabeled;
 this remaining alignment work is tracked in [issue28](https://github.com/miaskiewicz/turbo-surf/issues/28).
-Use the [Chrome parity runbook](../CHROME-PARITY-RUNBOOK.md) for the complete
+Use the [Chrome parity runbook](../CHROME-REVERSION.md) for the complete
 feature, timing, tracing and executable-selection procedure and current validation limits.
 On2026-10-15 the version smoke, WindowProxy/security, original module-source units
 and code-generation regressions all pass with the matching guarded archive.

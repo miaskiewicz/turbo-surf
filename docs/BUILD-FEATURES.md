@@ -220,4 +220,4 @@ profile, environment/SDK inputs and artifact hash with validation results. Loadi
 an exact addon with `TURBO_SURF_NAPI_PATH` selects that file; it does not rebuild
 it or validate its feature graph. Release tests and feature-specific controls are
 listed in [Quality gates](QUALITY-GATES.md) and the
-[Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md).
+[Chrome parity runbook](../harness/detection/CHROME-REVERSION.md).

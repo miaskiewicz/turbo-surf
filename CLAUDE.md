@@ -145,7 +145,7 @@ to ship/publish/release.
   [`PUBLISHING.md`](./PUBLISHING.md).
 - **Harness:** [`harness/competitive/README.md`](./harness/competitive/README.md),
   [`harness/crawlers/README.md`](./harness/crawlers/README.md).
-- **Chrome parity setup:** [`harness/detection/CHROME-PARITY-RUNBOOK.md`](./harness/detection/CHROME-PARITY-RUNBOOK.md) (SDK, all-feature builds, opt-in flags, controls and evidence).
+- **Chrome parity setup:** [`harness/detection/CHROME-REVERSION.md`](./harness/detection/CHROME-REVERSION.md) (SDK, all-feature builds, opt-in flags, controls and evidence).
 - **Playwright drop-in:** [`rust/playwright-shim/LIMITATIONS.md`](./rust/playwright-shim/LIMITATIONS.md)
   (per-method coverage map).
 

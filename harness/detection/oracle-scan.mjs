@@ -10,7 +10,7 @@
 //
 // Pure + offline: it reads committed JSON/.capture files, launches nothing. The CLI
 // (`node harness/detection/oracle-scan.mjs`) prints the report and exits non-zero
-// when an un-allowlisted oracle is stale. See docs/ORACLE-RECAPTURE.md.
+// when an un-allowlisted oracle is stale. See harness/detection/CHROME-REVERSION.md.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";

@@ -100,6 +100,21 @@ pub(crate) fn definition(source: &str) -> Result<Definition, String> {
         {
             Ok(Definition::ViewTransition)
         }
+        // At-rules that are valid but do not affect layout box geometry. They are
+        // recognized explicitly (not an "unknown" rule) and admitted as inert so the
+        // surrounding stylesheet keeps laying out. @layer/@scope blocks with a child
+        // list are recursed before reaching here (see live_stylesheets); only their
+        // childless/empty forms, and the non-color/non-navigation variants above,
+        // land in this arm.
+        [CssRule::CounterStyle(_)]
+        | [CssRule::FontPaletteValues(_)]
+        | [CssRule::FontFeatureValues(_)]
+        | [CssRule::Page(_)]
+        | [CssRule::Property(_)]
+        | [CssRule::ViewTransition(_)]
+        | [CssRule::LayerStatement(_)]
+        | [CssRule::LayerBlock(_)]
+        | [CssRule::Scope(_)] => Ok(Definition::Inert),
         _ => Err("native layout resource definition has an unexpected rule kind".into()),
     }
 }
@@ -1005,14 +1020,30 @@ mod definition_tests {
                 "@view-transition{navigation:auto}",
                 Ok(Definition::ViewTransition),
             ),
+            // Layout-irrelevant at-rules are admitted as inert (not fatal): a
+            // non-color @property, a @view-transition with non-navigation props,
+            // @counter-style, @page, @font-feature-values.
+            (
+                "@property --n{syntax:'<length>';inherits:false;initial-value:1px}",
+                Ok(Definition::Inert),
+            ),
+            (
+                "@view-transition{navigation:auto;types:slide}",
+                Ok(Definition::Inert),
+            ),
+            (
+                "@counter-style t{system:cyclic;symbols:\"x\"}",
+                Ok(Definition::Inert),
+            ),
+            ("@page{margin:1cm}", Ok(Definition::Inert)),
         ];
         for (source, expected) in cases {
             assert_eq!(definition(source), expected, "{source}");
         }
+        // Still errors (the caller logs and skips these): an unnamed @container, an
+        // ordinary style rule, and a grouping block that should have been recursed.
         for source in [
             "@container (width>1px){p{color:red}}",
-            "@property --n{syntax:'<length>';inherits:false;initial-value:1px}",
-            "@view-transition{navigation:auto;types:slide}",
             "p{color:red}",
             "@media screen{p{color:red}}",
         ] {

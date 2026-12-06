@@ -63,6 +63,7 @@ pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<boo
         width: width as f32,
         height: height as f32,
         initial_font_size: 16.0,
+        device_scale: 1.0,
         host: live_layout_media::HostMedia::capture(true),
     }
     .matches(query)

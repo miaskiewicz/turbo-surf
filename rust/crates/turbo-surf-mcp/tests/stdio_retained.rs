@@ -83,6 +83,16 @@ impl Rpc {
 }
 impl Drop for Rpc {
     fn drop(&mut self) {
+        // Close stdin so the server exits on EOF and the coverage-instrumented
+        // child flushes its profraw; SIGKILL only if it overstays the budget.
+        drop(self.child.stdin.take());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

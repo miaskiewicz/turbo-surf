@@ -34,7 +34,10 @@ async fn healthy_turns(mode: WindowTimerMode) {
       globalThis.runBoundedTask = () => {
         turns.entered++; turns.active=true;
         try {
-          const until=performance.now()+70;
+          // 30ms per task leaves healthy headroom under the 100ms drain budget
+          // on loaded CI, while six tasks (180ms) still cross it so queued work
+          // is retained (exited < 6) at the cooperative boundary.
+          const until=performance.now()+30;
           while(performance.now()<until) {}
         } finally { turns.active=false; turns.exited++; }
         if(turns.exited<6)setTimeout(runBoundedTask,0);

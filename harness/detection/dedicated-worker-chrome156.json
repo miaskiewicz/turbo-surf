@@ -1,6 +1,6 @@
 {
-  "browser": "Chrome/156.0.8078.47",
-  "v8": "15.6.75.19",
+  "browser": "Chrome/158.0.8127.108",
+  "v8": "15.8.62.84",
   "probeSha256": "3fed56b96ac3ef6907c0fc1225833458afc10b3678b3528abf926a4bb519bd37",
   "collectorSha256": "94069d7b43b2f94c49500e25469c7295c9d911a13efc18064206db465297d2f3",
   "flags": [

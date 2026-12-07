@@ -1,6 +1,6 @@
 # Chrome versus turbo-surf detection harness
 
-Start with the [Chrome parity runbook](./CHROME-PARITY-RUNBOOK.md) for exact SDK/build commands, every comparison flag, opt-in timing and bridge settings, artifact checks and test order.
+Start with the [Chrome parity runbook](./CHROME-REVERSION.md) for exact SDK/build commands, every comparison flag, opt-in timing and bridge settings, artifact checks and test order.
 
 To move the emulated browser identity to a new Chrome release, follow
 [CHROME-REVERSION.md](./CHROME-REVERSION.md): `node harness/detection/reversion-chrome.mjs --chrome <Chrome.app>`
@@ -1046,7 +1046,7 @@ ownership, callable descriptors and raw property order:
 node harness/detection/api-inventory.mjs /tmp/turbo-api-shape/comparison.json harness/detection/API-INVENTORY.json
 ```
 
-[REMEASURE-156.md](./REMEASURE-156.md) gives the complete Chrome 156 re-measurement:
+[CHROME-REVERSION.md](./CHROME-REVERSION.md) gives the complete Chrome 156 re-measurement:
 oracle freeze, stock or native155 build, same-scope and expanded collectors
 (`api-shape-interfaces.js`), and the same-scope `api-inventory-diff.mjs` comparison.
 It also states the labeling rules for an oracle or engine change.

@@ -2157,7 +2157,7 @@ residual work beyond this PR, with audio separately deferred in
   harness assets. Combined turbo-surf and native155 checks remain pending after
   these integrations; component passes alone do not establish Google acceptance.
 
-- Add a central [Chrome155 parity runbook](harness/detection/CHROME-PARITY-RUNBOOK.md) with exact native SDK/build commands, feature and tracing flags, timing options, artifact checks, test order and evidence limits; link it from the agent documentation index, SDK, engine and main harness docs. Document inherited environment/`.env` effects, addon shadowing, browser version drift and incomplete control-path selection.
+- Add a central [Chrome155 parity runbook](harness/detection/CHROME-REVERSION.md) with exact native SDK/build commands, feature and tracing flags, timing options, artifact checks, test order and evidence limits; link it from the agent documentation index, SDK, engine and main harness docs. Document inherited environment/`.env` effects, addon shadowing, browser version drift and incomplete control-path selection.
 - Supervise test and matrix children with abort signals, bounded cleanup and full
   private output logs. Retire owned groups even when their leader exits first;
   test teardown waits for retirement before starting the next case. Nine offline

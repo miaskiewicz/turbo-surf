@@ -57,7 +57,9 @@ Page selection, closing and viewport resizing cannot be scoped to a child frame.
 A child `goto` follows its exact native iframe host and waits for that host's
 actual load completion. A fragment-only navigation preserves the document and
 closures. Child reload preserves the final committed request method and body,
-including redirect rewrites. As measured in Chrome 156, pushState/replaceState
+including redirect rewrites. Re-measured on Chrome 158.0.8127.108 (loopback CDP
+probe `harness/detection/history-navigation-control.mjs`, control
+`fixtures/history-navigation-chrome158.json`): pushState/replaceState
 entries reload with GET; an ordinary hash change preserves the original POST.
 Reloading srcdoc uses the original source, not a serialization of mutated markup.
 

@@ -478,7 +478,7 @@ controls complete genuine consent
 and form navigation, but reliable native SERP acceptance remains unresolved. See
 the [latest sanitized capture](./harness/detection/GOOGLE-LAST-RUN.json),
 [reusable differential harness](./harness/detection/README.md),
-[exact Chrome155 setup and flags](./harness/detection/CHROME-PARITY-RUNBOOK.md) and
+[exact Chrome155 setup and flags](./harness/detection/CHROME-REVERSION.md) and
 [dated observations](./harness/detection/FINDINGS.md).
 
 **Render-tier realism.** The isolate is shaped to match real Chrome structurally, verified by
@@ -577,7 +577,7 @@ audio ([#27](https://github.com/miaskiewicz/turbo-surf/issues/27)); in turbo-dom
 [inset box-shadow](https://github.com/miaskiewicz/turbo-dom/issues/192), plus the
 block/table layout residuals already filed there. Measurement history:
 [findings](./harness/detection/FINDINGS.md),
-[runbook](./harness/detection/CHROME-PARITY-RUNBOOK.md),
+[runbook](./harness/detection/CHROME-REVERSION.md),
 [remaining work](./harness/detection/PARITY-GAPS.md).
 
 

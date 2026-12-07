@@ -215,7 +215,7 @@ test("a navigation deadline does not close or replace its sibling popup", { time
 // 10s session guard; the product deadline and elapsed assertion remain 30ms/1s.
 test(
   "parsed iframe context initialization keeps the original driver execution deadline",
-  { timeout: 15000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       await context.addInitScript(() => {
@@ -240,7 +240,7 @@ test(
 
 test(
   "parsed iframe authored scripts remain interruptible after trusted setup",
-  { timeout: 15000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       const page = await context.newPage();

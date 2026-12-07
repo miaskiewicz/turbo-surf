@@ -1,7 +1,7 @@
 # Cold-page HTTP/2 priority evidence
 
 A frozen dependency ID is one timing observation. Thirteen fresh-profile runs
-of the unchanged Chrome 156.0.8078.80 battery produced both iframe and root GET
+of the re-measured Chrome 158.0.8127.108 battery (identical to the 156 baseline: weight 256/220, exclusive, PriorityLowerBound chaining) produced both iframe and root GET
 parents. Runs 8 and 12 used the same request order and IDs (iframe 9, GET 11),
 but the GET parent was respectively 9 and 0. Runs 0 and 3 likewise produced
 font-style and root POST parents with the same preceding request order.

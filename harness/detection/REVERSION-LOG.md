@@ -36,3 +36,24 @@ Do not rewrite past entries. Add a new one at the bottom each reversion.
     matches Chrome 158 (`Not.A/Brand` v24, reordered).
   - Reversion artifact: `harness/detection/artifacts/reversion-158-20261206T230106Z.json`.
 - **Not claimed:** Chrome 159 (released ~2026-12 but too new to claim parity).
+
+---
+
+## 2026-12-07 — Chrome-158 measurement-doc re-capture (feat/reversion-playbook)
+
+Real Chrome-158 captures against the frozen oracle `158.0.8127.108` to re-ground
+measurement-provenance docs that still cited Chrome 156.
+
+- **H2 priority (`h2-priority-band-control.mjs`):** weights 256/220, `exclusive: true`,
+  `PriorityLowerBound` chaining (s5→dep1, s7→dep3, s9→dep5) — identical to the 156
+  baseline. Re-grounded: `transport/README.md`, `docs/H2-PRIORITY-LIFECYCLE.md`.
+- **Request headers (`chrome-identity-battery.mjs`):** fetch/XHR header order
+  `:method,:authority,:scheme,:path, sec-ch-ua-platform, user-agent, sec-ch-ua,
+  sec-ch-ua-mobile, accept, sec-fetch-*, referer, accept-encoding, accept-language,
+  cookie, priority` — unchanged from 156. Re-grounded: `docs/HEADER-ORDER.md`.
+- **Decoders:** AVIF/JXL note re-grounded 156→158 in `AGENTS.md`.
+- **Pending real 158 re-capture (flagged in-doc, not relabeled):**
+  `docs/MCP-RETAINED-PAGES.md` pushState/replaceState (headless 158 oracle has no
+  network → same-origin probe lands on `chrome-error://`); `rust/HEADLESS-HYDRATION.md`
+  image-format and `dedicated-worker-chrome156.json` controls (156-named rust fixtures;
+  regenerating cascades into rust test inputs). Behavior is version-stable in each case.

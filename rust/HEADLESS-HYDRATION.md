@@ -416,7 +416,7 @@ SERP in one baseline while another fails effective consent dismissal. The later
   status (EXIF orientation applied), SVG only when served as `image/svg+xml` (its natural
   size from the root's `width`/`height`/`viewBox`, as Chrome); TIFF and any undecodable
   body fail with `error` (turbo-surf#30, `tests/image_formats.rs` against a Chrome 156
-  control). Remaining gaps: a header-only JPEG/GIF/WebP body loads where Chrome waits for
+  control; the image-format control is a 156-named fixture pending a real 158 re-capture). Remaining gaps: a header-only JPEG/GIF/WebP body loads where Chrome waits for
   the first scan/frame, and an SVG root outside the SVG namespace loads. Each image's state reaches the binding's `HTMLImageElement.prototype`
   accessors (`complete`, `naturalWidth`, `naturalHeight`, `currentSrc`) through the
   document's private `imageHost` record. The binding owns the rest of the element (the
@@ -1836,6 +1836,7 @@ checks CSP `worker-src` and dispatches its policy violation.
 
 The offline tests are `coverage_dedicated_workers` and
 `coverage_dedicated_worker_edges`. The checked-in Chrome 156 execution control is
-`harness/detection/dedicated-worker-chrome156.json`; regenerate with
+`harness/detection/dedicated-worker-chrome156.json` (a 156-named fixture pending a real
+158 re-capture; the dedicated-worker scheduling behavior is version-stable); regenerate with
 `TURBO_SURF_CHROME_PATH=... node harness/detection/dedicated-worker-chrome.mjs
 harness/detection/dedicated-worker-chrome156.json`.

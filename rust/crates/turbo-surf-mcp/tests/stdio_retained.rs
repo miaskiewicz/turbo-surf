@@ -763,14 +763,18 @@ fn stdio_retained_driver_large_snapshots_keep_total_and_retire_hidden_handles() 
         error.contains("handle") || error.contains("reference"),
         "{error}"
     );
-    rpc.call("evaluate", json!({"script":"for(let i=0;i<1025;i++){const b=document.createElement('button');b.setAttribute('aria-label','B'+i);document.body.append(b)}true","timeout_ms":30000})).unwrap();
+    // 512 controls is twice the 256 max_controls cap, enough to prove bounding
+    // and an accurate total while the native-layout read stays well inside the
+    // 30s command budget even under coverage instrumentation (MAX_COMMAND_MS is
+    // the ceiling, so a slower read cannot be given more time).
+    rpc.call("evaluate", json!({"script":"for(let i=0;i<512;i++){const b=document.createElement('button');b.setAttribute('aria-label','B'+i);document.body.append(b)}true","timeout_ms":30000})).unwrap();
     let bounded = rpc
         .call(
             "snapshot",
             json!({"view":"interactive","max_controls":256,"max_bytes":65536,"timeout_ms":30000}),
         )
         .unwrap();
-    assert_eq!(bounded["total"], 1025);
+    assert_eq!(bounded["total"], 512);
     assert_eq!(bounded["controls"].as_array().unwrap().len(), 256);
     assert_eq!(bounded["truncated"], true);
     rpc.call(

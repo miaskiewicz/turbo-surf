@@ -57,3 +57,22 @@ measurement-provenance docs that still cited Chrome 156.
   network → same-origin probe lands on `chrome-error://`); `rust/HEADLESS-HYDRATION.md`
   image-format and `dedicated-worker-chrome156.json` controls (156-named rust fixtures;
   regenerating cascades into rust test inputs). Behavior is version-stable in each case.
+
+---
+
+## 2026-12-07 — Chrome-158 History API control (feat/reversion-playbook)
+
+Closed the pushState/replaceState re-capture gap flagged above with a real
+localhost-server capture, not a relabel. New harness
+`harness/detection/history-navigation-control.mjs` starts a loopback HTTPS server
+(records request methods), drives the frozen oracle `158.0.8127.108` over CDP
+through POST → pushState/hash-change → reload, and records what the server
+re-issues. Control: `fixtures/history-navigation-chrome158.json`.
+
+- **pushState entry reload = GET** (observed `GET /pushed-after-post` after a POST).
+- **hash change preserves the original POST** (observed `POST` re-issued on reload).
+- pushState adds a history entry (length 1→2); replaceState replaces in place;
+  `popstate` fires on same-document traversal.
+
+Re-grounded `docs/MCP-RETAINED-PAGES.md`. This confirms the behavior is identical
+to the prior Chrome-156 measurement.

@@ -1,7 +1,7 @@
 {
-  "browser": "Chrome/156.0.8078.47",
-  "v8": "15.6.75.19",
-  "collectorSha256": "b81b5eb4d66bfdfe5feb36431b289429d6c0e17f7bd1306f29124eeeae005c04",
+  "browser": "Chrome/158.0.8127.88",
+  "v8": "15.8.62.31",
+  "collectorSha256": "6501dd4e86119517aba8aa1420369d043ce01c006879109792fb882f56f6576b",
   "fixtures": {
     "history-location-probe.js": "f17093945987f63221a469c2cff7f664179e24afc29ad81f089008ad605eeee7",
     "viewport-orientation-probe.js": "3fafaf3247ad89889245fa2a6e49c75764107a5e81bdaa39bf370a779b3bc0f2",
@@ -11,6 +11,7 @@
   },
   "flags": [
     "--headless=new",
+    "--enable-features=PrivacySandboxAdsAPIsOverride,Fledge,InterestGroupStorage,AdInterestGroupAPI,FencedFrames,AttributionReporting,ConversionMeasurement",
     "--remote-debugging-pipe",
     "--user-data-dir=<fresh-profile>",
     "--no-first-run",
@@ -9053,6 +9054,18 @@
               "native": true
             }
           },
+          "globalPrivacyControl": {
+            "c": true,
+            "e": true,
+            "get": {
+              "name": "get globalPrivacyControl",
+              "length": 0,
+              "constructible": false,
+              "prototype": false,
+              "native": true
+            },
+            "set": "undefined"
+          },
           "gpu": {
             "c": true,
             "e": true,
@@ -9100,6 +9113,18 @@
               "native": true
             },
             "set": "undefined"
+          },
+          "install": {
+            "c": true,
+            "e": true,
+            "w": true,
+            "v": {
+              "name": "install",
+              "length": 0,
+              "constructible": false,
+              "prototype": false,
+              "native": true
+            }
           },
           "javaEnabled": {
             "c": true,

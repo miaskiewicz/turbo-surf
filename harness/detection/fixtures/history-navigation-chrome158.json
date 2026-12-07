@@ -1,0 +1,94 @@
+{
+  "browser": "Chrome/158.0.8127.108",
+  "jsVersion": "15.8.62.84",
+  "pushState": {
+    "before": 1,
+    "afterPush": {
+      "href": "/pushed",
+      "length": 2
+    },
+    "afterReplace": {
+      "href": "/replaced",
+      "length": 2
+    }
+  },
+  "popstate": {
+    "popstate": true,
+    "href": "/replaced"
+  },
+  "pushEntryReloadMethods": ["GET"],
+  "hashChangeReloadMethods": ["POST", "POST"],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/form?a",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "POST",
+      "path": "/posted?a",
+      "body": 7
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pushed-after-post",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/form?b",
+      "body": 0
+    },
+    {
+      "method": "POST",
+      "path": "/posted?b",
+      "body": 7
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    },
+    {
+      "method": "POST",
+      "path": "/posted?b",
+      "body": 7
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "body": 0
+    }
+  ],
+  "collectorSha256": "a2c54cfae1abfd479113077f7776311e026e549b50b1bded6f3c943a78c5b38a"
+}

@@ -4,12 +4,39 @@
 use turbo_dom_parser::rtdom::tree::Handle;
 use turbo_dom_parser::rtdom::Tree;
 
-/// Collapsed, trimmed text content (the `dom-ops` `textOf` helper).
+/// Collapsed, trimmed rendered text (the `dom-ops` `textOf` helper). Unlike raw
+/// `textContent`, the content of non-rendered subtrees (`<style>`, `<script>`,
+/// `<template>`, `<noscript>`) is excluded, so an element that inlines CSS/JS —
+/// as google.com buttons do — does not leak that text into its accessible name.
 pub fn text_of(tree: &Tree, h: Handle) -> String {
-    tree.text_content(h)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::new();
+    collect_rendered_text(tree, h, &mut out);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const TEXT_NODE: u8 = 3;
+const ELEMENT_NODE: u8 = 1;
+/// Elements whose text content is not rendered (CDATA/raw-text or inert hosts).
+const NON_RENDERED_TAGS: &[&str] = &["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"];
+
+fn collect_rendered_text(tree: &Tree, h: Handle, out: &mut String) {
+    match tree.node_type_id(h) {
+        TEXT_NODE => {
+            if let Some(value) = tree.node_value(h) {
+                out.push_str(&value);
+            }
+        }
+        ELEMENT_NODE => {
+            let tag = tree.tag_name(h).unwrap_or_default();
+            if NON_RENDERED_TAGS.contains(&tag.as_str()) {
+                return;
+            }
+            for child in tree.children(h) {
+                collect_rendered_text(tree, child, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn input_role(type_attr: Option<&str>) -> &'static str {
@@ -298,6 +325,20 @@ mod tests {
     }
 
     #[test]
+    fn accessible_name_excludes_non_rendered_subtrees() {
+        // Inline <style>/<script> text is not rendered and must not leak into
+        // the accessible name (observed on google.com, where buttons inline CSS).
+        let tree = Tree::parse(
+            "<a href='/x'><style>.q{display:none}</style>Click me</a>\
+             <button>Go<script>var x=1</script></button>\
+             <a href='/y'><template>ignored</template>Deals</a>",
+        );
+        assert_eq!(accessible_name(&tree, first(&tree, "a")), "Click me");
+        assert_eq!(accessible_name(&tree, first(&tree, "button")), "Go");
+        assert_eq!(text_of(&tree, first(&tree, "a[href='/y']")), "Deals");
+    }
+
+    #[test]
     fn accessible_name_priority() {
         let t1 = Tree::parse("<button aria-label='Lbl'>Text</button>");
         assert_eq!(accessible_name(&t1, first(&t1, "button")), "Lbl");
@@ -311,6 +352,18 @@ mod tests {
         assert_eq!(accessible_name(&t5, first(&t5, "a")), "T");
         let t6 = Tree::parse("<span></span>");
         assert_eq!(accessible_name(&t6, first(&t6, "span")), "");
+    }
+
+    #[test]
+    fn text_of_skips_comment_node_children() {
+        // A comment child is neither a text nor an element node, so it exercises
+        // the catch-all branch of collect_rendered_text and its content must not
+        // leak into the rendered text.
+        let tree = Tree::parse("<div id='d'>before<!--skip me-->after</div>");
+        assert_eq!(
+            text_of(&tree, tree.get_element_by_id("d").unwrap()),
+            "beforeafter"
+        );
     }
 
     #[test]

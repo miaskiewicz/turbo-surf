@@ -9,7 +9,7 @@ const sourceUrl = new URL(
   import.meta.url,
 );
 const source = readFileSync(sourceUrl, "utf8");
-const create = new vm.Script(`${source}\n_createHostKeyboardModifiers`, {
+const create = new vm.Script(`${source}\ncreateHostKeyboardModifiers`, {
   filename: fileURLToPath(sourceUrl),
 }).runInNewContext();
 const plain = (value) => JSON.parse(JSON.stringify(value));

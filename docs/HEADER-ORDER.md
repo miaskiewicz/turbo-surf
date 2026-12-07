@@ -1,8 +1,12 @@
 # Authored request header order
 
-Fetch/XHR headers use Chrome 156's Blink header-map iteration before the network
+Fetch/XHR headers use Chrome 158's Blink header-map iteration before the network
 stack adds its fixed fields. Fetch normalizes and sorts names; XHR preserves the
-order of `setRequestHeader`. The transport carries that provenance separately
+order of `setRequestHeader`. Re-measured on Chrome 158.0.8127.108 (2026-12-07,
+`chrome-identity-battery.mjs` against the frozen oracle): the fetch/XHR request-header
+order is `:method, :authority, :scheme, :path, sec-ch-ua-platform, user-agent, sec-ch-ua,
+sec-ch-ua-mobile, accept, sec-fetch-site, sec-fetch-mode, sec-fetch-dest, referer,
+accept-encoding, accept-language, cookie, priority` — unchanged from the 156 baseline. The transport carries that provenance separately
 from its lookup map, hashes case-folded ASCII names as UTF-16 with rapidhash, and
 reproduces quadratic probing and table growth. This handles collisions and
 reversed insertion, rather than assigning a special slot to one probe header.
@@ -12,8 +16,8 @@ network template. Even a request without authored headers needs this map when
 the negotiated hint subset changes collisions.
 HTTP/1.1 Host and Connection precede the Blink block.
 
-The selected profile is the frozen branded Chrome 156 profile. Chrome for Testing
-156.0.8078.80 reports the same revision and V8 version but has different field-trial
+The selected profile is the frozen branded Chrome 158 profile (158.0.8127.108). Chrome for Testing
+158.0.8127.88 reports the same revision and V8 version but has different field-trial
 settings and brands. Its testing configuration enables `ReduceAcceptLanguage`
 and `ReduceAcceptLanguageHTTP`; this puts automatic Accept-Language inside the
 Blink map. Disabling both features reproduces the frozen profile's placement at
@@ -66,14 +70,14 @@ borrow a viewport hint from its parent's base URL. Clients without a layout
 viewport omit these hints. The origin trust and same-origin hint policy still
 apply before emission.
 
-`harness/detection/viewport-hint-control.mjs` captures Chrome 156.0.8078.80 with
+`harness/detection/viewport-hint-control.mjs` captures Chrome 158.0.8127.108 with
 731×419 and 997×601 host viewports, a 321×123 HTTP child, and a srcdoc negative
 control. The native localhost test compares the actual wire values with
 `rust/crates/turbo-surf-render/tests/fixtures/viewport_hints_chrome156.json` and
 checks the recorder source hash. The control uses the same oracle environment
 variables as the author-header recorder.
 
-The exact frozen Chrome 156.0.8078.47 CORS control is
+The exact frozen Chrome 158.0.8127.108 CORS control is
 `turbo-surf-render/tests/fixtures/author_preflight_chrome156.json`, recorded by
 `harness/detection/author-preflight-control.mjs`. It records complete OPTIONS and
 PUT requests for the battery header pair, 24 colliding author headers, a

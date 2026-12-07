@@ -190,9 +190,9 @@ check or source audit does not establish cross-platform execution.
 
 ## Dependency identity and verification
 
-The v0.8.8 release candidate pins `turbo-dom`, `turbo-dom-browser-env`,
+The v0.8.9 release candidate pins `turbo-dom`, `turbo-dom-browser-env`,
 `turbo-dom-layout` and `turbo-dom-raster` to their published versions.
-[Cargo.lock](../rust/Cargo.lock) records checksums for all four crates at 0.8.8
+[Cargo.lock](../rust/Cargo.lock) records checksums for all four crates at 0.8.9
 and uses registry `turbo-dom-v8` 158.0.0 and
 `turbo-surf-deno-core` 0.412.7.
 
@@ -220,4 +220,4 @@ profile, environment/SDK inputs and artifact hash with validation results. Loadi
 an exact addon with `TURBO_SURF_NAPI_PATH` selects that file; it does not rebuild
 it or validate its feature graph. Release tests and feature-specific controls are
 listed in [Quality gates](QUALITY-GATES.md) and the
-[Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md).
+[Chrome parity runbook](../harness/detection/CHROME-REVERSION.md).

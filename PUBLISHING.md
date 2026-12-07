@@ -12,8 +12,11 @@ packages also include the NAPI addon used by the Playwright facade.
 
 The `v*` tag fires npm + crates; the **PyPI wheel ships on a SEPARATE `pyv*` tag**
 (e.g. `pyv0.6.0`) so it never fires on the npm/crates release. A tagged PyPI
-release fails if `PYPI_TOKEN` is absent; manual dispatch builds and tests without
-publishing. Cut BOTH tags at the same version for a full release.
+release fails if `PYPI_TOKEN` is absent; manual dispatch defaults to a dry run.
+For recovery, set `publish=true`, `release_tag=pyvX.Y.Z`, and `source_commit` to
+the full tagged commit. Both release tags must point at that commit; the workflow
+checks out that tag, repeats all build and consumer gates, then publishes. Never
+move a published tag. Cut BOTH tags at the same version for a full release.
 (The `turbo-surf-napi` + `turbo-surf-transform` crates are not published to
 crates.io. The napi addon ships as a prebuilt `.node` in each matching optional
 platform package — see [Per-platform packages](#per-platform-packages-replaces-turbo-surf288-bundled-model) below —
@@ -52,9 +55,9 @@ Compiled core/MCP constants and NAPI/Python version functions use
 Check manifests and lockfile roots for the old version with `rg`; historical
 changelog entries and unrelated dependency versions must retain their own versions.
 
-## v0.8.8 candidate status
+## v0.8.9 candidate status
 
-The 0.8.8 candidate resolves all four Turbo-DOM 0.8.8 crates from crates.io. Run the
+The 0.8.9 candidate resolves all four Turbo-DOM 0.8.9 crates from crates.io. Run the
 release guard and actual package-consumer checks on the registry graph in the
 release PR before tagging.
 
@@ -75,7 +78,7 @@ release PR before tagging.
    compiled inputs and resolved feature graph still match.
 3. Complete the [actual packaged-consumer procedure](./rust/release-deps/surf-consumer/README.md).
    Require real-registry verification of the exact dependencies in the selected
-   release lockfile. For v0.8.8 the lockfile selects the published turbo-dom 0.8.8 family,
+   release lockfile. For v0.8.9 the lockfile selects the published turbo-dom 0.8.9 family,
    turbo-dom-v8 158.0.0, and the pinned Deno and transport distributions. See
    [Cargo.lock](./rust/Cargo.lock) for exact versions and checksums. Surf product
    tags do not publish those prerequisites.
@@ -127,16 +130,17 @@ release PR before tagging.
    hash-verified before any npm publication. The aggregate job extracts the exact
    launcher and Linux platform tarballs into a private consumer directory, runs
    that extracted CLI and addon, and retains their receipts. Publish jobs consume
-   only those verified tarballs and require an actual push of the exact release
-   tag; a manual workflow dispatch cannot return a publishable artifact.
+   only those verified tarballs. A tag push publishes normally; a manual recovery
+   requires `publish=true`, the exact `vX.Y.Z` tag, and its full source commit.
+   Both release tags and the checked-out source must resolve to that commit.
    Before publication, npm packs the assembled package, verifies its integrity,
    all four binaries, launchers and license files, extracts that exact tarball
    outside the checkout and repeats the same three-request JavaScript smoke through
    its packaged Node CLI using `scripts/smoke-mcp-release.py`.
-   Only a tag-push event passes the verified tarball to `npm publish`; receipts
-   retain hashes, actual artifact paths and subprocess results. Manual dispatch
-   runs the same four builds and assembled-tarball smoke without publishing,
-   including when dispatched against a tag. The Rust crates workflow instead
+   Receipts retain hashes, actual artifact paths and subprocess results. Manual
+   dispatch defaults to a dry run and runs the same four builds and assembled
+   tarball smoke; explicit guarded recovery can publish those verified tarballs.
+   The Rust crates workflow instead
    treats manual dispatch as publication: select the exact matching `v*` tag;
    it checks release metadata and uses `cargo publish --locked` for all five crates.
    Do not dispatch that workflow as a dry run. Every Python platform job installs its
@@ -321,8 +325,8 @@ patch identities, and required archive/registry verification.
 Core and render consume
 those published packages through explicit Cargo aliases; the transport
 and Deno families have no root source overrides. Development revisions of the
-four DOM crates are candidate evidence only. The v0.8.8 release must resolve
-their published 0.8.8 distributions, with no root Git patches or directory-source
+four DOM crates are candidate evidence only. The v0.8.9 release must resolve
+their published 0.8.9 distributions, with no root Git patches or directory-source
 replacement.
 
 Build development binaries with Rust 1.98.0 and the committed workspace lockfile
@@ -369,7 +373,7 @@ from `turbo-dom-raster`. The release guard
 requires the published registry graph described above. turbo-surf no longer
 depends on turbo-html2pdf.
 
-The release/v0.8.8 dependency update selects `turbo-dom-v8` 158.0.0,
+The release/0.8.9 dependency update selects `turbo-dom-v8` 158.0.0,
 `turbo-surf-deno-v8` 0.4.2 and `turbo-surf-deno-core` 0.412.7. Exactly one
 native V8 must remain in the graph (`scripts/check-single-v8.sh`). Source builds
 need the matching patched V8 158 SDK; Deno requires the `simdutf` variant.

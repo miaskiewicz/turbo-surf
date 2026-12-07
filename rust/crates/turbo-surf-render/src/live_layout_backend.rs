@@ -243,6 +243,7 @@ impl crate::live_stylesheets::Conditions for Viewport {
             width: self.width,
             height: self.height,
             initial_font_size: 16.0,
+            device_scale: self.device_scale as f32,
             host: self.host,
         }
         .matches(query)
@@ -1286,6 +1287,227 @@ fn scroll<'s>(
     })
 }
 
+// ===== native wheel default scroll (#535) =====
+// A trusted `wheel` default action commits its CSS-pixel (`deltaMode=0`) deltas
+// through the one canonical scroll model: [`apply_scroll`] over the shared
+// [`ScrollState`], chaining residual movement along the hovered element's inclusive
+// scroll-container ancestry with per-axis `overscroll-behavior` containment. No
+// parallel geometry model; later reads, hit tests and `:hover` see the same offsets.
+
+/// Whether `overscroll-behavior` on `axis` (0: x, 1: y) contains the scroll chain
+/// (`contain`/`none`), so residual wheel movement does not reach the ancestor
+/// scroller. The default `auto` chains.
+fn overscroll_contains(style: &turbo_dom_layout::ComputedStyle, axis: usize) -> bool {
+    let value = overscroll_behavior(style, axis);
+    value.eq_ignore_ascii_case("contain") || value.eq_ignore_ascii_case("none")
+}
+fn overscroll_keyword(value: &str) -> Option<&'static str> {
+    ["auto", "contain", "none"]
+        .into_iter()
+        .find(|keyword| value.eq_ignore_ascii_case(keyword))
+}
+fn overscroll_behavior(style: &turbo_dom_layout::ComputedStyle, axis: usize) -> &'static str {
+    let longhand = if axis == 0 {
+        "overscroll-behavior-x"
+    } else {
+        "overscroll-behavior-y"
+    };
+    if let Some(value) = style.get(longhand).and_then(overscroll_keyword) {
+        return value;
+    }
+    let mut shorthand = style
+        .get("overscroll-behavior")
+        .unwrap_or("auto")
+        .split_ascii_whitespace();
+    let first = shorthand
+        .next()
+        .and_then(overscroll_keyword)
+        .unwrap_or("auto");
+    if axis == 1 {
+        shorthand
+            .next()
+            .and_then(overscroll_keyword)
+            .unwrap_or(first)
+    } else {
+        first
+    }
+}
+/// Whether a wheel can scroll `axis` of an element: only `auto`/`scroll` overflow
+/// (never `hidden`/`clip`/`visible`, which pass the wheel to the ancestor).
+fn wheel_axis(style: &turbo_dom_layout::ComputedStyle, axis: usize) -> bool {
+    let name = if axis == 0 {
+        "overflow-x"
+    } else {
+        "overflow-y"
+    };
+    matches!(
+        turbo_dom_layout::cssom_view::scroll::overflow(style, name),
+        "scroll" | "auto"
+    )
+}
+/// The inclusive scroll-container chain a wheel over `id` scrolls, innermost first:
+/// the hovered element's own scrolling box (when it establishes one) then its
+/// ancestor scrollers and the viewport.
+fn wheel_chain(
+    view: &LayoutView,
+    id: turbo_dom_layout::layout_snapshot::SourceId,
+) -> Result<Vec<turbo_dom_layout::layout_snapshot::SourceId>, String> {
+    use turbo_dom_layout::cssom_view::scroll as scrolling;
+    let mut chain = Vec::new();
+    if !view.addresses_viewport(id) && scrolling::element_scroller(&view.styles, id) {
+        chain.push(id);
+    }
+    chain.extend(into_view_scrollers(view, id, false)?);
+    Ok(chain)
+}
+/// One chain member resolved for the wheel: its canonical metrics key, extents, CSS
+/// `zoom`, per-axis wheel scrollability and per-axis overscroll containment.
+struct WheelScroller {
+    key: turbo_dom_layout::layout_snapshot::SourceId,
+    metrics: turbo_dom_layout::cssom_view::scroll::ScrollMetrics,
+    zoom: f64,
+    scrollable: [bool; 2],
+    overscroll: [bool; 2],
+}
+fn wheel_scroller(
+    current: &ScrollView<'_>,
+    id: turbo_dom_layout::layout_snapshot::SourceId,
+) -> Result<WheelScroller, String> {
+    use turbo_dom_layout::cssom_view::scroll as scrolling;
+    if id == scrolling::VIEWPORT {
+        let (key, metrics) = viewport_scroller(&current.view, &current.viewport)?;
+        return Ok(WheelScroller {
+            key,
+            metrics,
+            zoom: 1.0,
+            scrollable: [true, true],
+            overscroll: [false, false],
+        });
+    }
+    let (key, metrics) = scroller(&current.view, &current.viewport, id)?;
+    let style = &current
+        .view
+        .styles
+        .get(&key)
+        .ok_or("native wheel scroller style missing")?
+        .style;
+    Ok(WheelScroller {
+        key,
+        metrics,
+        zoom: f64::from(current.view.zoom(key)),
+        scrollable: [wheel_axis(style, 0), wheel_axis(style, 1)],
+        overscroll: [overscroll_contains(style, 0), overscroll_contains(style, 1)],
+    })
+}
+/// Commit this scroller's share of the residual wheel delta through [`apply_scroll`],
+/// reduce the per-axis residual by what it could consume (CSS px) and mark an axis
+/// blocked when it was fully consumed or `overscroll-behavior` contains the chain.
+/// Returns whether the scroller's offset moved.
+fn consume_wheel(
+    current: &ScrollView<'_>,
+    state: &ScrollState,
+    scroller: &WheelScroller,
+    residual: &mut [f64; 2],
+    blocked: &mut [bool; 2],
+) -> bool {
+    let mut values = state.values.borrow_mut();
+    values.retain(|source, _| {
+        *source == turbo_dom_layout::cssom_view::scroll::VIEWPORT
+            || current.view.styles.contains_key(source)
+    });
+    let max = [scroller.metrics.max_x, scroller.metrics.max_y];
+    let stored = values.get(&scroller.key).copied().unwrap_or([0.0; 2]);
+    let mut target = [None; 2];
+    let mut overflow = [0.0; 2];
+    for axis in 0..2 {
+        if blocked[axis] || !scroller.scrollable[axis] {
+            continue;
+        }
+        let want = residual[axis] * scroller.zoom;
+        let base = stored[axis].clamp(0.0, max[axis]);
+        let bounded = (base + want).clamp(0.0, max[axis]);
+        target[axis] = Some(want);
+        overflow[axis] = (base + want - bounded) / scroller.zoom;
+    }
+    let (_offset, changed) = apply_scroll(
+        &mut values,
+        scroller.key,
+        &scroller.metrics,
+        &current.viewport,
+        target,
+        true,
+    );
+    for axis in 0..2 {
+        if blocked[axis] || !scroller.scrollable[axis] {
+            continue;
+        }
+        residual[axis] = overflow[axis];
+        blocked[axis] = overflow[axis] == 0.0 || scroller.overscroll[axis];
+    }
+    changed
+}
+fn wheel_scroll<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+    delta: [f64; 2],
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    use turbo_dom_layout::cssom_view::scroll as scrolling;
+    // Proof: docs/coverage/native-wheel-default-scroll.md (WHEEL-SCROLL-VIEW-NONE).
+    // The None outcome is unreachable through op_live_wheel_scroll: the driver only
+    // calls it for a hit-tested, still-connected element in an active, laid-out
+    // document, so scroll_view returns Some. The guard mirrors the canonical scroll()
+    // and stays as honest defensive handling (no native layout -> no default scroll).
+    let Some(current) = scroll_view(scope, receiver)? else {
+        return wheel_result(scope, receiver, &[], false);
+    };
+    let state = scroll_state(current.context);
+    let mut residual = delta;
+    let mut blocked = [delta[0] == 0.0, delta[1] == 0.0];
+    let mut moved = Vec::new();
+    let mut viewport = false;
+    for id in wheel_chain(&current.view, current.id)? {
+        if blocked[0] && blocked[1] {
+            break;
+        }
+        let scroller = wheel_scroller(&current, id)?;
+        if !consume_wheel(&current, &state, &scroller, &mut residual, &mut blocked) {
+            continue;
+        }
+        if scroller.key == scrolling::VIEWPORT {
+            viewport = true;
+        } else {
+            moved.push(scroller.key);
+        }
+    }
+    wheel_result(scope, receiver, &moved, viewport)
+}
+fn wheel_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+    moved: &[turbo_dom_layout::layout_snapshot::SourceId],
+    viewport: bool,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let elements = crate::live_layout_dom::wrap_elements(scope, receiver, moved, 1)?;
+    let viewport = v8::Boolean::new(scope, viewport);
+    Ok(null_record(
+        scope,
+        [("elements", elements.into()), ("viewport", viewport.into())],
+    )?
+    .into())
+}
+/// The wheel default action over the hovered element: commit its CSS-pixel deltas to
+/// the eligible scroll-container chain and report the element scrollers (plus the
+/// viewport flag) whose offset moved, so the driver schedules their `scroll` events.
+#[op2(reentrant)]
+pub(crate) fn op_live_wheel_scroll<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+    delta_x: f64,
+    delta_y: f64,
+) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
+    wheel_scroll(scope, receiver, [delta_x, delta_y]).map_err(geometry_error)
+}
+
 /// The window's retained viewport offset, for reads where the current document
 /// cannot be laid out natively. It was clamped and snapped when it was set.
 #[op2]
@@ -1709,6 +1931,25 @@ fn visibility<'s>(
     };
     turbo_dom_layout::cssom_view::visibility::check(&view.styles, current.id, flags, relevant)
 }
+// ===== scan_affordances (#560) =====
+// Host-only geometry/visibility for a resolved element (no op2 dispatch), used
+// by the affordance scan to attach live-layout facts per node.
+pub(crate) fn element_border_box<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> Option<[f32; 4]> {
+    measure(scope, receiver, false, true)
+        .ok()
+        .map(|box_| box_.bounds)
+}
+pub(crate) fn element_is_visible<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> bool {
+    visibility(scope, receiver, 0).unwrap_or(false)
+}
+// ===== end scan_affordances (#560) =====
+
 pub(crate) struct InitialViewport(pub Option<[u32; 2]>);
 
 pub(crate) fn set_viewport(

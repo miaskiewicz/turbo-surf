@@ -6,8 +6,8 @@
       "type": "request-missing",
       "kind": "favicon"
     },
-    "reason": "Chrome's browser UI requests /favicon.ico for every committed document. A browserless engine has no tab strip; emitting the request would need a real UI-driven reason.",
-    "owner": "render"
+    "reason": "turbo-surf discovers page icons (link rel=icon/shortcut icon with /favicon.ico fallback) and fetches the chosen candidate through the real request context (image Accept, sec-fetch-dest image, referer, cookies, cache and cancellation) once the Chrome-compatible automation profile commits a top-level document; this is proven by deterministic localhost tests (turbo-surf-page favicon unit tests, turbo-surf-render favicon_page.rs, the turbo-surf-mcp favicon session tests and the identity_battery example). A fresh recapture against real Chrome 158.0.8127.88 (fixtures/favicon-chrome158-control.json, via favicon-chrome-control.mjs) confirms Chrome's icon selection and request context match turbo-surf's across all fifteen cases: /favicon.ico fallback, explicit rel=icon, largest-first sizing, media-query filtering with /favicon.ico fallback, shortcut icon, apple-touch-icon rejected to /favicon.ico, base-href resolution, data: not network-fetched and javascript: rejected, each with the image Accept, sec-fetch-dest image, sec-fetch-mode no-cors, same-origin and document referer headers. The row stays a known gap because the raciness is inherent, not a turbo-surf defect: Chrome's favicon requests are asynchronous and depend on document, icon links, cache, navigation and browser state, so parity records them without pinning their count or order to one recording. Removing the row would reclassify a favicon request-missing as a tell, i.e. the timing-based fixed-count assertion #557 explicitly forbids.",
+    "owner": "page/render"
   },
   {
     "id": "css-feature-support",
@@ -15,7 +15,7 @@
       "area": "js",
       "path": "/^features\\.css\\./"
     },
-    "reason": "CSS.supports answers from turbo-dom's real parser, which does not accept these Chrome 156 properties/functions yet. Faking `true` would contradict the computed style the same page can read.",
+    "reason": "CSS.supports answers from turbo-dom's real parser, which does not accept these Chrome 158 properties/functions yet. Faking `true` would contradict the computed style the same page can read.",
     "owner": "turbo-dom"
   },
   {
@@ -26,7 +26,7 @@
     },
     "allowAdded": ["PaintWorkletGlobalScope", "webkitAudioContext", "__name"],
     "allowRemoved": [],
-    "reason": "Window own-property names native exposes and Chrome 156 does not: two absent-interface stub names from runtime.rs's stub list (PaintWorkletGlobalScope is worklet-only, webkitAudioContext was removed; StorageAccessHandle is no longer a global since turbo-surf#94) and one internal global (`__name`, the esbuild keepNames passthrough in runtime.rs; the hydration fetch drain counter `__pendingFetches` is private since turbo-surf#83). Pinned by name so any new extra global is a tell. Interface owners: API-INVENTORY.json / issue #28.",
+    "reason": "Window own-property names native exposes and Chrome 158 does not: two absent-interface stub names from runtime.rs's stub list (PaintWorkletGlobalScope is worklet-only, webkitAudioContext was removed; StorageAccessHandle is no longer a global since turbo-surf#94) and one internal global (`__name`, the esbuild keepNames passthrough in runtime.rs; the hydration fetch drain counter `__pendingFetches` is private since turbo-surf#83). Pinned by name so any new extra global is a tell. Interface owners: API-INVENTORY.json / issue #28.",
     "owner": "render/interfaces"
   }
 ]

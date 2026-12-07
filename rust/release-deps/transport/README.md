@@ -1,4 +1,4 @@
-# Transport source closure for v0.8.8
+# Transport source closure for v0.8.9
 
 The maintained upstream wreq 0.16.x line is pinned at
 `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` (0.16.5). Upstream main at audit time was
@@ -9,11 +9,11 @@ netty. The maintained line preserves Surf's Rust 1.98 and wreq-proto interfaces.
 
 | Distribution | Version | Upstream |
 | --- | --- | --- |
-| turbo-surf-http2 | 0.5.22 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
-| turbo-surf-wreq-proto | 0.2.8 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
-| turbo-surf-wreq-rt | 0.2.2-rc.7 | wreq-rt 0.2.2-rc.4, same source revision |
-| turbo-surf-wreq | 0.16.7 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
-| turbo-surf-wreq-util | 0.2.3 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
+| turbo-surf-http2 | 0.5.23 | http2 0.5.19, `64d9982527dd975ee3c6d73e735e35ce72875866` |
+| turbo-surf-wreq-proto | 0.2.9 | wreq-proto 0.2.5, `74aa79439c61b8f2d92395722614bdb440bbd729` |
+| turbo-surf-wreq-rt | 0.2.2-rc.8 | wreq-rt 0.2.2-rc.4, same source revision |
+| turbo-surf-wreq | 0.16.8 | wreq 0.16.5, `bb52ee29b1a990fdf9b78a3861c2c92a5e90f6d7` |
+| turbo-surf-wreq-util | 0.2.4 | wreq-util 0.2.0, `5715529002738f46eea86a7271f918f9374d3582` |
 
 The native packages remain at their already published 0.5.6 versions: btls,
 btls-sys, and tokio-btls source `f5a8a483eca2e0b3f539f944604da3f8e14a910e`, with
@@ -43,9 +43,10 @@ cross-origin or process-wide stream counter is used.
 
 Surf maps its internal request priority to weights 256, 220, 183 and 147.
 The scheduler value is independent of page-authored Priority headers: the Chrome
-156 control proves that an authored `u=0` fetch retains weight 220 and keeps its
+158 control proves that an authored `u=0` fetch retains weight 220 and keeps its
 header even over HTTP/1. Only browser-generated Priority is suppressed on HTTP/1. The
-frozen Chrome 156 control is checked for every recorded stream. A raw localhost
+frozen Chrome 158.0.8127.108 control is checked for every recorded stream (re-measured
+on 158: weights 256/220, exclusive, PriorityLowerBound chaining — identical to the 156 baseline). A raw localhost
 TLS/ALPN test inspects the actual HEADERS frame flags, weights, stream IDs and
 dependencies for concurrent mixed-priority requests. A separate cold HTTPS
 HTTP/1 test compares Priority absence against the Chrome control.
@@ -65,7 +66,7 @@ Only the five new distributions require upload; do not republish native 0.5.6.
 
 ## Priority-band correction
 
-Chrome 156.0.8078.80's `Http2PriorityDependencies::PriorityLowerBound` chooses the
+Chrome 158.0.8127.108's `Http2PriorityDependencies::PriorityLowerBound` chooses the
 lowest eligible priority band, then that band's newest stream. The prior 0.5.20
 distribution incorrectly chose the newest stream across all eligible bands.
 The held-response localhost control in

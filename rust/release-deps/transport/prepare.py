@@ -24,12 +24,12 @@ PINS = {
 }
 BORINGSSL = 'f1f2556a5dfa59e147d9d47279cc3f7f8a18b433'
 PACKAGES = {'btls-sys': '0.5.6', 'btls': '0.5.6', 'tokio-btls': '0.5.6',
-            'http2': '0.5.22', 'wreq-proto': '0.2.8', 'wreq-rt': '0.2.2-rc.7',
-            'wreq': '0.16.7', 'wreq-util': '0.2.3'}
+            'http2': '0.5.23', 'wreq-proto': '0.2.9', 'wreq-rt': '0.2.2-rc.8',
+            'wreq': '0.16.8', 'wreq-util': '0.2.4'}
 UPSTREAM_VERSIONS = {**PACKAGES, 'wreq': '0.16.5', 'wreq-util': '0.2.0', 'http2': '0.5.19', 'wreq-proto': '0.2.5', 'wreq-rt': '0.2.2-rc.4'}
 PATCHES = {
     'wreq': ('wreq-0.16.5-surf.patch', 'cff678edf255660cf9b69e9a06759eb5d07345d1978fb0a212d84318acaea304'),
-    'http2': ('http2-0.5.19-surf.patch', '431a951fd9ba9043d18da62d77d6a958d5d3663e64c6c1a94b5b3e1ec0eda408'),
+    'http2': ('http2-0.5.19-surf.patch', 'be18760ed12188078adfc4685bc3a6e31a3b702a65f6cd931943c97fd6731ba3'),
 }
 
 
@@ -114,6 +114,16 @@ def rewrite(manifest, workspace, old):
             for alias, value in list(section.get(category, {}).items()):
                 value = inherited(value, workspace.get('dependencies', {}).get(alias))
                 package = value.get('package', alias) if isinstance(value, dict) else alias
+                if package == old:
+                    # Drop a self dev-dependency (upstream `path = "."`, used only
+                    # by this crate's own tests/benches). A path-only self
+                    # reference cannot be expressed as a registry requirement in
+                    # the staged source, and pinning `=X` to the crate's own
+                    # not-yet-published version makes `cargo publish` resolve it
+                    # from the registry and fail. It is not part of the published
+                    # API (consumers never build the crate's tests), so remove it.
+                    del section[category][alias]
+                    continue
                 if package in PACKAGES:
                     if isinstance(value, str):
                         value = {'version': value}

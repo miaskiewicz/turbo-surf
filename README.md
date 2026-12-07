@@ -9,7 +9,7 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.8 release candidate**. See the [changelog](./CHANGELOG.md) for
+Status: **v0.8.9 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 ## What can I do with it?
@@ -156,8 +156,13 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # fetch:       fetch_markdown, fetch_markdown_batch, fetch_json, fetch_raw
 # render/JS:   render, set_mode, eval_js, inject_js, latest_dom, dom_history,
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
-# targets:     list_targets, close_target            # #523 opaque Page IDs
+# targets:     list_targets, close_target, create_page, select_target, close_session
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
+# input:       mouse, mouse_actions, drag, keyboard, gestures, input_profile  # trusted native device (retained)
+# perception:  scan_affordances, element_handlers, set_of_mark_screenshot, list_scripts,
+#              frame_map, network_inventory, storage_inspect
+# live waits:  wait_for_selector, wait_for_text, wait_for_url, wait_for_element_stable, wait_for_load_state
+# workflow:    workflow, form_plan, form_commit, collect, extract_contract, ad_refresh_watch
 # artifacts:   artifact_create, artifact_list, artifact_read, artifact_delete
 # files:       set_input_files, download_arm, download_read, download_wait, download_delete
 # stealth:     stealth_status, set_fingerprint, analyze_akamai, probe_mint
@@ -197,6 +202,82 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
   Limitation: replacing the realm's `String` constructor can make the dependency's
   trusted Event constructor fail; the tool reports that error. File selection may
   already have changed before input/change event construction fails.
+
+### Trusted native input: mouse and keyboard
+
+A retained Page (`create_page`) owns a **trusted native input device** — real
+pointer and keyboard events (`isTrusted: true`, native cursor/button/modifier
+state that persists across calls), not synthetic `dispatchEvent`. Guest page JS
+cannot reach the device. Six retained-tier MCP tools drive it (each is addressed
+through the retained owner — `session_name`/`target`/`frame`/`timeout_ms` — and
+returns the post-input live-document snapshot; key text is never echoed in a
+receipt or error):
+
+- **`mouse`** — one raw primitive: `move`/`down`/`up`/`click`/`wheel`.
+  `move`/`click` go to viewport CSS `x,y`; `down`/`up`/`wheel` act at the retained
+  cursor. `button`, `click_count` (1–3), `delay_ms`, interpolation `steps` and a
+  `modifiers` override are supported.
+- **`mouse_actions`** — an ordered `actions` batch (up to 256) dispatched as one
+  atomic input turn, sharing the retained cursor/buttons/modifiers; a runtime
+  failure stops the sequence and non-idempotent clicks are never retried.
+- **`drag`** — one native HTML5 drag-and-drop (`dragstart`→`drag`/`dragenter`/
+  `dragover`→`drop`/`dragend`) with an operation-owned `DataTransfer`, distinct
+  from a held-pointer drag. Args: `source`, optional `destination`, `steps`, and
+  seeded string `data` items.
+- **`keyboard`** — one raw key event: `down`/`up`/`press`/`type`. `down`/`up`/
+  `press` take a physical US-QWERTY `code` (e.g. `KeyA`, `Enter`, `ShiftLeft`);
+  `press` accepts a modifier chord; `type` takes `text` with optional per-key
+  `hold_ms`/`interval_ms` cadence. `insert_text` is rejected as an explicit
+  unsupported capability (no guest-script fallback). Modifier and focus state
+  persist across calls and across the mouse/gesture tools.
+- **`gestures`** — a bounded, ordered human batch (`move_to`/`click`/`hover`/
+  `pointer_drag`/`wheel`/`focus`/`type`/`key_down`/`key_up`/`press`/`wait`)
+  serialized as one native input run. Pointer motion is planned by a native
+  gesture planner under a resolved **human-likeness profile** (library `human-v1`
+  → Page default → request → per-action); `direct` mode is instantaneous and
+  robotic. A `seed` makes planned motion and sampled timing deterministic.
+- **`input_profile`** — atomically `get`/`set`/`reset` the session-default gesture
+  profile (the Page precedence layer): path/curvature, velocity/ease,
+  motion budget, jitter, overshoot, speed/accel caps, and reaction/pause/hold/
+  inter-click/inter-key delay bands. `set` validates the complete resolved profile
+  before committing and carries no keys or text.
+
+The Playwright shim routes `page.mouse`/wheel/drag/hover, keyboard and
+`Locator.press`, `Locator.selectText`, and child-frame/popup input through this
+same native stack — see
+[LIMITATIONS.md](./rust/playwright-shim/LIMITATIONS.md).
+
+### Perception, frames, and workflows (retained Page)
+
+- `scan_affordances` groups a page/frame's actionable elements (form controls,
+  submission points, links, buttons/click-handlers, ARIA widgets, overlays,
+  load-more triggers), each with a stable ref and an effect-honesty tag; on a
+  retained Page it reads live listeners (`include_handlers`) and live-layout
+  geometry (`include_geometry`). `element_handlers` lists one element's listeners.
+- `set_of_mark_screenshot` draws numbered boxes over the actionable elements on a
+  synthetic screenshot and returns a legend mapping each mark to its ref/role/
+  name/bbox.
+- `frame_map` enumerates the live iframe tree (nested frames, src, same/cross-
+  origin, sandbox, geometry, loaded state, ad/tracker/embed classification).
+  `list_scripts` inventories every `<script>` (resolved src or inline hash, type,
+  attributes, classification, execution evidence), optionally descending into
+  nested same-origin frames.
+- A `frame` argument addresses a child document on the read/extract/snapshot/
+  `screenshot` tools; `storage_inspect` reports cookies + local/session storage
+  and an IndexedDB summary, per frame. `network_inventory` is a structured
+  per-request log with per-frame attribution, ResourceTiming, and beacon/keepalive
+  markers; `ad_refresh_watch` detects ad-slot refresh and creative swaps over time.
+- `wait_for_text` and `wait_for_element_stable` join the real-time wait states.
+- `workflow` runs an ordered, bounded, approval-gated sequence of retained tools;
+  `form_plan`/`form_commit` verify a live form fill and commit it once; `collect`
+  resumably collects items across a paginated or virtualized list; and
+  `extract_contract` validates a selector-bound extraction against a JSON Schema
+  with per-field evidence.
+
+An optional **compact tool profile** (`TURBO_SURF_MCP_PROFILE=compact`) advertises
+a curated browsing+extraction subset to cut schema tokens; every tool stays
+callable by name, and version-matched guidance is served over the
+`turbo-surf://workflow` MCP resource.
 
 The server speaks newline-delimited JSON-RPC 2.0 (MCP `2024-11-05`, `ping`
 included). A tool that runs and fails answers a normal result with `isError: true`
@@ -286,7 +367,7 @@ platform there's no prebuilt binary (build from a checkout as above).
 
 ## Looking like a real browser (fingerprint + anti-bot)
 
-The default profile reports **Chrome 156** through its UA and client hints
+The default profile reports **Chrome 158** through its UA and client hints
 (`sec-ch-ua`, `sec-fetch-*`, …), with a configured per-version header order
 and a corresponding `navigator` (`platform`, `vendor`,
 `webdriver: false`, plugins, `window.chrome`, native-`toString`, coherent
@@ -299,7 +380,7 @@ UA-CH, the navigation **header order** and the measured per-request-class orders
 `Accept`/`Priority` per destination — all of which Chrome changes across releases)
 lives in a data registry (`turbo-surf-core/src/browser_releases.json`, compiled into
 the `browser` module): one coherent, measured config per supported Chrome version,
-defaulting to Chrome 156.0.8078.80. Wire headers and the render-tier navigator read
+defaulting to Chrome 158.0.8127.108. Wire headers and the render-tier navigator read
 from it. A new release is measured and written by one command —
 [`harness/detection/reversion-chrome.mjs`](harness/detection/CHROME-REVERSION.md)
 runs the Chrome identity battery (TLS/H2/headers/client hints/JS identity) and
@@ -397,7 +478,7 @@ controls complete genuine consent
 and form navigation, but reliable native SERP acceptance remains unresolved. See
 the [latest sanitized capture](./harness/detection/GOOGLE-LAST-RUN.json),
 [reusable differential harness](./harness/detection/README.md),
-[exact Chrome155 setup and flags](./harness/detection/CHROME-PARITY-RUNBOOK.md) and
+[exact Chrome155 setup and flags](./harness/detection/CHROME-REVERSION.md) and
 [dated observations](./harness/detection/FINDINGS.md).
 
 **Render-tier realism.** The isolate is shaped to match real Chrome structurally, verified by
@@ -496,7 +577,7 @@ audio ([#27](https://github.com/miaskiewicz/turbo-surf/issues/27)); in turbo-dom
 [inset box-shadow](https://github.com/miaskiewicz/turbo-dom/issues/192), plus the
 block/table layout residuals already filed there. Measurement history:
 [findings](./harness/detection/FINDINGS.md),
-[runbook](./harness/detection/CHROME-PARITY-RUNBOOK.md),
+[runbook](./harness/detection/CHROME-REVERSION.md),
 [remaining work](./harness/detection/PARITY-GAPS.md).
 
 
@@ -505,10 +586,11 @@ block/table layout residuals already filed there. Measurement history:
 **TLS/HTTP-2 fingerprint (`impersonate`).** rustls can't forge Chrome's
 JA3/JA4 + Akamai HTTP-2 fingerprint. The default MCP build uses BoringSSL
 (`wreq`) with the [upstream Chrome 154 profile](https://github.com/0x676e67/wreq-util/blob/5715529002738f46eea86a7271f918f9374d3582/src/emulate/profile/chrome/tls.rs)
-and the measured Chrome 156 navigation identity. Registry packages
-`turbo-surf-wreq` 0.16.5 and `turbo-surf-wreq-util` 0.2.1 retain the Rust aliases
-`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.20,
-`turbo-surf-wreq-proto` 0.2.6 and `turbo-surf-wreq-rt` 0.2.2-rc.5. BoringSSL
+and the measured Chrome 158 navigation identity. Registry packages
+`turbo-surf-wreq` 0.16.8 and `turbo-surf-wreq-util` 0.2.4 retain the Rust aliases
+`wreq` and `wreq-util`. Their HTTP/2 closure uses `turbo-surf-http2` 0.5.23
+(the Chrome opening-burst ACK fix), `turbo-surf-wreq-proto` 0.2.9 and
+`turbo-surf-wreq-rt` 0.2.2-rc.8. BoringSSL
 remains `turbo-surf-btls`, `turbo-surf-btls-sys` and `turbo-surf-tokio-btls` 0.5.6.
 The wreq base is upstream 0.16.5 (`bb52ee29`), with checksum-pinned patches for
 Chromium TLS capabilities, public connection metadata, post-ALPN HTTP/1 header
@@ -546,7 +628,7 @@ Native WebCrypto uses a reproducibly hardened Deno provider and genuine Rust
 X-Wing keys for Chrome 155's `MLKEM768-X25519`. Key permissions and private native
 cloning have adversarial regression coverage; the covered localhost algorithm
 queries and KEM roundtrips match Chrome 155. The render crate's `deno_crypto`
-alias resolves `turbo-surf-deno-crypto` 0.273.4 (upstream 0.273.0 plus the reviewed
+alias resolves `turbo-surf-deno-crypto` 0.273.7 (upstream 0.273.0 plus the reviewed
 patch), preserving the reviewed hardening and native clone API through its
 matching Deno/V8 registry graph. See the
 [provider provenance](rust/release-deps/deno/DENO_CRYPTO.md) and the
@@ -561,9 +643,9 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The release/v0.8.8 render tier selects `turbo-surf-deno-core` 0.412.6 and
+The release/0.8.9 render tier selects `turbo-surf-deno-core` 0.412.7 and
 `turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
-with `turbo-dom-browser-env` 0.8.8. Source builds require the matching patched
+with `turbo-dom-browser-env` 0.8.9. Source builds require the matching patched
 V8 158 SDK archive and binding with verified SHA-256 values; see the
 [Deno build requirements](rust/release-deps/deno/README.md#v8-158-candidates).
 The Deno core port validates startup flags and uses scoped local handles.
@@ -723,7 +805,7 @@ Fatal faults (malformed schema JSON, a render-tier failure) raise
 
 Current release performance has not been established by the historical benchmarks.
 The 0.6.0 consolidation and subsequent engine changes invalidate using those numbers
-as a v0.8.3 speed claim. Current same-workload validation and profiling must identify
+as a v0.8.9 speed claim. Current same-workload validation and profiling must identify
 the exact source, build profile, workload, passing case counts and timing conditions. The last measured (pre-consolidation) runs
 — the Playwright-routine comparison against Chromium/Firefox/WebKit and the
 crawler-vs-crawler races — are kept in
@@ -760,8 +842,8 @@ To run the full CI workflow without a PR, use **Actions → CI → Run workflow*
 select the branch, or dispatch it with GitHub CLI:
 
 ```sh
-gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/v0.8.8
-gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/v0.8.8 --event workflow_dispatch
+gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.9
+gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.9 --event workflow_dispatch
 ```
 
 Replace the ref with your branch. It must contain the `workflow_dispatch` trigger;
@@ -773,8 +855,8 @@ PR CI (`.github/workflows/ci.yml`) runs on ubuntu:
 - **lint + test** on Node 22 (launcher lint, the Rust workspace, and Playwright shim).
 - **Coverage, blocking**: a sharded `cargo tarpaulin` (`coverage-shard` matrix: render,
   mcp, and core+view+page+transform), merged by the `coverage` job, which fails below the
-  workspace `fail-under` (93.0, `rust/tarpaulin.toml`) or any per-crate floor in
-  `rust/coverage-floors.json` — render 95.0, core 99.4, mcp 99.6, view 99.9, page and
+  workspace `fail-under` (95.0, `rust/tarpaulin.toml`) or any per-crate floor in
+  `rust/coverage-floors.json` — render 94.0, core 99.5, mcp 99.7, view 99.9, page and
   transform 100; the napi/py bindings are excluded.
 - **Complexity, blocking**: `complexity / rust` and `complexity / js` (cc <= 15 per function)
   gate the workflow; one limit for the whole repo, no allow-list.

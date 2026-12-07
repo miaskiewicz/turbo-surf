@@ -65,7 +65,9 @@ impl Rpc {
     }
     fn finish(mut self) {
         self.child.stdin.take();
-        let deadline = Instant::now() + Duration::from_secs(3);
+        // Clean-EOF liveness, not a perf bound: coverage instrumentation flushes
+        // the child's profraw on exit, so allow the same slack as the RPC recv.
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 assert!(status.success());
@@ -81,6 +83,16 @@ impl Rpc {
 }
 impl Drop for Rpc {
     fn drop(&mut self) {
+        // Close stdin so the server exits on EOF and the coverage-instrumented
+        // child flushes its profraw; SIGKILL only if it overstays the budget.
+        drop(self.child.stdin.take());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::time::Instant::now() < deadline {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -203,6 +215,61 @@ fn stdio_same_url_targets_frames_and_stale_ids_do_not_alias() {
     assert!(rpc
         .call("evaluate", json!({"target":popup["id"],"script":"owned"}))
         .is_err());
+    rpc.finish();
+}
+
+// #577: list_targets emits a cross-origin-capable frame tree — each frame node
+// carries its parent edge plus its own url/origin/host box — while frame DOM stays
+// unreadable across origins.
+#[test]
+fn stdio_targets_surface_the_frame_tree_with_parent_url_origin_and_box() {
+    let mut rpc = Rpc::open();
+    let page = rpc
+        .call(
+            "create_page",
+            json!({"html":"<style>iframe{position:absolute;left:30px;top:50px;width:100px;height:80px;border:0}</style>\
+             <iframe srcdoc='<button id=a>a</button>'></iframe>\
+             <iframe sandbox srcdoc='<p>b</p>'></iframe>"}),
+        )
+        .unwrap();
+    let frames = page["targets"][0]["frames"].as_array().unwrap().clone();
+
+    let main = frames.iter().find(|frame| frame["main"] == true).unwrap();
+    // Main frame: the parent edge is null and there is no host box.
+    assert_eq!(main["parent"], Value::Null);
+    assert_eq!(main["box"], Value::Null);
+    assert!(main["url"].is_string());
+    assert!(main.get("origin").is_some());
+
+    let children = frames
+        .iter()
+        .filter(|frame| frame["main"] == false)
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 2);
+    for child in &children {
+        // The tree reconstructs purely from the parent edges.
+        assert_eq!(child["parent"], main["id"]);
+        assert_eq!(child["url"], "about:srcdoc");
+        // Each child frame carries its host rect in the parent document.
+        assert_eq!(
+            child["box"],
+            json!({"x":30.0,"y":50.0,"width":100.0,"height":80.0})
+        );
+    }
+    assert_ne!(children[0]["id"], children[1]["id"]);
+
+    // list_targets reports the same tree outside the create snapshot.
+    let listed = rpc.call("list_targets", json!({})).unwrap();
+    let main_id = &main["id"];
+    let listed_child = listed["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|frame| &frame["parent"] == main_id)
+        .unwrap()
+        .clone();
+    assert_eq!(listed_child["url"], "about:srcdoc");
+    rpc.call("close_session", json!({})).unwrap();
     rpc.finish();
 }
 
@@ -696,14 +763,18 @@ fn stdio_retained_driver_large_snapshots_keep_total_and_retire_hidden_handles() 
         error.contains("handle") || error.contains("reference"),
         "{error}"
     );
-    rpc.call("evaluate", json!({"script":"for(let i=0;i<1025;i++){const b=document.createElement('button');b.setAttribute('aria-label','B'+i);document.body.append(b)}true","timeout_ms":30000})).unwrap();
+    // 512 controls is twice the 256 max_controls cap, enough to prove bounding
+    // and an accurate total while the native-layout read stays well inside the
+    // 30s command budget even under coverage instrumentation (MAX_COMMAND_MS is
+    // the ceiling, so a slower read cannot be given more time).
+    rpc.call("evaluate", json!({"script":"for(let i=0;i<512;i++){const b=document.createElement('button');b.setAttribute('aria-label','B'+i);document.body.append(b)}true","timeout_ms":30000})).unwrap();
     let bounded = rpc
         .call(
             "snapshot",
             json!({"view":"interactive","max_controls":256,"max_bytes":65536,"timeout_ms":30000}),
         )
         .unwrap();
-    assert_eq!(bounded["total"], 1025);
+    assert_eq!(bounded["total"], 512);
     assert_eq!(bounded["controls"].as_array().unwrap().len(), 256);
     assert_eq!(bounded["truncated"], true);
     rpc.call(

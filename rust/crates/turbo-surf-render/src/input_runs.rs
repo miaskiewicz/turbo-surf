@@ -25,7 +25,7 @@ struct Pending {
 struct Runs(BTreeMap<Key, Pending>);
 pub(super) struct Started {
     pub(super) key: Key,
-    pub(super) input: v8::Global<v8::Function>,
+    pub(super) callback: v8::Global<v8::Function>,
 }
 
 fn cancel(rt: &mut JsRuntime, pending: Pending) {
@@ -46,6 +46,29 @@ pub(super) fn begin(
     owner: u64,
     budget_ms: u64,
 ) -> Result<Started, String> {
+    begin_with(rt, selected, owner, budget_ms, |driver| &driver.input)
+}
+
+/// A fresh owner-scoped maintenance authority for hover reconciliation. It is a
+/// new run keyed by this document's physical identity — never a reused or
+/// completed input run — recognized by `op_host_input_check`, and drives the
+/// driver's private `reconcile` callback.
+pub(super) fn begin_maintenance(
+    rt: &mut JsRuntime,
+    selected: &v8::Global<v8::Context>,
+    owner: u64,
+    budget_ms: u64,
+) -> Result<Started, String> {
+    begin_with(rt, selected, owner, budget_ms, |driver| &driver.reconcile)
+}
+
+fn begin_with(
+    rt: &mut JsRuntime,
+    selected: &v8::Global<v8::Context>,
+    owner: u64,
+    budget_ms: u64,
+    select: impl Fn(&HostInputDriver) -> &v8::Weak<v8::Function>,
+) -> Result<Started, String> {
     let abandoned = {
         let shared = rt.op_state();
         let mut state = shared.borrow_mut();
@@ -59,18 +82,18 @@ pub(super) fn begin(
         cancel(rt, pending);
     }
     let command_cancel = CommandCancelFlag(command_cancel_flag(&rt.op_state().borrow()));
-    let (key, input, pending) = {
+    let (key, callback, pending) = {
         deno_core::scope!(scope, rt);
         let context = v8::Local::new(scope, selected);
         let document = input_documents::describe(scope, context, owner)?;
         let driver = context
             .get_slot::<HostInputDriver>()
             .ok_or("Host input driver unavailable")?;
-        let input = crate::context_ownership::local(scope, &driver.input);
+        let callback = crate::context_ownership::local(scope, select(driver.as_ref()));
         let cancel = crate::context_ownership::local(scope, &driver.cancel);
         (
             (document.token(), document.generation()),
-            v8::Global::new(scope, input),
+            v8::Global::new(scope, callback),
             Pending {
                 context: selected.clone(),
                 cancel: v8::Global::new(scope, cancel),
@@ -85,7 +108,7 @@ pub(super) fn begin(
         .borrow_mut::<Runs>()
         .0
         .insert(key, pending);
-    Ok(Started { key, input })
+    Ok(Started { key, callback })
 }
 
 pub(super) fn finish(rt: &mut JsRuntime, key: Key, failed: bool) {

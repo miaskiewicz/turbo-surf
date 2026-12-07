@@ -34,6 +34,17 @@ pub use dialog_broker::{DialogBroker, DialogKind, DialogReply, DialogRequest};
 mod fetch_cors;
 mod geolocation_config;
 mod geometry_backend;
+mod gesture_plan;
+pub use gesture_plan::{
+    plan_move, ExpansionBudget, GestureEntropy, GesturePlan, GestureSample, SplitMix64,
+    GESTURE_PRNG_VERSION,
+};
+mod gesture_profiles;
+pub use gesture_profiles::{
+    resolve_profile, DelayRange, Distribution, EaseFractions, GestureError, GestureMode,
+    GestureProfilePatch, MotionBudget, PathShape, ResolvedProfile, TemporalFactor, VelocityShape,
+    GESTURE_PROFILE_VERSION,
+};
 mod indexed_db;
 mod integrity;
 mod layout_profile;
@@ -52,6 +63,7 @@ pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<boo
         width: width as f32,
         height: height as f32,
         initial_font_size: 16.0,
+        device_scale: 1.0,
         host: live_layout_media::HostMedia::capture(true),
     }
     .matches(query)
@@ -103,11 +115,11 @@ pub use runtime::{
     set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, AuxiliaryBootstrap,
     AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
     AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
-    DocumentHandle, DocumentNavigation, HydrationDiagnostics, HydrationPhase, HydrationProgress,
-    InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal, InitialHydrationOutcome,
-    ModifierCommand, MouseButton, MouseCommand, MouseModifier, NavigationActivationSnapshot,
-    PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS,
-    SCRIPT_BOUNDARY,
+    DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics, HydrationPhase,
+    HydrationProgress, InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal,
+    InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton, MouseCommand,
+    MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
+    DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 

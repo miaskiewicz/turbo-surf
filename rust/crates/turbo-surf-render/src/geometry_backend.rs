@@ -143,6 +143,7 @@ deno_core::extension!(
         crate::live_layout_backend::op_live_element_scroll_extent,
         crate::live_layout_backend::op_live_element_scroll_to,
         crate::live_layout_backend::op_live_viewport_offset,
+        crate::live_layout_backend::op_live_wheel_scroll,
         crate::live_layout_backend::op_live_scroll_into_view,
         crate::live_layout_backend::op_live_element_visibility,
         crate::live_layout_backend::op_live_element_zoom,

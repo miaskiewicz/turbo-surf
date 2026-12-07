@@ -26,7 +26,7 @@ docs [`rust/README.md`](./rust/README.md) + [`rust/HEADLESS-HYDRATION.md`](./rus
   **binary** the launcher spawns). The synthetic screenshot tier (layout+paint,
   canvas raster, `measure_text`) is turbo-dom's `turbo-dom-raster` crate, used by
   mcp/napi/py with its AVIF / JPEG XL decoders on (default `avif` / `jxl` features,
-  like Chrome 156); the V8 binding is turbo-dom's `turbo-dom-v8` fork (one V8 in the
+  like Chrome 158); the V8 binding is turbo-dom's `turbo-dom-v8` fork (one V8 in the
   graph: `scripts/check-single-v8.sh`).
 - **JS surface:** `cli.js` + `index.js` (the launcher), `harness/` (benchmarks),
   `rust/playwright-shim/` (a drop-in `@playwright/test` façade over the
@@ -145,7 +145,7 @@ to ship/publish/release.
   [`PUBLISHING.md`](./PUBLISHING.md).
 - **Harness:** [`harness/competitive/README.md`](./harness/competitive/README.md),
   [`harness/crawlers/README.md`](./harness/crawlers/README.md).
-- **Chrome parity setup:** [`harness/detection/CHROME-PARITY-RUNBOOK.md`](./harness/detection/CHROME-PARITY-RUNBOOK.md) (SDK, all-feature builds, opt-in flags, controls and evidence).
+- **Chrome parity setup:** [`harness/detection/CHROME-REVERSION.md`](./harness/detection/CHROME-REVERSION.md) (SDK, all-feature builds, opt-in flags, controls and evidence).
 - **Playwright drop-in:** [`rust/playwright-shim/LIMITATIONS.md`](./rust/playwright-shim/LIMITATIONS.md)
   (per-method coverage map).
 

@@ -4,12 +4,12 @@
 # (scripts/coverage-shard.py reads [surf] below) merged by the `coverage` job in
 # .github/workflows/ci.yml (ubuntu-latest; the floor was first measured on macOS arm64).
 #
-# fail-under is the workspace total MEASURED on 2026-10-28 at consol/cov-c4 5895357
-# (tarpaulin 0.37.5, LLVM engine, macOS arm64, simdutf rusty_v8 150.4.0, with the
-# exclusions below): 93.07%, 19287/20723 lines, rounded down to 93.0. Per-crate floors from
-# the same run are in coverage-floors.json (CI: scripts/check-coverage-floors.py). The
-# coverage phase raises both toward >= 99.5 with behaviour-asserting tests; never lower
-# them to pass a change.
+# fail-under is the workspace total. Re-MEASURED on 2026-12-06 on the v0.8.9 release tree
+# (tarpaulin 0.37.5, LLVM engine, macOS arm64, patched rusty_v8 158, with the exclusions
+# below): 96.11%, 46772/48665 lines — raised to 95.0 (the native-input + ad-forensics work
+# lifted the total well above the prior 93.0 / 93.07% baseline). Per-crate floors are in
+# coverage-floors.json (CI: scripts/check-coverage-floors.py). The coverage phase raises both
+# toward >= 99.5 with behaviour-asserting tests; never lower them to pass a change.
 [surf]
 engine = "Llvm"
 workspace = true
@@ -36,4 +36,4 @@ timeout = "600s"
 no-fail-fast = true
 out = ["Stdout", "Json"]
 output-dir = "target/cov/report"
-fail-under = 93.0
+fail-under = 95.0

@@ -34,7 +34,7 @@ async function listen(server) {
 // fire into #log so the test can read the event sequence out through the shim.
 const WITH_LOG = `<!doctype html><html><body>
   <div id="log"></div>
-  <div id="src" style="width:100px;height:100px">SRC</div>
+  <div id="src" draggable="true" style="width:100px;height:100px">SRC</div>
   <div id="dst" style="width:100px;height:100px;margin-left:200px">DST</div>
   <script>
     const log = document.getElementById('log');
@@ -158,22 +158,40 @@ test("page.touchscreen.tap keeps native payloads and suppresses canceled activat
   }
 });
 
-test("locator.dragTo fires a down→move→up sequence with HTML5 drag events", async () => {
+test("locator.dragTo runs the native HTML5 drag lifecycle without a pointer stream (#538)", async () => {
   const { page, teardown } = await fixture();
   try {
     await page.locator("#src").dragTo(page.locator("#dst"));
     const log = await page.locator("#log").textContent();
-    // Pointer/mouse sequence on source then target.
-    assert.match(log, /pointerdown:src/, `missing pointerdown on src: ${log}`);
-    assert.match(log, /mousedown:src/, `missing mousedown on src: ${log}`);
-    assert.match(log, /pointermove:dst|mousemove:dst/, `missing move on dst: ${log}`);
-    assert.match(log, /pointerup:dst|mouseup:dst/, `missing up on dst: ${log}`);
-    // HTML5 drag-and-drop lifecycle.
+    // Trusted native HTML5 drag supersedes the pointer stream: only drag events fire.
     assert.match(log, /dragstart:src/, `missing dragstart on src: ${log}`);
     assert.match(log, /drop:dst/, `missing drop on dst: ${log}`);
     assert.match(log, /dragend/, `missing dragend: ${log}`);
+    // The HTML5 drag fabricates no pointerdown/mousedown on the source (unlike the
+    // retired synthetic path).
+    assert.doesNotMatch(log, /pointerdown:src|mousedown:src/, `unexpected pointer stream: ${log}`);
   } finally {
     await teardown();
+  }
+});
+
+test("dragTo throws on a non-draggable source instead of a silent pointer fallback (#538)", async () => {
+  const server = serveHtml(
+    `<!doctype html><div id="plain" style="width:50px;height:50px">plain</div><div id="dst">dst</div>`,
+  );
+  const base = await listen(server);
+  const page = newPage();
+  try {
+    await page.goto(base, { waitUntil: "networkidle" });
+    await assert.rejects(
+      page.locator("#plain").dragTo(page.locator("#dst")),
+      /not draggable/,
+      "non-draggable source should surface a clear error",
+    );
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 

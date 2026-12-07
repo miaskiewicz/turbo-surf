@@ -142,6 +142,7 @@ async fn call_inner(
         }
         "close_session" => {
             session.live.take();
+            session.gesture_profile = None; // ===== mcp keyboard+gestures (#543) =====
             session.tree = None;
             session.live_paint_html = None;
             session.dom_history.clear();
@@ -153,6 +154,59 @@ async fn call_inner(
         _ => {}
     }
     if session.live.is_none() {
+        // ===== frame_map (#563) =====
+        if name == "frame_map" {
+            return Some(Err(
+                "frame_map requires an opt-in retained Page; call create_page first".into(),
+            ));
+        }
+        // ===== end frame_map (#563) =====
+        // ===== mcp collection (#550) =====
+        if name == "collect" {
+            return Some(Err(
+                "collect requires an opt-in retained Page (no static tier scrolls or \
+                 paginates); call create_page first"
+                    .into(),
+            ));
+        }
+        // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        if name == "ad_refresh_watch" {
+            return Some(Err(
+                "ad_refresh_watch requires an opt-in retained Page (no static tier \
+                 holds a live frame tree); call create_page first"
+                    .into(),
+            ));
+        }
+        // ===== end ad_refresh_watch (#579) =====
+        // ===== mcp native mouse (#539) =====
+        if matches!(name, "mouse" | "mouse_actions" | "drag") {
+            return Some(Err(format!(
+                "{name} needs a retained Page with the native input device; call create_page first (static sessions have no trusted mouse)"
+            )));
+        }
+        // ===== end mcp native mouse (#539) =====
+        // ===== mcp keyboard+gestures (#543) =====
+        if matches!(name, "keyboard" | "gestures" | "input_profile") {
+            return Some(Err(format!(
+                "{name} requires an opt-in retained Page; call create_page first"
+            )));
+        }
+        // ===== end mcp keyboard+gestures (#543) =====
+        // ===== workflows (#549) =====
+        if name == "workflow" {
+            return Some(Err(
+                "workflow requires an opt-in retained Page; call create_page first".into(),
+            ));
+        }
+        // ===== end workflows (#549) =====
+        // ===== form plans (#548) =====
+        if matches!(name, "form_plan" | "form_commit") {
+            return Some(Err(format!(
+                "{name} requires an opt-in retained Page; call create_page first"
+            )));
+        }
+        // ===== end form plans (#548) =====
         if ["target", "frame", "document_generation"]
             .iter()
             .any(|key| args.get(key).is_some())
@@ -191,6 +245,7 @@ fn passive(name: &str) -> bool {
             | "batch"
             | "crawl"
             | "requests"
+            | "network_inventory" // ===== network_inventory (#565) =====
             | "dom_history"
     )
 }
@@ -295,17 +350,88 @@ async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Val
         },
         "keyboard_press" => input(session,args,json!([{"press":required(args,"key")?}])).await,
         "human_interact" => input(session,args,resolve_interaction_steps(args)?.0).await,
+        // ===== mcp native mouse (#539) =====
+        "mouse" => mouse(session,args,crate::retained_mouse::single(args)?).await,
+        "mouse_actions" => mouse(session,args,crate::retained_mouse::batch(args)?).await,
+        "drag" => drag(session,args,crate::retained_mouse::drag_steps(args)?).await,
+        // ===== end mcp native mouse (#539) =====
         "wait_for_selector"|"wait_for_url"|"wait_for_load_state" => wait(session,name,args).await,
-        "set_viewport" => {
-            check_dimensions(name,args)?;
-            let width=arg_u32(args,"width").ok_or("width must be positive")?;
-            let height=arg_u32(args,"height").ok_or("height must be positive")?;
-            let result=session.live_command(args,LiveCommand::Resize(width,height)).await?;
-            session.set_viewport(args)?; Ok(result)
-        }
+        // ===== wait_for (#567) =====
+        "wait_for_text"|"wait_for_element_stable" => wait(session,name,args).await,
+        // ===== end wait_for (#567) =====
+        "set_viewport" => set_viewport_command(session, name, args).await,
         "run_playwright" => Err("run_playwright is a separate lightweight static contract; use retained evaluate/actions/waits instead".into()),
+        // ===== frame_map (#563) =====
+        "frame_map" => crate::frame_map::run(session, args).await,
+        // ===== end frame_map (#563) =====
+        // ===== mcp collection (#550) =====
+        "collect" => crate::collect::run(session, args).await,
+        // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        "ad_refresh_watch" => crate::ad_refresh_watch::run(session, args).await,
+        // ===== end ad_refresh_watch (#579) =====
+        // ===== scan_affordances (#560) =====
+        "scan_affordances" => crate::scan_affordances::run(session, args).await,
+        "element_handlers" => crate::scan_affordances::handlers(session, args).await,
+        // ===== end scan_affordances (#560) =====
+        // ===== set_of_mark_screenshot (#561) =====
+        "set_of_mark_screenshot" => crate::set_of_mark::run(session, args).await,
+        // ===== end set_of_mark_screenshot (#561) =====
+        // ===== mcp keyboard+gestures (#543) =====
+        "keyboard" => input(session, args, crate::retained_keyboard::keyboard_steps(args)?).await,
+        "gestures" => {
+            let viewport = [
+                f64::from(session.viewport.width),
+                f64::from(session.viewport.height),
+            ];
+            let steps = crate::retained_keyboard::gesture_steps(
+                session.gesture_profile.as_ref(),
+                args,
+                viewport,
+            )?;
+            input(session, args, steps).await
+        }
+        "input_profile" => crate::retained_keyboard::run_input_profile(session, args),
+        // ===== end mcp keyboard+gestures (#543) =====
+        // ===== workflows (#549) =====
+        "workflow" => crate::workflows::run(session, args).await,
+        // ===== end workflows (#549) =====
+        // ===== form plans (#548) =====
+        "form_plan" => crate::form_plans::plan(session, args).await,
+        "form_commit" => crate::form_plans::commit(session, args).await,
+        // ===== end form plans (#548) =====
+        // ===== list_scripts nested frames (#581) =====
+        // `nested` descends into same-origin child documents live; without it,
+        // list_scripts falls through to the main-frame read path unchanged.
+        "list_scripts" if crate::list_scripts::wants_nested(args) => {
+            crate::list_scripts::retained(session, args).await
+        }
+        // ===== end list_scripts nested frames (#581) =====
+        // ===== storage_inspect frame addressing (#578) =====
+        // Live read: top realm with no `frame`, else the addressed child document
+        // (#564's resolver). Routed here so it never falls into `observe`'s
+        // static-tree projection, which has no storage surface.
+        "storage_inspect" => crate::storage_inspect::inspect(session, args).await,
+        // ===== end storage_inspect frame addressing (#578) =====
         _ => observe(session,name,args).await,
     }
+}
+
+/// `set_viewport`: validate the dimensions, resize the live target, then record the
+/// new viewport on the session. Lifted verbatim from the dispatch arm.
+async fn set_viewport_command(
+    session: &mut Session,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    check_dimensions(name, args)?;
+    let width = arg_u32(args, "width").ok_or("width must be positive")?;
+    let height = arg_u32(args, "height").ok_or("height must be positive")?;
+    let result = session
+        .live_command(args, LiveCommand::Resize(width, height))
+        .await?;
+    session.set_viewport(args)?;
+    Ok(result)
 }
 
 async fn set_cookie(session: &mut Session, args: &Value) -> Result<Value, String> {
@@ -357,12 +483,113 @@ async fn navigate(
 }
 
 async fn input(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
+    let args = with_pacing_budget(args, &steps);
     let result = session
-        .live_command(args, LiveCommand::Input(steps))
+        .live_command(&args, LiveCommand::Input(steps))
         .await?;
     session.accept_live_snapshot(&result)?;
     Ok(public_snapshot(result))
 }
+
+/// Per discrete input event the command budget reserves this much wall-clock on top
+/// of pacing: each dispatched event (a typed key, a click) can re-enter the page and
+/// run a handler (wikipedia's search autocomplete fetches + renders suggestions on
+/// every keystroke), and with human cadence those handlers run per event rather than
+/// coalescing as they do under instant typing.
+const PER_EVENT_BUDGET_MS: u64 = 1_500;
+
+/// Human-cadence input both sleeps for host-driven pacing (keyboard `hold_ms`/
+/// `interval_ms`, mouse `delay_ms`, explicit `wait`) and re-enters the page once per
+/// event, yet all of it is charged against one wall-clock execution budget whose
+/// default (5s) is sized for a single quick command. Extend the command budget by the
+/// plan's pacing plus a per-event execution allowance so cadence typing does not trip
+/// the budget on JS-heavy inputs. Capped at `MAX_COMMAND_MS`; a plan with no pacing or
+/// events is unchanged.
+fn with_pacing_budget(args: &Value, steps: &Value) -> Value {
+    let (pacing, events) = plan_pacing_and_events(steps);
+    let extra = pacing.saturating_add(events.saturating_mul(PER_EVENT_BUDGET_MS));
+    if extra == 0 {
+        return args.clone();
+    }
+    let base = args
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(5_000);
+    let mut args = args.clone();
+    if let Value::Object(map) = &mut args {
+        let budget = base
+            .saturating_add(extra)
+            .min(crate::retained::MAX_COMMAND_MS);
+        map.insert("timeout_ms".into(), json!(budget));
+    }
+    args
+}
+
+/// Walk a native input plan, returning (host-driven pacing ms, discrete event count).
+/// Keyboard `type` paces and re-enters per character; `press`/`down`/`up`, clicks and
+/// drags are one event each; `wait`/`delay` steps only pace.
+fn plan_pacing_and_events(steps: &Value) -> (u64, u64) {
+    fn walk(value: &Value, pacing: &mut u64, events: &mut u64) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| walk(item, pacing, events)),
+            Value::Object(map) => {
+                if map.get("op").and_then(Value::as_str) == Some("type") {
+                    let chars = map
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map_or(0, |text| text.chars().count() as u64);
+                    let hold = map.get("hold_ms").and_then(Value::as_u64).unwrap_or(0);
+                    let interval = map.get("interval_ms").and_then(Value::as_u64).unwrap_or(0);
+                    *pacing =
+                        pacing.saturating_add(chars.saturating_mul(hold.saturating_add(interval)));
+                    *events = events.saturating_add(chars);
+                } else {
+                    for field in ["hold_ms", "delay_ms", "wait", "dwell_ms", "ms"] {
+                        if let Some(ms) = map.get(field).and_then(Value::as_u64) {
+                            *pacing = pacing.saturating_add(ms);
+                        }
+                    }
+                    // A keyboard/mouse/pointer step is one re-entrant event; a bare
+                    // `wait`/container object is not.
+                    if ["op", "action", "kind", "click", "press", "fill"]
+                        .iter()
+                        .any(|key| map.contains_key(*key))
+                    {
+                        *events = events.saturating_add(1);
+                    }
+                }
+                map.values().for_each(|child| walk(child, pacing, events));
+            }
+            _ => {}
+        }
+    }
+    let (mut pacing, mut events) = (0, 0);
+    walk(steps, &mut pacing, &mut events);
+    (pacing, events)
+}
+
+// ===== mcp native mouse (#539) =====
+async fn mouse(
+    session: &mut Session,
+    args: &Value,
+    commands: Vec<turbo_surf_render::MouseCommand>,
+) -> Result<Value, String> {
+    let result = session
+        .live_command(args, LiveCommand::Mouse(commands))
+        .await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+
+async fn drag(session: &mut Session, args: &Value, steps: Value) -> Result<Value, String> {
+    let args = with_pacing_budget(args, &steps);
+    let result = session
+        .live_command(&args, LiveCommand::Drag(steps))
+        .await?;
+    session.accept_live_snapshot(&result)?;
+    Ok(public_snapshot(result))
+}
+// ===== end mcp native mouse (#539) =====
 
 async fn fill(session: &mut Session, args: &Value) -> Result<Value, String> {
     input(
@@ -398,6 +625,19 @@ async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, 
             }
         }
         "wait_for_url" => Wait::Url(required(args, "url")?.into()),
+        // ===== wait_for (#567) =====
+        "wait_for_text" => Wait::Text {
+            selector: args
+                .get("selector")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            text: required(args, "text")?.into(),
+        },
+        "wait_for_element_stable" => Wait::ElementStable {
+            selector: required(args, "selector")?.into(),
+            stable_ms: wait_stable_ms(args)?,
+        },
+        // ===== end wait_for (#567) =====
         _ => {
             let state = optional_string(args, "state", "load")?;
             if !matches!(state, "load" | "domcontentloaded" | "networkidle") {
@@ -411,10 +651,33 @@ async fn wait(session: &mut Session, name: &str, args: &Value) -> Result<Value, 
     Ok(public_snapshot(snapshot))
 }
 
+// ===== wait_for (#567) =====
+/// Parse the optional `stable_ms` dwell (default 100ms) for wait_for_element_stable.
+fn wait_stable_ms(args: &Value) -> Result<u64, String> {
+    let Some(value) = args.get("stable_ms") else {
+        return Ok(100);
+    };
+    let ms = value
+        .as_u64()
+        .ok_or("stable_ms must be a non-negative integer")?;
+    if ms == 0 || ms > MAX_COMMAND_MS {
+        return Err("stable_ms must be between 1 and the command budget".into());
+    }
+    Ok(ms)
+}
+// ===== end wait_for (#567) =====
+
 async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     if let Some(source) = live_read(name, args)? {
         return session.live_command(args, LiveCommand::Read(source)).await;
     }
+    // ===== frame addressability (#564) =====
+    // A `frame`-addressed read targets a child document, not the selected page.
+    // `latest_dom` is the raw rendered-HTML accessor and keeps its own semantics.
+    if name != "latest_dom" && args.get("frame").is_some() {
+        return frame_read(session, name, args).await;
+    }
+    // ===== end frame addressability (#564) =====
     let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
     session.accept_live_snapshot(&snapshot)?;
     if name == "screenshot" {
@@ -425,6 +688,82 @@ async fn observe(session: &mut Session, name: &str, args: &Value) -> Result<Valu
     }
     call_read_tool(session, name, args)
 }
+
+// ===== frame addressability (#564) =====
+// Run a static read / screenshot against the addressed child-frame document
+// without disturbing the selected page. The `frame` id resolves to the child
+// document through the same retained resolver the input/DOM-snapshot tools use
+// (frame id + document_generation honored; an unknown or cross-origin frame that
+// the engine exposes no document for rejects there, rather than fabricating a
+// read). The child document's serialized HTML, paint controls and canvases are
+// projected onto the session for the duration of the read, then restored — so
+// `html`/`markdown`/`extract`/`snapshot`/`screenshot` observe the frame while the
+// main-frame retained state the call borrowed is left exactly as it was found.
+async fn frame_read(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "screenshot" && args.get("snapshot").is_some() {
+        return Err(
+            "frame screenshots capture the live frame; omit the 'snapshot' history index".into(),
+        );
+    }
+    let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
+    let projected = ProjectedFrame::enter(session, &snapshot)?;
+    let result = if name == "screenshot" {
+        session.screenshot(args).await
+    } else {
+        call_read_tool(session, name, args)
+    };
+    projected.restore(session);
+    result
+}
+
+// The selected-page read state displaced while a frame read runs over the child
+// document, restored verbatim once the read returns (ok or err).
+struct ProjectedFrame {
+    url: String,
+    tree: Option<Tree>,
+    live_paint_html: Option<String>,
+    canvases: std::sync::Arc<raster::CanvasContents>,
+    indeterminate: Vec<usize>,
+}
+
+impl ProjectedFrame {
+    fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
+        let html = snapshot["html"]
+            .as_str()
+            .ok_or("Frame snapshot is missing HTML")?;
+        let canvases = session.capture_canvas_values(
+            snapshot["_canvas_frames"]
+                .as_str()
+                .ok_or("Frame snapshot is missing canvas frames")?,
+            &std::sync::Arc::new(raster::CanvasContents::new()),
+        )?;
+        let (paint_html, indeterminate) = paint_projection(html, &snapshot["_paint_controls"])?;
+        let url = snapshot["url"]
+            .as_str()
+            .ok_or("Frame snapshot is missing URL")?
+            .to_owned();
+        // Every fallible step is done; swap the session onto the child document.
+        Ok(Self {
+            url: std::mem::replace(&mut session.url, url),
+            tree: session.tree.replace(Tree::parse(html)),
+            live_paint_html: session.live_paint_html.replace(paint_html),
+            canvases: std::mem::replace(&mut session.canvases, canvases),
+            indeterminate: std::mem::replace(
+                &mut session.indeterminate_input_indices,
+                indeterminate,
+            ),
+        })
+    }
+
+    fn restore(self, session: &mut Session) {
+        session.url = self.url;
+        session.tree = self.tree;
+        session.live_paint_html = self.live_paint_html;
+        session.canvases = self.canvases;
+        session.indeterminate_input_indices = self.indeterminate;
+    }
+}
+// ===== end frame addressability (#564) =====
 
 fn live_read(name: &str, args: &Value) -> Result<Option<String>, String> {
     let property = match name {
@@ -477,6 +816,211 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
     }
+    // ===== wait_for (#567) =====
+    for (name,description,extra,required) in [
+        ("wait_for_text","Wait in real time until text appears on the page, or inside selector's text when given; timeout rejects.",json!({"text":{"type":"string"},"selector":{"type":"string"}}),json!(["text"])),
+        ("wait_for_element_stable","Wait until selector's live-layout geometry is unchanged for stable_ms (default 100); timeout rejects.",json!({"selector":{"type":"string"},"stable_ms":{"type":"integer","minimum":1,"maximum":MAX_COMMAND_MS,"default":100}}),json!(["selector"])),
+    ] {
+        let mut properties=address.clone();
+        properties.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
+    }
+    // ===== end wait_for (#567) =====
+    // ===== scan_affordances (#560) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "scan_affordances")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("scan_affordances properties");
+        properties.insert(
+            "view".into(),
+            json!({"type":"string","enum":["all","forms","controls","widgets","links"],"default":"all","description":"Which groups to return."}),
+        );
+        properties.insert(
+            "include_handlers".into(),
+            json!({"type":"boolean","default":false,"description":"Add each element's live listeners (event types, counts, capture/passive, source). Live tier only."}),
+        );
+        properties.insert(
+            "include_geometry".into(),
+            json!({"type":"boolean","default":false,"description":"Add live-layout geometry (rect + visibility) per element. Live tier only."}),
+        );
+        properties.insert(
+            "max_items".into(),
+            json!({"type":"integer","minimum":1,"maximum":2000,"default":200,"description":"Cap on affordance entries (document order); total/returned/truncated are always reported."}),
+        );
+        properties.insert(
+            "max_bytes".into(),
+            json!({"type":"integer","minimum":1,"maximum":4194304,"default":262144,"description":"Cap on the serialized payload; trailing entries are dropped to fit."}),
+        );
+    }
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "element_handlers")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("element_handlers properties");
+        properties.insert(
+            "selector".into(),
+            json!({"type":"string","description":"CSS selector for the element whose listeners to list."}),
+        );
+    }
+    // ===== end scan_affordances (#560) =====
+    // ===== mcp native mouse (#539) =====
+    crate::retained_mouse::schemas(list, &address);
+    // ===== end mcp native mouse (#539) =====
+    // ===== frame_map (#563) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "frame_map") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("frame_map properties");
+        properties.insert(
+            "max_depth".into(),
+            json!({"type":"integer","minimum":1,"maximum":64,"default":16,"description":"Maximum browsing-context depth to descend into same-origin frame content."}),
+        );
+        properties.insert(
+            "classify_overrides".into(),
+            json!({"type":"object","additionalProperties":{"type":"string"},"description":"Host-suffix → category overrides, checked before the built-in ad/tracker/embed table."}),
+        );
+        let description = tool["description"].as_str().unwrap_or_default();
+        tool["description"] = json!(format!(
+            "{description} Returns {{page_url,page_origin,frame_count,loaded_count,depth,frames:[{{path,depth,name,src,src_attr,origin,same_origin,sandbox,allow,allowfullscreen,loading,width,height,rect:{{x,y,width,height}},visible,occluded,loaded,content_accessible,classification,children:[…]}}]}}."
+        ));
+    }
+    // ===== end frame_map (#563) =====
+    // ===== mcp collection (#550) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "collect") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("collect properties");
+        properties.insert(
+            "item_selector".into(),
+            json!({"type":"string","minLength":1,"description":"CSS selector for the items to collect (read each read)."}),
+        );
+        properties.insert(
+            "key".into(),
+            json!({"type":"object","description":"Deduplication key. Default: trimmed text.","properties":{"source":{"enum":["text","html","attr"]},"attr":{"type":"string","minLength":1,"description":"Attribute name when source is \"attr\"; falls back to text when the element lacks it."}},"required":["source"],"additionalProperties":false}),
+        );
+        properties.insert(
+            "advance".into(),
+            json!({"type":"object","description":"How to reveal more items. Default: scroll by 600px.","oneOf":[{"properties":{"mode":{"const":"scroll"},"delta_y":{"type":"number","exclusiveMinimum":0,"description":"Vertical wheel delta per step (default 600)."}},"required":["mode"],"additionalProperties":false},{"properties":{"mode":{"const":"paginate"},"selector":{"type":"string","minLength":1,"description":"Next/more control; absence or a disabled control ends collection."}},"required":["mode","selector"],"additionalProperties":false}]}),
+        );
+        properties.insert(
+            "max_items".into(),
+            json!({"type":"integer","minimum":1,"maximum":5000,"default":200,"description":"Cap on NEW items this call; reaching it stops with a resumable cursor."}),
+        );
+        properties.insert(
+            "max_steps".into(),
+            json!({"type":"integer","minimum":0,"maximum":1000,"default":50,"description":"Cap on advance steps across the whole collection (carried by the cursor)."}),
+        );
+        properties.insert(
+            "max_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":60000,"default":10000,"description":"Wall-clock budget for this call in milliseconds."}),
+        );
+        properties.insert(
+            "cursor".into(),
+            json!({"type":"string","description":"Opaque continuation from a previous call; resumes on the same Page."}),
+        );
+        tool["inputSchema"]["additionalProperties"] = json!(false);
+    }
+    // ===== end mcp collection (#550) =====
+    // ===== ad_refresh_watch (#579) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "ad_refresh_watch")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("ad_refresh_watch properties");
+        properties.insert(
+            "interval_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":10000,"default":100,"description":"Delay between frame-tree samples in milliseconds; the owner keeps polling the page across it."}),
+        );
+        properties.insert(
+            "max_samples".into(),
+            json!({"type":"integer","minimum":2,"maximum":1000,"default":20,"description":"Cap on frame-tree samples; at least two are needed to diff."}),
+        );
+        properties.insert(
+            "max_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":60000,"default":10000,"description":"Wall-clock budget for the whole watch in milliseconds."}),
+        );
+        tool["inputSchema"]["additionalProperties"] = json!(false);
+    }
+    // ===== end ad_refresh_watch (#579) =====
+    // ===== set_of_mark_screenshot (#561) =====
+    for tool in list
+        .iter_mut()
+        .filter(|tool| tool["name"] == "set_of_mark_screenshot")
+    {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("set_of_mark_screenshot properties");
+        properties.insert(
+            "view".into(),
+            json!({"type":"string","enum":["affordances","forms","all"],"default":"affordances","description":"Which actionable elements to mark: affordances/all (the full set) or forms (form controls + submission points)."}),
+        );
+        properties.insert(
+            "full_page".into(),
+            json!({"type":"boolean","default":false,"description":"Capture the full content height instead of the viewport; boxes below the fold then render too."}),
+        );
+        properties.insert(
+            "max_marks".into(),
+            json!({"type":"integer","minimum":1,"maximum":200,"default":50,"description":"Cap on how many elements get a numbered box; count/truncated are always reported."}),
+        );
+    }
+    // ===== end set_of_mark_screenshot (#561) =====
+    // ===== mcp keyboard+gestures (#543) =====
+    crate::retained_keyboard::schemas(list);
+    // ===== end mcp keyboard+gestures (#543) =====
+    // ===== workflows (#549) =====
+    for tool in list.iter_mut().filter(|tool| tool["name"] == "workflow") {
+        let properties = tool["inputSchema"]["properties"]
+            .as_object_mut()
+            .expect("workflow properties");
+        properties.insert(
+            "steps".into(),
+            json!({
+                "type":"array","minItems":1,"maxItems":50,
+                "description":"Ordered steps; each runs a composable retained tool in turn.",
+                "items":{
+                    "type":"object","required":["tool"],
+                    "properties":{
+                        "tool":{"type":"string","description":"A composable retained tool (navigation, wait, read/extraction, form-value setter, or mutating action)."},
+                        "args":{"type":"object","description":"Arguments passed to the tool (session_name is not allowed here)."},
+                        "label":{"type":"string","description":"Optional human label echoed in the receipt."},
+                        "approve":{"type":"boolean","default":false,"description":"Approve this one non-idempotent step."},
+                        "expect":{
+                            "type":"object",
+                            "description":"Declared postcondition checked after the step: url_contains, or selector + present.",
+                            "properties":{
+                                "url_contains":{"type":"string"},
+                                "selector":{"type":"string"},
+                                "present":{"type":"boolean","default":true}
+                            }
+                        }
+                    }
+                }
+            }),
+        );
+        properties.insert(
+            "approve_side_effects".into(),
+            json!({"type":"boolean","default":false,"description":"Approve every non-idempotent step in the run at once."}),
+        );
+        properties.insert(
+            "deadline_ms".into(),
+            json!({"type":"integer","minimum":1,"maximum":600000,"description":"Total wall-clock budget; steps not reached before it elapses are cancelled."}),
+        );
+        properties.insert(
+            "max_bytes".into(),
+            json!({"type":"integer","minimum":1,"maximum":4194304,"default":262144,"description":"Cap on the serialized response; largest per-step results are shed (newest first) to fit."}),
+        );
+    }
+    // ===== end workflows (#549) =====
+    // ===== form plans (#548) =====
+    crate::form_plans::schemas(list);
+    // ===== end form plans (#548) =====
     crate::retained_schemas::extend(list);
 }
 
@@ -533,6 +1077,46 @@ fn paint_projection(html: &str, controls: &Value) -> Result<(String, Vec<usize>)
 #[cfg(test)]
 mod coverage_tests {
     use super::*;
+
+    #[test]
+    fn pacing_budget_covers_cadence_and_per_event_execution() {
+        // A keyboard `type` with cadence contributes per-character pacing and one
+        // re-entrant event per character; the command budget must grow to cover both.
+        let steps =
+            json!([{"keyboard":{"op":"type","text":"horse","hold_ms":40,"interval_ms":90}}]);
+        let (pacing, events) = plan_pacing_and_events(&steps);
+        assert_eq!(pacing, 5 * (40 + 90));
+        assert_eq!(events, 5);
+        let args = with_pacing_budget(&json!({}), &steps);
+        assert_eq!(
+            args["timeout_ms"].as_u64().unwrap(),
+            5_000 + pacing + events * PER_EVENT_BUDGET_MS
+        );
+
+        // A click contributes its hold delay and one event.
+        let click = json!([{"action":"click","x":1.0,"y":2.0,"delay_ms":5}]);
+        assert_eq!(plan_pacing_and_events(&click), (5, 1));
+
+        // A bare wait only paces; it is not a re-entrant event.
+        assert_eq!(plan_pacing_and_events(&json!([{"wait":200}])), (200, 0));
+
+        // A plan with neither pacing nor events leaves the args untouched.
+        let read = json!([{"read":"all"}]);
+        assert_eq!(plan_pacing_and_events(&read), (0, 0));
+        assert_eq!(
+            with_pacing_budget(&json!({"timeout_ms":1234}), &read)["timeout_ms"],
+            1234
+        );
+
+        // The budget never exceeds the command ceiling.
+        let huge = json!([{"keyboard":{"op":"type","text":"x".repeat(10_000),"hold_ms":500,"interval_ms":500}}]);
+        assert_eq!(
+            with_pacing_budget(&json!({}), &huge)["timeout_ms"]
+                .as_u64()
+                .unwrap(),
+            crate::retained::MAX_COMMAND_MS
+        );
+    }
 
     #[test]
     fn validates_cursor_bounds_and_native_handle_domain() {
@@ -657,6 +1241,97 @@ mod coverage_tests {
         assert!(session.live_paint_html.is_none());
     }
 
+    // ===== wait_for (#567) =====
+    #[tokio::test]
+    async fn wait_for_text_and_element_stable_observe_live_state_and_time_out() {
+        let mut session = Session::new();
+        call_tool(
+            &mut session,
+            "create_page",
+            &json!({"url":"https://retained.test/","html":"<main><p id=\"msg\">loading</p></main>"}),
+        )
+        .await
+        .unwrap();
+        // The target text is injected a tick later, so the wait must observe live.
+        call_tool(
+            &mut session,
+            "evaluate",
+            &json!({"script":"setTimeout(()=>document.getElementById('msg').textContent='ready now',40);true"}),
+        )
+        .await
+        .unwrap();
+        call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"ready now","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // Selector-scoped variant resolves against the now-updated node.
+        call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"ready","selector":"#msg","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        let error = call_tool(
+            &mut session,
+            "wait_for_text",
+            &json!({"text":"never-appears","timeout_ms":30}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        // A static element's box settles within an explicit dwell.
+        call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#msg","stable_ms":20,"timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // Default dwell (stable_ms omitted) also settles for a static element.
+        call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#msg","timeout_ms":2000}),
+        )
+        .await
+        .unwrap();
+        // A selector that never matches yields null geometry forever, so it times out.
+        let error = call_tool(
+            &mut session,
+            "wait_for_element_stable",
+            &json!({"selector":"#absent","stable_ms":20,"timeout_ms":40}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        // Argument validation for both tools.
+        assert!(call_tool(&mut session, "wait_for_text", &json!({}))
+            .await
+            .is_err());
+        assert!(
+            call_tool(&mut session, "wait_for_element_stable", &json!({}))
+                .await
+                .is_err()
+        );
+        for stable in [json!(0), json!("soon"), json!(999_999_999u64)] {
+            assert!(call_tool(
+                &mut session,
+                "wait_for_element_stable",
+                &json!({"selector":"#msg","stable_ms":stable}),
+            )
+            .await
+            .is_err());
+        }
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+    // ===== end wait_for (#567) =====
+
     #[test]
     fn strict_live_schemas_include_named_session_routing() {
         let listing = tools();
@@ -761,4 +1436,252 @@ mod coverage_tests {
         assert_eq!(serialize_doc(session.tree.as_ref().unwrap()), before);
         assert!(session.live.is_none());
     }
+
+    // ===== mcp native mouse (#539) =====
+    const MOUSE_APP: &str = "<div id=src draggable=true style='position:absolute;left:0;top:0;width:80px;height:80px'></div><div id=dst style='position:absolute;left:160px;top:0;width:80px;height:80px'></div><script>window.log=[];for(const t of['pointerdown','pointerup','pointermove','wheel'])document.addEventListener(t,e=>log.push(t),{passive:true});window.drops=[];dst.addEventListener('dragover',e=>e.preventDefault());dst.addEventListener('drop',e=>drops.push(e.dataTransfer.getData('text/plain')))</script>";
+
+    async fn read_json(session: &mut Session, script: &str) -> Value {
+        call_tool(session, "evaluate", &json!({ "script": script }))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn mouse_drag_tools_route_through_the_retained_native_device() {
+        let mut session = Session::new();
+        // Static sessions have no trusted device: every mouse tool rejects actionably.
+        for name in ["mouse", "mouse_actions", "drag"] {
+            let error = call_tool(&mut session, name, &json!({"action":"down","source":"#x"}))
+                .await
+                .unwrap_err();
+            assert!(error.contains("create_page first"), "{name}: {error}");
+        }
+        call_tool(&mut session, "create_page", &json!({ "html": MOUSE_APP }))
+            .await
+            .unwrap();
+        let moved = call_tool(
+            &mut session,
+            "mouse",
+            &json!({"action":"move","x":10,"y":10}),
+        )
+        .await
+        .unwrap();
+        // The receipt is the owner-addressed live snapshot, never guest JSON.
+        assert!(moved["target"].as_str().unwrap().starts_with("page-"));
+        assert!(moved.get("cookies").is_none());
+        call_tool(
+            &mut session,
+            "mouse_actions",
+            &json!({"actions":[{"action":"down"},{"action":"up"},{"action":"wheel","delta_x":0,"delta_y":40}]}),
+        )
+        .await
+        .unwrap();
+        let log = read_json(&mut session, "window.log").await;
+        let kinds = log
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&"pointerdown"));
+        assert!(kinds.contains(&"pointerup"));
+        assert!(kinds.contains(&"wheel"));
+        call_tool(
+            &mut session,
+            "drag",
+            &json!({"source":"#src","destination":"#dst","data":[{"type":"text/plain","value":"carried"}]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            read_json(&mut session, "window.drops").await,
+            json!(["carried"])
+        );
+        // Admission errors dispatch no input and surface before the native device.
+        assert!(
+            call_tool(&mut session, "mouse", &json!({"action":"move","x":1}))
+                .await
+                .is_err()
+        );
+        assert!(
+            call_tool(&mut session, "drag", &json!({"destination":"#dst"}))
+                .await
+                .is_err()
+        );
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn native_mouse_tools_are_listed_with_strict_schemas() {
+        let listing = tools();
+        let tools = listing["tools"].as_array().unwrap();
+        for name in ["mouse", "mouse_actions", "drag"] {
+            let tool = tools
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+            assert_eq!(
+                tool["inputSchema"]["properties"]["session_name"]["type"],
+                "string"
+            );
+            assert_eq!(
+                tool["inputSchema"]["properties"]["timeout_ms"]["maximum"],
+                MAX_COMMAND_MS
+            );
+        }
+    }
+    // ===== end mcp native mouse (#539) =====
+
+    // ===== frame addressability (#564) =====
+    #[test]
+    fn projected_frame_rejects_malformed_snapshots_and_round_trips_main_state() {
+        // Each fallible step surfaces its own error before anything is swapped.
+        assert!(ProjectedFrame::enter(&mut Session::new(), &json!({}))
+            .err()
+            .unwrap()
+            .contains("missing HTML"));
+        assert!(
+            ProjectedFrame::enter(&mut Session::new(), &json!({"html":"<p>x</p>"}))
+                .err()
+                .unwrap()
+                .contains("canvas frames")
+        );
+        assert!(ProjectedFrame::enter(
+            &mut Session::new(),
+            &json!({"html":"<input>","_canvas_frames":"{}","_paint_controls":[]})
+        )
+        .err()
+        .unwrap()
+        .contains("match"));
+        assert!(ProjectedFrame::enter(
+            &mut Session::new(),
+            &json!({"html":"<p>x</p>","_canvas_frames":"{}","_paint_controls":[]})
+        )
+        .err()
+        .unwrap()
+        .contains("missing URL"));
+
+        // A successful enter swaps the read state onto the child document and
+        // restore puts the borrowed main-frame state back verbatim.
+        let mut session = Session::new();
+        session.load("https://main.test/", "<p>main</p>");
+        session.live_paint_html = Some("main-paint".into());
+        session.indeterminate_input_indices = vec![9];
+        let snapshot = json!({
+            "html":"<p>child</p>","url":"https://child.test/",
+            "_canvas_frames":"{}","_paint_controls":[]
+        });
+        let saved = ProjectedFrame::enter(&mut session, &snapshot).unwrap();
+        assert_eq!(session.url, "https://child.test/");
+        assert!(serialize_doc(session.tree.as_ref().unwrap()).contains("child"));
+        assert!(session.live_paint_html.as_ref().unwrap().contains("child"));
+        assert!(session.indeterminate_input_indices.is_empty());
+        saved.restore(&mut session);
+        assert_eq!(session.url, "https://main.test/");
+        assert!(serialize_doc(session.tree.as_ref().unwrap()).contains("main"));
+        assert_eq!(session.live_paint_html.as_deref(), Some("main-paint"));
+        assert_eq!(session.indeterminate_input_indices, vec![9]);
+    }
+
+    const FRAME_APP: &str = r#"<main><h1>Parent page</h1><a href="/parent">parent link</a></main>
+<iframe srcdoc="<main><h2>First child</h2><a href='/child-a'>child-a link</a><input name=who></main>"></iframe>
+<iframe srcdoc="<main><h2>Second child</h2></main>"></iframe>"#;
+
+    async fn frame_children(session: &mut Session) -> Vec<Value> {
+        let opened = call_tool(
+            session,
+            "create_page",
+            &json!({"url":"https://host.test/","html":FRAME_APP}),
+        )
+        .await
+        .unwrap();
+        opened["targets"][0]["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame["main"] == false)
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn frame_reads_route_through_the_addressed_child_without_disturbing_main() {
+        let mut session = Session::new();
+        let children = frame_children(&mut session).await;
+        assert_eq!(children.len(), 2);
+        let first = children[0]["id"].as_str().unwrap().to_owned();
+
+        // html + markdown + text read the addressed child, never the parent.
+        let html = call_tool(&mut session, "html", &json!({"frame":first}))
+            .await
+            .unwrap();
+        assert!(html.as_str().unwrap().contains("First child"));
+        assert!(!html.as_str().unwrap().contains("Parent page"));
+        let markdown = call_tool(&mut session, "markdown", &json!({"frame":first}))
+            .await
+            .unwrap();
+        assert!(markdown.as_str().unwrap().contains("First child"));
+
+        // extract and the combined snapshot (no `view`) reflect the child doc.
+        let extract = call_tool(
+            &mut session,
+            "extract",
+            &json!({"frame":first,"schema":{"heading":{"selector":"h2"}}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(extract["heading"], json!("First child"));
+        let snapshot = call_tool(&mut session, "snapshot", &json!({"frame":first}))
+            .await
+            .unwrap();
+        let snapshot_text = serde_json::to_string(&snapshot).unwrap();
+        assert!(snapshot_text.contains("child-a"));
+        assert!(!snapshot_text.contains("parent link"));
+
+        // screenshot rasters the child paint; the history-index combo is refused.
+        let shot = call_tool(
+            &mut session,
+            "screenshot",
+            &json!({"frame":first,"width":40,"height":40}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(shot["format"], "png");
+        assert!(call_tool(
+            &mut session,
+            "screenshot",
+            &json!({"frame":first,"snapshot":0})
+        )
+        .await
+        .unwrap_err()
+        .contains("history index"));
+
+        // An unknown frame id rejects honestly; a read whose args are invalid still
+        // restores the borrowed main state before returning the error.
+        assert!(
+            call_tool(&mut session, "html", &json!({"frame":"frame-missing"}))
+                .await
+                .is_err()
+        );
+        assert!(call_tool(
+            &mut session,
+            "get_attribute",
+            &json!({"frame":first,"selector":"input"})
+        )
+        .await
+        .unwrap_err()
+        .contains("name"));
+
+        // The selected page is untouched: a frame-less read still sees the parent.
+        let main = call_tool(&mut session, "html", &json!({})).await.unwrap();
+        assert!(main.as_str().unwrap().contains("Parent page"));
+        assert_eq!(session.url, "https://host.test/");
+        call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
+    }
+    // ===== end frame addressability (#564) =====
 }

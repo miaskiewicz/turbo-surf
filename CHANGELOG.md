@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-06
+
+- Add a native trusted-input stack on the render tier: coordinate mouse (move/down/up/click/wheel), a cancellable wheel with a default scroll, native HTML5 drag-and-drop with an operation-owned DataTransfer, and one shared `:hover` boundary reconciled per owner.
+- Add a granular native keyboard — raw key down/up holds, modifier chords, per-key cadence, editing defaults and collapsed-caret delete — a pure gesture planner with human-likeness profiles, and a native `editing_user_input` seam that `fill` and canonical text input route through.
+- Expose the native input stack as retained-tier MCP tools: `mouse`, `mouse_actions`, `drag`, `keyboard`, `gestures` and `input_profile`. Each is addressed through the retained Page owner (requires `create_page`), drives trusted pointer/keyboard events (`isTrusted`, native device, not synthetic dispatch), and never echoes key text; `input_profile` and the `gestures` profile knobs tune the human-likeness model.
+- Route the Playwright shim's `page.mouse`/wheel/drag/hover, keyboard and `Locator.press`, `Locator.selectText`, child-frame/popup input, and no-follow `page.mouse` timing through the native input stack. See `rust/playwright-shim/LIMITATIONS.md`.
+- Add MCP perception tools: `scan_affordances` + `element_handlers` (grouped affordance taxonomy with live listener detection), `set_of_mark_screenshot` (numbered actionable-element overlay), `list_scripts` (page-wide script inventory, including nested same-origin frames), `frame_map` (live iframe tree with ad/tracker/embed classification), and `network_inventory` (structured per-request log).
+- Thread a `frame` address through the read/extract/snapshot/screenshot tools, surface the cross-origin frame tree from `documents()`, add `storage_inspect` (cookies + local/session/IndexedDB, per-frame), and add the `wait_for_text` and `wait_for_element_stable` real-time wait states.
+- Attribute `network_inventory` requests per frame and add ResourceTiming timing and beacon/keepalive markers; add `ad_refresh_watch` to detect ad-slot refresh and creative swaps over time.
+- Add MCP workflow and extraction tools: `workflow` (ordered, bounded, approval-gated steps over the retained Page), `form_plan` / `form_commit` (verified live form fill with a separate, single-use commit), `collect` (resumable collection over paginated or virtualized lists), and `extract_contract` (selector-bound extraction validated against a JSON Schema with per-field evidence).
+- Add an opt-in compact MCP tool profile with version-matched workflow guidance (`TURBO_SURF_MCP_PROFILE=compact|full`); the compact surface advertises a curated subset while every tool stays callable by name.
+- Harden live-layout against real-world CSS so geometry capture no longer collapses whole pages: recurse `@layer`/`@scope` blocks and admit (or log-and-skip) `@counter-style`, `@font-feature-values`, `@property`, `@page` and `@view-transition` instead of aborting the stylesheet; resolve `resolution` / `-webkit-device-pixel-ratio` media queries against the device pixel ratio; and exclude `<style>`/`<script>` text from affordance accessible names. Wikipedia and Google now scan, click and navigate end-to-end.
+- Size native-input command budgets for human cadence so paced typing into JS-heavy fields (e.g. search autocomplete) no longer trips the session execution budget.
+- Re-ground the Chrome-parity oracles and the render-tier Navigator/global inventory to Chrome 158, pin turbo-dom 0.8.9, and raise the coverage fail-under to 95.0.
+- Upgrade the measured Chrome oracle to 158.0.8127.108 (V8 15.8.62.84) and flip the default fingerprint major to 158; the Chrome 158 HTTP/2 and network wire behavior is proven identical to 156.
+- Adopt the published Chrome-158 transport closure: bump `turbo-surf-http2` to 0.5.23 (Chrome opening-burst ACK fix), with `turbo-surf-wreq` 0.16.8, `turbo-surf-wreq-util` 0.2.4, `turbo-surf-wreq-proto` 0.2.9 and `turbo-surf-wreq-rt` 0.2.2-rc.8.
+
 ## [0.8.8] - 2026-12-04
 
 - Add retained native pages and frame-scoped controls, trusted pointer and keyboard input, and native coordinate mouse actions.
@@ -2140,7 +2157,7 @@ residual work beyond this PR, with audio separately deferred in
   harness assets. Combined turbo-surf and native155 checks remain pending after
   these integrations; component passes alone do not establish Google acceptance.
 
-- Add a central [Chrome155 parity runbook](harness/detection/CHROME-PARITY-RUNBOOK.md) with exact native SDK/build commands, feature and tracing flags, timing options, artifact checks, test order and evidence limits; link it from the agent documentation index, SDK, engine and main harness docs. Document inherited environment/`.env` effects, addon shadowing, browser version drift and incomplete control-path selection.
+- Add a central [Chrome155 parity runbook](harness/detection/CHROME-REVERSION.md) with exact native SDK/build commands, feature and tracing flags, timing options, artifact checks, test order and evidence limits; link it from the agent documentation index, SDK, engine and main harness docs. Document inherited environment/`.env` effects, addon shadowing, browser version drift and incomplete control-path selection.
 - Supervise test and matrix children with abort signals, bounded cleanup and full
   private output logs. Retire owned groups even when their leader exits first;
   test teardown waits for retirement before starting the next case. Nine offline

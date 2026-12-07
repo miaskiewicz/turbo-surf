@@ -48,18 +48,22 @@ coretext = ["turbo-dom-raster/coretext"]
 native-sdk-frame-read = ["turbo-surf-render/native-sdk-frame-read"]
 
 [dependencies]
-turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.8" }
-turbo-surf-view = { path = "../turbo-surf-view", version = "0.8.8" }
-turbo-surf-page = { path = "../turbo-surf-page", version = "0.8.8" }
-turbo-dom-raster = "0.8.8"
+turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.9" }
+turbo-surf-view = { path = "../turbo-surf-view", version = "0.8.9" }
+turbo-surf-page = { path = "../turbo-surf-page", version = "0.8.9" }
+turbo-dom-raster = "0.8.9"
 # The static screenshot's `@font-face` registry (turbo-surf#142); the raster's own feature
 # set, nothing more.
-turbo-dom-layout = { version = "0.8.8", default-features = false }
-turbo-surf-render = { path = "../turbo-surf-render", version = "0.8.8" }
-turbo-dom-parser = { package = "turbo-dom", version = "0.8.8" }
+turbo-dom-layout = { version = "0.8.9", default-features = false }
+turbo-surf-render = { path = "../turbo-surf-render", version = "0.8.9" }
+turbo-dom-parser = { package = "turbo-dom", version = "0.8.9" }
 async-trait = "0.1"
 ring = "0.17"
 base64 = "0.22"
+# set_of_mark_screenshot (#561): re-encode the overlaid screenshot RGBA to PNG.
+# The decode side is turbo-dom-layout's `image::decode_png_rgba`; this is the
+# matching encoder (the same `png` crate the `image` stack already resolves).
+png = "0.17"
 mime_guess = "2.0.5"
 percent-encoding = "2"
 getrandom = "0.4"
@@ -78,5 +82,5 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 http2-trace = { package = "turbo-surf-http2", version = "0.5.22", features = ["tracing"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "net", "io-util", "sync"] }
 # tests/screenshot_image_formats.rs: decode the screenshot PNG and pin its Chrome control.
-turbo-dom-layout = "0.8.8"
+turbo-dom-layout = "0.8.9"
 sha2 = "0.10"

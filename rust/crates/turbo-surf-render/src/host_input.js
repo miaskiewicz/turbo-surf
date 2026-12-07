@@ -48,6 +48,8 @@
   const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
   const requestSubmit = HTMLFormElement.prototype.requestSubmit;
   const click = HTMLElement.prototype.click;
+  // The draggable eligibility getter: true, img, or a[href] (unless draggable="false").
+  const draggable = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "draggable").get;
   const controls = document.querySelectorAll.bind(document);
   const matches = Element.prototype.matches;
   const controlGetters = [HTMLInputElement, HTMLButtonElement].map((Constructor) =>
@@ -59,9 +61,16 @@
     ),
   );
   const events = Object.fromEntries(
-    ["Event", "SubmitEvent", "MouseEvent", "PointerEvent", "KeyboardEvent", "InputEvent"].map(
-      (name) => [name, globalThis[name]],
-    ),
+    [
+      "Event",
+      "SubmitEvent",
+      "MouseEvent",
+      "PointerEvent",
+      "WheelEvent",
+      "DragEvent",
+      "KeyboardEvent",
+      "InputEvent",
+    ].map((name) => [name, globalThis[name]]),
   );
   for (const name of Object.keys(events))
     eventAccessors[name] = capturedEventAccessors(events[name]);
@@ -72,6 +81,11 @@
     checkInput();
   };
   const pointer = (command) => ops.op_host_pointer(document, command);
+  // The one native CSS :hover commit. Trusted, driven off host geometry, it replaces
+  // the retired shim data-tc-hover attribute rewrite. The chain is this document's own
+  // inclusive ancestors, so admission always accepts; boundary listeners observe the
+  // committed :hover first.
+  const commitHover = (chain) => ops.op_host_hover_commit(document, chain);
   const parentOf = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
   const nodeTypeOf = Object.getOwnPropertyDescriptor(Node.prototype, "nodeType").get;
   const shadowHost = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "host").get;
@@ -258,7 +272,7 @@
     }
     return state;
   }
-  const keyboard = _createHostKeyboardModifiers(pointerDevice, fire, () =>
+  const keyboard = createHostKeyboardModifiers(pointerDevice, fire, () =>
     apply(activeElement, document, []),
   );
   function fire(target, name, type, init = {}) {
@@ -309,12 +323,6 @@
     if (!result) throw new Error("Missing input selector " + selector);
     if (!apply(connected, result, [])) throw new Error("Input target is detached");
     return result;
-  }
-  // Native editing owns caret, live value ranges and selectionchange bookkeeping.
-  const replaceControlSelection = __G.replaceControlSelection;
-  function replaceSelection(target, _getters, text) {
-    if (!replaceControlSelection(target, text))
-      throw new Error("Trusted typing requires native text control editing");
   }
   // The driver installs before public geometry methods; use the captured native op.
   function centerPoint(target) {
@@ -384,6 +392,10 @@
       left[left.length - 1 - shared] === entered[entered.length - 1 - shared]
     )
       shared++;
+    // CSS :hover follows the pointer boundary target. Commit the new inclusive hover
+    // chain before any listener runs, so listener-side matches(':hover')/computed
+    // style agree. The compatibility mouse boundary mirrors it without recommitting.
+    if (kind === "pointer") commitHover(entered);
     if (from) {
       fire(from, type, out, { ...init, relatedTarget: to });
       for (let index = 0; index < left.length - shared; index++)
@@ -637,24 +649,53 @@
     apply(focus, target, []);
     const previous = apply(getters.value.get, target, []);
     const selection = apply(getters.selectionStart, target, []);
-    if (selection !== null) apply(getters.setSelectionRange, target, [0, previous.length, "none"]);
-    const init = {
-      data: text || null,
-      inputType: text ? "insertText" : "deleteContentBackward",
-      bubbles: true,
-      composed: true,
-    };
-    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
-    if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+    const inputType = text ? "insertText" : "deleteContentBackward";
+    // A control with no text selection (e.g. number) has no editable range for the native seam;
+    // it edits the value directly after its own cancelable beforeinput.
+    if (selection === null) {
+      const init = { data: text || null, inputType, bubbles: true, composed: true };
+      if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+      if (!apply(connected, target, []) || apply(activeElement, document, []) !== target)
+        throw new Error("Fill target changed during beforeinput");
+      apply(getters.value.set, target, [text]);
+      fire(target, "InputEvent", "input", init);
+      return;
+    }
+    // Selection-based controls replace the whole value through the binding's editing seam:
+    // beforeinput -> native value edit -> input, with the live focused control re-resolved
+    // (an empty fill maps to a non-collapsed deleteContentBackward over the selected range).
+    apply(getters.setSelectionRange, target, [0, previous.length, "none"]);
+    if (editingInput(target, inputType, text || null) === 0)
       throw new Error("Fill target changed during beforeinput");
-    if (selection === null) apply(getters.value.set, target, [text]);
-    else replaceSelection(target, getters, text);
-    fire(target, "InputEvent", "input", init);
   }
   function physicalKey(char, ascii, upper) {
     if ((ascii >= 65 && ascii <= 90) || (ascii >= 97 && ascii <= 122)) return "Key" + upper;
     if (ascii >= 48 && ascii <= 57) return "Digit" + char;
     return char === " " ? "Space" : "";
+  }
+  // Native editing owns caret, live value ranges and selectionchange bookkeeping.
+  const replaceControlSelection = __G.replaceControlSelection;
+  // Insert one typed character into the focused editable text control. A selection-supporting
+  // control (text/search/textarea) routes through the binding's editing seam, which owns
+  // beforeinput -> native value edit -> input and re-resolves the live focused control after any
+  // beforeinput listener ran. A selectionless control (e.g. number/email) exposes no editable range
+  // to that seam, so — like fillControl — it fires its own cancelable beforeinput, inserts through
+  // the select-free value-range seam with the live focused control re-resolved, then fires input.
+  function typeInsert(target, getters, char) {
+    if (apply(getters.selectionStart, target, []) !== null) {
+      if (editingInput(target, "insertText", char) === 0)
+        throw new Error("Trusted typing requires native text control editing");
+      return;
+    }
+    const init = { data: char, inputType: "insertText", bubbles: true, composed: true };
+    if (!fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) return;
+    if (
+      !apply(connected, target, []) ||
+      apply(activeElement, document, []) !== target ||
+      !replaceControlSelection(target, char)
+    )
+      throw new Error("Trusted typing requires native text control editing");
+    fire(target, "InputEvent", "input", init);
   }
   async function edit(target, text, run, timing) {
     const getters = editingControl(target);
@@ -687,11 +728,9 @@
           keyCode: ascii,
         })
       ) {
-        const init = { data: char, inputType: "insertText", bubbles: true, composed: true };
-        if (fire(target, "InputEvent", "beforeinput", { ...init, cancelable: true })) {
-          replaceSelection(target, getters, char);
-          fire(target, "InputEvent", "input", init);
-        }
+        // A guest-canceled beforeinput edits nothing; an unreachable control means typing could
+        // not reach editable text.
+        typeInsert(target, getters, char);
       }
       await wait(cadence ? cadence.dwell : 110);
       if (run !== activeRun) return;
@@ -765,6 +804,9 @@
   }
   let activeChild = null;
   let activeFrame = null;
+  // Real pointer input has engaged this Page, so stationary maintenance may run.
+  // The seeded start cursor alone never engages it: no hover is fabricated.
+  let engaged = false;
   function localHit(point) {
     const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
     const hits = ops.op_live_elements_at_point(document, local[0], local[1]);
@@ -795,6 +837,68 @@
       button: 0,
     });
   }
+  // The trusted wheel default action. Capture/lock do not retarget a wheel: it goes
+  // to the element under the cursor. A preventDefault on a non-passive listener blocks
+  // the default scroll; a passive listener cannot. Ctrl/Meta browser-zoom combinations
+  // are rejected before dispatch, never silently turned into a scroll.
+  function wheelAction(hit, point, command) {
+    if (!hit) throw new Error("Native wheel requires an element under the cursor");
+    device = pointerDevice();
+    const flags = eventModifiers(command);
+    if (flags.ctrlKey || flags.metaKey)
+      throw new Error("Native wheel does not support Ctrl/Meta browser zoom");
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    const event = trusted(hit, "WheelEvent", "wheel", {
+      ...flags,
+      clientX: floor(local[0]),
+      clientY: floor(local[1]),
+      deltaX: command.delta_x,
+      deltaY: command.delta_y,
+      deltaZ: 0,
+      deltaMode: 0,
+      buttons: device.pressed,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    // A canceled default or a target the handlers detached commits no offsets; no
+    // stale plan is applied after listeners mutate the page.
+    if (apply(canceled, event, []) || !apply(connected, hit, [])) return;
+    const moved = ops.op_live_wheel_scroll(hit, command.delta_x, command.delta_y);
+    const scheduleScroll = __G.scheduleScroll;
+    for (let index = 0; index < moved.elements.length; index++)
+      scheduleScroll(moved.elements[index], false);
+    if (moved.viewport) scheduleScroll(document, true);
+  }
+  // Route a wheel to the element under the cursor, descending into the child frame
+  // there (that frame owns its own default scroll), without disturbing hover state.
+  function wheelPointer(point, command) {
+    const hit = localHit(point);
+    const child = ops.op_host_child_pointer(document, hit);
+    if (child) {
+      child("wheel", point, command);
+      return;
+    }
+    wheelAction(hit, point, command);
+  }
+  // Stationary hover maintenance: re-hit-test the current cursor and update only the
+  // boundary/CSS-hover state, never a pointermove. Routing mirrors a move's hit path
+  // (into the child frame under the cursor) but acquires no capture and plans no
+  // pointer event, so an unchanged chain emits nothing (boundary() no-ops).
+  function reconcileAt(point, command) {
+    const hit = localHit(point);
+    const child = ops.op_host_child_pointer(document, hit);
+    if (activeChild && activeChild !== child) activeChild("leave", point, command);
+    activeChild = child;
+    if (child) {
+      activeFrame = hit;
+      boundaryAt(activeFrame, point, command);
+      child("reconcile", point, command);
+      return;
+    }
+    activeFrame = null;
+    boundaryAt(hit, point, command);
+  }
   function cancelPointerState(point) {
     if (activeChild) activeChild("cancel", point);
     device = pointerDevice();
@@ -819,6 +923,16 @@
       boundaryAt(null, point, command);
       return;
     }
+    if (kind === "reconcile") {
+      reconcileAt(point, command);
+      return;
+    }
+    if (kind === "wheel") {
+      engaged = true;
+      wheelPointer(point, command);
+      return;
+    }
+    engaged = true;
     const hit = localHit(point);
     const childCaptured = activeChild && activeChild("capture");
     const capturedHere = captureHere();
@@ -842,6 +956,102 @@
     const root = ops.op_host_page_pointer(document);
     apply(root, undefined, [kind, point, command]);
   }
+  // ===================== #536 native HTML5 drag-and-drop lifecycle =====================
+  // A trusted dragstart → drag/dragenter/dragover/dragleave → drop/dragend sequence with one
+  // operation-owned DataTransfer, distinct from the held-pointer drag above (down/move/up
+  // fabricate no drag events). Source and the optional drop target resolve in this one
+  // document; the path never descends into a child frame, so the drag stays in its owning
+  // document. The operation handle is host-only: a guest observes its event's data, never a
+  // trusted handle. The Rust admission already bounded the step; these services own lifecycle
+  // ordering, stage access and cleanup.
+  const dragBegin = (data) => ops.op_host_drag_begin(document, data);
+  const dragAssociate = (stage) => ops.op_host_drag_associate(document, stage);
+  const dragDisassociate = () => ops.op_host_drag_disassociate(document);
+  const dragFinish = (accepted) => ops.op_host_drag_finish(document, accepted);
+  const dragDispose = () => ops.op_host_drag_dispose(document);
+  // Each drag event carries the mouse coordinate surface (DragEvent extends MouseEvent) at the
+  // current point, with no pressed buttons (the HTML5 drag supersedes the pointer stream).
+  function dragInit(point) {
+    const local = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    return {
+      ...keyboard.flags(),
+      clientX: floor(local[0]),
+      clientY: floor(local[1]),
+      button: 0,
+      buttons: 0,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+  }
+  // One trusted drag event: associate the operation-owned DataTransfer for just this dispatch,
+  // then disassociate it in a finally so a saved wrapper can never act in a later event.
+  // Returns false when the handler called preventDefault.
+  function dragDispatch(type, target, point, stage) {
+    const transfer = dragAssociate(stage);
+    try {
+      return fire(target, "DragEvent", type, { ...dragInit(point), dataTransfer: transfer });
+    } finally {
+      dragDisassociate();
+    }
+  }
+  function dragSamplePoint(from, to, index, steps) {
+    if (index === steps) return to;
+    return [
+      from[0] + ((to[0] - from[0]) * index) / steps,
+      from[1] + ((to[1] - from[1]) * index) / steps,
+    ];
+  }
+  // Walk the bounded path from source to target. Each sample fires drag on the source, the
+  // boundary dragleave/dragenter when the hit element changes, and dragover on the current
+  // target; a canceled dragover accepts the drop there. A source a handler detaches ends the
+  // move honestly with whatever was negotiated so far.
+  function dragMove(command, source, from, to) {
+    let over = null,
+      accepted = false;
+    for (let index = 1; index <= command.steps; index++) {
+      const point = dragSamplePoint(from, to, index, command.steps);
+      const hit = localHit(point);
+      dragDispatch("drag", source, point, "protected");
+      if (!apply(connected, source, [])) return { over, accepted };
+      if (hit !== over) {
+        if (over) dragDispatch("dragleave", over, point, "protected");
+        dragDispatch("dragenter", hit, point, "protected");
+        over = hit;
+      }
+      accepted = !dragDispatch("dragover", over, point, "protected");
+    }
+    return { over, accepted };
+  }
+  // The drop/dragend tail. An accepted drop over a still-connected target reads the store
+  // (read-only); dragFinish commits the negotiated effect (or none when nothing accepted), and
+  // a still-connected source gets dragend. A detached source/target skips its own event.
+  function dragComplete(command, source, from, to) {
+    const result = dragMove(command, source, from, to);
+    if (result.accepted && apply(connected, result.over, []))
+      dragDispatch("drop", result.over, centerPoint(result.over), "readOnly");
+    dragFinish(result.accepted);
+    if (apply(connected, source, []))
+      dragDispatch("dragend", source, centerPoint(source), "protected");
+  }
+  function dragLifecycle(command) {
+    const source = element(command.source);
+    if (!apply(draggable, source, [])) throw new Error("HTML5 drag source is not draggable");
+    if (pointerDevice().pressed) throw new Error("HTML5 drag requires a released pointer button");
+    const target = command.target ? element(command.target) : source;
+    const from = centerPoint(source);
+    const to = centerPoint(target);
+    try {
+      dragBegin(command.data);
+      // A canceled dragstart (or a start handler that detaches the source) ends the drag with
+      // no drop and no dragend, exactly as HTML's drag-and-drop defines.
+      if (dragDispatch("dragstart", source, from, "readWrite") && apply(connected, source, []))
+        dragComplete(command, source, from, to);
+    } finally {
+      dragDispose();
+    }
+  }
+  // =================== end #536 native HTML5 drag-and-drop lifecycle ===================
   function coordinateMove(command) {
     const state = pointerDevice();
     const start = state.position;
@@ -860,6 +1070,11 @@
   async function mouseCommand(command, run) {
     if (command.kind === "move") {
       coordinateMove(command);
+      return;
+    }
+    if (command.kind === "wheel") {
+      const state = pointerDevice();
+      sendPointer("wheel", [state.cursorX, state.cursorY], command);
       return;
     }
     if (command.kind !== "click") {
@@ -978,6 +1193,352 @@
     if (dwell !== null && dwell !== undefined) return delayedKeyup(target, init, dwell, run);
     fire(target, "KeyboardEvent", "keyup", init);
   }
+  // === #542 native keyboard: BEGIN (owned by #542; keep contiguous, never fold into the
+  // pointer/mouse/drag path) ===============================================================
+  // Granular native keyboard: explicit key down/up/repeat, press/chords, fixed down-anchored
+  // holds and keyup->next-keydown cadence, and the admitted canonical editing defaults. It
+  // drives the real event timeline (keydown -> keypress -> cancelable beforeinput -> canonical
+  // edit -> input -> remaining hold -> keyup) over the M0-proven native seams and shares the
+  // single physical-key tracker (`keyboard`) with the mouse path. Blocked canonical editing
+  // raises a typed capability error; it is never a silent no-op or a guest-script value edit.
+  // Key text never appears in a thrown error string.
+  const isContentEditable = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "isContentEditable",
+  ).get;
+  const hasAttribute = Element.prototype.hasAttribute;
+  const lowerCase = String.prototype.toLowerCase;
+  const selectMethods = {
+    __proto__: null,
+    INPUT: HTMLInputElement.prototype.select,
+    TEXTAREA: HTMLTextAreaElement.prototype.select,
+  };
+  const buttonTypes = { __proto__: null, button: true, submit: true, reset: true };
+  const checkTypes = { __proto__: null, checkbox: true, radio: true };
+  const ownEnterTypes = { __proto__: null, image: true, file: true, color: true };
+  const caretEdits = {
+    __proto__: null,
+    caretLeft: true,
+    caretRight: true,
+    caretUp: true,
+    caretDown: true,
+    home: true,
+    end: true,
+  };
+  const caretOp = ops.op_host_caret_selection;
+  const focusStep = ops.op_host_sequential_focus;
+  const deleteOp = ops.op_host_keyboard_delete;
+  const editingInput = ops.op_host_editing_input;
+  function safeTag(target) {
+    try {
+      return apply(controlTag, target, []);
+    } catch {
+      return null;
+    }
+  }
+  function safeContentEditable(target) {
+    try {
+      return apply(isContentEditable, target, []) === true;
+    } catch {
+      return false;
+    }
+  }
+  // A KeyboardEvent init for a resolved key descriptor under the current modifier state.
+  // A printable key's `key` follows the held Shift; a named/typed key carries a fixed `key`.
+  function keyboardInit(kd, repeat) {
+    const flags = keyboard.flags();
+    const key = kd.unshifted !== undefined ? (flags.shiftKey ? kd.shifted : kd.unshifted) : kd.key;
+    return {
+      __proto__: null,
+      ...flags,
+      key,
+      code: kd.code,
+      keyCode: kd.keyCode,
+      location: kd.location,
+      repeat,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+  }
+  // The connected, enabled editable text control at `target`, or null (not editable here).
+  function keyboardEditable(target) {
+    const getters = editingControl(target);
+    if (!getters || apply(getters.disabled, target, [])) return null;
+    return getters;
+  }
+  function rejectUnsupportedEditable(target) {
+    if (!editingControl(target) && safeContentEditable(target))
+      throw new Error("Native keyboard editing of contenteditable is not supported");
+  }
+  // The binding's editing seam owns beforeinput -> native value edit -> input, re-resolving the
+  // live focused control after any beforeinput listener ran. 0 unreachable (the control went
+  // stale after beforeinput), 1 edited, 2 guest-canceled beforeinput (nothing edited).
+  function editDefault(target, inputType, data) {
+    if (editingInput(target, inputType, data) === 0)
+      throw new Error("Native keyboard target changed during beforeinput");
+  }
+  function insertDefault(target, inputType, data) {
+    const getters = keyboardEditable(target);
+    if (!getters) {
+      rejectUnsupportedEditable(target);
+      return;
+    }
+    if (apply(getters.readOnly, target, [])) return;
+    editDefault(target, inputType, data);
+  }
+  // Backspace/Delete. A noncollapsed selection deletes whole through the canonical select-free
+  // replace seam; a collapsed caret removes one grapheme through the dedicated deletion seam
+  // (cancelable beforeinput -> native edit -> input -> selectionchange, never a `select`), or
+  // no-ops at a value boundary. Neither path is a guest-script value-string edit.
+  function deleteDefault(target, forward) {
+    const getters = keyboardEditable(target);
+    if (!getters) {
+      rejectUnsupportedEditable(target);
+      return;
+    }
+    if (apply(getters.readOnly, target, [])) return;
+    const start = apply(getters.selectionStart, target, []);
+    const end = apply(getters.selectionEnd, target, []);
+    if (start === null || end === null)
+      throw new Error("Native keyboard deletion requires a text control with a selection range");
+    if (start === end) deleteOp(target, forward);
+    else editDefault(target, forward ? "deleteContentForward" : "deleteContentBackward", null);
+  }
+  // Arrow/Home/End caret movement default over the focused text control. Vertical moves with
+  // no rendered-line geometry are explicitly unsupported (never an invented caret).
+  function caretDefault(target, editKind, extend) {
+    if (caretOp(target, editKind, extend === true) === 3)
+      throw new Error("Native keyboard vertical caret movement has no rendered-line geometry");
+  }
+  function selectAllDefault(target) {
+    const getters = editingControl(target);
+    if (getters && !apply(getters.disabled, target, [])) {
+      apply(selectMethods[apply(controlTag, target, [])], target, []);
+      return;
+    }
+    if (safeContentEditable(target))
+      throw new Error("Native keyboard select-all of contenteditable is not supported");
+  }
+  // Tab / Shift+Tab sequential focus within the addressed document, wrapping once at the
+  // document edge. A child-frame boundary is not descended into on the raw route.
+  function tabDefault(backward) {
+    if (focusStep(document, backward, false) === 2) focusStep(document, backward, true);
+  }
+  function enterDefault(target) {
+    const tag = safeTag(target);
+    if (tag === "INPUT") {
+      submit(target);
+      return;
+    }
+    if (tag === "TEXTAREA") insertDefault(target, "insertLineBreak", null);
+  }
+  function activationKinds(target) {
+    const tag = safeTag(target);
+    const state = controlState(target);
+    const type = state && state.kind === 0 ? state.type : null;
+    const isInput = tag === "INPUT";
+    const button = tag === "BUTTON" || (isInput && buttonTypes[type] === true);
+    return {
+      __proto__: null,
+      tag,
+      input: isInput,
+      type,
+      button,
+      space: button || (isInput && checkTypes[type] === true),
+    };
+  }
+  function enterActivates(kinds, target, init) {
+    if (kinds.button) return true;
+    if (kinds.tag === "A" && apply(hasAttribute, target, ["href"])) return true;
+    return (
+      kinds.input &&
+      ownEnterTypes[kinds.type] === true &&
+      !init.ctrlKey &&
+      !init.metaKey &&
+      !init.altKey
+    );
+  }
+  // Keyboard activation of a control: Enter on a button/link at keydown, Space on a
+  // button/checkbox/radio at keyup. A disabled control is frozen against activation.
+  function keyboardActivate(kd, init, target, phase) {
+    if (apply(matches, target, [":disabled"])) return;
+    const kinds = activationKinds(target);
+    if (phase === "down" && kd.edit === "enter" && enterActivates(kinds, target, init))
+      trustedSubmitter(target);
+    else if (phase === "up" && kd.unshifted === " " && kinds.space) trustedSubmitter(target);
+  }
+  function isSelectAll(init) {
+    return (init.ctrlKey || init.metaKey) && apply(lowerCase, init.key, []) === "a" && !init.altKey;
+  }
+  // The uncanceled keydown default: keypress for printable/Enter, then activation and the
+  // canonical editing/navigation default. A Control/Meta command chord produces no
+  // character, so (like Chrome) it fires no keypress — the select-all and other command
+  // defaults below still run.
+  function keydownDefault(kd, init, target) {
+    const printable = kd.unshifted !== undefined;
+    const enter = kd.edit === "enter";
+    if ((printable || enter) && !init.ctrlKey && !init.metaKey) {
+      const charPoint = enter ? 13 : apply(codePointAt, init.key, [0]);
+      if (
+        !fire(target, "KeyboardEvent", "keypress", {
+          ...init,
+          charCode: charPoint,
+          keyCode: charPoint,
+        })
+      )
+        return;
+    }
+    keyboardActivate(kd, init, target, "down");
+    if (printable && isSelectAll(init)) {
+      selectAllDefault(target);
+      return;
+    }
+    if (init.ctrlKey || init.metaKey || init.altKey) return;
+    if (enter) enterDefault(target);
+    else if (kd.edit === "deleteBackward") deleteDefault(target, false);
+    else if (kd.edit === "deleteForward") deleteDefault(target, true);
+    else if (printable) insertDefault(target, "insertText", init.key);
+    else if (kd.edit === "tab") tabDefault(init.shiftKey === true);
+    else if (kd.edit === "escape") closeRequest(document);
+    else if (caretEdits[kd.edit]) caretDefault(target, kd.edit, init.shiftKey);
+  }
+  // Down-anchored hold: the elapsed synchronous handler/default time counts toward the hold.
+  async function holdRemaining(downTime, holdMs) {
+    const remaining = holdMs - (ops.op_now_perf() - downTime);
+    if (remaining > 0) await wait(remaining);
+  }
+  function assertRepeat(kd, assertion) {
+    const wasHeld = keyboard.isHeld(kd.code);
+    if (assertion !== null && assertion !== undefined && assertion !== wasHeld)
+      throw new Error("Native keyboard repeat assertion did not match the held key state");
+    return wasHeld;
+  }
+  function keyboardDown(kd, repeatAssertion) {
+    if (kd.modifier) {
+      assertRepeat(kd, repeatAssertion);
+      keyboard.transition({ kind: "down", key: kd.name, code: kd.code });
+      return;
+    }
+    const repeat = assertRepeat(kd, repeatAssertion);
+    keyboard.hold(kd.code);
+    const target = apply(activeElement, document, []);
+    const init = keyboardInit(kd, repeat);
+    if (fire(target, "KeyboardEvent", "keydown", init)) keydownDefault(kd, init, target);
+  }
+  function keyboardUp(kd) {
+    if (kd.modifier) {
+      keyboard.transition({ kind: "up", key: kd.name, code: kd.code });
+      return;
+    }
+    keyboard.release(kd.code);
+    const target = apply(activeElement, document, []);
+    const init = keyboardInit(kd, false);
+    if (fire(target, "KeyboardEvent", "keyup", init)) keyboardActivate(kd, init, target, "up");
+  }
+  async function keyboardPress(command, run) {
+    const introduced = [];
+    for (let index = 0; index < command.chord.length; index++) {
+      const mod = command.chord[index];
+      if (!keyboard.isHeld(mod.code)) {
+        keyboard.transition({ kind: "down", key: mod.name, code: mod.code });
+        defineProperty(introduced, introduced.length, {
+          __proto__: null,
+          value: mod,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+    }
+    const kd = command.main;
+    const repeat = keyboard.isHeld(kd.code);
+    keyboard.hold(kd.code);
+    const init = keyboardInit(kd, repeat);
+    const down = ops.op_now_perf();
+    const target = apply(activeElement, document, []);
+    if (fire(target, "KeyboardEvent", "keydown", init)) keydownDefault(kd, init, target);
+    await holdRemaining(down, command.holdMs);
+    if (run !== activeRun) return;
+    keyboard.release(kd.code);
+    const releaseTarget = apply(activeElement, document, []);
+    const upInit = keyboardInit(kd, false);
+    if (fire(releaseTarget, "KeyboardEvent", "keyup", upInit))
+      keyboardActivate(kd, upInit, releaseTarget, "up");
+    for (let index = introduced.length - 1; index >= 0; index--)
+      keyboard.transition({
+        kind: "up",
+        key: introduced[index].name,
+        code: introduced[index].code,
+      });
+  }
+  // Reject the whole admitted batch before any dispatch when the live held state is
+  // incompatible: pre-held Control/Meta/Alt, a held Shift against any unshifted character,
+  // or a physically held main key being typed again.
+  function admitType(command) {
+    const flags = keyboard.flags();
+    if (flags.ctrlKey || flags.metaKey || flags.altKey)
+      throw new Error("Native keyboard typing cannot run while Control, Meta or Alt is held");
+    for (let index = 0; index < command.keys.length; index++) {
+      const key = command.keys[index];
+      if (flags.shiftKey && !key.shift)
+        throw new Error(
+          "Native keyboard typing with Shift held requires every character to be a shifted key",
+        );
+      if (keyboard.isHeld(key.code))
+        throw new Error("Native keyboard typing cannot repeat a physically held key");
+    }
+  }
+  async function typeOneKey(key, holdMs, run) {
+    const target = apply(activeElement, document, []);
+    keyboard.hold(key.code);
+    const init = keyboardInit(key, false);
+    const down = ops.op_now_perf();
+    if (fire(target, "KeyboardEvent", "keydown", init)) {
+      const charPoint = apply(codePointAt, key.key, [0]);
+      if (
+        fire(target, "KeyboardEvent", "keypress", {
+          ...init,
+          charCode: charPoint,
+          keyCode: charPoint,
+        })
+      )
+        insertDefault(target, "insertText", key.key);
+    }
+    await holdRemaining(down, holdMs);
+    if (run !== activeRun) return;
+    keyboard.release(key.code);
+    fire(apply(activeElement, document, []), "KeyboardEvent", "keyup", keyboardInit(key, false));
+  }
+  async function keyboardType(command, run) {
+    admitType(command);
+    let tempShift = false;
+    for (let index = 0; index < command.keys.length; index++) {
+      if (run !== activeRun) return;
+      if (index > 0 && command.intervalMs > 0) {
+        await wait(command.intervalMs);
+        if (run !== activeRun) return;
+      }
+      const key = command.keys[index];
+      if (key.shift && !keyboard.flags().shiftKey) {
+        keyboard.transition({ kind: "down", key: "Shift", code: "ShiftLeft" });
+        tempShift = true;
+      } else if (!key.shift && tempShift) {
+        keyboard.transition({ kind: "up", key: "Shift", code: "ShiftLeft" });
+        tempShift = false;
+      }
+      await typeOneKey(key, command.holdMs, run);
+      if (run !== activeRun) return;
+    }
+    if (tempShift) keyboard.transition({ kind: "up", key: "Shift", code: "ShiftLeft" });
+  }
+  async function keyboardCommand(command, run) {
+    if (command.op === "down") keyboardDown(command.kd, command.repeat);
+    else if (command.op === "up") keyboardUp(command.kd);
+    else if (command.op === "press") await keyboardPress(command, run);
+    else await keyboardType(command, run);
+  }
+  // === #542 native keyboard: END =========================================================
   async function input(steps) {
     // Rust admits the complete request before entering this private callback.
     const run = ++activeRun;
@@ -996,12 +1557,21 @@
         await mouseCommand(step.mouse, run);
         continue;
       }
+      if (step.drag) {
+        dragLifecycle(step.drag);
+        continue;
+      }
       if (step.inputGuard !== null && step.inputGuard !== undefined) {
         inputGuard(step.inputGuard);
         continue;
       }
       if (step.wait !== null && step.wait !== undefined) {
         await wait(max(0, hostNumber(step.wait)));
+        continue;
+      }
+      // #542 granular native keyboard commands (resolved and admitted in Rust).
+      if (step.keyboard !== null && step.keyboard !== undefined) {
+        await keyboardCommand(step.keyboard, run);
         continue;
       }
       if (immediateStep(step)) continue;
@@ -1017,6 +1587,18 @@
       }
       throw new TypeError("Unsupported input step");
     }
+  }
+  // One owner-scoped maintenance pass. The host registers a fresh maintenance
+  // authority before this runs. A held button, active capture or pointer lock pins
+  // the hover target, and an unengaged Page has no hover to maintain, so each is a
+  // no-op. Otherwise re-hit-test the stationary cursor and report whether the
+  // pointer-hover chain changed (boundary events fired, native :hover recommitted).
+  function reconcile() {
+    const state = pointerDevice();
+    if (!engaged || state.pressed || pointer("locked") !== null) return false;
+    const before = hovered;
+    sendPointer("reconcile", [state.cursorX, state.cursorY]);
+    return hovered !== before;
   }
   // The shim retains its existing untrusted event contract; only the Rust input
   // capability above uses trusted dispatch. Neither callback is a page global.
@@ -1034,5 +1616,6 @@
       ops.op_host_pointer_position(document, x, y);
     },
     pagePointer,
+    reconcile,
   );
 })();

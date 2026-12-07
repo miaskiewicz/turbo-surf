@@ -28,7 +28,7 @@ Use an isolated `CARGO_TARGET_DIR` for concurrent work and the matching addon
 output when running shim tests; do not reuse a test candidate's build directory.
 Default, feature-specific and native SDK builds are distinct configurations; see
 [build features](./BUILD-FEATURES.md) and the
-[Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md).
+[Chrome parity runbook](../harness/detection/CHROME-REVERSION.md).
 
 ## JavaScript host coverage
 
@@ -53,7 +53,7 @@ environment presence and value hashes are retained without logging their values.
 the test process. Nested test probes inherit the caller's original `NODE_OPTIONS`
 and reporter behavior; the coverage gate never changes that environment variable.
 
-`scripts/js-coverage-scope.json` records 45 product files, including `cli.js`,
+`scripts/js-coverage-scope.json` records 46 product files, including `cli.js`,
 `index.js`, the NAPI loader, and Playwright shim runtime and runner utilities. Existing server and fixture utilities in that inventory
 remain measured. Test cases, the popup application fixture, developer harnesses
 and coverage tooling are outside this product scope. Error handling, unsupported
@@ -107,16 +107,18 @@ chunks. Every test process writes a profraw of all instrumented code (one unspli
 
 Then every crate must meet its own floor (`rust/coverage-floors.json`, checked by
 `python3 scripts/check-coverage-floors.py rust/target/cov/report/tarpaulin-report.json
-rust/coverage-floors.json`; a crate without a floor fails too). Floors are the values measured
-on 2026-10-28 (consol/cov-c4 5895357), rounded down to 0.1; the workspace `fail-under` is
-93.0 (measured 93.07%, 19287/20723 lines):
+rust/coverage-floors.json`; a crate without a floor fails too). The workspace `fail-under` is
+**95.0**, re-measured on 2026-12-06 on the v0.8.9 release tree (`rust/tarpaulin.toml`); the
+per-crate floors are in `rust/coverage-floors.json`. The `measured` column and per-crate
+narrative below are from the 2026-10-28 run (consol/cov-c4 5895357) and predate the v0.8.9
+re-measurement — refresh them with a `cargo tarpaulin` pass before relying on the figures:
 
 | crate | measured | floor |
 |---|---|---|
-| turbo-surf-core | 99.44 * | 99.4 |
-| turbo-surf-mcp | 99.67 | 99.6 |
+| turbo-surf-core | 99.44 * | 99.5 |
+| turbo-surf-mcp | 99.67 | 99.7 |
 | turbo-surf-page | 100.00 | 100 |
-| turbo-surf-render | 95.38 † | 93.7 ‡ |
+| turbo-surf-render | 95.38 † | 94.0 ‡ |
 | turbo-surf-transform | 100.00 | 100 |
 | turbo-surf-view | 99.91 | 99.9 |
 

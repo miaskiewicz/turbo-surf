@@ -22,6 +22,10 @@ mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
+// ===== scan_affordances (#560) =====
+#[path = "affordance_scan.rs"]
+mod affordance_scan;
+// ===== end scan_affordances (#560) =====
 #[path = "hyperlink_download.rs"]
 mod hyperlink_download;
 #[path = "input_documents.rs"]
@@ -44,13 +48,20 @@ use dedicated_workers::{
 
 #[path = "mouse_commands.rs"]
 mod mouse_commands;
-pub use mouse_commands::{MouseButton, MouseCommand, MouseModifier};
+pub use mouse_commands::{HoverReconcile, MouseButton, MouseCommand, MouseModifier};
 #[path = "initial_cursor.rs"]
 mod initial_cursor;
+#[path = "native_drag.rs"]
+mod native_drag;
+#[path = "native_hover.rs"]
+mod native_hover;
 pub use initial_cursor::InitialCursorPolicy;
 #[path = "keyboard_modifiers.rs"]
 mod keyboard_modifiers;
 pub use keyboard_modifiers::ModifierCommand;
+#[path = "keyboard_commands.rs"]
+mod keyboard_commands;
+pub use keyboard_commands::KeyboardCommand;
 #[path = "indexeddb_store.rs"]
 mod indexeddb_store;
 #[path = "native_history.rs"]
@@ -3155,6 +3166,14 @@ struct FetchEventContext {
     frame: RequestFrameMetadata,
     navigation: bool,
     resource_type: String,
+    // Net-forensics beacon/keepalive markers (#584). `keepalive` mirrors the
+    // request's `keepalive` flag; `beacon` is true only for a `navigator.send
+    // Beacon` POST (it tags its own fetch init). `kind` is the coarse
+    // classification (`beacon` > `keepalive`), absent for an ordinary request.
+    keepalive: bool,
+    beacon: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
 }
 
 impl FetchEventContext {
@@ -3173,9 +3192,27 @@ impl FetchEventContext {
                 path: None,
                 page_id: None,
             });
+        let keepalive = init
+            .get("keepalive")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let beacon = init
+            .get("beacon")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let kind = if beacon {
+            Some("beacon")
+        } else if keepalive {
+            Some("keepalive")
+        } else {
+            None
+        };
         Self {
             frame,
             navigation: destination == Destination::Iframe,
+            keepalive,
+            beacon,
+            kind,
             resource_type: match destination {
                 Destination::Empty
                     if init.get("initiator").and_then(serde_json::Value::as_str)
@@ -4931,7 +4968,12 @@ pub enum WindowTimerMode {
 }
 
 /// Host-owned policy installed before any document or frame script executes.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+///
+/// Not `Copy`: the optional gesture defaults are boxed so this struct stays one
+/// pointer wider than before rather than embedding the whole profile patch, keeping
+/// it cheap on the deep Page-initialization stack (the V8 isolate bring-up recurses
+/// close to the thread stack limit).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageSessionOptions {
     /// Enable browser-style top-level icon requests for this retained Page.
     pub fetch_favicons: bool,
@@ -4944,6 +4986,10 @@ pub struct PageSessionOptions {
     pub viewport: Option<[u32; 2]>,
     /// Resolve once before the new Page's scripts; later navigation retains position.
     pub initial_cursor: Option<InitialCursorPolicy>,
+    /// Page-layer gesture-profile override (issue #541). Retained across navigation
+    /// like the other session options; the request/action layers merge on top of it
+    /// when a gesture is planned. `None` leaves the library `human-v1` baseline.
+    pub gesture_defaults: Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
     pub window_timer_mode: WindowTimerMode,
@@ -4951,6 +4997,12 @@ pub struct PageSessionOptions {
     /// Consumed on open; later document navigations retain the other session options.
     pub initial_hydration_budget_ms: Option<u64>,
 }
+
+/// Retained Page-layer gesture-profile override, stored on the owner at creation and
+/// kept across navigation (issue #541). Consumed by the gesture planner layering.
+struct GestureDefaults(
+    #[allow(dead_code)] Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
+);
 
 struct ResourceBudget(Option<usize>);
 
@@ -9943,6 +9995,7 @@ struct HostInputDriver {
     initialize_cursor: v8::Weak<v8::Function>,
     input: v8::Weak<v8::Function>,
     cancel: v8::Weak<v8::Function>,
+    reconcile: v8::Weak<v8::Function>,
 }
 
 #[op2(fast)]
@@ -9952,18 +10005,22 @@ fn op_set_host_input_driver<'s>(
     cancel: v8::Local<'s, v8::Function>,
     initialize_cursor: v8::Local<'s, v8::Function>,
     pointer: v8::Local<'s, v8::Function>,
+    reconcile: v8::Local<'s, v8::Function>,
 ) {
-    register_host_input_driver(scope, [callback, cancel, initialize_cursor, pointer]);
+    register_host_input_driver(
+        scope,
+        [callback, cancel, initialize_cursor, pointer, reconcile],
+    );
 }
 
 fn register_host_input_driver<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    callbacks: [v8::Local<'s, v8::Function>; 4],
+    callbacks: [v8::Local<'s, v8::Function>; 5],
 ) {
     let context = callbacks[0]
         .get_creation_context(scope)
         .expect("host input callback realm");
-    let Some([input, cancel, initialize_cursor, pointer]) =
+    let Some([input, cancel, initialize_cursor, pointer, reconcile]) =
         crate::context_ownership::functions(scope, callbacks)
     else {
         return;
@@ -9973,6 +10030,7 @@ fn register_host_input_driver<'s>(
         input,
         cancel,
         initialize_cursor,
+        reconcile,
     }));
 }
 
@@ -10126,6 +10184,16 @@ deno_core::extension!(
         op_storage_id,
         op_dispatch_host_event,
         op_host_pointer,
+        native_hover::op_host_hover_commit,
+        native_drag::op_host_drag_begin,
+        native_drag::op_host_drag_associate,
+        native_drag::op_host_drag_disassociate,
+        native_drag::op_host_drag_finish,
+        native_drag::op_host_drag_dispose,
+        keyboard_commands::op_host_caret_selection,
+        keyboard_commands::op_host_sequential_focus,
+        keyboard_commands::op_host_keyboard_delete,
+        keyboard_commands::op_host_editing_input,
         crate::locator_dom::op_locator_revision,
         crate::locator_dom::op_locator_has_shadow,
         crate::stream_transfers::op_stream_transfer_install,
@@ -10661,7 +10729,7 @@ const __navData = {
       // Direct (not deferred) call so `fetch` bumps `__pendingFetchCount` synchronously and
       // the drain can't quiesce before the beacon completes. `keepalive` mirrors the real
       // beacon flag (informational here).
-      try { globalThis.fetch(String(url), { method: "POST", body, headers, keepalive: true, mode: "no-cors", credentials: "include" }); } catch (_e) {}
+      try { globalThis.fetch(String(url), { method: "POST", body, headers, keepalive: true, mode: "no-cors", credentials: "include", __beacon: true }); } catch (_e) {}
       return true;
     } catch (_e) { return true; }
   },
@@ -10770,24 +10838,31 @@ const __navData = {
     };
   })(),
 };
-// Build a real `Navigator` interface: `window.Navigator` + a prototype holding all 84 members
+// Build a real `Navigator` interface: `window.Navigator` + a prototype holding every member
 // Chrome exposes (getters for data props, functions for methods), then a zero-own-property
 // instance. Members we implement use __navData; the rest get plausible stubs so presence/`in`/
 // typeof checks + the member count match Chrome. Getters/methods are arrows (no own `prototype`)
-// and get native-masked in the toString IIFE. The exact 84-name list is from a live Chrome 154.
+// and get native-masked in the toString IIFE. The name list tracks branded Chrome 158
+// (158.0.8127.107, macOS ARM64): 71 members + `constructor` = 72 own prototype names. Chrome 158
+// dropped the 13 ad-auction / Protected-Audience Navigator members present through Chrome 156
+// (adAuctionComponents, canLoadAdAuctionFencedFrame, clearOriginJoinedAdInterestGroups,
+// createAuctionNonce, deprecatedReplaceInURN, deprecatedRunAdAuctionEnforcesKAnonymity,
+// deprecatedURNToURL, getInterestGroupAdAuctionData, joinAdInterestGroup, leaveAdInterestGroup,
+// protectedAudience, runAdAuction, updateAdInterestGroups) and added `install` (the Web Install
+// API; honestly rejected here — see FN_IMPL — since surf has no embedder install service,
+// turbo-surf#556). The ProtectedAudience *interface* constructor stays on the global.
 (() => {
   const GET = ("appCodeName appName appVersion bluetooth clipboard connection cookieEnabled cpuPerformance " +
-    "credentials deprecatedRunAdAuctionEnforcesKAnonymity deviceMemory devicePosture doNotTrack geolocation gpu " +
+    "credentials deviceMemory devicePosture doNotTrack geolocation gpu " +
     "hardwareConcurrency hid ink keyboard language languages locks login managed maxTouchPoints mediaCapabilities " +
     "mediaDevices mediaSession mimeTypes onLine pdfViewerEnabled permissions platform plugins presentation product " +
-    "productSub protectedAudience scheduling serial serviceWorker storage storageBuckets usb userActivation " +
+    "productSub scheduling serial serviceWorker storage storageBuckets usb userActivation " +
     "userAgent userAgentData vendor vendorSub virtualKeyboard wakeLock webdriver webkitPersistentStorage " +
     "webkitTemporaryStorage windowControlsOverlay xr").split(/\s+/);
-  const FN = ("adAuctionComponents canLoadAdAuctionFencedFrame canShare clearAppBadge clearOriginJoinedAdInterestGroups " +
-    "createAuctionNonce deprecatedReplaceInURN deprecatedURNToURL getBattery getGamepads getInstalledRelatedApps " +
-    "getInterestGroupAdAuctionData getUserMedia javaEnabled joinAdInterestGroup leaveAdInterestGroup " +
-    "registerProtocolHandler requestMIDIAccess requestMediaKeySystemAccess runAdAuction sendBeacon setAppBadge share " +
-    "unregisterProtocolHandler updateAdInterestGroups vibrate webkitGetUserMedia").split(/\s+/);
+  const FN = ("canShare clearAppBadge getBattery getGamepads getInstalledRelatedApps " +
+    "getUserMedia install javaEnabled registerProtocolHandler requestMIDIAccess " +
+    "requestMediaKeySystemAccess sendBeacon setAppBadge share " +
+    "unregisterProtocolHandler vibrate webkitGetUserMedia").split(/\s+/);
   // Plausible stubs for members we don't back with real data (presence/shape checks pass).
   const P = () => Promise.resolve();
   const REJ = () => Promise.reject(new DOMException("Not supported", "NotSupportedError"));
@@ -10832,15 +10907,19 @@ const __navData = {
     getInstalledRelatedApps: () => Promise.resolve([]),
     requestMIDIAccess: REJ,
     requestMediaKeySystemAccess: REJ,
+    // navigator.install (Web Install API, Chrome 158 install surface, turbo-surf#556): the DOM/
+    // event portion ships in turbo-dom's browser-env, but the install itself is an embedder host
+    // service surf has none of — so it is honestly unsupported, rejecting rather than faking a
+    // resolved install. The <install> element's own validation state (HTMLInstallElement) is
+    // likewise never valid in the producer binding.
+    install: () => Promise.reject(new DOMException("Web Install is not supported", "NotSupportedError")),
     getUserMedia: (_c, _ok, err) => { try { if (err) err(new DOMException("Permission denied", "NotAllowedError")); } catch (e) {} },
     webkitGetUserMedia: (_c, _ok, err) => { try { if (err) err(new DOMException("Permission denied", "NotAllowedError")); } catch (e) {} },
     setAppBadge: P, clearAppBadge: P,
     registerProtocolHandler: () => {}, unregisterProtocolHandler: () => {},
   };
-  const FN_LENGTH = { adAuctionComponents: 1, clearOriginJoinedAdInterestGroups: 1, deprecatedReplaceInURN: 2,
-    deprecatedURNToURL: 1, getInterestGroupAdAuctionData: 1, getUserMedia: 3, joinAdInterestGroup: 1,
-    registerProtocolHandler: 2, requestMediaKeySystemAccess: 2, runAdAuction: 1, sendBeacon: 1,
-    unregisterProtocolHandler: 2, vibrate: 1, webkitGetUserMedia: 3 };
+  const FN_LENGTH = { getUserMedia: 3, registerProtocolHandler: 2, requestMediaKeySystemAccess: 2,
+    sendBeacon: 1, unregisterProtocolHandler: 2, vibrate: 1, webkitGetUserMedia: 3 };
   for (const name of FN) {
     const impl = Object.prototype.hasOwnProperty.call(__navData, name) && typeof __navData[name] === "function"
       ? __navData[name]
@@ -11883,7 +11962,7 @@ const __fetchFromSource = async (url, init, referrerSource) => {
   const initJson = __stringify({ __proto__:null, method: o.method, headers: hdrs || undefined, author_header_order:o.author_header_order, body, body_bytes:bodyBytes, upload:!!uploadPump, cancel_id:cancelId, stream:!o.destination, cache:o.cache, host_route_fetch:__intrinsicHasOwn(o,"hostRouteFetch")&&o.hostRouteFetch===true,
     referrer:o.referrer,referrerPolicy:o.referrerPolicy,
     mode: o.mode, credentials: o.credentials, redirect:o.redirect, integrity:o.integrity, destination: o.destination, source, referrer_source:referrerSource,
-    opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator,
+    opaque_origin: ops.op_window_opaque(__document), ...cookieSite, initiator:o.initiator, keepalive:o.keepalive===true?true:undefined, beacon:o.beacon===true?true:undefined,
     blob_key: __String(requestTarget).startsWith("blob:") ? ops.op_blob_url_key(__document) : undefined, csp:ops.op_csp_context(__document), nonce:o.nonce });
   // Count in-flight fetches so the hydration/interaction drain doesn't quiesce while a
   // request is outstanding — otherwise a save POST resolves AFTER the drain gives up
@@ -11939,7 +12018,10 @@ __G.shimRouteFetch = (input, init) => {
 };
 globalThis.fetch = async (input, init = undefined) => {
   const request = new __FetchRequest(input, init);
-  return __fetchFromSource(request, {...__requestInit(request), destination:"", hostRouteFetch:false}, ops.op_document_request_url());
+  // `navigator.sendBeacon` tags its fetch init with `__beacon`; read it off the
+  // raw init before Request normalization drops it (#584), then thread the
+  // marker to the net-capture context (keepalive already rides on the Request).
+  return __fetchFromSource(request, {...__requestInit(request), destination:"", hostRouteFetch:false, beacon:init&&init.__beacon===true?true:undefined}, ops.op_document_request_url());
 };
 // V8 clones preserve cycles and built-in types. Supported native keys use a
 // private host serializer; no page hook receives their material.
@@ -15617,8 +15699,8 @@ __G.domSig = (() => {
       set("RENDERER", 0x1f01, "WebKit WebGL");
       set("VERSION", 0x1f02, is2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)");
       set("SHADING_LANGUAGE_VERSION", 0x8b8c, is2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)");
-      M.set(UNMASKED_VENDOR, adapter.vendor || "turbo-surf");
-      M.set(UNMASKED_RENDERER, adapter.renderer || "turbo-surf (GPU unavailable)");
+      M.set(UNMASKED_VENDOR, adapter.vendor || "Google Inc. (Apple)");
+      M.set(UNMASKED_RENDERER, adapter.renderer || "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)");
       set("MAX_TEXTURE_SIZE", 0x0d33, 16384);
       set("MAX_CUBE_MAP_TEXTURE_SIZE", 0x851c, 16384);
       set("MAX_RENDERBUFFER_SIZE", 0x84e8, 16384);
@@ -16310,7 +16392,12 @@ __G.domSig = (() => {
   // ~527) so `X in window` / `typeof window.X` presence checks pass for the ~740 globals we lacked.
   // Three groups from a Chrome-vs-turbo-surf diff: interface constructors (stub fns), on* event-
   // handler slots (null, like Chrome until assigned), and misc methods/props/bar objects. Weak
-  // corroborating surface (BotGuard reads presence), not load-bearing.
+  // corroborating surface (BotGuard reads presence), not load-bearing. Chrome 158 dropped the
+  // XSLTProcessor constructor (gone from branded 158.0.8127.107), so it is no longer stubbed here;
+  // the Chrome 158 install surface (HTMLInstallElement / InstallResultEvent / CanvasPaintEvent /
+  // ElementGeometryUpdateEvent / ElementImage / TrustedHTMLParserOptions / the `oninstallresult`
+  // handler) is provided for real by turbo-dom's browser-env, so the guard below skips those names
+  // and surf never name-only-stubs them (turbo-surf#556, turbo-dom#598/#599/#600).
   guard(() => {
     const IFACES = ("AbsoluteOrientationSensor Accelerometer AnimationTrigger AudioDecoder AudioEncoder AudioListener " +
       "AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AuthenticatorAssertionResponse " +
@@ -16412,7 +16499,7 @@ __G.domSig = (() => {
       "XRReferenceSpace XRReferenceSpaceEvent XRRenderState XRRigidTransform XRSession XRSessionEvent " +
       "XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource XRView " +
       "XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation " +
-      "XRWebGLLayer XRWebGLSubImage XSLTProcessor").split(/\s+/);
+      "XRWebGLLayer XRWebGLSubImage").split(/\s+/);
     for (const n of IFACES) { if (n && typeof G[n] === "undefined") { const c = function () {}; try { Object.defineProperty(c, "name", { value: n, configurable: true }); } catch (e) {} G[n] = c; mark(c, n); } }
     const ON = ("onabort onafterprint onanimationcancel onanimationend onanimationiteration onanimationstart " +
       "onappinstalled onauxclick onbeforeinput onbeforeinstallprompt onbeforematch onbeforeprint " +
@@ -16840,6 +16927,7 @@ fn make_runtime_with_storage_and_options(
     state.put(FrameContexts::default());
     state.put(auxiliary_pages::Pages::default());
     state.put(input_documents::InitialCursor(options.initial_cursor));
+    state.put(GestureDefaults(options.gesture_defaults.clone()));
     state.put(auxiliary_navigation::State::default());
     state.put(crate::document_facts::AgentClusters::default());
     state.put(crate::live_layout_backend::InitialViewport(
@@ -20058,7 +20146,7 @@ impl PageSession {
             ua,
             client_hints,
             storage,
-            options,
+            options.clone(),
         );
         if let Some(event_log) = event_log {
             if event_log.is_closed() {
@@ -20282,6 +20370,15 @@ impl PageSession {
         }
         self.options.viewport = Some([width, height]);
         self.eval_engine("").await.map(|_| ())
+    }
+
+    /// Committed IndexedDB summary (#566): database names/versions, their
+    /// object-store names and an approximate per-store record count. Read-only;
+    /// never advances timers, network work or navigation. An empty array when
+    /// the session holds no databases.
+    pub fn indexeddb_summary(&mut self) -> serde_json::Value {
+        let _activation = self.rt.activation_key().enter();
+        indexeddb_store::summary(&mut self.rt)
     }
 
     /// Read the live realm without advancing timers, network work or navigation.
@@ -20615,7 +20712,8 @@ impl PageSession {
         selected: v8::Global<v8::Context>,
     ) -> Result<(), String> {
         keyboard_modifiers::validated_steps(steps)?;
-        let admitted_steps = mouse_commands::validated_steps(steps)?;
+        let resolved_steps = keyboard_commands::validated_steps(steps)?;
+        let admitted_steps = mouse_commands::validated_steps(&resolved_steps)?;
         let steps = &admitted_steps;
         let owner = {
             deno_core::scope!(scope, self.rt);
@@ -20634,7 +20732,7 @@ impl PageSession {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, &selected);
                         let scope = &mut v8::ContextScope::new(scope, context);
-                        let callback = v8::Local::new(scope, &run.input);
+                        let callback = v8::Local::new(scope, &run.callback);
                         let arguments = deno_core::serde_v8::to_v8(scope, steps)
                             .map_err(|error| error.to_string())?;
                         let receiver = v8::undefined(scope).into();
@@ -20912,6 +21010,16 @@ impl PageSession {
         state.borrow::<NetworkLog>().drain_snapshot()
     }
 
+    /// Read the opt-in native debugger script inventory (`TURBO_SURF_JS_TRACE`)
+    /// captured in this session — per-script loaded/errored/url/source-hash
+    /// execution evidence — or `None` when tracing was not enabled (#562). The
+    /// on-disk evidence this same inventory flushes on drop is unaffected.
+    pub fn script_inventory_snapshot(&mut self) -> Option<serde_json::Value> {
+        self.script_inventory
+            .as_mut()
+            .map(crate::script_inventory::ScriptInventory::captured)
+    }
+
     /// Snapshot the opt-in interface tracer inside each active native child context.
     pub fn frame_interface_snapshots(&mut self) -> Vec<serde_json::Value> {
         let _activation = self.rt.activation_key().enter();
@@ -20956,6 +21064,98 @@ impl PageSession {
                     Err(error) => rows.push(serde_json::json!({"error":error.to_string()})),
                 },
                 None => rows.push(serde_json::json!({"error":"child interface snapshot failed"})),
+            }
+        }
+        drop(watchdog);
+        self.rt.v8_isolate().cancel_terminate_execution();
+        auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
+        rows
+    }
+
+    /// Per-resource timing (#583): each realm's `PerformanceResourceTiming`
+    /// buffer (`performance.getEntriesByType('resource')`), every entry tagged
+    /// with its owning frame path — the same dotted per-depth `iframe` index
+    /// `network_inventory`'s `frame` field and `frame_map` use, so the rows
+    /// join. The top realm's path is `""`; each child frame carries its own.
+    /// Read-only: never advances timers, network work or navigation.
+    ///
+    /// Honest limits: only parser/declarative subresources (script / img /
+    /// link / css) are in the buffer — `fetch` / XHR / `sendBeacon` are not
+    /// recorded there — and every entry's `encodedBodySize` is `0` (the engine
+    /// does not model transfer size; `network_inventory`'s Content-Length size
+    /// is the better source). So `startTime` / `duration` / `initiatorType`
+    /// are real; sizes are not.
+    pub fn resource_timing_snapshots(&mut self) -> Vec<serde_json::Value> {
+        const READER: &str = "JSON.stringify((performance.getEntriesByType('resource')||[]).map(e=>({name:e.name,startTime:e.startTime,duration:e.duration,responseEnd:e.startTime+e.duration,initiatorType:e.initiatorType,encodedBodySize:e.encodedBodySize})))";
+        let _activation = self.rt.activation_key().enter();
+        let watchdog = Watchdog::start(self.rt.v8_isolate(), self.budget_ms);
+        // The top realm is not in `FrameContexts` (which holds child frames), so
+        // read it first, then every active child frame.
+        let mut contexts = Vec::new();
+        if let Ok(main) = private_infrastructure::context(&mut self.rt) {
+            contexts.push(main);
+        }
+        contexts.extend(
+            self.rt
+                .op_state()
+                .borrow()
+                .borrow::<FrameContexts>()
+                .contexts
+                .clone(),
+        );
+        let mut rows = Vec::new();
+        for context in contexts {
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, context);
+            if context.get_slot::<FrameRetired>().is_some() {
+                continue;
+            }
+            let frame_path = request_frame_metadata(scope, context, None)
+                .path
+                .map(|path| {
+                    path.iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(".")
+                });
+            let scope = &mut v8::ContextScope::new(scope, context);
+            let scope = std::pin::pin!(v8::TryCatch::new(scope));
+            let scope = &mut scope.init();
+            let Some(code) = v8::String::new(scope, READER) else {
+                break;
+            };
+            let name = v8::String::new(scope, "<turbo-resource-timing>").unwrap();
+            let origin = v8::ScriptOrigin::new(
+                scope,
+                name.into(),
+                0,
+                0,
+                false,
+                0,
+                None,
+                false,
+                false,
+                false,
+                None,
+            );
+            let Some(value) = v8::Script::compile(scope, code, Some(&origin))
+                .and_then(|script| script.run(scope))
+            else {
+                continue;
+            };
+            let Ok(entries) =
+                serde_json::from_str::<Vec<serde_json::Value>>(&value.to_rust_string_lossy(scope))
+            else {
+                continue;
+            };
+            let frame = frame_path
+                .clone()
+                .map_or(serde_json::Value::Null, serde_json::Value::String);
+            for mut entry in entries {
+                if let Some(object) = entry.as_object_mut() {
+                    object.insert("frame".into(), frame.clone());
+                }
+                rows.push(entry);
             }
         }
         drop(watchdog);

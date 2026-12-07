@@ -1115,10 +1115,25 @@ test("honest throws: pixel / input / network-interception", async () => {
   await assert.rejects(() => p.locator("#go").screenshot(), /unavailable/);
   const box = await p.locator("#go").boundingBox();
   assert.ok(box && box.width > 0 && box.height > 0);
-  await assert.rejects(() => p.locator("#name").selectText(), /input/);
+  // selectText became real in #569 (native DOM selection seam) — covered in
+  // native-trusted-input.test.mjs; it is no longer an honest throw here.
   // page.route(fulfill) + page.routeFromHAR (HAR playback) became real in #220;
   // exposeFunction / exposeBinding became real in #226. context.route still
   // isn't — covered elsewhere. Nothing left to assert as an honest throw here.
+});
+
+test("selectText selects the matched element's text (live) (#569)", async () => {
+  const p = await fresh();
+  await p.locator("#name").selectText();
+  assert.deepEqual(
+    await p.evaluate(() => {
+      const input = document.getElementById("name");
+      return [input.selectionStart, input.selectionEnd];
+    }),
+    [0, "init".length],
+  );
+  await p.locator(".lead").selectText();
+  assert.equal(await p.evaluate(() => document.getSelection().toString()), "lead text");
 });
 
 // --- waitForResponse staleness (Playwright semantics) ---------------------

@@ -40,17 +40,60 @@ pub use artifacts::{
     MAX_ARTIFACT_TOTAL_BYTES,
 };
 mod enid;
+// ===== ad_refresh_watch (#579) =====
+mod ad_refresh_watch;
+// ===== end ad_refresh_watch (#579) =====
+// ===== mcp collection (#550) =====
+mod collect;
+// ===== end mcp collection (#550) =====
+// ===== extraction contract (#553) =====
+mod extract_contract;
+// ===== end extraction contract (#553) =====
+// ===== form plans (#548) =====
+mod form_plans;
+// ===== end form plans (#548) =====
+// ===== frame_map (#563) =====
+mod frame_map;
+// ===== end frame_map (#563) =====
 mod human_input;
+// ===== list_scripts (#562) =====
+mod list_scripts;
+// ===== end list_scripts (#562) =====
+// ===== network_inventory (#565) =====
+mod network_inventory;
+// ===== end network_inventory (#565) =====
 mod render_policy;
 mod retained;
 mod retained_cursor;
+// ===== mcp keyboard+gestures (#543) =====
+mod retained_keyboard;
+// ===== end mcp keyboard+gestures (#543) =====
+// ===== mcp native mouse (#539) =====
+mod retained_mouse;
+// ===== end mcp native mouse (#539) =====
 mod retained_schemas;
 mod retained_tools;
 mod root_navigation;
+// ===== scan_affordances (#560) =====
+mod scan_affordances;
+// ===== end scan_affordances (#560) =====
+// ===== set_of_mark_screenshot (#561) =====
+mod set_of_mark;
+mod set_of_mark_overlay;
+// ===== end set_of_mark_screenshot (#561) =====
 mod snapshot_dom;
 mod snapshot_pixels;
 mod snapshot_tools;
 mod snapshot_views;
+// ===== storage_inspect (#566) =====
+mod storage_inspect;
+// ===== end storage_inspect (#566) =====
+// ===== workflows (#549) =====
+mod workflows;
+// ===== end workflows (#549) =====
+// ===== compact tool profile + guidance (#552) =====
+mod tool_profile;
+// ===== end compact tool profile (#552) =====
 use enid::{EnidCache, EnidCookie};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -248,6 +291,12 @@ pub struct Session {
     download_captures: downloads::Captures,
     download_artifacts: BTreeMap<String, downloads::Owner>,
     live: Option<retained::LiveActor>,
+    // ===== mcp keyboard+gestures (#543) =====
+    /// Session-default gesture profile (the Page precedence layer for the `gestures`
+    /// tool), set atomically by `input_profile`. `None` leaves the `human-v1` library
+    /// baseline. Cleared on `close_session`.
+    gesture_profile: Option<turbo_surf_render::GestureProfilePatch>,
+    // ===== end mcp keyboard+gestures (#543) =====
     snapshots: snapshot_views::SnapshotStore,
     snapshot_document_generation: u64,
     named_sessions: BTreeMap<String, Session>,
@@ -326,6 +375,40 @@ pub struct Session {
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
+    /// Client-storage snapshot captured at the end of the last render (#566):
+    /// `{ localStorage, sessionStorage, indexedDB_summary }`. `None` until a JS
+    /// render runs; reset on each navigation so `storage_inspect` reflects the
+    /// current page. Cookies are read live from the jar, not from here.
+    storage_capture: Option<serde_json::Value>,
+    // ===== network_inventory per-resource timing (#583) =====
+    /// Per-resource `PerformanceResourceTiming` captured at the end of the last
+    /// render: each entry is `{ name, startTime, duration, responseEnd,
+    /// initiatorType, encodedBodySize, frame }`, the frame path joining the
+    /// `network_inventory` `frame` field. `None` until a JS render runs; reset
+    /// on each navigation so folded timing reflects the current page. Only
+    /// parser/declarative subresources (script/img/link/css) are recorded;
+    /// fetch/XHR/beacon are not, and sizes are 0 (see `network_inventory`).
+    resource_timing_capture: Option<Vec<serde_json::Value>>,
+    // ===== list_scripts (#562) =====
+    /// The last render's opt-in script-execution inventory snapshot
+    /// (`TURBO_SURF_JS_TRACE`), merged into `list_scripts` as exact execution
+    /// evidence. `None` on the no-JS tier or when tracing was not enabled.
+    rendered_script_inventory: Option<Value>,
+    // ===== form plans (#548) =====
+    /// Registered, not-yet-committed `form_plan` entries, keyed by minted plan
+    /// ID. Each binds the submission to a Page target + document generation so
+    /// `form_commit` can enforce a stale-confirmation guard and one-shot commit.
+    form_plans: std::collections::BTreeMap<String, form_plans::FormPlan>,
+    /// Monotonic plan counter; plan IDs never recycle within a session.
+    form_plan_seq: u64,
+    // ===== end form plans (#548) =====
+    // ===== compact tool profile (#552) =====
+    /// The advertised tool surface for `tools/list`. Defaults to
+    /// [`tool_profile::Profile::Full`]; `Session::new` picks up the launch
+    /// override from `TURBO_SURF_MCP_PROFILE`, and `initialize` may narrow it per
+    /// client. Never restricts which tools are *callable* — only what is listed.
+    profile: tool_profile::Profile,
+    // ===== end compact tool profile (#552) =====
 }
 
 #[cfg(test)]
@@ -355,9 +438,11 @@ mod favicon_session_tests {
         session.schedule_favicon();
         assert!(session.favicon_task.is_none());
         assert!(session.favicon_urls.is_empty());
+        // A media condition that cannot be satisfied (color-gamut is not modeled, so
+        // it evaluates as no-match) skips the icon and falls back to favicon.ico.
         session.load(
             "https://example.test/",
-            "<link rel=icon href='/x' media='(resolution:1dppx)'>",
+            "<link rel=icon href='/x' media='(color-gamut:p3)'>",
         );
         session.favicon_enabled = true;
         session.schedule_favicon();
@@ -593,6 +678,8 @@ impl Session {
                 Some(Box::new(turbo_surf_render::V8PowEngine)),
                 Some(Box::new(turbo_surf_render::V8RecaptchaEngine)),
             ),
+            // Launch-time advertised surface (#552); unset env keeps Full.
+            profile: tool_profile::Profile::from_env(),
             ..Self::default()
         }
     }
@@ -636,6 +723,14 @@ impl Session {
         self.last_render_navigation_count = 0;
         self.indeterminate_input_indices.clear();
         self.canvases = Arc::default();
+        // storage_inspect (#566): a fresh navigation clears the stale capture so
+        // the tool reflects the page now loading, not the previous one.
+        self.storage_capture = None;
+        // network_inventory timing (#583): the stale per-resource timeline belongs
+        // to the previous page; drop it so folded timing reflects the page now loading.
+        self.resource_timing_capture = None;
+        // list_scripts (#562): a fresh no-JS document carries no execution evidence.
+        self.rendered_script_inventory = None;
         self.sync_root_target(url);
     }
 
@@ -1374,6 +1469,16 @@ impl Session {
         let html = page.serialize_target(root);
         let cookies = page.cookies();
         let network_snapshot = page.drain_network_log();
+        // storage_inspect (#566): snapshot client storage while the isolate is
+        // live (reads only — no event-loop pumping), for a later read-only tool.
+        self.storage_capture = storage_inspect::capture(&mut page);
+        // network_inventory timing (#583): snapshot each realm's ResourceTiming
+        // buffer while the isolate is live (reads only — no event-loop pumping),
+        // for a later read-only fold onto the inventory rows.
+        self.resource_timing_capture = Some(page.resource_timing_snapshots());
+        // list_scripts (#562): retain this render's opt-in script-execution
+        // inventory (None unless TURBO_SURF_JS_TRACE is set) before the page drops.
+        self.rendered_script_inventory = page.script_inventory_snapshot();
         page.close();
         self.capture_network_events(&network_snapshot);
         let html = html?;
@@ -3753,6 +3858,24 @@ pub fn tools() -> Value {
             "extract",
             "Structured extraction by a selector-bound schema",
         ),
+        // ===== extraction contract (#553) =====
+        (
+            "extract_contract",
+            "Selector-bound extraction (same `schema` as `extract`) validated \
+             against an optional JSON-Schema `contract`, with per-field source \
+             evidence. Returns {status: complete|partial|error, data, evidence, \
+             source_url, document_revision, expected_revision, truncated, \
+             summary}. Each evidence entry carries the field's selector, attr, \
+             source_url, document_revision, match count, extracted value and a \
+             status: present | missing | ambiguous (scalar selector matched >1) \
+             | invalid (value fails the contract `type`) | stale. Optional args: \
+             contract (JSON Schema: properties.<field>.type + required), \
+             max_fields (cap fields evaluated), max_items (cap list length), \
+             expect_revision (document revision the caller extracted against — a \
+             mismatch marks the whole result stale/error). Additive sibling of \
+             `extract`; existing callers unaffected",
+        ),
+        // ===== end extraction contract (#553) =====
         ("detect", "Lane B (JS-required) heuristic"),
         ("detect_js", "Lane B (JS-required) heuristic (alias)"),
         ("requests", "URLs fetched this session"),
@@ -3899,6 +4022,20 @@ pub fn tools() -> Value {
         ),
         // session / network
         ("get_cookies", "Cookie jar as a storageState array"),
+        // ===== storage_inspect (#566) =====
+        (
+            "storage_inspect",
+            "Read the live page's client storage: { cookies, localStorage, \
+             sessionStorage, indexedDB_summary }. Cookies always reflect the jar; \
+             the JS stores are captured from the last render (null on the no-JS \
+             tier). indexedDB_summary lists each database's name/version, object \
+             store names and an approximate per-store record count (no full dumps). \
+             On a retained Page the JS stores are read live; arg `frame?` (#578) \
+             addresses a child document and reports that frame's own-origin \
+             localStorage/sessionStorage (a frame with no held document rejects, \
+             same as other frame reads; indexedDB_summary is the static-render \
+             surface, null on the live read)",
+        ),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
         ("session_list", "List named sessions"),
@@ -3916,6 +4053,177 @@ pub fn tools() -> Value {
         // bulk
         ("crawl", "Crawl a site (BFS) → page records"),
         ("batch", "Fetch + parse a list of URLs concurrently"),
+        // ===== network_inventory (#565) =====
+        (
+            "network_inventory",
+            "Structured inventory of the requests the page made → {requests: \
+             [{url,method,status,ok,type,resourceType,target,frame,contextId,\
+             kind,keepalive,beacon,phase,size,timing,observedAtSecs,\
+             redirectFrom,provenance,downloadName,error}], \
+             count, overflow, fields, relatedTool}. The structured network half \
+             of events_read (#524): it reads the same captured network events \
+             (never drains), rolling each response into one record. type is \
+             xhr|fetch|document|script|img|other. method/url/status/type are \
+             exact. frame is the owning document frame path (#582), the same \
+             dotted index frame_map uses (joins the frame tree, works through \
+             cross-origin SafeFrames); \"\"=main, null=no identity. kind/\
+             keepalive/beacon mark tracking beacons (#584): sendBeacon=>\
+             beacon:true, fetch keepalive=>keepalive:true. timing (#583) is \
+             real startTime/duration/responseEnd/initiatorType from the engine \
+             ResourceTiming buffer (script/img/link/css only; fetch/XHR/beacon \
+             not recorded, sizes 0). size (Content-Length header only) and \
+             initiator (resourceType + navigation) are best-effort — see the \
+             `fields` map. Optional filters: target (opaque Page id), type, \
+             frame (frame path, e.g. \"0.1\")",
+        ),
+        // ===== scan_affordances (#560) =====
+        (
+            "scan_affordances",
+            "Grouped actionable-element taxonomy for the page/frame: form controls \
+             (by owning form), submission points, links (internal/external/anchor/\
+             mailto), buttons & click-handler elements, ARIA widgets, overlays/\
+             consent banners and load-more triggers. Each entry carries a stable \
+             ref, the native invoke verb and an effect honesty tag (exact via \
+             native nav/submit/control or a real tracked listener; heuristic via \
+             the onclick attribute). On a retained Page listeners are read live \
+             (include_handlers) with delegated-ancestor attribution and optional \
+             live-layout geometry (include_geometry); the static tier is heuristic",
+        ),
+        (
+            "element_handlers",
+            "Registered event listeners for one element (by selector): per event \
+             type a count and capture/passive flags plus the source \
+             (addEventListener | property). Live on a retained Page; null off it",
+        ),
+        // ===== end scan_affordances (#560) =====
+        // ===== frame_map (#563) =====
+        (
+            "frame_map",
+            "Enumerate the live iframe tree (nested frames, parent/child/depth) \
+             with per-frame resolved src, same/cross-origin, sandbox, allow, \
+             allowfullscreen, loading, name, live-layout geometry + \
+             visibility/occlusion, loaded state and an ad/tracker/embed \
+             classification. Requires create_page retained mode; honors \
+             target/frame addressing (#537) and descends only into same-origin \
+             content the engine holds",
+        ),
+        // ===== end frame_map (#563) =====
+        // ===== list_scripts (#562) =====
+        (
+            "list_scripts",
+            "Page-wide <script> inventory with full per-script metadata in one \
+             call → {tier, count, scripts:[...], fieldExactness}. Each script: \
+             resolved src (or inline content_sha256 + content_length), type \
+             (classic|module|importmap|speculationrules|data), is_module, \
+             is_async, defer, nomodule, crossorigin, integrity, referrerpolicy, \
+             fetchpriority, the full attribute map (every data-* and other attr), \
+             DOM index, owning frame, static_in_html, an ad/tracker/analytics \
+             classification hint, and execution evidence. Attrs / src / order / \
+             type are EXACT; classification is a HEURISTIC over an overridable \
+             table (arg `classifiers`: [{pattern, category, vendor?}], highest \
+             precedence). Execution (loaded/errored/executed, sourceHash/Bytes) \
+             is EXACT on the render tier when the opt-in script inventory \
+             (TURBO_SURF_JS_TRACE) captured it, and null on the no-JS tier — \
+             never fabricated. Arg `frame?` filters by owning frame (the static \
+             tier exposes only `main`). Arg `nested?` (retained Page only) also \
+             reports scripts from same-origin child frames (friendly-iframe / ad \
+             frames), each tagged with its frame id/url/origin/path; cross-origin \
+             child frames stay invisible",
+        ),
+        // ===== set_of_mark_screenshot (#561) =====
+        (
+            "set_of_mark_screenshot",
+            "Set-of-mark screenshot: a synthetic PNG (native layout + paint, no \
+             browser — the `screenshot` raster path) with NUMBERED boxes drawn \
+             over the actionable elements, plus a legend mapping each mark to the \
+             element's stable ref, role, name and bbox so the agent can invoke a \
+             ref next. Reuses scan_affordances (#560) for the element set + \
+             live-layout geometry; marks only what it returns and only elements \
+             it has a box for. Returns {artifact_id (the PNG), legend:[{mark,ref,\
+             role,name,bbox}], count, truncated, view, image:{width,height,\
+             mimeType}}. Requires a retained Page (create_page); geometry is \
+             viewport-relative (page at scrollY 0). Bounded by max_marks \
+             (default 50, cap 200); truncated reports when the set was larger",
+        ),
+        // ===== end set_of_mark_screenshot (#561) =====
+        // ===== workflows (#549) =====
+        (
+            "workflow",
+            "Run an ordered, bounded workflow over the retained Page (#523): a \
+             list of steps, each naming a composable retained tool (navigation, \
+             waits, reads/extraction, form-value setters, or a mutating action) \
+             plus its args and an optional declared postcondition (expect: \
+             {url_contains} or {selector,present}). Steps run in order via the \
+             same per-tool dispatch; the run returns a per-step receipt \
+             {index,tool,status,idempotent,postcondition?,result?}, a stop_reason \
+             and a compact snapshot_delta (url/dom_len/title before→after). \
+             Non-idempotent steps (click/submit/eval/key/mouse/drag) are BLOCKED \
+             until approved per step (approve:true) or globally \
+             (approve_side_effects:true) — the side effect is never executed \
+             without a yes. The run stops at the first error, unmet \
+             postcondition, blocked step or the deadline (deadline_ms); completed \
+             receipts are preserved and the rest reported cancelled. The response \
+             is bounded by max_bytes (largest results shed newest-first, \
+             truncated flagged). Requires a retained Page (create_page)",
+        ),
+        // ===== end workflows (#549) =====
+        // ===== form plans (#548) =====
+        (
+            "form_plan",
+            "Fill a live form's typed fields, read back each field's ACTUAL value \
+             + validity, and return a verified plan bound to the current document \
+             generation WITHOUT submitting. Builds on fill_many with typed fields \
+             (text/checkbox/radio/select/file; files via #525) and per-field \
+             readback; the fill is the native input device, not script-dispatched \
+             replay. Requires a retained Page (create_page). Commit the approval \
+             separately with form_commit.",
+        ),
+        (
+            "form_commit",
+            "Submit the form bound by a form_plan exactly once, enforcing the \
+             plan's Page target + document generation: a stale generation (the \
+             Page navigated after the plan) or a second commit of the same plan \
+             rejects. On submit it verifies the plan's declared url/text/selector \
+             postconditions → receipt. Requires the same retained Page.",
+        ),
+        // ===== end form plans (#548) =====
+        // ===== mcp collection (#550) =====
+        (
+            "collect",
+            "Resumable collection over a paginated or virtualized list on a \
+             retained Page: read items matching item_selector, dedup by a \
+             caller-selected key (text | html | a named attribute), then advance \
+             one step at a time by native scroll (#535 trusted wheel) or by \
+             clicking an explicit pagination control, until an items/steps/time \
+             limit, a stalled list (no_progress) or an exhausted control stops \
+             it. Returns {items:[{key,text}], count, stop_reason \
+             (max_items|max_steps|max_time|no_progress|exhausted), steps, \
+             total_collected, cursor}. cursor is an opaque continuation scoped to \
+             the live Page, returned only when a limit stopped the run; pass it \
+             back to resume without re-emitting collected items (a cursor from \
+             another page is refused). Requires create_page retained mode; there \
+             is no static tier",
+        ),
+        // ===== end mcp collection (#550) =====
+        // ===== ad_refresh_watch (#579) =====
+        (
+            "ad_refresh_watch",
+            "Detect ad-slot refresh/reload over time by sampling the live frame \
+             tree (#577) and diffing each frame id across samples. A same-origin \
+             reload bumps the frame's document_generation (its url usually stays); \
+             a cross-origin creative swap changes the frame's url, while the \
+             generation is NOT observable across the origin boundary. The diff \
+             checks the generation bump first (reported as a reload, even when the \
+             url also moved) and falls back to a url change (url_change); frames \
+             that only appear or disappear are not refreshes. Returns {events:\
+             [{frame, kind (reload|url_change), old_generation, new_generation, \
+             old_url, new_url, sample, elapsed_ms}], refresh_count, samples, \
+             frames_tracked, stop_reason (max_samples|max_time)}. Bounded by \
+             max_samples and a max_ms wall-clock budget. Requires create_page \
+             retained mode; there is no static tier (the no-JS path holds no live \
+             frame tree)",
+        ),
+        // ===== end ad_refresh_watch (#579) =====
     ];
     let mut list: Vec<Value> = specs
         .iter()
@@ -3929,6 +4237,8 @@ pub fn tools() -> Value {
         .collect();
     retained_tools::schemas(&mut list);
     artifact_tools::schemas(&mut list);
+    storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
+    list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     json!({ "tools": list })
 }
 
@@ -4005,6 +4315,8 @@ fn call_sync_session_tool(
         "latest_dom" => json!(session.dom_history.last()),
         "dom_history" => json!(session.dom_history),
         "requests" => json!(session.requests),
+        // ===== network_inventory (#565) =====
+        "network_inventory" => network_inventory::inventory(session, args),
         "list_targets" => json!({ "targets": session.list_targets() }),
         "close_target" => match arg_str(args, "id") {
             None => return Some(Err("close_target: missing 'id'".into())),
@@ -4234,6 +4546,8 @@ async fn call_network_or_read_tool(
         "get_cookies" => {
             serde_json::from_str(&session.jar.storage_state()).map_err(|e| e.to_string())
         }
+        // ===== storage_inspect (#566) =====
+        "storage_inspect" => storage_inspect::inspect(session, args).await,
         "set_cookie" => tool_set_cookie(session, args),
         "fetch_raw" => session
             .fetch_body(arg_str(args, "url").ok_or("fetch_raw: missing 'url'")?)
@@ -4262,6 +4576,13 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "html" => Ok(json!(serialize_inner(tree, root))),
         "links" => Ok(json!(view::links(tree, &base))),
         "interactive_elements" => Ok(json!(view::interactive_elements(tree, &base, true))),
+        // ===== scan_affordances (#560) =====
+        "scan_affordances" => scan_affordances::static_scan(tree, &base, args),
+        "element_handlers" => scan_affordances::static_handlers(tree, args),
+        // ===== end scan_affordances (#560) =====
+        // ===== set_of_mark_screenshot (#561) =====
+        "set_of_mark_screenshot" => set_of_mark::static_unsupported(),
+        // ===== end set_of_mark_screenshot (#561) =====
         "accessibility_tree" => Ok(json!(view::accessibility_tree(tree))),
         "aria_snapshot" => Ok(json!(aria_snapshot_body(tree))),
         "hydration_state" => Ok(json!(view::extract_hydration_state(tree))),
@@ -4271,6 +4592,20 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "get_by" => tool_get_by(tree, args),
         "find_text" => tool_find_text(tree, args),
         "extract" => tool_extract(tree, &base, args),
+        // ===== extraction contract (#553) =====
+        "extract_contract" => {
+            let schema = args
+                .get("schema")
+                .ok_or("extract_contract: missing 'schema'")?;
+            extract_contract::run(
+                tree,
+                &parse_schema(schema),
+                &base,
+                session.snapshot_document_generation,
+                args,
+            )
+        }
+        // ===== end extraction contract (#553) =====
         "extract_links" => Ok(json!(view::links(tree, &base))),
         "snapshot" => Ok(tool_snapshot(tree, &base)),
         "get_attribute" => tool_get_attribute(tree, args),
@@ -4294,6 +4629,13 @@ fn call_read_tool(session: &mut Session, name: &str, args: &Value) -> Result<Val
         "is_empty" => Ok(json!(bool_accessor(tree, args, view::is_empty)?)),
         // no focus state on a static parsed DOM — honest constant.
         "is_focused" => Ok(json!(false)),
+        // ===== list_scripts (#562) =====
+        "list_scripts" => list_scripts::tool_list_scripts(
+            tree,
+            &base,
+            session.rendered_script_inventory.as_ref(),
+            args,
+        ),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
@@ -4557,11 +4899,12 @@ pub fn parse_error() -> Value {
     err(Value::Null, PARSE_ERROR, "Parse error")
 }
 
-fn initialize_result() -> Value {
+fn initialize_result(profile: tool_profile::Profile) -> Value {
     json!({
         "protocolVersion": "2024-11-05",
-        "capabilities": { "tools": {} },
-        "serverInfo": { "name": "turbo-surf", "version": VERSION }
+        "capabilities": { "tools": {}, "resources": {} },
+        "serverInfo": { "name": "turbo-surf", "version": VERSION },
+        "instructions": tool_profile::instructions(profile)
     })
 }
 
@@ -4627,10 +4970,25 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
     Some(match method {
-        "initialize" => ok(id, initialize_result()),
+        "initialize" => {
+            // Optional per-client profile override (#552), layered over the
+            // launch-time `TURBO_SURF_MCP_PROFILE` default.
+            if let Some(selector) = params
+                .pointer("/capabilities/experimental/toolProfile")
+                .and_then(Value::as_str)
+            {
+                session.profile = tool_profile::Profile::parse(Some(selector));
+            }
+            ok(id, initialize_result(session.profile))
+        }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, tools()),
+        "tools/list" => ok(id, tool_profile::apply(tools(), session.profile)),
         "tools/call" => match tools_call(session, &params).await {
+            Ok(r) => ok(id, r),
+            Err(e) => err(id, INVALID_PARAMS, &e),
+        },
+        "resources/list" => ok(id, tool_profile::resources_list()),
+        "resources/read" => match tool_profile::read(&params) {
             Ok(r) => ok(id, r),
             Err(e) => err(id, INVALID_PARAMS, &e),
         },
@@ -4657,6 +5015,225 @@ mod tests {
 
     async fn call(s: &mut Session, name: &str, args: Value) -> Value {
         call_tool(s, name, &args).await.unwrap()
+    }
+
+    // ===== storage_inspect (#566) =====
+    // A localhost page that plants a cookie (response header), local/session
+    // storage and an IndexedDB database (two records in `items`, one empty
+    // store) so a rendered `storage_inspect` has all four surfaces to report.
+    async fn spawn_storage_server() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await.unwrap_or(0);
+                    let body = "<html><body><script>\
+                        localStorage.setItem('ls_key', 'ls_value');\
+                        sessionStorage.setItem('ss_key', 'ss_value');\
+                        const open = indexedDB.open('inspect_db', 1);\
+                        open.onupgradeneeded = (event) => {\
+                            const db = event.target.result;\
+                            const items = db.createObjectStore('items', { keyPath: 'id' });\
+                            items.add({ id: 1, name: 'alpha' });\
+                            items.add({ id: 2, name: 'beta' });\
+                            db.createObjectStore('empty', { keyPath: 'id' });\
+                        };\
+                        </script></body></html>";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: sid=synthetic-1; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.flush().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_reports_cookies_and_js_storage_after_render() {
+        let port = spawn_storage_server().await;
+        let mut s = Session::new();
+        s.mode = "js".into();
+        s.goto(&format!("http://127.0.0.1:{port}/")).await.unwrap();
+        let out = call(&mut s, "storage_inspect", json!({})).await;
+        // Cookie comes from the response header, through the jar.
+        let cookies = out["cookies"].as_array().expect("cookies array");
+        assert!(
+            cookies
+                .iter()
+                .any(|c| c["name"] == "sid" && c["value"] == "synthetic-1"),
+            "cookie reported: {out}"
+        );
+        assert_eq!(out["localStorage"]["ls_key"], "ls_value", "{out}");
+        assert_eq!(out["sessionStorage"]["ss_key"], "ss_value", "{out}");
+        let dbs = out["indexedDB_summary"].as_array().expect("idb array");
+        assert_eq!(dbs.len(), 1, "one database: {out}");
+        assert_eq!(dbs[0]["name"], "inspect_db");
+        let counts: std::collections::BTreeMap<&str, &Value> = dbs[0]["objectStores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|store| (store["name"].as_str().unwrap(), &store["recordCount"]))
+            .collect();
+        assert_eq!(counts["items"], 2, "items record count: {out}");
+        assert_eq!(counts["empty"], 0, "empty store record count: {out}");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_is_honest_on_the_no_js_tier() {
+        let port = spawn_storage_server().await;
+        let mut s = Session::new();
+        // Default (no-js) tier: cookies still flow, JS storage is null (not run).
+        s.goto(&format!("http://127.0.0.1:{port}/")).await.unwrap();
+        let out = call(&mut s, "storage_inspect", json!({})).await;
+        let cookies = out["cookies"].as_array().expect("cookies array");
+        assert!(
+            cookies.iter().any(|c| c["name"] == "sid"),
+            "cookie reported: {out}"
+        );
+        assert_eq!(out["localStorage"], Value::Null, "{out}");
+        assert_eq!(out["sessionStorage"], Value::Null, "{out}");
+        assert_eq!(out["indexedDB_summary"], Value::Null, "{out}");
+    }
+
+    // storage_inspect frame addressing (#578): on a retained Page the JS stores
+    // are read live, and `frame` runs WEB_STORAGE_READER in the addressed child
+    // document's realm (#564's resolver) instead of the top realm. A same-origin
+    // child shares its origin's storage area with the parent (correct web
+    // behaviour); a frame on an opaque origin (sandboxed) can't reach storage, so
+    // the reader reports null honestly; an unaddressable frame rejects exactly as
+    // every other frame-addressed read does.
+    const FRAME_STORAGE_APP: &str = "<main><h1>Parent</h1>\
+<script>localStorage.setItem('top_ls','parent');sessionStorage.setItem('top_ss','parent');</script></main>\
+<iframe srcdoc=\"<main><h2>Same origin</h2>\
+<script>localStorage.setItem('child_ls','child');sessionStorage.setItem('child_ss','child');</script></main>\"></iframe>\
+<iframe sandbox srcdoc=\"<main><h2>Opaque</h2>\
+<script>try{localStorage.setItem('blocked','1')}catch(e){}</script></main>\"></iframe>";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn storage_inspect_reads_the_addressed_frame_realm() {
+        let mut s = Session::new();
+        let opened = call_tool(
+            &mut s,
+            "create_page",
+            &json!({"url":"https://host.test/","html":FRAME_STORAGE_APP}),
+        )
+        .await
+        .unwrap();
+        let frames = opened["targets"][0]["frames"].as_array().unwrap();
+        let child = frames[1]["id"].as_str().unwrap().to_owned();
+        let opaque = frames[2]["id"].as_str().unwrap().to_owned();
+
+        // No `frame`: the selected page's top realm, read live on the retained Page.
+        let top = call_tool(&mut s, "storage_inspect", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(top["localStorage"]["top_ls"], "parent", "top realm: {top}");
+        assert_eq!(
+            top["sessionStorage"]["top_ss"], "parent",
+            "top realm: {top}"
+        );
+        assert!(top["cookies"].is_array(), "cookies still reported: {top}");
+        // indexedDB_summary is the static-render surface; the live read nulls it.
+        assert_eq!(top["indexedDB_summary"], Value::Null, "{top}");
+
+        // `frame`: the same-origin child's realm. It shares the parent's origin
+        // storage area, so the child's own write is visible through the frame read.
+        let in_child = call_tool(&mut s, "storage_inspect", &json!({"frame":child}))
+            .await
+            .unwrap();
+        assert_eq!(
+            in_child["localStorage"]["child_ls"], "child",
+            "child: {in_child}"
+        );
+        assert_eq!(
+            in_child["sessionStorage"]["child_ss"], "child",
+            "child: {in_child}"
+        );
+
+        // An opaque-origin (sandboxed) frame can't reach Web Storage: the reader
+        // reports null honestly rather than fabricating or leaking the top realm's.
+        let in_opaque = call_tool(&mut s, "storage_inspect", &json!({"frame":opaque}))
+            .await
+            .unwrap();
+        assert_eq!(
+            in_opaque["localStorage"],
+            Value::Null,
+            "opaque: {in_opaque}"
+        );
+        assert_eq!(
+            in_opaque["sessionStorage"],
+            Value::Null,
+            "opaque: {in_opaque}"
+        );
+
+        // An unaddressable frame (detached, unknown, or a cross-origin document the
+        // engine holds no handle for) rejects exactly as other frame reads do.
+        let rejected =
+            call_tool(&mut s, "storage_inspect", &json!({"frame":"frame-missing"})).await;
+        assert_eq!(rejected.unwrap_err(), "Unknown or detached frame ID");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn storage_inspect_frame_in_static_mode_is_rejected_before_dispatch() {
+        // Off a retained Page a `frame` arg never reaches the storage read: the
+        // retained router refuses target addressing without create_page.
+        let mut s = loaded();
+        let err = call_tool(&mut s, "storage_inspect", &json!({"frame":"frame-1"}))
+            .await
+            .unwrap_err();
+        assert!(err.contains("retained mode"), "{err}");
+    }
+
+    #[test]
+    fn storage_inspect_tool_is_registered_with_a_schema() {
+        let tools = tools();
+        let tool = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "storage_inspect")
+            .expect("storage_inspect is advertised in tools()");
+        // #578: the optional retained-Page addressing args are advertised.
+        let props = &tool["inputSchema"]["properties"];
+        assert_eq!(props["frame"]["type"], "string", "frame arg: {tool}");
+        assert_eq!(props["target"]["type"], "string", "target arg: {tool}");
+        assert_eq!(
+            props["document_generation"]["type"], "integer",
+            "document_generation arg: {tool}"
+        );
+    }
+
+    // list_scripts (#562): the no-JS tier returns exact static metadata and null
+    // execution evidence; a retained render inventory merges as exact evidence.
+    #[tokio::test(flavor = "current_thread")]
+    async fn list_scripts_no_js_tier_then_merges_render_inventory() {
+        let mut s = loaded();
+        let out = call(&mut s, "list_scripts", json!({})).await;
+        assert_eq!(out["tier"], "no-js");
+        assert_eq!(out["count"], 2);
+        assert_eq!(out["scripts"][0]["src"], "https://x.test/a.js");
+        assert_eq!(out["scripts"][0]["execution"], Value::Null);
+        assert_eq!(out["scripts"][1]["type"], "data");
+        // A retained inventory (as a trace render would capture) is merged exactly.
+        s.rendered_script_inventory = Some(json!({
+            "scripts": [{"url": "https://x.test/a.js", "loaded": true, "errored": false,
+                         "executed": Value::Null, "sourceHash": "h", "sourceBytes": 3}]
+        }));
+        let merged = call(&mut s, "list_scripts", json!({})).await;
+        assert_eq!(merged["tier"], "render");
+        assert_eq!(merged["scripts"][0]["execution"]["evidence"], "exact");
+        assert_eq!(merged["scripts"][0]["execution"]["loaded"], true);
+        assert_eq!(
+            merged["scripts"][1]["execution"]["evidence"],
+            "not-observed"
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -5739,13 +6316,18 @@ mod tests {
             out.contains(r#"data-same="true""#),
             "repeat getContext returns the same object: {out}"
         );
+        // Default (no gpu-metal) builds present a Chrome-on-macOS ANGLE/Metal
+        // UNMASKED_RENDERER so a WebGL fingerprinter does not read a literal
+        // "turbo-surf" tell; gpu-metal builds report the real adapter.
+        const FALLBACK_RENDERER: &str =
+            "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)";
         #[cfg(feature = "gpu-metal")]
         let expected = raster::webgl_metadata()
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
             .and_then(|v| v["renderer"].as_str().map(str::to_string))
-            .unwrap_or_else(|| "turbo-surf (GPU unavailable)".into());
+            .unwrap_or_else(|| FALLBACK_RENDERER.into());
         #[cfg(not(feature = "gpu-metal"))]
-        let expected = "turbo-surf (GPU unavailable)".to_string();
+        let expected = FALLBACK_RENDERER.to_string();
         assert!(
             out.contains(expected.as_str()),
             "adapter renderer intact after repeat getContext: {out}"
@@ -6339,6 +6921,34 @@ mod tests {
         assert_eq!(call(&mut s, "detect", json!({})).await["js_required"], true);
     }
 
+    // ===== extraction contract (#553) =====
+    #[tokio::test]
+    async fn extract_contract_dispatch() {
+        let mut s = loaded();
+        // happy path: the h1 is extracted and validated against the contract.
+        let ok = call(
+            &mut s,
+            "extract_contract",
+            json!({
+                "schema": { "heading": { "selector": "h1" } },
+                "contract": { "properties": { "heading": { "type": "string" } },
+                              "required": ["heading"] }
+            }),
+        )
+        .await;
+        assert_eq!(ok["status"], "complete");
+        assert_eq!(ok["data"]["heading"], "Hi");
+        assert_eq!(ok["evidence"][0]["selector"], "h1");
+        assert_eq!(ok["evidence"][0]["source_url"], "https://x.test/");
+        // the read path threads the session's document revision through.
+        assert!(ok["document_revision"].is_u64());
+        // missing 'schema' is a caller error (dispatch error branch).
+        assert!(call_tool(&mut s, "extract_contract", &json!({}))
+            .await
+            .is_err());
+    }
+    // ===== end extraction contract (#553) =====
+
     #[tokio::test]
     async fn jsonrpc_envelope() {
         let mut s = loaded();
@@ -6674,6 +7284,333 @@ mod tests {
             .collect();
         assert_eq!(*sequences.first().unwrap(), 5);
         assert_eq!(*sequences.last().unwrap(), (MAX_EVENTS + 4) as u64);
+    }
+
+    // ===== network_inventory (#565) =====
+    #[tokio::test]
+    async fn network_inventory_rolls_up_captured_requests_and_tags_provenance() {
+        // End to end through call_tool over the SAME capture path events_read
+        // uses: one render snapshot carrying a document, a script, an xhr, an
+        // img, a redirect hop and a separately-emitted request/response pair,
+        // then the structured rollup with its filters.
+        let mut s = Session::new();
+        s.load("https://x.test/", PAGE);
+        let snapshot = serde_json::json!([
+            {"event": "console", "level": "log", "args": []},
+            {"event": "response", "url": "https://x.test/app.js", "method": "GET",
+             "status": 200, "ok": true, "statusText": "OK",
+             "headers": {"content-length": "2048", "content-type": "text/javascript"},
+             "context": {"resourceType": "script"}, "body": "code", "bodyBytes": 4},
+            {"event": "response", "url": "https://x.test/api", "method": "POST",
+             "status": 201, "ok": true, "provenance": "intercepted",
+             "headers": {"content-length": "11"},
+             "context": {"resourceType": "xhr"}, "body": "{}"},
+            {"event": "response", "url": "https://x.test/pixel.png", "method": "GET",
+             "status": 200, "ok": true, "headers": {},
+             "context": {"resourceType": "image"}},
+            {"event": "response", "url": "https://x.test/old", "method": "GET",
+             "status": 302, "ok": false, "redirectFrom": 3,
+             "context": {"resourceType": "document"}},
+            // A request event whose response (same id) is present: deduped.
+            {"event": "request", "id": 9, "url": "https://x.test/app.js"},
+            {"event": "response", "id": 9, "url": "https://x.test/app.js",
+             "status": 200, "ok": true, "context": {"resourceType": "fetch"}},
+            // A request with no matching response: surfaced as pending.
+            {"event": "request", "url": "https://x.test/never"},
+        ])
+        .to_string();
+        s.capture_network_events(&snapshot);
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        // console filtered out; app.js request deduped against its response;
+        // the never-answered request survives as pending.
+        assert_eq!(out["count"], 6, "{out}");
+        assert_eq!(out["overflow"], false);
+        assert_eq!(out["relatedTool"], "events_read");
+        assert_eq!(out["fields"]["url"], "exact");
+        let rows = out["requests"].as_array().unwrap();
+        let script = &rows[0];
+        assert_eq!(script["url"], "https://x.test/app.js");
+        assert_eq!(script["type"], "script");
+        assert_eq!(script["status"], 200);
+        assert_eq!(
+            script["size"],
+            json!({"bytes": 2048, "source": "content-length"})
+        );
+        assert_eq!(script["bodyPresent"], true);
+        let xhr = &rows[1];
+        assert_eq!(xhr["type"], "xhr");
+        assert_eq!(xhr["method"], "POST");
+        assert_eq!(xhr["provenance"], "intercepted");
+        assert_eq!(rows[2]["type"], "img");
+        assert_eq!(
+            rows[2]["size"],
+            json!({"bytes": Value::Null, "source": "unavailable"})
+        );
+        assert_eq!(rows[3]["type"], "document");
+        assert_eq!(rows[3]["redirectFrom"], 3);
+        let pending = rows
+            .iter()
+            .find(|r| r["url"] == "https://x.test/never")
+            .unwrap();
+        assert_eq!(pending["phase"], "pending");
+        assert_eq!(pending["status"], Value::Null);
+        // The deduped fetch response for app.js is still in the list (by id 9),
+        // but the separate `request` for it is gone — no double count.
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r["url"] == "https://x.test/app.js")
+                .count(),
+            2
+        );
+
+        // type filter narrows to one coarse class.
+        let scripts = call(&mut s, "network_inventory", json!({ "type": "img" })).await;
+        assert_eq!(scripts["count"], 1);
+        assert_eq!(scripts["requests"][0]["type"], "img");
+        // Inventory never disagrees with the raw events_read network rows.
+        let events = call(&mut s, "events_read", json!({})).await;
+        let response_rows = events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "response")
+            .count();
+        assert_eq!(response_rows, 5);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn network_inventory_reflects_a_live_render_subresource_fetch() {
+        // A localhost origin serving a document plus script / image / fetch /
+        // xhr subresources; a secure-tier render fetches them and the capture
+        // lands in the inventory with honest coarse types.
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let paths = Arc::new(Mutex::new(Vec::<String>::new()));
+        let wire = paths.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let wire = wire.clone();
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let mut bytes = [0; 1024];
+                        let n = match socket.read(&mut bytes).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => n,
+                        };
+                        request.extend_from_slice(&bytes[..n]);
+                    }
+                    let line = String::from_utf8_lossy(&request);
+                    let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    wire.lock().unwrap().push(path.clone());
+                    let (ctype, body): (&str, &[u8]) = match path.as_str() {
+                        "/app.js" => ("text/javascript", b"void 0;"),
+                        "/pixel.png" => ("image/png", b"\x89PNG\r\n"),
+                        "/data" => ("application/json", b"{\"ok\":true}"),
+                        _ => ("text/html", b"<!doctype html>"),
+                    };
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.write_all(body).await;
+                });
+            }
+        });
+        let base = format!("http://{addr}/");
+        let html = "<html><head><script src=\"/app.js\"></script></head>\
+            <body><img src=\"/pixel.png\">\
+            <script>fetch('/data');</script></body></html>";
+        let mut s = Session::new();
+        s.load_response(
+            &base,
+            html,
+            Vec::new(),
+            turbo_surf_render::DocumentResponseMetadata::default(),
+        );
+        s.mode = "secure".into();
+        s.render_current().await.unwrap();
+        server.abort();
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        let rows = out["requests"].as_array().unwrap();
+        // The document itself was supplied (not fetched), so every record is a
+        // render-fetched subresource. The script is fetched + executed first.
+        assert!(out["count"].as_u64().unwrap() >= 1, "{out}");
+        let types: std::collections::BTreeSet<&str> =
+            rows.iter().map(|r| r["type"].as_str().unwrap()).collect();
+        assert!(
+            types.contains("script"),
+            "expected a script subresource: {out}"
+        );
+        for row in rows {
+            assert!(row["url"].as_str().unwrap().starts_with("http://"));
+            assert_eq!(row["phase"], "complete");
+            // Honest per-field provenance always rides along.
+            assert!(out["fields"]["size"]
+                .as_str()
+                .unwrap()
+                .starts_with("best-effort"));
+        }
+        // The inventory agrees with the raw response stream events_read exposes.
+        let events = call(&mut s, "events_read", json!({})).await;
+        let responses = events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "response")
+            .count();
+        assert_eq!(responses, rows.len());
+    }
+
+    // #582 + #583 + #584 end to end: a localhost origin whose document embeds a
+    // CROSS-ORIGIN iframe (a second origin, by port) which itself requests a
+    // subresource and fires a sendBeacon. The inventory must attribute the main
+    // document's own subresource to the main frame (""), the creative's
+    // subresource + beacon to the child frame ("0") THROUGH the cross-origin
+    // boundary, fold real ResourceTiming onto the declarative rows, mark the
+    // beacon, and honor the frame filter.
+    #[tokio::test(flavor = "current_thread")]
+    async fn network_inventory_attributes_cross_origin_frame_timing_and_beacon() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // A tiny router: serves the given (path -> (content-type, body)) map and
+        // records the paths it saw. Replies 200 and closes.
+        async fn serve(
+            routes: Vec<(&'static str, &'static str, &'static [u8])>,
+        ) -> (u16, Arc<Mutex<Vec<String>>>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+            let seen_srv = seen.clone();
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let routes = routes.clone();
+                    let seen_srv = seen_srv.clone();
+                    tokio::spawn(async move {
+                        let mut request = Vec::new();
+                        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                            let mut bytes = [0u8; 1024];
+                            let n = match socket.read(&mut bytes).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => n,
+                            };
+                            request.extend_from_slice(&bytes[..n]);
+                        }
+                        let line = String::from_utf8_lossy(&request);
+                        let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                        seen_srv.lock().unwrap().push(path.clone());
+                        let (ctype, body): (&str, &[u8]) = routes
+                            .iter()
+                            .find(|(route, _, _)| *route == path)
+                            .map(|(_, ctype, body)| (*ctype, *body))
+                            .unwrap_or(("text/html", b"<!doctype html>"));
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = socket.write_all(head.as_bytes()).await;
+                        let _ = socket.write_all(body).await;
+                        let _ = socket.flush().await;
+                    });
+                }
+            });
+            (port, seen)
+        }
+
+        // The cross-origin child (a different port = a different origin): the iframe
+        // document loads a creative script that fires a tracking beacon and a
+        // keepalive fetch from inside the frame.
+        let (child_port, _child_seen) = serve(vec![
+            (
+                "/frame",
+                "text/html",
+                b"<html><body><script src=\"/creative.js\"></script></body></html>",
+            ),
+            (
+                "/creative.js",
+                "text/javascript",
+                b"navigator.sendBeacon('/track','hit=1');fetch('/keep',{method:'POST',keepalive:true});",
+            ),
+            ("/track", "text/plain", b"ok"),
+            ("/keep", "text/plain", b"ok"),
+        ])
+        .await;
+        let child_base = format!("http://127.0.0.1:{child_port}/");
+        // The main origin: its own image subresource plus the cross-origin iframe.
+        let (main_port, _main_seen) =
+            serve(vec![("/banner.png", "image/png", b"\x89PNG\r\n\x1a\n")]).await;
+        let main_base = format!("http://127.0.0.1:{main_port}/");
+        let html = format!(
+            "<html><body><img src=\"{main_base}banner.png\">\
+             <iframe src=\"{child_base}frame\"></iframe></body></html>"
+        );
+
+        let mut s = Session::new();
+        s.load_response(
+            &main_base,
+            &html,
+            Vec::new(),
+            turbo_surf_render::DocumentResponseMetadata::default(),
+        );
+        s.mode = "secure".into();
+        s.render_current().await.unwrap();
+
+        let out = call(&mut s, "network_inventory", json!({})).await;
+        let rows = out["requests"].as_array().unwrap();
+        // The main document's own image is attributed to the main frame ("").
+        let banner = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/banner.png"));
+        if let Some(banner) = banner {
+            assert_eq!(banner["frame"], "", "main-frame image: {banner}");
+            // A declarative img carries real folded ResourceTiming.
+            assert!(
+                banner["timing"]["initiatorType"].as_str().is_some(),
+                "img timing folded: {banner}"
+            );
+        }
+        // The cross-origin creative's requests are attributed to the child frame
+        // ("0") THROUGH the SafeFrame boundary, and the beacon is marked.
+        let beacon = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/track"));
+        assert!(beacon.is_some(), "the in-frame beacon was captured: {out}");
+        let beacon = beacon.unwrap();
+        assert_eq!(
+            beacon["frame"], "0",
+            "beacon attributed to child frame: {beacon}"
+        );
+        assert_eq!(beacon["beacon"], true, "beacon marker: {beacon}");
+        assert_eq!(beacon["kind"], "beacon", "{beacon}");
+        let keep = rows
+            .iter()
+            .find(|r| r["url"].as_str().unwrap().ends_with("/keep"))
+            .expect("keepalive fetch captured");
+        assert_eq!(
+            keep["frame"], "0",
+            "keepalive attributed to child frame: {keep}"
+        );
+        assert_eq!(keep["keepalive"], true, "{keep}");
+        assert_eq!(keep["beacon"], false, "{keep}");
+        // The `frame` filter arg is a reserved frame-addressing key (like `target`):
+        // the dispatch gate (retained_tools) only admits it in create_page retained
+        // mode, so the filter itself is exercised directly in `build()` by the
+        // `build_applies_frame_filter_and_folds_timing` unit test. Here we assert the
+        // raw attribution the filter keys off instead, computed over the same build.
+        let child_rows: Vec<&Value> = rows.iter().filter(|r| r["frame"] == "0").collect();
+        assert!(!child_rows.is_empty(), "child-frame rows present: {out}");
+        assert!(
+            child_rows
+                .iter()
+                .any(|r| r["url"].as_str().unwrap().ends_with("/track")),
+            "the beacon is a child-frame request: {out}"
+        );
     }
 
     #[tokio::test]
@@ -7866,6 +8803,95 @@ mod tests {
         let (w, h) = measure_text_hook("probe", "sans-serif", 20.0);
         assert!(w > 0.0 && h > 0.0, "measure {w}x{h} should be non-zero");
     }
+
+    // ===== compact tool profile + guidance (#552) =====
+
+    #[tokio::test]
+    async fn initialize_advertises_version_guidance_and_resources() {
+        let mut s = Session::new();
+        let init = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+        )
+        .await
+        .unwrap();
+        // No override → the launch-time default (Full in the test environment).
+        assert_eq!(s.profile, tool_profile::Profile::Full);
+        let result = &init["result"];
+        assert!(result["capabilities"]["resources"].is_object());
+        let instructions = result["instructions"].as_str().unwrap();
+        assert!(instructions.contains(VERSION));
+        assert!(instructions.contains(tool_profile::WORKFLOW_URI));
+    }
+
+    #[tokio::test]
+    async fn initialize_honors_a_client_compact_profile_override() {
+        let mut s = Session::new();
+        let init = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"capabilities":{"experimental":{"toolProfile":"compact"}}}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.profile, tool_profile::Profile::Compact);
+        assert!(init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("compact"));
+        // tools/list now returns only the curated subset, strictly smaller.
+        let list = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        )
+        .await
+        .unwrap();
+        let compact_len = list["result"]["tools"].as_array().unwrap().len();
+        assert_eq!(compact_len, tool_profile::COMPACT_TOOLS.len());
+        // A full-profile-only tool stays callable despite being hidden.
+        assert!(!list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "eval_js"));
+        assert!(is_listed_tool("eval_js"));
+    }
+
+    #[tokio::test]
+    async fn resources_list_and_read_serve_the_workflow_on_demand() {
+        let mut s = Session::new();
+        let list = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            list["result"]["resources"][0]["uri"],
+            tool_profile::WORKFLOW_URI
+        );
+        let read = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":2,"method":"resources/read",
+                "params":{"uri":tool_profile::WORKFLOW_URI}}),
+        )
+        .await
+        .unwrap();
+        assert!(read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(VERSION));
+        // An unknown uri is an INVALID_PARAMS error, not a panic or empty read.
+        let bad = handle(
+            &mut s,
+            &json!({"jsonrpc":"2.0","id":3,"method":"resources/read",
+                "params":{"uri":"turbo-surf://nope"}}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(bad["error"]["code"], INVALID_PARAMS);
+    }
+    // ===== end compact tool profile (#552) =====
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ is the authoritative map of what is **supported**, what is a **no-op**, and what
 faithfully emulated is described below; some compatibility surfaces are stored values
 or no-ops rather than complete browser implementations.
 
-This describes the v0.8.8 release candidate. Release verification is documented in
+This describes the v0.8.9 release candidate. Release verification is documented in
 [PUBLISHING.md](../../PUBLISHING.md). The default renderer is Rust/V8;
 Chrome/Playwright are development oracles. An explicitly selected browser solver is
 a separate optional path. See [build features](../../docs/BUILD-FEATURES.md).
@@ -61,24 +61,113 @@ surfaces remain unavailable or approximate:
   its history and replayed through native raster, including sRGB RGBA8 ImageData
   uploads. Unsupported gradient/pattern paints remain absent; this is not a
   browser-faithful GPU render. Element cropping (`locator.screenshot()`) still throws.
-- **Input devices** — `mouse`, `touchscreen`, `hover`, `dragTo`, `dragAndDrop`
-  lack hardware-backed behavior. In a live session the shim dispatches synthetic
-  pointer / mouse / touch / HTML5-drag events at the matched element (or
-  `elementFromPoint(x, y)` for the coord-based `mouse` / `touchscreen` entries),
-  so app handlers receive events. No compositor means no drag image; scrolling
-  and hit-testing use native layout and its admission limits.
-  Without a live session every input call is a clean no-op. `keyboard` dispatches
-  key events when a live session exists and is a no-op otherwise; it provides
-  a subset of text-editing defaults, not full browser editing behavior. Enter
-  and printable keypress events expose legacy character codes used by React
-  `onKeyPress`; canceling keydown suppresses keypress, and canceling keypress
-  suppresses the editing default while preserving keyup. Control/Meta command
-  chords omit keypress and preserve the select-all editing default.
+- **Input devices** — `page.mouse` (move/down/up/click/dblclick/wheel),
+  `Locator.hover`, `Locator.dragTo` and `page.dragAndDrop` route through the
+  **trusted native** mouse/wheel/drag/hover stack (#538): the host dispatches
+  `isTrusted` pointer/mouse/wheel/HTML5-drag events, owns the cross-call pointer
+  cursor, button chord and shared CSS `:hover` state, and commits real scroll
+  defaults — not a guest-script `dispatchEvent` recreation and not a second
+  browser process. `page.mouse` has no Playwright modifiers option, so its
+  commands inherit the native held-keyboard modifier state (#542) rather than an
+  invented option. A native HTML5 drag requires a draggable source
+  (`true`/`img`/`a[href]`/`draggable="true"`), exactly as a real browser does; a
+  non-draggable source surfaces a clear error instead of a silent pointer-only
+  fallback. There is still no compositor (no OS drag image); scrolling and
+  hit-testing use native layout and its admission limits. Frame-owned
+  `Locator.hover` and `Locator.dragTo` now route natively too (#570): the point
+  is composed to top-level-viewport coordinates and the input is addressed to the
+  owning child-frame document, which converts it back to the frame's local
+  coordinates (exact for untransformed frames; a CSS transform on an ancestor
+  iframe is the one approximation). `Locator.dispatchEvent` remains deliberately
+  synthetic/untrusted by design.
+  `touchscreen` still dispatches synthetic pointer/touch events at
+  `elementFromPoint(x, y)`.
+  Without a live session every input call is a clean no-op. On the **main page**,
+  `page.keyboard` (down/up/press/type) and `Locator.press` route through the
+  **trusted native** keyboard stack (#568 over #542): the host dispatches
+  `isTrusted` key events, owns held-key/modifier/selection state shared with the
+  native mouse, and applies the canonical editing/caret/submit defaults — not a
+  guest-script `KeyboardEvent` recreation. A whole `keyboard.type(text)` string is
+  **one** native call (its per-key cadence is `interval_ms`, its press hold is
+  `hold_ms`), not one isolate round-trip per character. Only the admitted US-QWERTY
+  layout is mapped; a key or glyph outside it is rejected with a clear error rather
+  than silently dropped. `keyboard.insertText` has no native key-event equivalent
+  (it inserts text without key events), so it stays on the faithful guest edit path.
+  **Known gap (not yet Chrome-faithful):** a native type/insert does not adjust the
+  offsets of an existing `createValueRange` across the edit (insert or line break),
+  so a value range anchored past the caret is left stale. The turbo-dom-browser-env
+  binding fix is pending; until it lands the turbo-surf render test
+  `host_input.rs::typing_keeps_value_ranges_and_fires_no_select_events` stays red.
+  No `select` event is (correctly) fired on type, so only the value-range offset
+  tracking is affected.
+  A **frame-owned** `page.keyboard` keeps the legacy synthetic guest dispatch (native
+  input is main-page only, as with `Locator.hover`): Enter and printable keypress
+  events expose the legacy character codes React `onKeyPress` reads, canceling
+  keydown suppresses keypress, canceling keypress suppresses the editing default
+  while preserving keyup, and Control/Meta command chords omit keypress and preserve
+  the select-all editing default.
 - **Network interception** — page-scoped fetch/XHR routes run host callbacks,
   including fulfill, continue/fallback overrides, abort and `route.fetch()`.
   Registration updates current and future sessions. General document/resource
   interception and context routes remain unsupported; HAR is playback-only.
   See the method rows below for the narrower replay semantics.
+
+### Migration note (v0.8.9): trusted native mouse / wheel / drag / hover
+
+`page.mouse.*` (move/down/up/click/dblclick/wheel), `Locator.hover`,
+`Locator.dragTo` and `page.dragAndDrop` moved from the earlier **synthetic
+guest-event** dispatch to the **trusted native** input stack (#538). The
+deliberate behavioural change is that the events these entry points deliver now
+report **`isTrusted === true`** and carry the host pointer device's real cross-call
+cursor, button-chord, `:hover` and scroll state — matching a real browser and the
+MCP/Rust input path. Consequences a suite may observe:
+
+- A listener that gated on `event.isTrusted` (e.g. to ignore programmatic events)
+  now runs for these inputs.
+- A native HTML5 drag requires a **draggable** source (`draggable="true"`, `img`,
+  or `a[href]`); dragging a plain non-draggable element now throws instead of
+  firing a synthetic drag lifecycle. Use `Locator.dispatchEvent` if you need to
+  simulate drag events on a non-draggable element.
+- `Locator.dispatchEvent` is unchanged: it stays **synthetic/untrusted** by design
+  (`isTrusted === false`), so a test that needs an untrusted event keeps using it.
+  `page.touchscreen` likewise stays synthetic/untrusted (not migrated) — those two
+  are the only remaining synthetic input paths.
+- `page.mouse` has no Playwright modifiers option; modifier state for a
+  modifier+click comes from the held native keyboard (#542) via `Locator.click`,
+  not from `page.mouse`.
+- `page.mouse.*` is **non-waiting** (#576): a navigation-causing click dispatches
+  its trusted events and returns without awaiting the navigation to commit, matching
+  Playwright. The background actor loop drains the admitted navigation;
+  wait-for-navigation (`waitForURL`/`waitForNavigation`) stays the caller's explicit
+  step. `Locator.click`/`Locator.press` keep following their admitted navigation to
+  commit.
+
+### Migration note (v0.8.9): trusted native keyboard
+
+`page.keyboard.{down,up,press,type}` and `Locator.press` on the **main page** moved
+from the earlier **synthetic guest-event** dispatch to the **trusted native**
+keyboard stack (#568, over the #542 native keyboard). The deliberate behavioural
+change is that the key events these entry points deliver now report **`isTrusted ===
+true`** and share held-key/modifier/selection state with `page.mouse` — matching a
+real browser and the MCP/Rust input path. Consequences a suite may observe:
+
+- A listener that gated on `event.isTrusted` now runs for keyboard input too.
+- `keyboard.type(longString)` is a single native call (large speedup) rather than
+  one isolate round-trip per character; its `delay` becomes the native `interval_ms`.
+- A key or glyph outside the admitted US-QWERTY layout now throws a clear error
+  instead of dispatching a best-effort guest event.
+- `keyboard.insertText` is unchanged: it still inserts text without key events on the
+  guest edit path (the native key protocol has no text-insert equivalent).
+- A **frame-owned** `page.keyboard` is unchanged — still the synthetic guest dispatch,
+  since native input is main-page only (as with `Locator.hover`).
+- **Honesty caveat — not yet fully Chrome-faithful:** the native type/insert path does
+  **not** adjust the offsets of an existing `createValueRange` when the edit inserts
+  text or a line break, so a value range anchored past the caret goes stale. The fix
+  belongs in the turbo-dom-browser-env binding and is pending; until it lands the
+  turbo-surf render test
+  `host_input.rs::typing_keeps_value_ranges_and_fires_no_select_events` is red. The
+  no-`select`-event behaviour that the same test checks is already correct, so only
+  value-range offset tracking is affected.
 
 Live `PageSession` calls retain the app's V8 isolate and drain timers, microtasks and
 network work when driven. Shim sessions use wall-clock timer deadlines, so driving
@@ -181,7 +270,7 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `url`, `content`, `title`, `innerText`, `innerHTML`, `textContent` | ✅ | Over the cached DOM. |
 | `getAttribute`, `inputValue`, `isVisible/Hidden/Checked/Enabled/Disabled/Editable` | ✅ | Selector shortcuts → Locator. |
 | `locator`, `getByRole`, `getByText`, `getByLabel`, `getByTestId`, `getByPlaceholder`, `getByAltText`, `getByTitle` | ✅ | `getByTestId` honors the context `testIdAttribute`. |
-| `click`, `dblclick`, `tap`, `fill`, `type`, `press`, `check`, `uncheck`, `setChecked`, `selectOption` | ✅ | DOM-level events in live sessions; static paths resolve navigation/form intents. Not hardware input. |
+| `click`, `dblclick`, `tap`, `fill`, `type`, `press`, `check`, `uncheck`, `setChecked`, `selectOption` | ✅ | DOM-level intent dispatch in live sessions; static paths resolve navigation/form intents. `press` is the exception — on the main page it routes through the **trusted native** keyboard (`isTrusted` key events, #568) via `Locator.press`, then follows its admitted navigation to commit. The others stay DOM-level (not the trusted pointer stack); for trusted-native hardware input use `page.mouse`/`page.keyboard`/`hover`/`dragAndDrop` (see their rows). |
 | `evaluate`, `evaluateHandle` | ✅ | Typed values and nested handle arguments run in the owning V8 realm. `evaluateHandle` returns a retained JSHandle/ElementHandle with live identity, property handles, evaluation and explicit disposal. Navigation/close/retired frames invalidate their handles. |
 | `render` | ✅ | Runs page JS over the snapshot and re-renders the DOM. |
 | `addStyleTag`, `addScriptTag` | ⚠️ | Inserts content, URL, or path sources into the live document and awaits external loads. Returns an ElementHandle for the inserted tag. Module script injection rejects because its load-completion lifecycle is unsupported. |
@@ -199,9 +288,10 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `isClosed`, `close`, `video` (→ null), `workers` (→ []) | ✅ | |
 | `screenshot` | ⚠️ | Synthetic native render (PNG/JPEG, or SVG via `{type:"svg"}`) — representative, not browser-faithful. JPEG quality and path inference work; `clip` crops PNG/JPEG output to rendered-image bounds without changing layout. SVG clipping throws. Snapshot-scoped locator masks use native clipped element geometry and CSS mask colors; cross-page/frame masks throw. PNG/SVG omitBackground preserves authored backgrounds; JPEG retains its opaque canvas. Device scale uses native capture with scale css/device and physical-pixel clip rounding; full-page capture includes positioned overflow and retains the viewport height minimum. |
 | `pdf` | ❌ | Throws — no PDF implementation in the shim. |
-| `hover` | ✅ | Live app only: dispatches mouseenter/over into the isolate so JS hover handlers (menu-open) fire. Static snapshot: no-op. Not hardware input. |
-| `dragAndDrop`, `mouse.*`, `touchscreen.*` | Partial | Live app only: dispatches pointer / mouse / touch / HTML5-drag events into the isolate at element centers (or at `(x, y)` for coord-based entries). Touch taps require genuine constructible native `Touch` and populated `TouchEvent` lists; unsupported bindings reject before dispatch instead of losing payloads ([turbo-dom#499](https://github.com/miaskiewicz/turbo-dom/issues/499)). Supported taps honor cancellation before compatibility mouse activation. Static snapshot: no-op. Not hardware input. |
-| `keyboard.*` | ⚠️ | Key events plus partial input/contenteditable editing defaults in a live session; incomplete browser editing behavior. |
+| `hover` | ✅ | Live app only: resolves an actionable point, then drives the **trusted native** pointer move, which commits the shared CSS `:hover` chain and fires real pointer/mouse boundary events (#538). Static snapshot: no-op. |
+| `dragAndDrop`, `mouse.*` | ✅ | Live app only, **trusted native** input (#538): `page.mouse` move/down/up/click/dblclick/wheel dispatch `isTrusted` pointer/mouse/wheel events through the host device (cross-call cursor, button chords and `:hover` owned natively; real scroll defaults); `dragAndDrop` runs the native HTML5 drag lifecycle with one operation-owned DataTransfer and requires a draggable source. `page.mouse` is non-waiting (#576): a navigation-causing click returns after dispatch and the actor loop drains the navigation (wait-for-navigation is the caller's step). `page.mouse` inherits native held-keyboard modifiers (#542); it has no Playwright modifiers option. Static snapshot: no-op. |
+| `touchscreen.*` | Partial | Live app only: dispatches pointer / touch events into the isolate at `(x, y)`. Touch taps require genuine constructible native `Touch` and populated `TouchEvent` lists; unsupported bindings reject before dispatch instead of losing payloads ([turbo-dom#499](https://github.com/miaskiewicz/turbo-dom/issues/499)). Supported taps honor cancellation before compatibility mouse activation. Static snapshot: no-op. Unlike `page.mouse`/`page.keyboard`, `touchscreen` is **not** migrated to the trusted native stack: it stays synthetic/untrusted (`isTrusted=false`), the one remaining synthetic pointer path alongside `Locator.dispatchEvent`. |
+| `keyboard.*` | ✅ | Live app only. Main page: **trusted native** keyboard (#568) — `down`/`up`/`press`/`type` dispatch `isTrusted` key events through the host executor with shared modifier/hold/selection state and the canonical editing/caret/submit defaults; `type(text)` is one native call (cadence `interval_ms`, hold `hold_ms`). Admitted US-QWERTY layout only; off-layout keys throw. `insertText` stays on the guest edit path (no native key-event equivalent). Frame-owned `keyboard` keeps the synthetic guest dispatch (native input is main-page only). Static snapshot: no-op. **Known gap:** typing does not yet re-anchor an existing `createValueRange` across the edit (binding fix pending; render test `typing_keeps_value_ranges_and_fires_no_select_events` is red) — see the keyboard migration note. |
 | `route`, `unroute` | ⚠️ | Page fetch/XHR interception supports glob, RegExp and host URL predicates (including function-identity unroute), and runs actual Node callbacks with closure state, async host work, fulfillment (including response/raw bytes), continue/fallback overrides, abort and `route.fetch()`. Uses the originating realm's native fetch/cookie/policy services; unsupported `route.fetch` options reject explicitly. Registration updates current and future sessions. Fulfilled and rewritten fetch/XHR responses feed native response/body events; internal `route.fetch()` traffic is private, and continued requests retain native observations. General document/resource interception remains unsupported. |
 | `routeFromHAR` | ⚠️ | Playback-only. Each `log.entries[].request.url` is registered as a shim-side route returning that entry's response body / status / content-type via the init-script `fetch`/XHR wrapper; registration updates current and future sessions. `options.url` filters entries (RegExp or substring). Record mode and strict `notFound: 'abort'` are not implemented. |
 | `exposeBinding`, `exposeFunction` | ⚠️ | Bindings persist across navigations and settle guest promises with serialized host results or errors. Circular/non-JSON host results reject. |
@@ -222,16 +312,16 @@ for lifetime, inheritance and surface contracts; the enabled-mode limits above r
 | `fill`, `clear`, `type`, `pressSequentially`, `check`, `uncheck`, `setChecked`, `selectOption`, `click`, `dblclick`, `tap`, `press` | ✅ | DOM-level (same intent model as Page). A live click retries a missing target before the first dispatch within its action deadline. |
 | `evaluate`, `evaluateAll` | ✅ | Resolve the indexed live match or full matched collection in the owning page realm; page effects persist. |
 | `ariaSnapshot` | ✅ | |
-| `dispatchEvent` | ✅ | Live app only: fires the named DOM event into the isolate (e.g. a row's `click`). Static snapshot: no-op. |
-| `hover` | ✅ | Live app only: dispatches mouseenter/over into the isolate. Static snapshot: no-op. Not hardware input. |
+| `dispatchEvent` | ✅ | Live app only: fires the named DOM event into the isolate (e.g. a row's `click`). Deliberately synthetic/untrusted (`isTrusted=false`) — unlike `hover`/`mouse`/`dragTo`, it is not routed through the native trusted stack. Static snapshot: no-op. |
+| `hover` | ✅ | Live app only: resolves an actionable point, then drives the **trusted native** pointer move (shared CSS `:hover` chain, real boundary events) (#538). Frame-owned locators route natively too (#570): the point is composed to top-level-viewport coordinates and addressed to the owning child-frame document. Static snapshot: no-op. |
 | `focus`, `blur` | ✅ | Live app only: calls `el.focus()` / `el.blur()` in the isolate so `document.activeElement` updates (and the app's focus/blur handlers fire). Static snapshot: no-op. `setContent(...)` opens or retains a live session, so focus and blur operate on its current native document. |
 | `scrollIntoViewIfNeeded` | ⚠️ | Calls native `scrollIntoView` with nearest/instant behavior; subject to native geometry admission. |
 | `highlight` | ⚠️ | No-op; no inspector overlay. |
 | `waitFor` | ⚠️ | Opens a live session and polls attached/detached/visible/hidden state with a deadline, re-draining between attempts. |
 | `boundingBox` | ⚠️ | Reads live native layout geometry; hidden or boxless elements return null. Unsupported geometry rejects rather than fabricating browser values. |
 | `screenshot` | ❌ | Throws — pixels. |
-| `dragTo` | ✅ | Live app only: dispatches a full pointer+mouse+HTML5-drag sequence on source → target. Static snapshot: no-op. Not hardware input. |
-| `selectText` | ❌ | Throws — input hardware. |
+| `dragTo` | ✅ | Live app only: runs the **trusted native** HTML5 drag-and-drop lifecycle (dragstart → drag/dragenter/dragover/dragleave → drop/dragend) with one operation-owned DataTransfer (#538/#536). Requires a draggable source (real-browser rule); both locators must be in the same document — a frame-owned drag addresses the child document natively (#570). Static snapshot: no-op. |
+| `selectText` | ✅ | Live app only: selects the element's text through the **native DOM selection seam** (#569) — `<input>`/`<textarea>` use the native `select()`, any other element gets a `Range` over its node contents committed to the document `Selection` (not a synthetic `selectionchange`/event recreation). Honors strict mode. A frame-owned locator rejects (the top-level native binding cannot address the frame realm). Static snapshot: no-op. |
 
 ## expect (5 assertion classes)
 

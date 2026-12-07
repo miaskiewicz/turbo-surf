@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "policy": "One proven unreachable statement outcome only. Preserve the guard, raw counters, gaps, and denominators. Waived is separate from covered; the None body is never counted as covered.",
+  "branch": "feat/535-native-wheel",
+  "featureCommit": "6e1a4c21a849bd9ac17f1e219915d034d4bfdbe9",
+  "entries": [
+    {
+      "id": "WHEEL-SCROLL-VIEW-NONE",
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "sourceSha256": "b7b8b318f8555fa47bf7d8f6328d578bf33daac87147653d29ceac3f6c1527ad",
+      "function": "wheel_scroll",
+      "span": [1459, 5, 1459, 60],
+      "condition": "let Some(current) = scroll_view(scope, receiver)? else {",
+      "outcomeIndex": 1,
+      "outcome": "None: scroll_view returned None, so the else body runs `return wheel_result(scope, receiver, &[], false)`",
+      "proof": "docs/coverage/native-wheel-default-scroll.md",
+      "dependencies": [
+        {
+          "path": "rust/Cargo.lock",
+          "sha256": "6cd7252b5e7e80226691ff48844f7c8f96ecf9007a7132bee775563cfe8ac30f"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/host_input.js",
+          "sha256": "d9d05bf2b34bbe341266aa6c921664ee82884c7611eda59090d445450e8d8a3b"
+        },
+        {
+          "path": "rust/crates/turbo-surf-render/src/live_layout_dom.rs",
+          "sha256": "188768907189c614e6fc8d6d6c2b380e220f8129b664ae2b5e541151305df2da"
+        }
+      ],
+      "configuration": {
+        "turboDomV8Version": "158.0.0",
+        "v8BaseRevision": "b601a2347f005e8bfadd32f285df97ffba5cf1bd",
+        "v8ArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+        "cfgTurboSurfNativeProxy": false
+      }
+    }
+  ],
+  "measurement": {
+    "method": "cargo tarpaulin --engine llvm --test native_wheel (line coverage)",
+    "report": "scratchpad cov/tarpaulin-report.json",
+    "reportSha256": "484fbcde9eef69948b328184e3b1006f84a3d6b9dc6c6e5f70f6fbba321c923f",
+    "wheelScrollRegion": "live_layout_backend.rs lines 1296-1503: 107/108 lines covered",
+    "uncoveredLine": 1460,
+    "uncoveredLineBeforeProofComment": 1455,
+    "note": "The single uncovered line in the wheel region is the None-branch body of this guard. This receipt is a reviewed source proof of unreachability; the formal LLVM branch-outcome counts and the merge into docs/coverage/defensive-branch-waivers.json are produced by the coverage phase against the final combined candidate.",
+    "newBranchAuditMeasurement": false,
+    "finalCombinedMeasurementRequired": true
+  },
+  "reviewInvalidation": [
+    "Any change to op_live_wheel_scroll's only caller (host_input.js wheelAction/wheelPointer) that could reach the op with a detached or non-laid-out receiver.",
+    "Any change to scroll_view / scroll_view_with_query capture gates (connected, browsing_context, viewport slot, omitted view).",
+    "Any changed source, dependency, or configuration pin requires re-audit.",
+    "Do not waive the Some outcome, the `?` error outcome, the whole statement, the function, or the file."
+  ]
+}

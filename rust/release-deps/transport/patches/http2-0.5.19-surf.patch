@@ -59,10 +59,27 @@ index cf383a4..68faea3 100644
 +    }
 +}
 diff --git a/src/proto/connection.rs b/src/proto/connection.rs
-index 89ec584..16655e1 100644
+index 89ec584..4cfe7a0 100644
 --- a/src/proto/connection.rs
 +++ b/src/proto/connection.rs
-@@ -355,6 +355,7 @@ where
+@@ -202,6 +202,16 @@ where
+         // The order of these calls don't really matter too much
+         ready!(self.inner.ping_pong.send_pending_pong(cx, &mut self.codec))?;
+         ready!(self.inner.ping_pong.send_pending_ping(cx, &mut self.codec))?;
++        // Apply any received remote SETTINGS (learning the peer's limits) and
++        // flush our own queued local SETTINGS. turbo-surf Chrome parity: for the
++        // peer's *initial* SETTINGS a client does NOT ACK here; the deferred ACK
++        // was armed on the send prioritizer in `Settings::recv_settings` (the
++        // earliest point, before any `poll_complete` can flush the opening
++        // request frames), and the prioritizer emits it inline right after the
++        // first request HEADERS — so the opening burst leads with the request and
++        // trails the ACK (Chrome's shape), and the ACK is never buffered ahead of
++        // the first request (the native tell the fingerprint battery flags) nor
++        // trapped behind a flow/capacity-blocked body.
+         ready!(self
+             .inner
+             .settings
+@@ -355,6 +365,7 @@ where
              }
              ready!(self.poll_ready(cx))?;
  
@@ -70,6 +87,266 @@ index 89ec584..16655e1 100644
              match self
                  .inner
                  .as_dyn()
+diff --git a/src/proto/settings.rs b/src/proto/settings.rs
+index 3ed4574..aa4addb 100644
+--- a/src/proto/settings.rs
++++ b/src/proto/settings.rs
+@@ -8,9 +8,11 @@ use std::task::{Context, Poll};
+ pub(crate) struct Settings {
+     /// Our local SETTINGS sync state with the remote.
+     local: Local,
+-    /// Received SETTINGS frame pending processing. The ACK must be written to
+-    /// the socket first then the settings applied **before** receiving any
+-    /// further frames.
++    /// Received SETTINGS frame pending processing. The frame's values are
++    /// applied to our local state in `poll_send`. For a client's *initial*
++    /// SETTINGS the ACK is deferred to the send prioritizer (armed in
++    /// `recv_settings`); for servers and all non-initial SETTINGS the ACK is
++    /// buffered in `poll_send`, as upstream.
+     remote: Option<frame::Settings>,
+     /// Whether the connection has received the initial SETTINGS frame from the
+     /// remote peer.
+@@ -80,9 +82,23 @@ impl Settings {
+                 }
+             }
+         } else {
+-            // We always ACK before reading more frames, so `remote` should
+-            // always be none!
++            // We always apply (and, for non-initial frames, ACK) the remote's
++            // SETTINGS before reading more frames, so `remote` should always be
++            // none here.
+             assert!(self.remote.is_none());
++
++            // turbo-surf Chrome parity: as soon as the peer's *initial* SETTINGS
++            // is received, a client arms the deferred-ACK on the send prioritizer
++            // — the earliest possible point, before any subsequent `poll_complete`
++            // can flush the opening request frames. The prioritizer then emits the
++            // ACK inline right after the first request HEADERS (or on its own if
++            // nothing is queued), so the ACK leads the request body and is never
++            // trapped behind a flow- or capacity-blocked body. Servers and all
++            // non-initial frames ACK immediately in `poll_send`, as upstream.
++            if !self.has_received_remote_initial_settings && !P::r#dyn().is_server() {
++                streams.defer_initial_settings_ack();
++            }
++
+             self.remote = Some(frame);
+             Ok(())
+         }
+@@ -100,15 +116,6 @@ impl Settings {
+         }
+     }
+ 
+-    /// Sets `true` to `self.has_received_remote_initial_settings`.
+-    /// Returns `true` if this method is called for the first time.
+-    /// (i.e. it is the initial SETTINGS frame from the remote peer)
+-    fn mark_remote_initial_settings_as_received(&mut self) -> bool {
+-        let has_received = self.has_received_remote_initial_settings;
+-        self.has_received_remote_initial_settings = true;
+-        !has_received
+-    }
+-
+     pub(crate) fn poll_send<T, B, C, P>(
+         &mut self,
+         cx: &mut Context,
+@@ -122,19 +129,30 @@ impl Settings {
+         P: Peer,
+     {
+         if let Some(settings) = self.remote.clone() {
+-            if !dst.poll_ready(cx)?.is_ready() {
+-                return Poll::Pending;
++            // Whether this is the remote's *initial* SETTINGS frame. Peeked
++            // without consuming the flag so a `Pending` return below (immediate
++            // path, no capacity) stays re-entrant.
++            let is_initial = !self.has_received_remote_initial_settings;
++            // turbo-surf Chrome parity is a *client* concern: for the peer's
++            // *initial* SETTINGS a client defers the ACK to the send prioritizer
++            // (armed in `recv_settings`), which emits it inline right after the
++            // first request HEADERS so the opening request frames lead the ACK —
++            // matching Chrome's opening burst instead of a bare ACK ahead of the
++            // first request. Here we therefore only apply the settings and do not
++            // buffer an ACK. Servers and all non-initial SETTINGS ACK immediately,
++            // exactly as upstream.
++            let defer_ack = is_initial && !P::r#dyn().is_server();
++
++            if !defer_ack {
++                if !dst.poll_ready(cx)?.is_ready() {
++                    return Poll::Pending;
++                }
++                dst.buffer(frame::Settings::ack().into())
++                    .expect("invalid settings frame");
++                tracing::trace!("ACK sent; applying settings");
+             }
+ 
+-            // Create an ACK settings frame
+-            let frame = frame::Settings::ack();
+-
+-            // Buffer the settings frame
+-            dst.buffer(frame.into()).expect("invalid settings frame");
+-
+-            tracing::trace!("ACK sent; applying settings");
+-
+-            let is_initial = self.mark_remote_initial_settings_as_received();
++            self.has_received_remote_initial_settings = true;
+             streams.apply_remote_settings(&settings, is_initial)?;
+ 
+             if let Some(val) = settings.header_table_size() {
+@@ -144,9 +162,9 @@ impl Settings {
+             if let Some(val) = settings.max_frame_size() {
+                 dst.set_max_send_frame_size(val as usize);
+             }
+-        }
+ 
+-        self.remote = None;
++            self.remote = None;
++        }
+ 
+         match &self.local {
+             Local::ToSend(settings) => {
+diff --git a/src/proto/streams/prioritize.rs b/src/proto/streams/prioritize.rs
+index bdcf43c..67876f9 100644
+--- a/src/proto/streams/prioritize.rs
++++ b/src/proto/streams/prioritize.rs
+@@ -58,6 +58,15 @@ pub(super) struct Prioritize {
+ 
+     /// The maximum amount of bytes a stream should buffer.
+     max_buffer_size: usize,
++
++    /// turbo-surf Chrome parity: tracks the deferred ACK of the peer's *initial*
++    /// SETTINGS. A client arms this (`DeferredSettingsAck::Armed`) the moment that
++    /// SETTINGS is received; `poll_complete` then emits the ACK immediately after
++    /// the first opening request HEADERS is buffered (so the ACK leads the request
++    /// body, matching Chrome's opening burst), or on its own if there is no
++    /// request to lead with. The ACK is therefore never emitted ahead of the
++    /// first request, nor trapped behind a flow- or capacity-blocked body.
++    deferred_settings_ack: DeferredSettingsAck,
+ }
+ 
+ #[derive(Debug, Eq, PartialEq)]
+@@ -70,6 +79,22 @@ enum InFlightData {
+     Drop,
+ }
+ 
++/// turbo-surf Chrome parity: state of the deferred ACK of the peer's initial
++/// SETTINGS on the client send path. See `Prioritize::deferred_settings_ack`.
++#[derive(Debug, Eq, PartialEq)]
++enum DeferredSettingsAck {
++    /// Not deferring (server, non-initial SETTINGS, or already emitted).
++    None,
++    /// Armed: emit the ACK as soon as the first request HEADERS has been
++    /// buffered, or on its own if the send queue drains with no request.
++    Armed,
++    /// The first request HEADERS has been buffered; emit the ACK before the
++    /// next frame. Separated from `Armed` so the emit survives a `Pending`
++    /// return (re-entry) and so the ACK is only buffered once the codec has
++    /// write capacity again.
++    HeadersBuffered,
++}
++
+ pub(crate) struct Prioritized<B> {
+     // The buffer
+     inner: Take<B>,
+@@ -103,9 +128,17 @@ impl Prioritize {
+             last_opened_id: StreamId::ZERO,
+             in_flight_data_frame: InFlightData::Nothing,
+             max_buffer_size: config.local_max_buffer_size,
++            deferred_settings_ack: DeferredSettingsAck::None,
+         }
+     }
+ 
++    /// turbo-surf Chrome parity: arm the deferred initial-SETTINGS ACK. The next
++    /// `poll_complete` emits it right after the first opening request HEADERS (or
++    /// on its own when nothing is queued). See `deferred_settings_ack`.
++    pub(super) fn defer_initial_settings_ack(&mut self) {
++        self.deferred_settings_ack = DeferredSettingsAck::Armed;
++    }
++
+     pub(crate) fn max_buffer_size(&self) -> usize {
+         self.max_buffer_size
+     }
+@@ -529,16 +562,47 @@ impl Prioritize {
+                 self.try_assign_capacity(&mut stream);
+             }
+ 
++            // turbo-surf Chrome parity: once the first opening request HEADERS
++            // has been buffered, emit the deferred initial-SETTINGS ACK before
++            // the next frame — so the ACK trails the request HEADERS but leads
++            // the body, and is never trapped behind a flow- or capacity-blocked
++            // body. Done at the top of the loop (not inline after the HEADERS
++            // buffer) so the `poll_ready` capacity check runs first, and so a
++            // `Pending` return is re-entry safe: the `HeadersBuffered` state
++            // persists and the ACK is emitted exactly once, when capacity allows.
++            if self.deferred_settings_ack == DeferredSettingsAck::HeadersBuffered {
++                ready!(dst.poll_ready(cx))?;
++                self.deferred_settings_ack = DeferredSettingsAck::None;
++                dst.buffer(crate::frame::Settings::ack().into())
++                    .expect("invalid settings ack frame");
++                // Re-establish the "codec has capacity before each buffer"
++                // invariant: the frame popped below is buffered without its own
++                // preceding `poll_ready`, so the ACK must not consume the last of
++                // the write slack. (Re-entry safe: a `Pending` here leaves state
++                // `None`, and `poll_complete`'s entry `poll_ready` covers the next
++                // buffer on re-entry.)
++                ready!(dst.poll_ready(cx))?;
++            }
++
+             match self.pop_frame(buffer, store, max_frame_len, counts) {
+                 Some(frame) => {
+                     tracing::trace!(?frame, "writing");
+ 
++                    let is_headers = matches!(frame, Frame::Headers(_));
++
+                     debug_assert_eq!(self.in_flight_data_frame, InFlightData::Nothing);
+                     if let Frame::Data(ref frame) = frame {
+                         self.in_flight_data_frame = InFlightData::DataFrame(frame.payload().stream);
+                     }
+                     dst.buffer(frame).expect("invalid frame");
+ 
++                    // turbo-surf Chrome parity: mark that the opening request
++                    // HEADERS has been buffered so the deferred ACK is emitted at
++                    // the top of the next iteration, before any request body.
++                    if is_headers && self.deferred_settings_ack == DeferredSettingsAck::Armed {
++                        self.deferred_settings_ack = DeferredSettingsAck::HeadersBuffered;
++                    }
++
+                     // Ensure the codec is ready to try the loop again.
+                     ready!(dst.poll_ready(cx))?;
+ 
+@@ -546,6 +610,17 @@ impl Prioritize {
+                     self.reclaim_frame(buffer, store, dst);
+                 }
+                 None => {
++                    // turbo-surf Chrome parity: the send queue drained with no
++                    // opening request HEADERS to lead with (no request queued, or
++                    // the peer's limits bar opening one), so emit the deferred
++                    // initial-SETTINGS ACK on its own now — prompt, not withheld.
++                    if self.deferred_settings_ack != DeferredSettingsAck::None {
++                        ready!(dst.poll_ready(cx))?;
++                        self.deferred_settings_ack = DeferredSettingsAck::None;
++                        dst.buffer(crate::frame::Settings::ack().into())
++                            .expect("invalid settings ack frame");
++                    }
++
+                     // Try to flush the codec.
+                     ready!(dst.flush(cx))?;
+ 
+diff --git a/src/proto/streams/send.rs b/src/proto/streams/send.rs
+index 70bf64d..025ddaa 100644
+--- a/src/proto/streams/send.rs
++++ b/src/proto/streams/send.rs
+@@ -378,6 +378,13 @@ impl Send {
+             .poll_complete(cx, buffer, store, counts, dst)
+     }
+ 
++    /// turbo-surf Chrome parity: arm the deferred initial-SETTINGS ACK so the
++    /// next `poll_complete` emits it inline, after the first opening request
++    /// HEADERS. See `Prioritize::defer_initial_settings_ack`.
++    pub(super) fn defer_initial_settings_ack(&mut self) {
++        self.prioritize.defer_initial_settings_ack();
++    }
++
+     /// Request capacity to send data
+     pub fn reserve_capacity(
+         &mut self,
 diff --git a/src/proto/streams/stream.rs b/src/proto/streams/stream.rs
 index cd5a661..028b757 100644
 --- a/src/proto/streams/stream.rs
@@ -94,7 +371,7 @@ index cd5a661..028b757 100644
              is_counted: false,
  
 diff --git a/src/proto/streams/streams.rs b/src/proto/streams/streams.rs
-index 4f4b69e..3a84a1c 100644
+index 4f4b69e..981f8da 100644
 --- a/src/proto/streams/streams.rs
 +++ b/src/proto/streams/streams.rs
 @@ -97,6 +97,21 @@ struct Inner {
@@ -119,7 +396,23 @@ index 4f4b69e..3a84a1c 100644
  }
  
  #[derive(Debug)]
-@@ -246,6 +261,12 @@ where
+@@ -235,6 +250,15 @@ where
+         me.actions.recv.apply_local_settings(frame, &mut me.store)
+     }
+ 
++    /// turbo-surf Chrome parity: arm the deferred initial-SETTINGS ACK on the
++    /// send prioritizer, so `poll_complete` emits it inline right after the
++    /// first opening request HEADERS (or on its own if nothing is queued),
++    /// instead of ahead of the first request. See
++    /// `Prioritize::defer_initial_settings_ack`.
++    pub(crate) fn defer_initial_settings_ack(&mut self) {
++        self.inner.lock().actions.send.defer_initial_settings_ack();
++    }
++
+     pub fn send_request(
+         &mut self,
+         mut request: Request<()>,
+@@ -246,6 +270,12 @@ where
          use super::stream::ContentLength;
  
          let protocol = request.extensions_mut().remove::<Protocol>();
@@ -132,7 +425,7 @@ index 4f4b69e..3a84a1c 100644
  
          // Clear before taking lock, incase extensions contain a StreamRef.
          request.extensions_mut().clear();
-@@ -305,6 +326,29 @@ where
+@@ -305,6 +335,29 @@ where
              }
          }
  
@@ -162,7 +455,7 @@ index 4f4b69e..3a84a1c 100644
          // Convert the message
          let headers = client::Peer::convert_send_message(
              stream_id,
-@@ -312,7 +356,7 @@ where
+@@ -312,7 +365,7 @@ where
              protocol,
              end_of_stream,
              me.headers_pseudo_order.clone(),
@@ -171,7 +464,7 @@ index 4f4b69e..3a84a1c 100644
          )?;
  
          let mut stream = me.store.insert(stream.id, stream);
-@@ -334,6 +378,8 @@ where
+@@ -334,6 +387,8 @@ where
              return Err(err.into());
          }
  
@@ -180,7 +473,7 @@ index 4f4b69e..3a84a1c 100644
          // Given that the stream has been initialized, it should not be in the
          // closed state.
          debug_assert!(!stream.state.is_closed());
-@@ -383,7 +429,36 @@ impl<B> DynStreams<'_, B> {
+@@ -383,7 +438,36 @@ impl<B> DynStreams<'_, B> {
      pub fn recv_headers(&mut self, frame: frame::Headers) -> Result<(), Error> {
          let mut me = self.inner.lock();
  
@@ -218,7 +511,7 @@ index 4f4b69e..3a84a1c 100644
      }
  
      pub fn recv_data(&mut self, frame: frame::Data) -> Result<(), Error> {
-@@ -443,6 +518,19 @@ impl<B> DynStreams<'_, B> {
+@@ -443,6 +527,19 @@ impl<B> DynStreams<'_, B> {
  }
  
  impl Inner {
@@ -238,7 +531,7 @@ index 4f4b69e..3a84a1c 100644
      fn new(peer: peer::Dyn, config: Config) -> Arc<Mutex<Self>> {
          Arc::new(Mutex::new(Inner {
              counts: Counts::new(peer, &config),
-@@ -457,6 +545,7 @@ impl Inner {
+@@ -457,6 +554,7 @@ impl Inner {
              headers_stream_dependency: config.headers_stream_dependency,
              headers_pseudo_order: config.headers_pseudo_order,
              priorities: config.priorities,
@@ -246,7 +539,7 @@ index 4f4b69e..3a84a1c 100644
          }))
      }
  
-@@ -1016,6 +1105,8 @@ impl Inner {
+@@ -1016,6 +1114,8 @@ impl Inner {
              }
          };
  
@@ -255,7 +548,7 @@ index 4f4b69e..3a84a1c 100644
          let stream = self.store.resolve(key);
          let mut send_buffer = send_buffer.inner.lock();
          let send_buffer = &mut *send_buffer;
-@@ -1193,6 +1284,8 @@ impl<B> StreamRef<B> {
+@@ -1193,6 +1293,8 @@ impl<B> StreamRef<B> {
          let mut me = self.opaque.inner.lock();
          let me = &mut *me;
  
@@ -264,7 +557,7 @@ index 4f4b69e..3a84a1c 100644
          let stream = me.store.resolve(self.opaque.key);
          let mut send_buffer = self.send_buffer.inner.lock();
          let send_buffer = &mut *send_buffer;
-@@ -1480,6 +1573,8 @@ impl OpaqueStreamRef {
+@@ -1480,6 +1582,8 @@ impl OpaqueStreamRef {
          let mut me = self.inner.lock();
          let me = &mut *me;
  
@@ -273,7 +566,7 @@ index 4f4b69e..3a84a1c 100644
          let mut stream = me.store.resolve(self.key);
  
          me.actions.recv.poll_data(cx, &mut stream)
-@@ -1489,6 +1584,8 @@ impl OpaqueStreamRef {
+@@ -1489,6 +1593,8 @@ impl OpaqueStreamRef {
          let mut me = self.inner.lock();
          let me = &mut *me;
  
@@ -282,7 +575,7 @@ index 4f4b69e..3a84a1c 100644
          let mut stream = me.store.resolve(self.key);
  
          me.actions.recv.poll_trailers(cx, &mut stream)
-@@ -1528,6 +1625,8 @@ impl OpaqueStreamRef {
+@@ -1528,6 +1634,8 @@ impl OpaqueStreamRef {
          let mut me = self.inner.lock();
          let me = &mut *me;
  
@@ -291,7 +584,7 @@ index 4f4b69e..3a84a1c 100644
          let mut stream = me.store.resolve(self.key);
          stream.is_recv = false;
          me.actions.recv.clear_recv_buffer(&mut stream);
-@@ -1587,6 +1686,9 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
+@@ -1587,6 +1695,9 @@ fn drop_stream_ref(inner: &Mutex<Inner>, key: store::Key) {
  
      let me = &mut *me;
      me.refs -= 1;
@@ -301,6 +594,87 @@ index 4f4b69e..3a84a1c 100644
      let mut stream = me.store.resolve(key);
  
      tracing::trace!("drop_stream_ref; stream={:?}", stream);
+diff --git a/tests/h2-support/src/mock.rs b/tests/h2-support/src/mock.rs
+index 0c43eb5..912420b 100644
+--- a/tests/h2-support/src/mock.rs
++++ b/tests/h2-support/src/mock.rs
+@@ -26,6 +26,10 @@ pub struct Mock {
+ #[derive(Debug)]
+ pub struct Handle {
+     codec: crate::Codec<Pipe>,
++    /// Frames the handshake assertions read past (e.g. the optimistic request
++    /// HEADERS the client now sends before ACKing our initial SETTINGS, matching
++    /// Chrome) and replay to the test, in order, on the next read.
++    pending: std::collections::VecDeque<Frame>,
+ }
+ 
+ #[derive(Debug)]
+@@ -88,6 +92,7 @@ pub fn new_with_write_capacity(cap: usize) -> (Mock, Handle) {
+ 
+     let handle = Handle {
+         codec: h2::Codec::new(Pipe { inner }),
++        pending: std::collections::VecDeque::new(),
+     };
+ 
+     (mock, handle)
+@@ -206,11 +211,27 @@ impl Handle {
+             }
+         };
+ 
+-        let frame = self.next().await.unwrap().unwrap();
+-        let f = assert_settings!(frame);
+-
+-        // Is ACK
+-        assert!(f.is_ack());
++        // turbo-surf Chrome parity: a Chrome-style client emits its opening
++        // request frames (HEADERS / WINDOW_UPDATE) before the deferred ACK of our
++        // initial SETTINGS, matching Chrome. Read the codec directly (not `next`,
++        // which would drain `pending`) past any such frames to the ACK, stashing
++        // them so the test still observes them, in order, on its next reads. The
++        // client emits the ACK inline right after its first request HEADERS (see
++        // `Prioritize::defer_initial_settings_ack`), so this never blocks behind
++        // a body.
++        loop {
++            let frame = poll_fn(|cx| Pin::new(&mut self.codec).poll_next(cx))
++                .await
++                .unwrap()
++                .unwrap();
++            match frame {
++                Frame::Settings(f) => {
++                    assert!(f.is_ack(), "expected the client SETTINGS ACK");
++                    break;
++                }
++                other => self.pending.push_back(other),
++            }
++        }
+ 
+         settings
+     }
+@@ -291,6 +312,9 @@ impl Stream for Handle {
+     type Item = Result<Frame, Error>;
+ 
+     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
++        if let Some(frame) = self.pending.pop_front() {
++            return Poll::Ready(Some(Ok(frame)));
++        }
+         Pin::new(&mut self.codec).poll_next(cx)
+     }
+ }
+@@ -301,6 +325,14 @@ impl AsyncRead for Handle {
+         cx: &mut Context<'_>,
+         buf: &mut ReadBuf,
+     ) -> Poll<io::Result<()>> {
++        // Raw byte reads bypass `pending` (which holds decoded frames stashed by
++        // the handshake assertions). Mixing raw `AsyncRead` with stashed frames
++        // would silently drop them, so guard against that combination.
++        debug_assert!(
++            self.pending.is_empty(),
++            "raw AsyncRead after frames were stashed into `pending` would lose them; \
++             read via the `Stream` impl instead"
++        );
+         Pin::new(self.codec.get_mut()).poll_read(cx, buf)
+     }
+ }
 diff --git a/tests/h2-tests/tests/header_handoff.rs b/tests/h2-tests/tests/header_handoff.rs
 new file mode 100644
 index 0000000..4e55801
@@ -622,6 +996,195 @@ index 0000000..4e55801
 +    .await
 +    .expect("a held handoff body must not block another stream's reset");
 +}
+diff --git a/tests/h2-tests/tests/opening_burst.rs b/tests/h2-tests/tests/opening_burst.rs
+new file mode 100644
+index 0000000..9e4ba94
+--- /dev/null
++++ b/tests/h2-tests/tests/opening_burst.rs
+@@ -0,0 +1,105 @@
++use futures::StreamExt;
++use h2_support::prelude::*;
++
++// turbo-surf Chrome parity: when a request is already queued as the connection
++// processes the remote's INITIAL SETTINGS, the client must emit its opening
++// frames (the first request HEADERS) BEFORE the SETTINGS ACK, matching Chrome's
++// `[SETTINGS, WINDOW_UPDATE, HEADERS, …]` opening burst with the ACK trailing,
++// rather than emitting a bare SETTINGS ACK ahead of the first request. Without
++// the fix the client acks first and the HEADERS expectation below sees an ACK.
++#[tokio::test]
++async fn first_request_headers_precede_the_initial_settings_ack() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        // Server opens with its own SETTINGS, then reads the client preface.
++        srv.send_frame(frames::settings()).await;
++        srv.read_preface().await.unwrap();
++        // The client's own (non-ack) SETTINGS; content is not under test here.
++        match srv.next().await {
++            Some(Ok(frame::Frame::Settings(settings))) => assert!(!settings.is_ack()),
++            other => panic!("expected client SETTINGS, got {:?}", other),
++        }
++        srv.send_frame(frames::settings_ack()).await;
++        // The queued request HEADERS must arrive before the client ACKs the
++        // server's initial SETTINGS.
++        srv.recv_frame(
++            frames::headers(1)
++                .request("GET", "https://example.com/")
++                .eos(),
++        )
++        .await;
++        srv.recv_frame(frames::settings_ack()).await;
++        srv.send_frame(frames::headers(1).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        // Queue the request before the connection is driven, so it is pending
++        // when the server's initial SETTINGS is processed.
++        let response = client
++            .send_request(Request::get("https://example.com/").body(()).unwrap(), true)
++            .unwrap()
++            .0;
++        let requests = async move {
++            assert_eq!(response.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
++
++// turbo-surf Chrome parity: with several requests queued when the connection
++// processes the remote's INITIAL SETTINGS, the deferred ACK must land right
++// after the FIRST request HEADERS — leading the first request and trailing
++// before the second — not before the first request and not after the whole
++// burst. This pins the exact `[HEADERS(1), SETTINGS ACK, HEADERS(3)]` shape the
++// `HeadersBuffered` state produces (prioritize.rs), which the handshake helper's
++// stash-and-skip reads cannot observe.
++#[tokio::test]
++async fn deferred_ack_lands_between_the_first_and_second_request_headers() {
++    let (io, mut srv) = mock::new();
++    let server = async move {
++        srv.send_frame(frames::settings()).await;
++        srv.read_preface().await.unwrap();
++        match srv.next().await {
++            Some(Ok(frame::Frame::Settings(settings))) => assert!(!settings.is_ack()),
++            other => panic!("expected client SETTINGS, got {:?}", other),
++        }
++        srv.send_frame(frames::settings_ack()).await;
++        // First request HEADERS lead; the ACK trails them; the second request
++        // HEADERS follow the ACK.
++        srv.recv_frame(
++            frames::headers(1)
++                .request("GET", "https://example.com/")
++                .eos(),
++        )
++        .await;
++        srv.recv_frame(frames::settings_ack()).await;
++        srv.recv_frame(
++            frames::headers(3)
++                .request("GET", "https://example.com/")
++                .eos(),
++        )
++        .await;
++        srv.send_frame(frames::headers(1).response(200).eos()).await;
++        srv.send_frame(frames::headers(3).response(200).eos()).await;
++    };
++    let client = async move {
++        let (mut client, connection) = client::handshake(io).await.unwrap();
++        // Queue BOTH requests before the connection is driven, so both are
++        // pending when the server's initial SETTINGS is processed.
++        let resp1 = client
++            .send_request(Request::get("https://example.com/").body(()).unwrap(), true)
++            .unwrap()
++            .0;
++        let resp2 = client
++            .send_request(Request::get("https://example.com/").body(()).unwrap(), true)
++            .unwrap()
++            .0;
++        let requests = async move {
++            assert_eq!(resp1.await.unwrap().status(), 200);
++            assert_eq!(resp2.await.unwrap().status(), 200);
++        };
++        join(requests, connection).await.1.unwrap();
++    };
++    join(server, client).await;
++}
+diff --git a/tests/h2-tests/tests/prioritization.rs b/tests/h2-tests/tests/prioritization.rs
+index 5ca03a7..a34930b 100644
+--- a/tests/h2-tests/tests/prioritization.rs
++++ b/tests/h2-tests/tests/prioritization.rs
+@@ -12,12 +12,14 @@ async fn single_stream_send_large_body() {
+ 
+     let mock = mock_io::Builder::new()
+         .handshake()
+-        .write(frames::SETTINGS_ACK)
++        // turbo-surf Chrome parity: with a request already queued, the client
++        // leads with the request HEADERS and trails the server-SETTINGS ACK.
+         .write(&[
+             // POST /
+             0, 0, 16, 1, 4, 0, 0, 0, 1, 131, 135, 65, 139, 157, 41, 172, 75, 143, 168, 233, 25, 151,
+             33, 233, 132,
+         ])
++        .write(frames::SETTINGS_ACK)
+         .write(&[
+             // DATA
+             0, 4, 0, 0, 1, 0, 0, 0, 1,
+@@ -139,12 +141,13 @@ async fn single_stream_send_extra_large_body_multi_frames_one_buffer() {
+ 
+     let mock = mock_io::Builder::new()
+         .handshake()
+-        .write(frames::SETTINGS_ACK)
++        // turbo-surf Chrome parity: request HEADERS lead, server-SETTINGS ACK trails.
+         .write(&[
+             // POST /
+             0, 0, 16, 1, 4, 0, 0, 0, 1, 131, 135, 65, 139, 157, 41, 172, 75, 143, 168, 233, 25, 151,
+             33, 233, 132,
+         ])
++        .write(frames::SETTINGS_ACK)
+         .write(&[
+             // DATA
+             0, 64, 0, 0, 0, 0, 0, 0, 1,
+@@ -205,12 +208,13 @@ async fn single_stream_send_body_greater_than_default_window() {
+ 
+     let mock = mock_io::Builder::new()
+         .handshake()
+-        .write(frames::SETTINGS_ACK)
++        // turbo-surf Chrome parity: request HEADERS lead, server-SETTINGS ACK trails.
+         .write(&[
+             // POST /
+             0, 0, 16, 1, 4, 0, 0, 0, 1, 131, 135, 65, 139, 157, 41, 172, 75, 143, 168, 233, 25, 151,
+             33, 233, 132,
+         ])
++        .write(frames::SETTINGS_ACK)
+         .write(&[
+             // DATA
+             0, 64, 0, 0, 0, 0, 0, 0, 1,
+@@ -296,14 +300,15 @@ async fn single_stream_send_extra_large_body_multi_frames_multi_buffer() {
+         .read(frames::SETTINGS)
+         // Add wait to force the data writes to chill
+         .wait(Duration::from_millis(10))
+-        // Rest
++        // Rest. turbo-surf Chrome parity: the opening request burst (HEADERS +
++        // body) is flushed before the delayed server SETTINGS is processed here
++        // (the `.wait` above holds it back), so the deferred ACK trails the whole
++        // request burst rather than landing right after the HEADERS.
+         .write(&[
+             // POST /
+             0, 0, 16, 1, 4, 0, 0, 0, 1, 131, 135, 65, 139, 157, 41, 172, 75, 143, 168, 233, 25, 151,
+             33, 233, 132,
+         ])
+-        .write(frames::SETTINGS_ACK)
+-        .read(frames::SETTINGS_ACK)
+         .write(&[
+             // DATA
+             0, 64, 0, 0, 0, 0, 0, 0, 1,
+@@ -315,6 +320,8 @@ async fn single_stream_send_extra_large_body_multi_frames_multi_buffer() {
+             0, 64, 0, 0, 1, 0, 0, 0, 1,
+         ])
+         .write(&payload[16_384..])
++        .write(frames::SETTINGS_ACK)
++        .read(frames::SETTINGS_ACK)
+         // Read response
+         .read(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x89])
+         .build();
 diff --git a/tests/h2-tests/tests/request_priority.rs b/tests/h2-tests/tests/request_priority.rs
 new file mode 100644
 index 0000000..19823d5
@@ -796,3 +1359,27 @@ index 0000000..19823d5
 +    };
 +    join(server, client).await;
 +}
+diff --git a/tests/h2-tests/tests/stream_states.rs b/tests/h2-tests/tests/stream_states.rs
+index c01b6da..9cb0aa7 100644
+--- a/tests/h2-tests/tests/stream_states.rs
++++ b/tests/h2-tests/tests/stream_states.rs
+@@ -46,16 +46,18 @@ async fn send_recv_data() {
+ 
+     let mock = mock_io::Builder::new()
+         .handshake()
++        // turbo-surf Chrome parity: the request HEADERS (and this small, already
++        // buffered body) lead; the deferred server-SETTINGS ACK trails them.
+         .write(&[
+             // POST /
+             0, 0, 16, 1, 4, 0, 0, 0, 1, 131, 135, 65, 139, 157, 41, 172, 75, 143, 168, 233, 25, 151,
+             33, 233, 132,
+         ])
+-        .write(frames::SETTINGS_ACK)
+         .write(&[
+             // DATA
+             0, 0, 5, 0, 1, 0, 0, 0, 1, 104, 101, 108, 108, 111,
+         ])
++        .write(frames::SETTINGS_ACK)
+         // Read response
+         .read(&[
+             // HEADERS

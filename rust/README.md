@@ -8,7 +8,7 @@ process); it's a thin shim over the napi addon — all the muscle is Rust.
 turbo-dom is consumed through the public `turbo-dom-parser` alias and its pure-Rust
 `rtdom::Tree` (handle-based `u32` DOM, no napi/wasm boundary). The workspace
 pins `turbo-dom`, `turbo-dom-layout`, `turbo-dom-raster` and
-`turbo-dom-browser-env` to the published 0.8.8 crates. See
+`turbo-dom-browser-env` to the published 0.8.9 crates. See
 [Cargo.lock](Cargo.lock) for registry checksums and [PUBLISHING.md](../PUBLISHING.md)
 for release verification. The single
 V8 binding is the registry `turbo-dom-v8` 158.0.0. Since 0.6 turbo-dom brings the one Chrome-checked selector engine, the
@@ -172,7 +172,7 @@ and actual-archive/registry consumer procedures are in
 [DENO_CRYPTO.md](release-deps/deno/DENO_CRYPTO.md); the V8 fork's patches, pins and
 generator live in turbo-dom (`crates/turbo-dom-v8`).
 
-The release/v0.8.8 graph selects V8 158 and requires its matching patched SDK
+The release/0.8.9 graph selects V8 158 and requires its matching patched SDK
 archive and binding, each with a verified SHA-256. Deno enables the `simdutf`
 variant. See [SDK inputs](release-deps/deno/README.md#v8-158-candidates).
 Earlier native154/155 profile results do not validate this new graph. Source,
@@ -329,7 +329,7 @@ cargo build --release -p turbo-surf-napi   # build the .node addon (then node ad
 
 See [`../harness/detection/README.md`](../harness/detection/README.md) for a fresh-jar
 Chrome/native comparison with all native fingerprint/raster features enabled.
-The [Chrome parity runbook](../harness/detection/CHROME-PARITY-RUNBOOK.md) lists
+The [Chrome parity runbook](../harness/detection/CHROME-REVERSION.md) lists
 the SDK setup, every required opt-in, executable/addon selection and validation order.
 `PageSession::open_with_init_script` installs opt-in diagnostics before page scripts;
 `TURBO_SURF_HTTP_TRACE` records native application HTTP requests, responses and decoded

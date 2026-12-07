@@ -1,9 +1,18 @@
 //! Debugger source capture is opt-in and must retain dynamically compiled programs.
 use serde_json::Value;
+use std::sync::Mutex;
 use turbo_surf_render::{stable_window_proxy, PageSession};
 
+// `TURBO_SURF_JS_TRACE` is process-global; serialize the tests that toggle it so
+// one test's directory does not leak into another's render.
+static TRACE_ENV: Mutex<()> = Mutex::new(());
+
+// The guard must span the whole render (the env var has to stay set/unset across
+// the awaited page work), so it is intentionally held across await points.
+#[allow(clippy::await_holding_lock)]
 #[tokio::test(flavor = "current_thread")]
 async fn debugger_inventory_captures_real_eval_function_and_child_sources() {
+    let _guard = TRACE_ENV.lock().unwrap_or_else(|e| e.into_inner());
     let directory =
         std::env::temp_dir().join(format!("turbo-native-inventory-{}", std::process::id()));
     std::env::set_var("TURBO_SURF_JS_TRACE", &directory);
@@ -15,6 +24,23 @@ async fn debugger_inventory_captures_real_eval_function_and_child_sources() {
         .await
         .unwrap();
     assert_eq!(page.eval("globalThis.__RESULT=JSON.stringify([dynamicValue,functionValue,document.querySelector('iframe').contentWindow.childValue])").await.unwrap(), "[42,73,19]");
+    // #562: the public read accessor reports the same captured programs as exact
+    // execution evidence, before the inventory flushes to disk on drop.
+    let snapshot = page
+        .script_inventory_snapshot()
+        .expect("tracing was enabled");
+    assert_eq!(snapshot["backend"], "native V8 Inspector");
+    assert_eq!(snapshot["pendingSources"], 0);
+    let fixture = snapshot["scripts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["url"] == "eval-fixture.js")
+        .unwrap_or_else(|| panic!("missing eval fixture: {snapshot}"));
+    assert_eq!(fixture["loaded"], true);
+    assert_eq!(fixture["errored"], false);
+    assert_eq!(fixture["executed"], Value::Null);
+    assert!(fixture["sourceHash"].is_string(), "{fixture}");
     let mut peer = PageSession::open("<body>peer", "https://peer.test/", "", "", 5000)
         .await
         .unwrap();
@@ -67,6 +93,27 @@ async fn debugger_inventory_captures_real_eval_function_and_child_sources() {
     }
     std::fs::remove_dir_all(directory).unwrap();
     verify_child_init_and_snapshots().await;
+}
+
+// Held across await for the same reason as above: TRACE must stay unset while the
+// untraced page renders, so no concurrent test enables it mid-render.
+#[allow(clippy::await_holding_lock)]
+#[tokio::test(flavor = "current_thread")]
+async fn script_inventory_snapshot_is_none_without_tracing() {
+    let _guard = TRACE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::remove_var("TURBO_SURF_JS_TRACE");
+    let mut page = PageSession::open(
+        "<body><script>globalThis.x=1</script></body>",
+        "https://untraced.test/",
+        "",
+        "",
+        5000,
+    )
+    .await
+    .unwrap();
+    page.eval_expression("document.title").await.ok();
+    assert!(page.script_inventory_snapshot().is_none());
+    page.close();
 }
 
 async fn verify_child_init_and_snapshots() {

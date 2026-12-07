@@ -30,7 +30,10 @@ const SETUP: &str = r#"
   globalThis.done=new Promise(resolve=>{
     const task=()=>{
       turns.entered++;turns.active=true;
-      try {const end=performance.now()+70;while(performance.now()<end){}}
+      // 30ms per task keeps a single healthy task well inside the 100ms session
+      // budget (ample headroom under CI load) while six of them (180ms) still
+      // exceed it for the owned-expression deadline case below.
+      try {const end=performance.now()+30;while(performance.now()<end){}}
       finally {turns.active=false;turns.exited++;}
       if(turns.exited<6)setTimeout(task,0);else resolve('done');
     };

@@ -8,10 +8,10 @@ import { gunzipSync } from "node:zlib";
 
 const run = promisify(execFile);
 const NAME = "turbo-surf-http2";
-const VERSION = "0.5.22";
+const VERSION = "0.5.23";
 const SOURCE = "registry+https://github.com/rust-lang/crates.io-index";
 // Published crates.io archive checksum. Never trust a staged checksum manifest alone.
-const CHECKSUM = "86f157837e90adabaab98cd02e39afb717464b01b57d772fa4745a8a9d8bfdd7";
+const CHECKSUM = "35c6eaea88a827a5599a17ac99ca897ba169f56906e30a65946f6cbd311ef055";
 const STREAMS = "src/proto/streams/streams.rs";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const requireProof = (valid, message) => {

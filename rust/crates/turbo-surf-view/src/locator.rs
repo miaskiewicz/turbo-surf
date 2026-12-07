@@ -199,12 +199,14 @@ pub fn by_text(tree: &Tree, want: &str, mode: TextMode) -> Vec<Handle> {
 /// `getByAttr(attr, want)` — elements with `attr` whose value matches.
 pub fn by_attr_text(tree: &Tree, attr: &str, want: &str, mode: TextMode) -> Vec<Handle> {
     let matcher = TextMatcher::new(want, mode);
+    // The `[attr]` selector only yields elements that carry `attr`, so a missing
+    // value never occurs; treat it as a non-match rather than a panic.
     tree.query_selector_all(&format!("[{attr}]"))
         .iter()
         .copied()
-        .filter(|&h| match tree.get_attribute(h, attr) {
-            Some(v) => matcher.matches(v),
-            None => unreachable!("the [attr] selector only matches elements with {attr}"),
+        .filter(|&h| {
+            tree.get_attribute(h, attr)
+                .is_some_and(|v| matcher.matches(v))
         })
         .collect()
 }

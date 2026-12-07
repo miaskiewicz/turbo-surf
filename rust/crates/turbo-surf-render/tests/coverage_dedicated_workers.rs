@@ -503,7 +503,7 @@ async fn worker_matches_pinned_chrome_execution_control() {
         "../../../../harness/detection/dedicated-worker-chrome156.json"
     ))
     .unwrap();
-    assert_eq!(chrome["browser"], "Chrome/156.0.8078.47");
+    assert_eq!(chrome["browser"], "Chrome/158.0.8127.108");
     assert_eq!(result, chrome["result"]);
     page.close();
 }

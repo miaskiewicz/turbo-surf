@@ -215,8 +215,100 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use tokio::sync::mpsc::UnboundedSender as MpscSender;
 use turbo_surf_render::{
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryHostServices, AuxiliaryPageEventLog,
-    PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
+    DocumentHandle, KeyboardCommand, MouseCommand, PageSession, PageSessionOptions,
+    WindowTimerMode, DEFAULT_RENDER_BUDGET_MS,
 };
+
+/// One typed native trusted-input request delivered over the live actor (#538): the
+/// NAPI/Playwright-shim consumer of the merged native mouse/wheel/drag/hover stack.
+/// Each variant resolves the connection's addressed target's main document and drives
+/// the same host input path the Rust engine and MCP use — never a guest-script
+/// `dispatchEvent` recreation and never a second browser process.
+#[derive(Debug)]
+enum NativeInput {
+    /// Trusted pointer stream: move/down/up/click and `deltaMode=0` wheel, as the
+    /// merged [`MouseCommand`] protocol. Omitted per-command modifiers inherit the
+    /// native held-keyboard state (#542); an explicit list overrides it.
+    Mouse(Vec<MouseCommand>),
+    /// One native HTML5 drag-and-drop lifecycle (#536), forwarded as a `{"drag": …}`
+    /// input step so the render layer validates its `DragCommand` schema and owns the
+    /// one operation-scoped `DataTransfer`.
+    Drag(serde_json::Value),
+    /// One owner-scoped native hover reconciliation pass (#544): re-hit-test the
+    /// stationary cursor and recommit the shared CSS `:hover` chain after a mutation.
+    ReconcileHover,
+    /// #570: the same three native inputs, but addressed to a child-frame document the
+    /// Playwright-shim named by its DOM frame path (the `querySelectorAll('iframe')`
+    /// index at each depth, from the addressed target's main document). The host still
+    /// owns the top-level pointer device, so coordinates stay top-level-viewport and
+    /// `mouse_input_in_document` / `input_in_document` convert them into the frame's
+    /// local coordinates — never a guest-script recreation in the child realm.
+    MouseInFrame(Vec<usize>, Vec<MouseCommand>),
+    /// One native HTML5 drag lifecycle resolved inside the addressed child-frame
+    /// document (its `source`/`target` selectors resolve in that document).
+    DragInFrame(Vec<usize>, serde_json::Value),
+    /// One owner-scoped hover reconciliation pass over the addressed child-frame
+    /// document.
+    ReconcileHoverInFrame(Vec<usize>),
+    /// Granular native trusted keyboard (#542): the merged [`KeyboardCommand`] protocol
+    /// (down/up/press/type) driving the one host keyboard executor — shared modifier/hold
+    /// state with the mouse, real `isTrusted` events, chords, repeat, canceled-keydown
+    /// editing defaults, UTF-16 selection and configurable cadence. The Playwright-shim's
+    /// `page.keyboard` routes here instead of a guest-script `KeyboardEvent` recreation.
+    Keyboard(Vec<KeyboardCommand>),
+}
+
+/// The child-frame document identity the frame-addressed native inputs resolve against.
+/// Abstracted over the three [`DocumentHandle`] accessors so the pure path walk is unit
+/// tested without a live V8 session (handles carry no public constructor).
+trait FrameDocument {
+    fn token(&self) -> u64;
+    fn parent_token(&self) -> Option<u64>;
+    fn is_main_frame(&self) -> bool;
+}
+
+impl FrameDocument for DocumentHandle {
+    fn token(&self) -> u64 {
+        DocumentHandle::token(self)
+    }
+    fn parent_token(&self) -> Option<u64> {
+        DocumentHandle::parent_token(self)
+    }
+    fn is_main_frame(&self) -> bool {
+        DocumentHandle::is_main_frame(self)
+    }
+}
+
+/// Walk a DOM frame path to the live child document it names. `path` is the
+/// `querySelectorAll('iframe')` index at each depth from the target's main document, the
+/// same addressing the shim uses for frame realms; each depth selects the n-th live
+/// child of the current parent in `documents()` order (frame creation order, which is
+/// DOM order for statically authored frames). An empty path, a missing main document or
+/// an index past the live children rejects rather than retargeting the main document.
+fn resolve_frame_document<T: FrameDocument + Clone>(
+    documents: &[T],
+    path: &[usize],
+) -> std::result::Result<T, String> {
+    if path.is_empty() {
+        return Err("Frame input requires a non-empty frame path".into());
+    }
+    let mut parent = documents
+        .iter()
+        .find(|document| document.is_main_frame())
+        .ok_or("Native Page has no main document")?
+        .token();
+    let mut selected: Option<&T> = None;
+    for &index in path {
+        let child = documents
+            .iter()
+            .filter(|document| document.parent_token() == Some(parent))
+            .nth(index)
+            .ok_or("Frame path does not name a live child document")?;
+        parent = child.token();
+        selected = Some(child);
+    }
+    Ok(selected.expect("non-empty path selects a child").clone())
+}
 
 enum LiveJob {
     ContinueInitial(SyncSender<std::result::Result<String, String>>),
@@ -257,6 +349,7 @@ enum LiveJob {
         AuxiliaryBootstrap,
         SyncSender<std::result::Result<(), String>>,
     ),
+    NativeInput(NativeInput, SyncSender<std::result::Result<String, String>>),
     CleanupNetwork,
     Close(SyncSender<std::result::Result<(), String>>),
 }
@@ -284,6 +377,7 @@ impl LiveJob {
             | Self::ExpressionTracked(_, reply)
             | Self::Serialize(reply)
             | Self::ImageAssets(_, reply)
+            | Self::NativeInput(_, reply)
             | Self::Cookies(reply) => {
                 let _ = reply.send(Err(error));
             }
@@ -906,10 +1000,91 @@ impl TargetWorker<'_> {
                     })
                 });
             }
+            LiveJob::NativeInput(input, reply) => {
+                let _ = reply.send(self.native_input(input));
+            }
             LiveJob::Close(reply) => return self.close(reply),
             job => self.execute_script(job),
         }
         true
+    }
+    /// Drive one typed native trusted-input request against the addressed target's main
+    /// document. Mouse dispatches non-waiting (#576) and the actor loop drains any
+    /// navigation it admits; drag follows its admitted navigation to commit; hover
+    /// reconciliation runs its own bounded maintenance pass.
+    /// A legacy root with no auxiliary document rejects explicitly rather than claiming
+    /// an action occurred.
+    fn native_input(&mut self, input: NativeInput) -> std::result::Result<String, String> {
+        self.target.with_auxiliary(|native_target| {
+            let document = self
+                .session
+                .documents(native_target)?
+                .into_iter()
+                .next()
+                .ok_or("Native Page has no document")?;
+            match input {
+                // page.mouse is non-waiting in Playwright (#576): dispatch the trusted
+                // pointer events and return, leaving any admitted navigation for the
+                // actor loop below to drain. Drag keeps the follow-navigation default.
+                NativeInput::Mouse(commands) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session
+                        .mouse_input_in_document_no_follow(&document, &commands),
+                )
+                .map(|()| String::from("null")),
+                NativeInput::Drag(step) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session.input_in_document(&document, &step),
+                )
+                .map(|()| String::from("null")),
+                NativeInput::ReconcileHover => {
+                    self.session
+                        .reconcile_hover(&document)
+                        .and_then(|reconcile| {
+                            serde_json::to_string(&reconcile).map_err(|error| error.to_string())
+                        })
+                }
+                // #570: the frame-addressed inputs ignore the resolved main `document`
+                // and pick the named child instead, then drive the identical per-document
+                // host path (#537) the main-document arms use.
+                NativeInput::MouseInFrame(path, commands) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    run_target_job(
+                        self.rt,
+                        self.cancellation.clone(),
+                        self.session.mouse_input_in_document(&frame, &commands),
+                    )
+                    .map(|()| String::from("null"))
+                }
+                NativeInput::DragInFrame(path, step) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    run_target_job(
+                        self.rt,
+                        self.cancellation.clone(),
+                        self.session.input_in_document(&frame, &step),
+                    )
+                    .map(|()| String::from("null"))
+                }
+                NativeInput::ReconcileHoverInFrame(path) => {
+                    let frame =
+                        resolve_frame_document(&self.session.documents(native_target)?, &path)?;
+                    self.session.reconcile_hover(&frame).and_then(|reconcile| {
+                        serde_json::to_string(&reconcile).map_err(|error| error.to_string())
+                    })
+                }
+                NativeInput::Keyboard(commands) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session
+                        .keyboard_input_in_document(&document, &commands),
+                )
+                .map(|()| String::from("null")),
+            }
+        })
     }
     fn execute_script(&mut self, job: LiveJob) {
         match job {
@@ -1355,6 +1530,7 @@ impl Task for LiveOpenTask {
                         viewport,
                         window_timer_mode,
                         initial_cursor: None,
+                        gesture_defaults: None,
                     },
                     &engine_init_script,
                     Some(worker_network.clone()),
@@ -1767,6 +1943,220 @@ pub fn live_eval_engine_expression(id: u32, script: String) -> AsyncTask<LiveEva
         collect: false,
         engine: true,
     })
+}
+
+/// Deliver one typed native trusted-input request to the live actor and await its
+/// receipt. Async: a pointer/drag step runs the app's own handlers and may admit a
+/// navigation, so Node's loop stays free while the native target works.
+pub struct LiveNativeInputTask {
+    id: u32,
+    request: Option<NativeInput>,
+}
+
+#[napi]
+impl Task for LiveNativeInputTask {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> Result<String> {
+        let request = self
+            .request
+            .take()
+            .ok_or_else(|| Error::from_reason("native input request already dispatched"))?;
+        let (reply, rx) = sync_channel(1);
+        live_send(self.id, LiveJob::NativeInput(request, reply)).map_err(Error::from_reason)?;
+        rx.recv()
+            .map_err(|_| Error::from_reason("live session dropped native input reply"))?
+            .map_err(Error::from_reason)
+    }
+
+    fn resolve(&mut self, _env: Env, out: String) -> Result<String> {
+        Ok(out)
+    }
+}
+
+/// Parse a JSON `MouseCommand` array into a typed native pointer request.
+fn mouse_request(commands: &str) -> std::result::Result<NativeInput, String> {
+    serde_json::from_str::<Vec<MouseCommand>>(commands)
+        .map(NativeInput::Mouse)
+        .map_err(|error| format!("Invalid mouse commands: {error}"))
+}
+
+/// Parse a JSON `KeyboardCommand` array into a typed native keyboard request. Admission
+/// (layout mapping, assertions, bounds) runs render-side at dispatch; here we only decode
+/// the wire shape. Key text never appears in a decode error (serde names the field/op).
+fn keyboard_request(commands: &str) -> std::result::Result<NativeInput, String> {
+    serde_json::from_str::<Vec<KeyboardCommand>>(commands)
+        .map(NativeInput::Keyboard)
+        .map_err(|error| format!("Invalid keyboard commands: {error}"))
+}
+
+/// Parse a JSON `DragCommand` object into a single `{"drag": …}` native input step.
+fn drag_request(command: &str) -> std::result::Result<NativeInput, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(command).map_err(|error| format!("Invalid drag command: {error}"))?;
+    Ok(NativeInput::Drag(serde_json::json!([{ "drag": value }])))
+}
+
+/// Deliver trusted native pointer input (move/down/up/click/wheel) to the live session's
+/// addressed document. `commands` is a JSON array of merged `MouseCommand` objects
+/// (`{"kind":"move","x":…,"y":…,"steps":…}`, `{"kind":"wheel","delta_x":…,"delta_y":…}`,
+/// …); omitted per-command `modifiers` inherit the native held-keyboard state.
+#[napi]
+pub fn live_mouse_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = mouse_request(&commands).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Drive one native HTML5 drag-and-drop lifecycle in the addressed document. `command`
+/// is a JSON `DragCommand` object (`{"source":…, "target"?:…, "steps"?:…, "data"?:…}`);
+/// the render layer validates it and owns the one operation-scoped `DataTransfer`.
+#[napi]
+pub fn live_drag(id: u32, command: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = drag_request(&command).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Deliver trusted native keyboard input to the live session's addressed document (#568,
+/// over the #542 keyboard stack). `commands` is a JSON array of merged `KeyboardCommand`
+/// objects (`{"op":"down","code":"KeyA"}`, `{"op":"press","code":"KeyA","modifiers":["Control"]}`,
+/// `{"op":"type","text":"…"}`, …). A whole `type` string travels as one command — one
+/// native call, not one round-trip per character. The executor owns held-key, modifier
+/// and selection state, shared with the native mouse.
+#[napi]
+pub fn live_keyboard_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let request = keyboard_request(&commands).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(request),
+    }))
+}
+
+/// Run one owner-scoped native hover reconciliation pass in the addressed document and
+/// return its JSON `{changed, revision}` receipt (#544).
+#[napi]
+pub fn live_reconcile_hover(id: u32) -> AsyncTask<LiveNativeInputTask> {
+    AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::ReconcileHover),
+    })
+}
+
+/// Build the engine driver that selects the trusted-index element's text through the
+/// native DOM selection control (#569): an `<input>`/`<textarea>` uses the real native
+/// `select()`; any other element gets a `Range` over its node contents committed to the
+/// document `Selection`. This is the native selection seam (the #542 selection
+/// subsystem), never a synthetic `selectionchange`/event recreation. It runs as an
+/// engine body, so the driver result is read from `globalThis.__RESULT`
+/// (`"OK"`, or `"NO_MATCH"` when the resolved index no longer addresses an element).
+fn select_text_script(index: u32) -> String {
+    format!(
+        "const element = __tsNs.tcLocatorAll()[{index}];\
+         if (!element) {{ globalThis.__RESULT = \"NO_MATCH\"; }} else {{\
+           const doc = element.ownerDocument, view = doc.defaultView, tag = element.tagName;\
+           if ((tag === \"INPUT\" || tag === \"TEXTAREA\") && typeof element.select === \"function\") {{\
+             element.select();\
+           }} else {{\
+             const range = doc.createRange();\
+             range.selectNodeContents(element);\
+             const selection = view.getSelection();\
+             selection.removeAllRanges();\
+             selection.addRange(range);\
+           }}\
+           globalThis.__RESULT = \"OK\";\
+         }}"
+    )
+}
+
+/// Select the trusted-index element's text through the native DOM selection seam and
+/// await the driver (#569). Mirrors the #538 native-input bindings at the shim/NAPI
+/// boundary; it reuses the engine-eval job so the selection runs in the addressed
+/// target's main realm over the native `Selection`/`Range`/`select()` controls. Backs
+/// the Playwright-shim `Locator.selectText`.
+#[napi]
+pub fn live_select_text(id: u32, index: u32) -> AsyncTask<LiveEvalTask> {
+    AsyncTask::new(LiveEvalTask {
+        id,
+        script: select_text_script(index),
+        expression: false,
+        interaction: false,
+        navigation_baseline: None,
+        tracked: false,
+        collect: false,
+        engine: true,
+    })
+}
+
+/// Parse a JSON array of `querySelectorAll('iframe')` indices into a frame path. The
+/// shim emits non-negative integers; a malformed or empty path is refused so a frame
+/// input can never silently retarget the main document.
+fn frame_path(path: &str) -> std::result::Result<Vec<usize>, String> {
+    let parsed: Vec<usize> =
+        serde_json::from_str(path).map_err(|error| format!("Invalid frame path: {error}"))?;
+    if parsed.is_empty() {
+        return Err("Frame input requires a non-empty frame path".into());
+    }
+    Ok(parsed)
+}
+
+/// Deliver trusted native pointer input to the child-frame document named by `path`
+/// (#570). `commands` is the same merged `MouseCommand` array `live_mouse_input` takes;
+/// coordinates stay top-level-viewport and the host converts them into the frame's
+/// local coordinates.
+#[napi]
+pub fn live_mouse_input_in_frame(
+    id: u32,
+    path: String,
+    commands: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    let commands = serde_json::from_str::<Vec<MouseCommand>>(&commands)
+        .map_err(|error| Error::from_reason(format!("Invalid mouse commands: {error}")))?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::MouseInFrame(path, commands)),
+    }))
+}
+
+/// Drive one native HTML5 drag lifecycle inside the child-frame document named by `path`
+/// (#570); `command` is the same `DragCommand` object `live_drag` takes, resolved in the
+/// frame's own document.
+#[napi]
+pub fn live_drag_in_frame(
+    id: u32,
+    path: String,
+    command: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    let value: serde_json::Value = serde_json::from_str(&command)
+        .map_err(|error| Error::from_reason(format!("Invalid drag command: {error}")))?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::DragInFrame(
+            path,
+            serde_json::json!([{ "drag": value }]),
+        )),
+    }))
+}
+
+/// Run one owner-scoped hover reconciliation pass over the child-frame document named by
+/// `path` (#570) and return its JSON `{changed, revision}` receipt.
+#[napi]
+pub fn live_reconcile_hover_in_frame(
+    id: u32,
+    path: String,
+) -> Result<AsyncTask<LiveNativeInputTask>> {
+    let path = frame_path(&path).map_err(Error::from_reason)?;
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::ReconcileHoverInFrame(path)),
+    }))
 }
 
 pub struct LiveContentTask {
@@ -2647,6 +3037,114 @@ mod intercepted_owner_tests {
 }
 
 #[cfg(test)]
+mod frame_routing_tests {
+    use super::{frame_path, resolve_frame_document, FrameDocument, NativeInput};
+
+    /// A mock frame document: the three identity accessors `resolve_frame_document`
+    /// reads, so the pure path walk is tested without a live V8 session.
+    #[derive(Clone)]
+    struct Node {
+        token: u64,
+        parent: Option<u64>,
+    }
+    impl FrameDocument for Node {
+        fn token(&self) -> u64 {
+            self.token
+        }
+        fn parent_token(&self) -> Option<u64> {
+            self.parent
+        }
+        fn is_main_frame(&self) -> bool {
+            self.parent.is_none()
+        }
+    }
+
+    // Main doc (token 1) with two children (2, 3); child 3 owns a grandchild (4). The
+    // list order is the frame creation order the walk treats as sibling order.
+    fn tree() -> Vec<Node> {
+        vec![
+            Node {
+                token: 1,
+                parent: None,
+            },
+            Node {
+                token: 2,
+                parent: Some(1),
+            },
+            Node {
+                token: 3,
+                parent: Some(1),
+            },
+            Node {
+                token: 4,
+                parent: Some(3),
+            },
+        ]
+    }
+
+    #[test]
+    fn selects_direct_child_by_dom_index() {
+        assert_eq!(resolve_frame_document(&tree(), &[0]).unwrap().token, 2);
+        assert_eq!(resolve_frame_document(&tree(), &[1]).unwrap().token, 3);
+    }
+
+    #[test]
+    fn descends_nested_path_through_each_parent() {
+        assert_eq!(resolve_frame_document(&tree(), &[1, 0]).unwrap().token, 4);
+    }
+
+    #[test]
+    fn empty_path_is_refused_rather_than_retargeting_main() {
+        assert!(resolve_frame_document(&tree(), &[]).is_err());
+    }
+
+    #[test]
+    fn missing_main_document_is_rejected() {
+        let orphans = vec![Node {
+            token: 2,
+            parent: Some(1),
+        }];
+        assert!(resolve_frame_document(&orphans, &[0]).is_err());
+    }
+
+    #[test]
+    fn index_past_live_children_is_rejected() {
+        assert!(resolve_frame_document(&tree(), &[2]).is_err());
+        // A valid first hop whose next depth overruns the grandchildren.
+        assert!(resolve_frame_document(&tree(), &[1, 1]).is_err());
+    }
+
+    #[test]
+    fn frame_path_parses_indices_and_refuses_empty_or_malformed() {
+        assert_eq!(frame_path("[0,1]").unwrap(), vec![0, 1]);
+        assert!(frame_path("[]").is_err());
+        assert!(frame_path("not json").is_err());
+    }
+
+    #[test]
+    fn frame_path_round_trips_into_the_native_input_variants() {
+        // Guards the shim wire shape: a JSON path + command array land in the right
+        // frame-addressed variant.
+        let path = frame_path("[0]").unwrap();
+        let commands = serde_json::from_str::<Vec<super::MouseCommand>>(
+            r#"[{"kind":"move","x":1.0,"y":2.0}]"#,
+        )
+        .unwrap();
+        match NativeInput::MouseInFrame(path.clone(), commands) {
+            NativeInput::MouseInFrame(p, c) => {
+                assert_eq!(p, vec![0]);
+                assert_eq!(c.len(), 1);
+            }
+            _ => unreachable!(),
+        }
+        match NativeInput::ReconcileHoverInFrame(path) {
+            NativeInput::ReconcileHoverInFrame(p) => assert_eq!(p, vec![0]),
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod driver_snapshot_tests {
     use super::*;
 
@@ -2726,5 +3224,193 @@ mod driver_snapshot_tests {
         let (reply, rx) = sync_channel(1);
         LiveJob::EngineReadSnapshot(String::new(), reply).reject("target closed".into());
         assert_eq!(rx.recv().unwrap(), Err("target closed".into()));
+    }
+}
+
+#[cfg(test)]
+mod native_input_tests {
+    use super::*;
+
+    #[test]
+    fn mouse_request_admits_valid_commands_and_rejects_malformed_json() {
+        assert!(matches!(
+            mouse_request(r#"[{"kind":"move","x":1.5,"y":2.5,"steps":3}]"#).unwrap(),
+            NativeInput::Mouse(_)
+        ));
+        assert!(matches!(
+            mouse_request(r#"[{"kind":"wheel","delta_x":0,"delta_y":40}]"#).unwrap(),
+            NativeInput::Mouse(_)
+        ));
+        assert!(mouse_request("not json")
+            .unwrap_err()
+            .contains("Invalid mouse commands"));
+        assert!(live_mouse_input(1, r#"[{"kind":"up"}]"#.into()).is_ok());
+        assert!(live_mouse_input(1, "oops".into()).is_err());
+    }
+
+    #[test]
+    fn keyboard_request_admits_valid_commands_and_rejects_malformed_json() {
+        assert!(matches!(
+            keyboard_request(r#"[{"op":"down","code":"KeyA"}]"#).unwrap(),
+            NativeInput::Keyboard(_)
+        ));
+        assert!(matches!(
+            keyboard_request(r#"[{"op":"type","text":"hi"}]"#).unwrap(),
+            NativeInput::Keyboard(_)
+        ));
+        // Decode failure names the serde problem, never the key text.
+        let error = keyboard_request(r#"[{"op":"bogus"}]"#).unwrap_err();
+        assert!(error.contains("Invalid keyboard commands"), "{error}");
+        assert!(keyboard_request("not json")
+            .unwrap_err()
+            .contains("Invalid keyboard commands"));
+        assert!(live_keyboard_input(1, r#"[{"op":"up","code":"KeyA"}]"#.into()).is_ok());
+        assert!(live_keyboard_input(1, "oops".into()).is_err());
+    }
+
+    #[test]
+    fn drag_request_wraps_the_command_and_rejects_malformed_json() {
+        match drag_request(r##"{"source":"#a","target":"#b","steps":2}"##).unwrap() {
+            NativeInput::Drag(step) => assert_eq!(
+                step,
+                serde_json::json!([{ "drag": { "source": "#a", "target": "#b", "steps": 2 } }])
+            ),
+            _ => panic!("expected a drag request"),
+        }
+        assert!(drag_request("{")
+            .unwrap_err()
+            .contains("Invalid drag command"));
+        assert!(live_drag(1, r##"{"source":"#a"}"##.into()).is_ok());
+        assert!(live_drag(1, "{".into()).is_err());
+    }
+
+    #[test]
+    fn frame_addressed_bindings_accept_a_path_and_reject_bad_input() {
+        // Mouse: valid path + commands build a task; a bad path or bad commands reject.
+        assert!(live_mouse_input_in_frame(1, "[0]".into(), r#"[{"kind":"up"}]"#.into()).is_ok());
+        assert!(live_mouse_input_in_frame(1, "[]".into(), "[]".into()).is_err());
+        assert!(live_mouse_input_in_frame(1, "oops".into(), "[]".into()).is_err());
+        assert!(live_mouse_input_in_frame(1, "[0]".into(), "oops".into()).is_err());
+        // Drag: wraps the command and constructs the DragInFrame variant.
+        assert!(live_drag_in_frame(1, "[0,1]".into(), r##"{"source":"#a"}"##.into()).is_ok());
+        assert!(live_drag_in_frame(1, "[]".into(), r##"{"source":"#a"}"##.into()).is_err());
+        assert!(live_drag_in_frame(1, "[0]".into(), "{".into()).is_err());
+        // Reconcile: only the path is parsed.
+        assert!(live_reconcile_hover_in_frame(1, "[0]".into()).is_ok());
+        assert!(live_reconcile_hover_in_frame(1, "[]".into()).is_err());
+    }
+
+    #[test]
+    fn native_input_task_rejects_unknown_session_then_double_dispatch() {
+        let mut task = LiveNativeInputTask {
+            id: u32::MAX,
+            request: Some(NativeInput::ReconcileHover),
+        };
+        let first = task.compute().unwrap_err();
+        assert!(
+            first.reason.contains("no such live session"),
+            "{}",
+            first.reason
+        );
+        let second = task.compute().unwrap_err();
+        assert!(
+            second.reason.contains("already dispatched"),
+            "{}",
+            second.reason
+        );
+    }
+
+    #[test]
+    fn select_text_script_drives_both_the_control_and_range_selection_seams() {
+        let script = select_text_script(3);
+        // Trusted-index resolution, the editable `select()` branch and the Range
+        // branch over node contents, all committed to the native document Selection.
+        assert!(script.contains("__tsNs.tcLocatorAll()[3]"), "{script}");
+        assert!(
+            script.contains("globalThis.__RESULT = \"NO_MATCH\""),
+            "{script}"
+        );
+        assert!(
+            script.contains("tag === \"INPUT\" || tag === \"TEXTAREA\""),
+            "{script}"
+        );
+        assert!(script.contains("element.select()"), "{script}");
+        assert!(
+            script.contains("range.selectNodeContents(element)"),
+            "{script}"
+        );
+        assert!(script.contains("selection.removeAllRanges()"), "{script}");
+        assert!(script.contains("selection.addRange(range)"), "{script}");
+        assert!(script.contains("globalThis.__RESULT = \"OK\""), "{script}");
+    }
+
+    #[test]
+    fn live_select_text_builds_the_engine_eval_driver() {
+        // Execute the binding (covers its body), then compute its engine-eval job with
+        // the same driver: an unknown session surfaces the live-registry rejection,
+        // proving the selection is wired to the engine-eval path rather than silently
+        // claiming a selection occurred.
+        let _task = live_select_text(1, 2);
+        let mut job = LiveEvalTask {
+            id: u32::MAX,
+            script: select_text_script(2),
+            expression: false,
+            interaction: false,
+            navigation_baseline: None,
+            tracked: false,
+            collect: false,
+            engine: true,
+        };
+        let error = job.compute().unwrap_err();
+        assert!(
+            error.reason.contains("no such live session"),
+            "{}",
+            error.reason
+        );
+    }
+
+    #[test]
+    fn native_input_on_a_legacy_root_rejects_every_variant_explicitly() {
+        crate::ensure_render_init();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut session = runtime
+            .block_on(PageSession::open(
+                "<body><button id='b'>b</button></body>",
+                "https://native-input.test/",
+                "",
+                "",
+                15000,
+            ))
+            .unwrap();
+        let _entered = runtime.enter();
+        let (_sender, cancellation) = tokio::sync::watch::channel(false);
+        let mut final_close = None;
+        let mut storage_work = false;
+        let mut worker = TargetWorker {
+            rt: &runtime,
+            session: &mut session,
+            target: LiveTarget::LegacyRoot,
+            primary: true,
+            logical_root: true,
+            cancellation,
+            final_close: &mut final_close,
+            storage_work: &mut storage_work,
+        };
+        for input in [
+            NativeInput::Mouse(vec![]),
+            NativeInput::Drag(serde_json::json!([])),
+            NativeInput::ReconcileHover,
+            NativeInput::Keyboard(vec![]),
+        ] {
+            let error = worker.native_input(input).unwrap_err();
+            assert!(
+                error.contains("Auxiliary contexts are unsupported"),
+                "{error}"
+            );
+        }
+        session.close();
     }
 }

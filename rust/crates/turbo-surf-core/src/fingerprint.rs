@@ -369,6 +369,16 @@ mod tests {
             "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"Google Chrome\";v=\"156\""
         );
         assert_eq!(brand_header(156, "156.0.8078.47", true), "\"Not:A-Brand\";v=\"8.0.0.0\", \"Chromium\";v=\"156.0.8078.47\", \"Google Chrome\";v=\"156.0.8078.47\"");
+        // Measured Chrome 158.0.8127.107 branded oracle
+        // (harness/detection/fixtures/chrome-identity-158-branded-os-control-2026-12-04.capture):
+        // seed 158 -> GREASE version "24", brand chars '.'/'/' -> "Not.A/Brand",
+        // permutation ORDERS[158 % 6] = [1,0,2] -> Chromium first. No code change was
+        // needed for 158; this pins that the shared generator reproduces the oracle.
+        assert_eq!(
+            brand_header(158, "158", false),
+            "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\""
+        );
+        assert_eq!(brand_header(158, "158.0.8127.107", true), "\"Chromium\";v=\"158.0.8127.107\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.107\"");
     }
 
     #[test]

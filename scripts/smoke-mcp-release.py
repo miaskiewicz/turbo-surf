@@ -94,6 +94,15 @@ def retire(child):
         raise RuntimeError("Owned smoke process group did not close")
 
 
+def verify_fixture_requests(events):
+    page = {"method": "GET", "path": "/portable"}
+    favicon = {"method": "GET", "path": "/favicon.ico"}
+    if events.count(page) != 1 or events.count(favicon) > 1 or any(
+        event != page and event != favicon for event in events
+    ):
+        raise ValueError(f"Unexpected loopback fixture requests: {events!r}")
+
+
 def verify_protocol(stdout, version, url):
     rows = [json.loads(line) for line in stdout.splitlines() if line.strip()]
     if len(rows) != 3 or [row.get("id") for row in rows] != [1, 2, 3]:
@@ -186,11 +195,12 @@ def smoke(command, version, source_commit, work, output, timeout=60, env=None):
             raise RuntimeError("Artifact process failed, timed out, was interrupted, or left owned descendants")
         verify_protocol(stdout, version, url)
         with lock:
-            if events != [{"method": "GET", "path": "/portable"}]:
-                raise ValueError("Expected exactly one actual loopback fixture request")
+            verify_fixture_requests(events)
+            fixture_count = len(events)
+            favicon_count = sum(event['path'] == '/favicon.ico' for event in events)
         if any(not Path(path).is_file() or sha(Path(path)) != digest for path, digest in command_hashes.items()):
             raise ValueError("Actual smoke command files changed")
-        receipt.update(initializeVerified=True, javascriptVerified=True, artifactUnchanged=True, verifiedRequests=3, offlineFixtureRequests=1, javascriptResult=EXPECTED)
+        receipt.update(initializeVerified=True, javascriptVerified=True, artifactUnchanged=True, verifiedRequests=3, offlineFixtureRequests=fixture_count, faviconRequests=favicon_count, javascriptResult=EXPECTED)
     except BaseException as error:
         receipt["error"] = {"type": type(error).__name__, "message": str(error)}
     finally:

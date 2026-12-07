@@ -15,6 +15,7 @@
 //!   graph (form serialization → GET/POST/multipart submission)
 
 pub mod actions;
+pub mod affordances;
 pub mod aria;
 pub mod aria_snapshot;
 pub mod ax;
@@ -26,12 +27,17 @@ pub mod locator;
 pub mod markdown;
 pub mod query;
 pub mod schema;
+pub mod scripts;
 pub mod text;
 pub mod visible;
 pub mod xpath;
 
 pub use actions::{
     build_submission, click_intent, fill_value, serialize_form, ClickIntent, Submission,
+};
+pub use affordances::{
+    element_handlers, scan_affordances, Geometry, GeometryMap, Listener, ListenerMap,
+    ListenerSource, ScanOptions, View,
 };
 pub use aria::{
     accessible_description, accessible_error_message, accessible_name, implicit_role, role_of,
@@ -49,6 +55,7 @@ pub use locator::{by_attr_text, by_label, by_role, by_text, text_match, TextMode
 pub use markdown::markdown;
 pub use query::{query, query_first, Match, QueryType};
 pub use schema::{extract_schema, Field, FieldType};
+pub use scripts::{builtin_classifiers, list_scripts, Classification, Classifier, ScriptRecord};
 pub use text::text;
 pub use visible::is_visible;
 pub use xpath::{evaluate as evaluate_xpath, XPath};

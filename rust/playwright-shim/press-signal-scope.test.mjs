@@ -151,24 +151,69 @@ test(
   },
 );
 
-for (const kind of ["keyboard", "mouse", "touch"]) {
-  test(`raw ${kind} returns before replacement HTML commit`, { timeout: 10000 }, async () => {
-    await fixture(async ({ page, held, htmlRequested }) => {
+// touchscreen stays on the synthetic guest path, so a raw tap returns before the
+// replacement HTML it triggers commits.
+test("raw touch returns before replacement HTML commit", { timeout: 10000 }, async () => {
+  await fixture(async ({ page, held, htmlRequested }) => {
+    await page.locator("#q").focus();
+    const box = await page.locator("button").boundingBox();
+    const action = page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await bounded(action, "raw touch incorrectly waited for replacement EOF");
+    await bounded(htmlRequested.promise, "raw touch navigation did not progress");
+    held.get("html").end("</p>");
+    await page.waitForURL(/\/held-html/, { timeout: 1500 });
+  });
+});
+
+// page.keyboard is the trusted native keyboard (#568): an Enter that submits a form drives
+// the host input path, which follows the admitted navigation to its commit (the engine's
+// input contract, matching the Rust/MCP and native page.mouse path) rather than returning
+// before commit like the retired guest dispatch.
+test("raw keyboard follows its admitted navigation to commit", { timeout: 10000 }, async () => {
+  await fixture(async ({ page, held, htmlRequested }) => {
+    await page.locator("#q").focus();
+    const action = page.keyboard.press("Enter");
+    // The navigation is admitted (request reached the server) before the key press resolves.
+    await bounded(htmlRequested.promise, "raw keyboard did not admit its navigation");
+    held.get("html").end("</p>");
+    await bounded(action, "raw keyboard did not complete after its navigation commit");
+    await page.waitForURL(/\/held-html/, { timeout: 1500 });
+  });
+});
+
+// page.mouse is the trusted native pointer device (#538) with Playwright's non-waiting
+// timing (#576): a click that submits a form dispatches the trusted events and RETURNS
+// without awaiting the navigation it admits — unlike `Locator.press`, which follows its
+// admitted navigation to commit. The background actor loop drains the admitted navigation,
+// and an explicit wait-for-navigation (the caller's step) resolves once it commits.
+test(
+  "native page.mouse click returns before its admitted navigation commits, then the actor loop drains it",
+  { timeout: 10000 },
+  async () => {
+    await fixture(async ({ page, origin, held, htmlRequested }) => {
       await page.locator("#q").focus();
       const box = await page.locator("button").boundingBox();
-      const action =
-        kind === "keyboard"
-          ? page.keyboard.press("Enter")
-          : kind === "mouse"
-            ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-            : page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-      await bounded(action, `raw ${kind} incorrectly waited for replacement EOF`);
-      await bounded(htmlRequested.promise, `raw ${kind} navigation did not progress`);
+      // The click resolves promptly even though its destination HTML is held open: it
+      // does not wait for the navigation to commit (the #538 follow timing would block
+      // here until EOF).
+      await bounded(
+        page.mouse.click(box.x + box.width / 2, box.y + box.height / 2),
+        "native page.mouse click waited for its navigation commit",
+      );
+      // The navigation is admitted (request reached the server) and drained by the actor
+      // loop, but has not committed while the destination HTML is held: the page still
+      // shows the pre-click document.
+      await bounded(htmlRequested.promise, "native mouse click did not admit its navigation");
+      assert.equal(page.url(), `${origin}/`);
+      // Wait-for-navigation is the caller's explicit step; it resolves once the held HTML
+      // completes and the admitted navigation commits.
+      const navigation = page.waitForURL(/\/held-html/, { timeout: 2000 });
       held.get("html").end("</p>");
-      await page.waitForURL(/\/held-html/, { timeout: 1500 });
+      await bounded(navigation, "admitted navigation never committed via the actor loop");
+      assert.match(await page.content(), /id="replacement"/);
     });
-  });
-}
+  },
+);
 
 test(
   "press without a new signal does not await preexisting held own navigation",

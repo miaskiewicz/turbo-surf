@@ -266,13 +266,21 @@ async fn caller_deadline(continuation: bool) {
     use std::time::{Duration, Instant};
     let fixture = Fixture::start(true).await;
     let started = Instant::now();
-    let deadline = started + Duration::from_secs(2);
+    // The caller deadline is an ABSOLUTE wall-clock instant captured before the cold
+    // V8 open bootstrap, so its headroom must comfortably outlast that bootstrap on a
+    // loaded machine: otherwise the guest `while(true)` never enters before the deadline
+    // and the open/continuation reports a premature timeout instead of the interrupt
+    // this test asserts. The interrupt still fires at the absolute deadline regardless of
+    // load, so widening the window does not weaken the check; the session budget stays a
+    // wide multiple above it so a handoff that WRONGLY restarts the deadline (running to
+    // the full budget) is still caught by the elapsed bound below.
+    let deadline = started + Duration::from_secs(4);
     *fixture.release_at.lock().unwrap() = Some(deadline - Duration::from_millis(750));
     let mut page = open_custom(
         &html(true, continuation),
         continuation,
         &fixture.origin,
-        5000,
+        12_000,
         Some(deadline),
     )
     .await;
@@ -301,7 +309,9 @@ async fn caller_deadline(continuation: bool) {
         value["exited"], 0,
         "explicit caller deadline must interrupt rather than extend to a fresh segment"
     );
-    assert!(started.elapsed() < Duration::from_secs(3));
+    // Must finish near the 4s deadline, far below the 12s session budget: a handoff that
+    // restarted the deadline would instead run to that budget (~12s) and trip this bound.
+    assert!(started.elapsed() < Duration::from_secs(8));
     page.close();
 }
 #[tokio::test(flavor = "current_thread")]

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
-use turbo_surf_render::{PageSession, PageSessionOptions, WindowTimerMode};
+use turbo_surf_render::{MouseCommand, PageSession, PageSessionOptions, WindowTimerMode};
 
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
 const MAX_QUEUE: usize = 32;
@@ -16,21 +16,49 @@ pub(crate) enum LiveCommand {
     Eval(String),
     Read(String),
     Input(Value),
+    // ===== mcp native mouse (#539) =====
+    /// Typed native mouse primitives routed through `mouse_input_in_document`.
+    Mouse(Vec<MouseCommand>),
+    /// One native HTML5 `drag` input step (a `[{"drag":{..}}]` sequence).
+    Drag(Value),
+    // ===== end mcp native mouse (#539) =====
     Snapshot,
     Cookie(Value),
-    Navigate { url: String, history: String },
+    Navigate {
+        url: String,
+        history: String,
+    },
     List,
     Close,
     Wait(Wait),
     Resize(u32, u32),
     NetworkEvents,
     DownloadEvents,
+    // ===== scan_affordances (#560) =====
+    Affordances(turbo_surf_view::ScanOptions),
+    ElementHandlers(String),
+    // ===== end scan_affordances (#560) =====
 }
 
 pub(crate) enum Wait {
-    Selector { selector: String, state: String },
+    Selector {
+        selector: String,
+        state: String,
+    },
     Url(String),
     Load(String),
+    // ===== wait_for (#567) =====
+    /// Resolve once `text` is a substring of the page (or of `selector`'s text).
+    Text {
+        selector: Option<String>,
+        text: String,
+    },
+    /// Resolve once `selector`'s live-layout box is unchanged for `stable_ms`.
+    ElementStable {
+        selector: String,
+        stable_ms: u64,
+    },
+    // ===== end wait_for (#567) =====
 }
 
 #[derive(Clone, Default)]
@@ -295,8 +323,14 @@ impl Owner {
             let frames = documents
                 .iter()
                 .map(|document| {
+                    // `parent` (frame id of the owner, null for the main frame) turns the
+                    // flat id list into a cross-origin-capable frame tree; url/origin/box
+                    // carry each frame's own metadata while its DOM stays unreadable.
                     json!({"id":self.frame_id(document.token()),
-                "main":document.is_main_frame(),"document_generation":document.generation()})
+                "parent":document.parent_token().map(|token|self.frame_id(token)),
+                "main":document.is_main_frame(),"document_generation":document.generation(),
+                "url":document.url(),"origin":document.origin(),
+                "box":document.host_box().map(|box_|json!({"x":box_[0],"y":box_[1],"width":box_[2],"height":box_[3]}))})
                 })
                 .collect::<Vec<_>>();
             targets.push(json!({"id":self.id(native),"url":page.url,"closed":page.closed,
@@ -360,7 +394,7 @@ impl Owner {
 
     async fn run_job(&mut self, job: Job) {
         self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
-        let input_document = if matches!(&job.command, LiveCommand::Input(_)) {
+        let input_document = if holds_device_input(&job.command) {
             match self.document(&job.address) {
                 Ok(document) => Some(document),
                 Err(error) => {
@@ -459,13 +493,24 @@ impl Owner {
                 parse(self.page.eval_in_document(&document, &expression).await?)
             }
             LiveCommand::Read(source) => {
-                let document = self.progress(document, follow, deadline).await?;
-                parse(self.page.read_in_document(&document, &source)?)
+                self.read_document(document, source, follow, deadline).await
             }
             LiveCommand::Input(steps) => {
                 self.page.input_in_document(&document, &steps).await?;
                 self.snapshot(target)
             }
+            // ===== mcp native mouse (#539) =====
+            LiveCommand::Mouse(commands) => {
+                self.page
+                    .mouse_input_in_document(&document, &commands)
+                    .await?;
+                self.snapshot(target)
+            }
+            LiveCommand::Drag(steps) => {
+                self.page.input_in_document(&document, &steps).await?;
+                self.snapshot(target)
+            }
+            // ===== end mcp native mouse (#539) =====
             LiveCommand::Snapshot => {
                 let document = self.progress(document, follow, deadline).await?;
                 self.document_snapshot(&document)
@@ -492,8 +537,59 @@ impl Owner {
             }
             LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
+            // ===== scan_affordances (#560) =====
+            LiveCommand::Affordances(opts) => {
+                self.scan_affordances(document, opts, follow, deadline)
+                    .await
+            }
+            LiveCommand::ElementHandlers(selector) => {
+                let document = self.progress(document, follow, deadline).await?;
+                self.page.element_handlers_in_document(&document, &selector)
+            } // ===== end scan_affordances (#560) =====
         }
     }
+
+    /// `LiveCommand::Read`: progress deferred work, then project the native read.
+    async fn read_document(
+        &mut self,
+        document: turbo_surf_render::DocumentHandle,
+        source: String,
+        follow: bool,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let document = self.progress(document, follow, deadline).await?;
+        parse(self.page.read_in_document(&document, &source)?)
+    }
+
+    /// `LiveCommand::Affordances`: progress deferred work, then scan over the
+    /// document's own URL base (#560), exactly as the inline arm did.
+    async fn scan_affordances(
+        &mut self,
+        document: turbo_surf_render::DocumentHandle,
+        opts: turbo_surf_view::ScanOptions,
+        follow: bool,
+        deadline: Instant,
+    ) -> Result<Value, String> {
+        let document = self.progress(document, follow, deadline).await?;
+        let base = self.document_url(&document)?;
+        self.page
+            .scan_affordances_in_document(&document, &base, opts)
+    }
+
+    // ===== scan_affordances (#560) =====
+    // The live document's own URL, used as the base for affordance link
+    // resolution (the same host-only engine read `document_snapshot` uses).
+    fn document_url(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+    ) -> Result<String, String> {
+        let url = parse(
+            self.page
+                .read_in_document(document, "return __tsNs.mcp.url();")?,
+        )?;
+        Ok(url.as_str().unwrap_or_default().to_owned())
+    }
+    // ===== end scan_affordances (#560) =====
 
     fn network_events(&mut self) -> Result<Value, String> {
         let mut events = parse_transfer(
@@ -676,6 +772,17 @@ impl Owner {
                 )
             }
             Wait::Load(state) => format!("return __tsNs.mcp.loadState({});", json!(state)),
+            // ===== wait_for (#567) =====
+            Wait::Text { selector, text } => text_predicate(selector.as_deref(), text),
+            Wait::ElementStable {
+                selector,
+                stable_ms,
+            } => {
+                let geometry = self
+                    .page
+                    .read_in_document(document, &element_box(selector))?;
+                return geometry_settled(&geometry, *stable_ms, idle_since);
+            } // ===== end wait_for (#567) =====
         };
         parse(self.page.read_in_document(document, &expression)?)?
             .as_bool()
@@ -713,6 +820,46 @@ fn network_idle(state: &Value, idle: &mut IdleState) -> Result<bool, String> {
     Ok(idle.since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500))
 }
 
+// ===== wait_for (#567) =====
+/// A read expression that is true once `text` appears in the live document.
+fn text_predicate(selector: Option<&str>, text: &str) -> String {
+    match selector {
+        Some(selector) => format!(
+            "return (()=>{{const el=document.querySelector({});return !!el&&(el.textContent||\"\").includes({});}})();",
+            json!(selector),
+            json!(text)
+        ),
+        None => format!(
+            "return ((document.body&&document.body.textContent)||\"\").includes({});",
+            json!(text)
+        ),
+    }
+}
+
+/// A read expression returning `selector`'s live-layout box, or null when absent.
+fn element_box(selector: &str) -> String {
+    format!(
+        "return (()=>{{const el=document.querySelector({});if(!el)return null;const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}})();",
+        json!(selector)
+    )
+}
+
+/// True once the serialized box has been unchanged for at least `stable_ms`.
+/// Reuses the idle tracker: `revision` holds the last box, `since` when it was first seen.
+fn geometry_settled(current: &str, stable_ms: u64, state: &mut IdleState) -> Result<bool, String> {
+    if current == "null" {
+        state.since = None;
+        state.revision = None;
+        return Ok(false);
+    }
+    if state.revision.as_deref() != Some(current) {
+        state.since = None;
+        state.revision = Some(current.into());
+    }
+    Ok(state.since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(stable_ms))
+}
+// ===== end wait_for (#567) =====
+
 fn parse(value: String) -> Result<Value, String> {
     if value.len() > MAX_HTML {
         return Err("Retained result exceeds 16 MiB".into());
@@ -732,11 +879,27 @@ fn validate_page_scope(
     Ok(())
 }
 
+// ===== mcp native mouse (#539) =====
+/// A command that leaves held native device state (pressed buttons, capture, an
+/// open drag) must get the same lost-reply cleanup as the legacy input step.
+fn holds_device_input(command: &LiveCommand) -> bool {
+    matches!(
+        command,
+        LiveCommand::Input(_) | LiveCommand::Mouse(_) | LiveCommand::Drag(_)
+    )
+}
+// ===== end mcp native mouse (#539) =====
+
 fn validate_command(command: &LiveCommand) -> Result<(), String> {
     match command {
         LiveCommand::Eval(source) | LiveCommand::Read(source) if source.len() > 1024 * 1024 => {
             Err("Retained script exceeds 1 MiB".into())
         }
+        // ===== mcp native mouse (#539) =====
+        LiveCommand::Mouse(commands) if commands.len() > 256 => {
+            Err("Retained mouse batch exceeds 256 actions".into())
+        }
+        // ===== end mcp native mouse (#539) =====
         LiveCommand::Cookie(args) => {
             if args.to_string().len() > MAX_HTML {
                 return Err("Retained cookie state exceeds 16 MiB".into());
@@ -784,6 +947,34 @@ mod tests {
         assert!(parse("not-json".into()).is_err());
         assert_eq!(parse("null".into()).unwrap(), Value::Null);
     }
+
+    // ===== mcp native mouse (#539) =====
+    #[test]
+    fn mouse_batch_bound_and_device_input_classification() {
+        let one = vec![MouseCommand::Up {
+            button: Default::default(),
+            click_count: 1,
+            modifiers: None,
+        }];
+        assert!(validate_command(&LiveCommand::Mouse(one.clone())).is_ok());
+        let over = std::iter::repeat_with(|| MouseCommand::Up {
+            button: Default::default(),
+            click_count: 1,
+            modifiers: None,
+        })
+        .take(257)
+        .collect::<Vec<_>>();
+        assert_eq!(
+            validate_command(&LiveCommand::Mouse(over)).unwrap_err(),
+            "Retained mouse batch exceeds 256 actions"
+        );
+        assert!(validate_command(&LiveCommand::Drag(json!([]))).is_ok());
+        assert!(holds_device_input(&LiveCommand::Input(json!([]))));
+        assert!(holds_device_input(&LiveCommand::Mouse(one)));
+        assert!(holds_device_input(&LiveCommand::Drag(json!([]))));
+        assert!(!holds_device_input(&LiveCommand::Snapshot));
+    }
+    // ===== end mcp native mouse (#539) =====
 }
 
 #[cfg(test)]
@@ -982,6 +1173,37 @@ mod lifecycle_tests {
             "body read failed"
         );
     }
+
+    // ===== wait_for (#567) =====
+    #[test]
+    fn text_and_box_predicates_emit_scoped_reads() {
+        let scoped = text_predicate(Some("#out"), "done");
+        assert!(scoped.contains("querySelector(\"#out\")"));
+        assert!(scoped.contains(".includes(\"done\")"));
+        let page = text_predicate(None, "done");
+        assert!(page.contains("document.body"));
+        assert!(page.contains(".includes(\"done\")"));
+        assert!(element_box(".card").contains("getBoundingClientRect"));
+    }
+
+    #[tokio::test]
+    async fn geometry_settled_resets_on_change_and_settles_after_dwell() {
+        // A missing element clears any prior tracking and never settles.
+        let mut state = IdleState {
+            since: Some(Instant::now()),
+            revision: Some("[0.0,0.0,1.0,1.0]".into()),
+        };
+        assert!(!geometry_settled("null", 100, &mut state).unwrap());
+        assert!(state.since.is_none() && state.revision.is_none());
+        // First box sighting arms the dwell window but has not elapsed yet.
+        assert!(!geometry_settled("[0.0,0.0,10.0,4.0]", 10_000, &mut state).unwrap());
+        // A changed box restarts the dwell window (revision-differs branch).
+        assert!(!geometry_settled("[1.0,0.0,10.0,4.0]", 10_000, &mut state).unwrap());
+        // Unchanged box, long enough: settles (revision-equal branch + dwell met).
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        assert!(geometry_settled("[1.0,0.0,10.0,4.0]", 10, &mut state).unwrap());
+    }
+    // ===== end wait_for (#567) =====
     #[tokio::test]
     async fn expired_target_observation_leaves_owner_usable() {
         let mut owner = Owner::open(options(), "observe-".into()).await.unwrap();
@@ -1072,6 +1294,123 @@ mod lifecycle_tests {
         }
         owner.page.close();
     }
+
+    // ===== mcp native mouse (#539) =====
+    const MOUSE_PAGE: &str = "<div id=src draggable=true style='position:absolute;left:0;top:0;width:60px;height:60px'></div><div id=dst style='position:absolute;left:120px;top:0;width:60px;height:60px'></div><script>window.log=[];for(const t of['pointerdown','pointerup','pointermove','click'])document.addEventListener(t,e=>log.push([t,e.button,e.buttons,e.isTrusted]));window.drops=[];dst.addEventListener('dragover',e=>e.preventDefault());dst.addEventListener('drop',e=>drops.push(e.dataTransfer.getData('text/plain')))</script>";
+
+    fn mouse_options() -> Open {
+        Open {
+            html: MOUSE_PAGE.into(),
+            ..options()
+        }
+    }
+
+    #[tokio::test]
+    async fn typed_mouse_and_drag_commands_drive_the_live_document() {
+        let (actor, _) = LiveActor::open(mouse_options()).await.unwrap();
+        actor
+            .command(
+                Address::default(),
+                LiveCommand::Mouse(vec![
+                    MouseCommand::Move {
+                        x: 20.0,
+                        y: 20.0,
+                        steps: 1,
+                        modifiers: None,
+                    },
+                    MouseCommand::Down {
+                        button: Default::default(),
+                        click_count: 1,
+                        modifiers: None,
+                    },
+                    MouseCommand::Up {
+                        button: Default::default(),
+                        click_count: 1,
+                        modifiers: None,
+                    },
+                ]),
+                5000,
+            )
+            .await
+            .unwrap();
+        let log = actor
+            .command(
+                Address::default(),
+                LiveCommand::Eval("window.log".into()),
+                5000,
+            )
+            .await
+            .unwrap();
+        let kinds = log
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry[0].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(kinds.contains(&"pointerdown".to_owned()));
+        assert!(kinds.contains(&"pointerup".to_owned()));
+        // The native device dispatches trusted events, never guest-synthesized ones.
+        assert!(log.as_array().unwrap().iter().all(|entry| entry[3] == true));
+        actor
+            .command(
+                Address::default(),
+                LiveCommand::Drag(json!([{"drag":{"source":"#src","target":"#dst",
+                    "data":[{"type":"text/plain","value":"payload"}]}}])),
+                5000,
+            )
+            .await
+            .unwrap();
+        let drops = actor
+            .command(
+                Address::default(),
+                LiveCommand::Eval("window.drops".into()),
+                5000,
+            )
+            .await
+            .unwrap();
+        assert_eq!(drops, json!(["payload"]));
+    }
+
+    #[tokio::test]
+    async fn lost_reply_during_held_mouse_input_cleans_device_state() {
+        let mut owner = Owner::open(mouse_options(), "mouse-".into()).await.unwrap();
+        let (reply, receiver) = oneshot::channel();
+        // Dropping the receiver makes reply.closed() ready, so run_job takes the
+        // lost-caller branch and must release the held pointer before returning.
+        drop(receiver);
+        owner
+            .run_job(Job {
+                address: Address {
+                    target: Some(owner.id(owner.root)),
+                    ..Default::default()
+                },
+                command: LiveCommand::Mouse(vec![MouseCommand::Down {
+                    button: Default::default(),
+                    click_count: 1,
+                    modifiers: None,
+                }]),
+                deadline: Instant::now() + Duration::from_secs(5),
+                reply,
+                canceled: Arc::new(AtomicBool::new(false)),
+            })
+            .await;
+        // The owner stays usable: a fresh command resolves on a clean device.
+        let document = owner
+            .document(&Address {
+                target: Some(owner.id(owner.root)),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            owner
+                .page
+                .read_in_document(&document, "return 'ok';")
+                .unwrap(),
+            "\"ok\""
+        );
+        owner.page.close();
+    }
+    // ===== end mcp native mouse (#539) =====
 }
 
 fn parse_transfer(value: String, limit: usize) -> Result<Value, String> {

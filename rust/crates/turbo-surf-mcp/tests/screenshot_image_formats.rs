@@ -26,7 +26,7 @@ fn mismatches(select: fn(&str) -> bool, decoded: fn(&str) -> bool) -> Vec<String
     assert!(control["browser"]
         .as_str()
         .unwrap()
-        .starts_with("Chrome/156."));
+        .starts_with("Chrome/158."));
     assert_eq!(control["errors"], serde_json::json!([]));
     assert_eq!(control["pageSha256"], sha(PAGE.as_bytes()), "stale control");
     let viewport = raster::Viewport {

@@ -76,3 +76,22 @@ re-issues. Control: `fixtures/history-navigation-chrome158.json`.
 
 Re-grounded `docs/MCP-RETAINED-PAGES.md`. This confirms the behavior is identical
 to the prior Chrome-156 measurement.
+
+---
+
+## 2026-12-07 — Chrome-158 rust control fixtures (feat/reversion-playbook)
+
+Regenerated the two rust control fixtures previously flagged, against the frozen
+oracle `158.0.8127.108` via their own recorders (`TURBO_SURF_CHROME_PATH` →
+oracle). Both behaviors are version-stable (158 data identical to 156), so the
+`_chrome156` filenames are kept (mirroring `transport_identity`) pending a repo-wide
+fixture rename; only the browser string + assertions move to 158.
+
+- **dedicated-worker** (`dedicated-worker-chrome.mjs`): realm/worker control
+  identical to 156; `coverage_dedicated_workers` 25/25 green (browser assertion → 158).
+- **image formats** (`screenshot-image-formats-chrome.mjs`, Playwright + frozen
+  oracle): sampled pixels identical to 156; `screenshot_image_formats` 2/2 green
+  (browser prefix assertion → `Chrome/158.`).
+
+Re-grounded `rust/HEADLESS-HYDRATION.md`. No remaining Chrome-156 measurement gaps
+in the files this playbook touched.

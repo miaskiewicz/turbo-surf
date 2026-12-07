@@ -65,7 +65,9 @@ impl Rpc {
     }
     fn finish(mut self) {
         self.child.stdin.take();
-        let deadline = Instant::now() + Duration::from_secs(3);
+        // Clean-EOF liveness, not a perf bound: coverage instrumentation flushes
+        // the child's profraw on exit, so allow the same slack as the RPC recv.
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 assert!(status.success());

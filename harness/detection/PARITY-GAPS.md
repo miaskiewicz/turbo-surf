@@ -1,5 +1,38 @@
 # Google Chrome parity checklist
 
+## Current reading guide — 2026-12-08
+
+The tables below are dated history, not a fresh 0.8.9/Chrome-158 result. Main's
+checked-in API inventory still describes turbo-surf 0.5.4 and Chrome 155. The
+newer 0.8.9 remeasure is preserved in
+[87d5082e](https://github.com/miaskiewicz/turbo-surf/blob/87d5082e/harness/detection/API-INVENTORY.json):
+the same 75 interfaces, 42 missing own members and 65 difference paths against
+Chrome 158.0.8127.108. Do not mix those counts with the older 142/374 tables.
+No fresh whole-surf capture is claimed by this documentation update.
+
+The [turbo-dom 0.8.10 audit](https://github.com/miaskiewicz/turbo-dom/blob/95a0eccb8d56c6aedfe2c857aac48606d0d59450/docs/PARITY-AUDIT-v0.8.10.md)
+accounts for all 65 listed paths. Its opt-in profile supplies the 42 missing
+members and corrects the fragment querySelector native source. The key-order
+overlay now includes all eight affected prototypes; Navigator and the stream
+readers still need surf integration validation after deferred key ordering.
+Streaming regressions cover real native template ownership, parser node moves,
+custom-element timing, mutation records and storage collection. These checks do
+not establish complete stream, canvas, layout or browser conformance.
+
+Ten function-shape paths for captureStream and transferControlToOffscreen remain
+owned by render's canvas_media_stubs.js under #28. They are not fixed by adding
+DOM prototype members. Rebuild surf with the tested DOM release pin and collect
+the complete API inventory before replacing generated counts or closing those
+residuals. Broader lifecycle, policy, audio and rendering work below stays open.
+
+The CSS identity allowance also needs remeasurement. All twenty declarations in
+main's chrome-identity-probe.js now match Chrome 158 through turbo-dom's real
+parser seam, with no CSS grammar changes in this audit. The
+[paired receipt](fixtures/css-identity-dom0810-chrome158.json) is a DOM measurement,
+not a rebuilt surf run. The allowlist reason records that distinction; remove the
+rule only once the full surf identity rerun confirms no remaining matching delta.
+
+
 > **0.6.0 status (2026-10-29).** Issue #28 is closed. The 0.6.0 remeasure against Chrome
 > 156.0.8078.47 found 2 missing own members (was 142) and 4 difference paths (was 374) on the
 > same 75 interfaces; each remaining gap now has its own issue (turbo-surf #103–#116, #27;

@@ -15,7 +15,7 @@
       "area": "js",
       "path": "/^features\\.css\\./"
     },
-    "reason": "CSS.supports answers from turbo-dom's real parser, which does not accept these Chrome 158 properties/functions yet. Faking `true` would contradict the computed style the same page can read.",
+    "reason": "Historical allowance for the saved surf identity run, not a current claim that its twenty CSS declarations are rejected. A fresh 2026-12-08 paired check on turbo-dom release/0.8.10 answers all twenty declarations from chrome-identity-probe.js identically to branded Chrome 158.0.8127.108 through the real engine cssSupports parser seam; evidence is fixtures/css-identity-dom0810-chrome158.json. This audit changes no CSS grammar. Retain the classification until surf is rebuilt with the tested DOM pin and its complete identity battery is remeasured; then remove any rule with no remaining measured delta. Parser admission is not full CSS/layout conformance.",
     "owner": "turbo-dom"
   },
   {

@@ -58,6 +58,20 @@ async function fixed(browser) {
   }
 }
 
+async function footer(browser) {
+  const page = await browser.newPage({ viewport });
+  try {
+    await page.setContent(
+      `<style>html,body{height:100%;margin:0}.page{height:100%;display:flex;flex-direction:column}main{flex:1}footer{height:40px;flex-shrink:0;background:red}</style><div class=page><main>hello</main><footer data-probe=footer></footer></div>`,
+    );
+    const rect = await page.evaluate(rectangles);
+    const pixels = pngPixels(await page.screenshot());
+    return { rect, bottom: pixels.pixel(5, 200).slice(0, 3), top: pixels.pixel(5, 20).slice(0, 3) };
+  } finally {
+    await page.close();
+  }
+}
+
 async function forcedColors(browser) {
   const page = await browser.newPage({ viewport });
   try {
@@ -106,6 +120,7 @@ try {
     ["logical-size-and-inset", geometry],
     ["google-logo-image", logo],
     ["fixed-descendant", fixed],
+    ["viewport-flex-footer", footer],
     ["forced-colors-button", forcedColors],
     ["light-theme", (b) => theme(b, "light")],
     ["dark-theme", (b) => theme(b, "dark")],

@@ -46,6 +46,22 @@ async function logo(browser) {
   }
 }
 
+async function sidebarIcon(browser) {
+  const page = await browser.newPage({ viewport });
+  try {
+    await page.setContent(
+      `<style>body{margin:0}.Df6e2{block-size:22px;inline-size:22px}</style><svg class=Df6e2 data-probe=icon viewBox="0 0 24 24"><rect width="24" height="24" fill="red"/></svg>`,
+    );
+    const rect = await page.evaluate(rectangles);
+    const pixel = pngPixels(await page.screenshot())
+      .pixel(40, 40)
+      .slice(0, 3);
+    return { rect, pixel };
+  } finally {
+    await page.close();
+  }
+}
+
 async function fixed(browser) {
   const page = await browser.newPage({ viewport });
   try {
@@ -119,6 +135,7 @@ try {
   const cases = [
     ["logical-size-and-inset", geometry],
     ["google-logo-image", logo],
+    ["google-sidebar-svg", sidebarIcon],
     ["fixed-descendant", fixed],
     ["viewport-flex-footer", footer],
     ["forced-colors-button", forcedColors],

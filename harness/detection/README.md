@@ -1187,7 +1187,7 @@ establish live Google acceptance.
 ## Google CSS reductions
 
 `google-css-regressions.mjs` compares offline reductions of Google page styles in
-Chrome and the locally built surf addon. It checks logical sizes and insets, fixed
+Chrome and the locally built surf addon. It checks logical sizes and insets on boxes, images and SVGs, fixed
 descendants of transformed ancestors, viewport-height flex footers, forced-colors
 button borders, and light/dark
 media-query style and pixels.

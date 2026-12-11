@@ -1188,7 +1188,8 @@ establish live Google acceptance.
 
 `google-css-regressions.mjs` compares offline reductions of Google page styles in
 Chrome and the locally built surf addon. It checks logical sizes and insets, fixed
-descendants of transformed ancestors, and light/dark media-query style and pixels.
+descendants of transformed ancestors, forced-colors button borders, and light/dark
+media-query style and pixels.
 It prints both results and exits nonzero while any case differs. It does not fetch
 Google or claim full-page parity. Build the addon first, then run:
 
@@ -1199,7 +1200,9 @@ TURBO_SURF_CHROME_PATH=/path/to/Google\ Chrome PLAYWRIGHT_CORE=/path/to/playwrig
 
 Tracked in turbo-dom [#660](https://github.com/miaskiewicz/turbo-dom/issues/660),
 [#661](https://github.com/miaskiewicz/turbo-dom/issues/661),
-[#662](https://github.com/miaskiewicz/turbo-dom/issues/662), and turbo-surf
+[#662](https://github.com/miaskiewicz/turbo-dom/issues/662),
+[#663](https://github.com/miaskiewicz/turbo-dom/issues/663), and turbo-surf
 [#634](https://github.com/miaskiewicz/turbo-surf/issues/634),
 [#635](https://github.com/miaskiewicz/turbo-surf/issues/635),
-[#636](https://github.com/miaskiewicz/turbo-surf/issues/636).
+[#636](https://github.com/miaskiewicz/turbo-surf/issues/636),
+[#637](https://github.com/miaskiewicz/turbo-surf/issues/637).

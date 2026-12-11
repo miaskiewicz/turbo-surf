@@ -58,6 +58,20 @@ async function fixed(browser) {
   }
 }
 
+async function forcedColors(browser) {
+  const page = await browser.newPage({ viewport });
+  try {
+    await page.setContent(
+      `<style>body{margin:0}button{border:0;background:white;width:100px;height:36px}@media (forced-colors:active){button{border:1px solid black}}</style><button></button>`,
+    );
+    return pngPixels(await page.screenshot())
+      .pixel(0, 18)
+      .slice(0, 3);
+  } finally {
+    await page.close();
+  }
+}
+
 async function theme(browser, colorScheme) {
   const context = await browser.newContext({ viewport, colorScheme });
   try {
@@ -92,6 +106,7 @@ try {
     ["logical-size-and-inset", geometry],
     ["google-logo-image", logo],
     ["fixed-descendant", fixed],
+    ["forced-colors-button", forcedColors],
     ["light-theme", (b) => theme(b, "light")],
     ["dark-theme", (b) => theme(b, "dark")],
   ];

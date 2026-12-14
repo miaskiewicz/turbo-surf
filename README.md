@@ -9,7 +9,7 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.9 release candidate**. See the [changelog](./CHANGELOG.md) for
+Status: **v0.8.10 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 ## What can I do with it?
@@ -643,9 +643,9 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The release/0.8.9 render tier selects `turbo-surf-deno-core` 0.412.7 and
+The release/0.8.10 render tier selects `turbo-surf-deno-core` 0.412.7 and
 `turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
-with `turbo-dom-browser-env` 0.8.9. Source builds require the matching patched
+with `turbo-dom-browser-env` 0.8.10. Source builds require the matching patched
 V8 158 SDK archive and binding with verified SHA-256 values; see the
 [Deno build requirements](rust/release-deps/deno/README.md#v8-158-candidates).
 The Deno core port validates startup flags and uses scoped local handles.
@@ -805,7 +805,7 @@ Fatal faults (malformed schema JSON, a render-tier failure) raise
 
 Current release performance has not been established by the historical benchmarks.
 The 0.6.0 consolidation and subsequent engine changes invalidate using those numbers
-as a v0.8.9 speed claim. Current same-workload validation and profiling must identify
+as a v0.8.10 speed claim. Current same-workload validation and profiling must identify
 the exact source, build profile, workload, passing case counts and timing conditions. The last measured (pre-consolidation) runs
 — the Playwright-routine comparison against Chromium/Firefox/WebKit and the
 crawler-vs-crawler races — are kept in
@@ -842,8 +842,8 @@ To run the full CI workflow without a PR, use **Actions → CI → Run workflow*
 select the branch, or dispatch it with GitHub CLI:
 
 ```sh
-gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.9
-gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.9 --event workflow_dispatch
+gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.10
+gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.10 --event workflow_dispatch
 ```
 
 Replace the ref with your branch. It must contain the `workflow_dispatch` trigger;

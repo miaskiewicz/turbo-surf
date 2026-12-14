@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.8.10] - 2026-12-12
+
+- Re-pin the Turbo-DOM family to the published 0.8.10 crates (`turbo-dom`,
+  `turbo-dom-layout`, `turbo-dom-raster`, `turbo-dom-browser-env`), taking the
+  upstream conformance and geometry work: real bounded local SVG shape geometry
+  for seven shape types, hardened traversal, observer, URL/codec, canvas-object
+  and nested Window contracts against the Chrome 158 controls, incremental
+  document stream, template ownership, parser node-move and attribute-count
+  fixes, and bare no-layout client/scroll metrics reading as numeric zero.
+- Note the upstream ABI change: the packed SoA attribute count is now `u32`
+  (`Soa.attr_count: Vec<u32>`). turbo-surf consumes the public rtdom surface;
+  no upstream public item was removed or renamed in 0.8.10.
+
 ## [0.8.9] - 2026-12-06
 
 - Add a native trusted-input stack on the render tier: coordinate mouse (move/down/up/click/wheel), a cancellable wheel with a default scroll, native HTML5 drag-and-drop with an operation-owned DataTransfer, and one shared `:hover` boundary reconciled per owner.

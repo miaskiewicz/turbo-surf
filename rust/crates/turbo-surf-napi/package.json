@@ -1,6 +1,6 @@
 {
   "name": "turbo-surf-native",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "description": "Native (Rust) engine for turbo-surf \u2014 napi-rs addon",
   "main": "index.js",
   "types": "index.d.ts",

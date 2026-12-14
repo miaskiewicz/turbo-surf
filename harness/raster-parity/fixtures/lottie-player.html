@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#eef0ff}
+/* HeroBlock.tsx: relative aspect-ratio box, absolute picture and canvas overlay. */
+.artwork{position:relative;width:680px;aspect-ratio:465 / 550}
+picture,.player{position:absolute;inset:0;display:block;width:100%;height:100%}
+img,canvas{display:block;width:100%;height:100%;object-fit:contain}
+.loaded picture{opacity:0}
+</style></head><body>
+<div class="artwork"><picture><img src="/lottie/home-hero-placeholder.png" width="1860" height="2200" alt="Hero fallback"></picture><div class="player"><canvas width="680" height="804"></canvas></div></div>
+<script>window.__lottieProbe={status:"starting",events:[]};window.addEventListener("error",e=>{window.__lottieProbe.error=e.message});window.addEventListener("unhandledrejection",e=>{window.__lottieProbe.error=String(e.reason)});</script>
+<script type="module">
+import { DotLottie } from "/vendor/index.js";
+DotLottie.setWasmUrl("/vendor/dotlottie-player.wasm");
+const player=new DotLottie({canvas:document.querySelector("canvas"),src:"/lottie/home-hero.lottie",autoplay:false,loop:false,renderConfig:{devicePixelRatio:1,autoResize:false,freezeOnOffscreen:false}});
+window.__lottiePlayer=player;
+player.addEventListener("loadError",e=>{window.__lottieProbe.status="error";window.__lottieProbe.error=String(e.error)});
+player.addEventListener("load",()=>{
+  window.__lottieProbe.events.push("load");
+  player.setFrame(30);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    document.querySelector(".artwork").classList.add("loaded");
+    window.__lottieProbe.status="ready";
+    window.__lottieProbe.frame=player.currentFrame;
+    const data=document.querySelector("canvas").getContext("2d").getImageData(0,0,680,804).data;
+    window.__lottieProbe.nonzeroAlpha=Array.from(data).filter((v,i)=>i%4===3&&v>0).length;
+  }));
+});
+</script></body></html>

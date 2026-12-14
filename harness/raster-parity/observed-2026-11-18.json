@@ -1,0 +1,3150 @@
+{
+  "browser": "159.0.8154.6",
+  "nativeVersion": "0.8.4",
+  "nativeArtifactSha256": "8e6e4ac89bec65903c90bc6ed7f17f45ecb2464d56fe4bf203620f75b6224292",
+  "cargoLockSha256": "1c0a08aba0ec979cdba2dd254b3473369e24549f81a3707602d1cb00d45666b8",
+  "viewportHeight": 1000,
+  "deviceScale": 1,
+  "results": [
+    {
+      "name": "feature-cards",
+      "width": 1440,
+      "source": "website-global/FeatureVariantBlock.tsx CardVariant + UI FeatureCard.tsx",
+      "fixtureSha256": "c2aa31bff7228bff138f8af50d456d42e2229ca2f7b991d71792fd226eded9e4",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container:0",
+          "chromium": [144, 0, 1152, 270],
+          "turboSurf": [144, 0, 1152, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [144, 0, 362.65625, 270],
+          "turboSurf": [144, 0, 310.0781555175781, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [538.65625, 0, 362.65625, 270],
+          "turboSurf": [454.0781555175781, 0, 428.1037292480469, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "chromium": [933.3125, 0, 362.65625, 270],
+          "turboSurf": [882.181884765625, 0, 413.818115234375, 294]
+        },
+        {
+          "key": "h4:0",
+          "chromium": [176, 92, 298.65625, 24],
+          "turboSurf": [176, 92, 246.07815551757812, 48]
+        },
+        {
+          "key": "h4:1",
+          "chromium": [570.65625, 92, 298.65625, 24],
+          "turboSurf": [486.0781555175781, 92, 364.1037292480469, 24]
+        },
+        {
+          "key": "h4:2",
+          "chromium": [965.3125, 92, 298.65625, 24],
+          "turboSurf": [914.181884765625, 92, 349.818115234375, 24]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [144, 0, 1152, 270]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [144, 0, 362.65625, 270]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [538.65625, 0, 362.65625, 270]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [933.3125, 0, 362.65625, 270]
+        },
+        {
+          "key": "h4:0",
+          "rect": [176, 92, 298.65625, 24]
+        },
+        {
+          "key": "h4:1",
+          "rect": [570.65625, 92, 298.65625, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [965.3125, 92, 298.65625, 24]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [144, 0, 1152, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [144, 0, 310.0781555175781, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [454.0781555175781, 0, 428.1037292480469, 294]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [882.181884765625, 0, 413.818115234375, 294]
+        },
+        {
+          "key": "h4:0",
+          "rect": [176, 92, 246.07815551757812, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [486.0781555175781, 92, 364.1037292480469, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [914.181884765625, 92, 349.818115234375, 24]
+        }
+      ],
+      "changedFraction": 0.054766666666666665,
+      "meanChannelError": 3.2496430555555555,
+      "directRasterChangedFraction": 0.053336805555555554,
+      "chromiumErrors": []
+    },
+    {
+      "name": "feature-cards",
+      "width": 768,
+      "source": "website-global/FeatureVariantBlock.tsx CardVariant + UI FeatureCard.tsx",
+      "fixtureSha256": "c2aa31bff7228bff138f8af50d456d42e2229ca2f7b991d71792fd226eded9e4",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container:0",
+          "chromium": [24, 0, 720, 561],
+          "turboSurf": [24, 0, 720, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [24, 0, 344, 275],
+          "turboSurf": [24, 0, 193.798828125, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [400, 0, 344, 275],
+          "turboSurf": [217.798828125, 0, 267.5648193359375, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "chromium": [24, 291, 344, 270],
+          "turboSurf": [485.3636474609375, 0, 258.6363525390625, 375]
+        },
+        {
+          "key": "h4:0",
+          "chromium": [56, 92, 280, 48],
+          "turboSurf": [56, 92, 129.798828125, 72]
+        },
+        {
+          "key": "h4:1",
+          "chromium": [432, 92, 280, 24],
+          "turboSurf": [249.798828125, 92, 203.5648193359375, 48]
+        },
+        {
+          "key": "h4:2",
+          "chromium": [56, 383, 280, 24],
+          "turboSurf": [517.3636474609375, 92, 194.6363525390625, 48]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [24, 0, 720, 561]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [24, 0, 344, 275]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [400, 0, 344, 275]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [24, 291, 344, 270]
+        },
+        {
+          "key": "h4:0",
+          "rect": [56, 92, 280, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [432, 92, 280, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [56, 383, 280, 24]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [24, 0, 720, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [24, 0, 193.798828125, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [217.798828125, 0, 267.5648193359375, 375]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [485.3636474609375, 0, 258.6363525390625, 375]
+        },
+        {
+          "key": "h4:0",
+          "rect": [56, 92, 129.798828125, 72]
+        },
+        {
+          "key": "h4:1",
+          "rect": [249.798828125, 92, 203.5648193359375, 48]
+        },
+        {
+          "key": "h4:2",
+          "rect": [517.3636474609375, 92, 194.6363525390625, 48]
+        }
+      ],
+      "changedFraction": 0.19006770833333334,
+      "meanChannelError": 7.622581163194444,
+      "directRasterChangedFraction": 0.18809114583333333,
+      "chromiumErrors": []
+    },
+    {
+      "name": "feature-cards",
+      "width": 390,
+      "source": "website-global/FeatureVariantBlock.tsx CardVariant + UI FeatureCard.tsx",
+      "fixtureSha256": "c2aa31bff7228bff138f8af50d456d42e2229ca2f7b991d71792fd226eded9e4",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container:0",
+          "chromium": [16, 0, 358, 823],
+          "turboSurf": [16, 0, 358, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [16, 0, 358, 251],
+          "turboSurf": [16, 0, 96.361083984375, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [16, 267, 358, 270],
+          "turboSurf": [112.361083984375, 0, 133.03912353515625, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "chromium": [16, 553, 358, 270],
+          "turboSurf": [245.40020751953125, 0, 128.5997314453125, 641]
+        },
+        {
+          "key": "h4:0",
+          "chromium": [48, 92, 294, 24],
+          "turboSurf": [48, 92, 32.361083984375, 72]
+        },
+        {
+          "key": "h4:1",
+          "chromium": [48, 359, 294, 24],
+          "turboSurf": [144.361083984375, 92, 69.03912353515625, 96]
+        },
+        {
+          "key": "h4:2",
+          "chromium": [48, 645, 294, 24],
+          "turboSurf": [277.40020751953125, 92, 64.5997314453125, 96]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [16, 0, 358, 823]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [16, 0, 358, 251]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [16, 267, 358, 270]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [16, 553, 358, 270]
+        },
+        {
+          "key": "h4:0",
+          "rect": [48, 92, 294, 24]
+        },
+        {
+          "key": "h4:1",
+          "rect": [48, 359, 294, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [48, 645, 294, 24]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [16, 0, 358, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [16, 0, 96.361083984375, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [112.361083984375, 0, 133.03912353515625, 641]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:2",
+          "rect": [245.40020751953125, 0, 128.5997314453125, 641]
+        },
+        {
+          "key": "h4:0",
+          "rect": [48, 92, 32.361083984375, 72]
+        },
+        {
+          "key": "h4:1",
+          "rect": [144.361083984375, 92, 69.03912353515625, 96]
+        },
+        {
+          "key": "h4:2",
+          "rect": [277.40020751953125, 92, 64.5997314453125, 96]
+        }
+      ],
+      "changedFraction": 0.27395384615384616,
+      "meanChannelError": 13.102763247863248,
+      "directRasterChangedFraction": 0.27366410256410256,
+      "chromiumErrors": []
+    },
+    {
+      "name": "product-cards",
+      "width": 1440,
+      "source": "website-global/FeatureVariantBlock.tsx ProductVariant",
+      "fixtureSha256": "8305225e49f67029eacf9c59c92df6f270c0cbcdd28bb61c6038dd7dac31be88",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [144, 121, 560, 464],
+          "turboSurf": [144, 121.5, 680.8419189453125, 464]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [736, 121, 560, 464],
+          "turboSurf": [824.8419189453125, 121.5, 471.1580810546875, 464]
+        },
+        {
+          "key": "h3:0",
+          "chromium": [193, 234, 462, 34],
+          "turboSurf": [193, 234.5, 582.8419189453125, 34]
+        },
+        {
+          "key": "h3:1",
+          "chromium": [785, 234, 462, 34],
+          "turboSurf": [873.8419189453125, 234.5, 373.1580810546875, 34]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [144, 121, 1152, 464]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [144, 121, 560, 464]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [736, 121, 560, 464]
+        },
+        {
+          "key": "h3:0",
+          "rect": [193, 234, 462, 34]
+        },
+        {
+          "key": "h3:1",
+          "rect": [785, 234, 462, 34]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [144, 121.5, 1152, 464]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [144, 121.5, 680.8419189453125, 464]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [824.8419189453125, 121.5, 471.1580810546875, 464]
+        },
+        {
+          "key": "h3:0",
+          "rect": [193, 234.5, 582.8419189453125, 34]
+        },
+        {
+          "key": "h3:1",
+          "rect": [873.8419189453125, 234.5, 373.1580810546875, 34]
+        }
+      ],
+      "changedFraction": 0.03875625,
+      "meanChannelError": 5.0750118055555555,
+      "directRasterChangedFraction": 0.03228472222222222,
+      "chromiumErrors": []
+    },
+    {
+      "name": "product-cards",
+      "width": 768,
+      "source": "website-global/FeatureVariantBlock.tsx ProductVariant",
+      "fixtureSha256": "8305225e49f67029eacf9c59c92df6f270c0cbcdd28bb61c6038dd7dac31be88",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container:0",
+          "chromium": [24, 117, 720, 916],
+          "turboSurf": [24, 117.5, 720, 580]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [24, 117, 720, 442],
+          "turboSurf": [24, 117.5, 425.5262451171875, 580]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [24, 591, 720, 442],
+          "turboSurf": [449.5262451171875, 117.5, 294.4737548828125, 580]
+        },
+        {
+          "key": "h3:0",
+          "chromium": [73, 230, 622, 34],
+          "turboSurf": [73, 230.5, 327.5262451171875, 34]
+        },
+        {
+          "key": "h3:1",
+          "chromium": [73, 704, 622, 34],
+          "turboSurf": [498.5262451171875, 230.5, 196.4737548828125, 68]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [24, 117, 720, 916]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [24, 117, 720, 442]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [24, 591, 720, 442]
+        },
+        {
+          "key": "h3:0",
+          "rect": [73, 230, 622, 34]
+        },
+        {
+          "key": "h3:1",
+          "rect": [73, 704, 622, 34]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [24, 117.5, 720, 580]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [24, 117.5, 425.5262451171875, 580]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [449.5262451171875, 117.5, 294.4737548828125, 580]
+        },
+        {
+          "key": "h3:0",
+          "rect": [73, 230.5, 327.5262451171875, 34]
+        },
+        {
+          "key": "h3:1",
+          "rect": [498.5262451171875, 230.5, 196.4737548828125, 68]
+        }
+      ],
+      "changedFraction": 0.07594010416666666,
+      "meanChannelError": 10.214668402777777,
+      "directRasterChangedFraction": 0.06888020833333333,
+      "chromiumErrors": []
+    },
+    {
+      "name": "product-cards",
+      "width": 390,
+      "source": "website-global/FeatureVariantBlock.tsx ProductVariant",
+      "fixtureSha256": "8305225e49f67029eacf9c59c92df6f270c0cbcdd28bb61c6038dd7dac31be88",
+      "geometryDifferences": [
+        {
+          "key": ".MuiGrid-container:0",
+          "chromium": [16, 129, 358, 1048],
+          "turboSurf": [16, 129, 358, 1012]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "chromium": [16, 129, 358, 508],
+          "turboSurf": [16, 129, 211.5810546875, 1012]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "chromium": [16, 669, 358, 508],
+          "turboSurf": [227.5810546875, 129, 146.41888427734375, 1012]
+        },
+        {
+          "key": "h3:0",
+          "chromium": [65, 242, 260, 34],
+          "turboSurf": [65, 242, 113.5810546875, 68]
+        },
+        {
+          "key": "h3:1",
+          "chromium": [65, 782, 260, 34],
+          "turboSurf": [276.5810546875, 242, 48.41888427734375, 68]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [16, 129, 358, 1048]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [16, 129, 358, 508]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [16, 669, 358, 508]
+        },
+        {
+          "key": "h3:0",
+          "rect": [65, 242, 260, 34]
+        },
+        {
+          "key": "h3:1",
+          "rect": [65, 782, 260, 34]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiGrid-container:0",
+          "rect": [16, 129, 358, 1012]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:0",
+          "rect": [16, 129, 211.5810546875, 1012]
+        },
+        {
+          "key": ".MuiGrid-container > .MuiGrid-root:1",
+          "rect": [227.5810546875, 129, 146.41888427734375, 1012]
+        },
+        {
+          "key": "h3:0",
+          "rect": [65, 242, 113.5810546875, 68]
+        },
+        {
+          "key": "h3:1",
+          "rect": [276.5810546875, 242, 48.41888427734375, 68]
+        }
+      ],
+      "changedFraction": 0.13326923076923078,
+      "meanChannelError": 18.190935897435896,
+      "directRasterChangedFraction": 0.12226410256410257,
+      "chromiumErrors": []
+    },
+    {
+      "name": "partner-logos",
+      "width": 1440,
+      "source": "website-global homepage partner logos (nested MUI Stack)",
+      "fixtureSha256": "a0eefdf3e3ec9557a394b58074bda2d01940f37f72aa9dead146bb589b28eb08",
+      "geometryDifferences": [
+        {
+          "key": ".MuiContainer-root:0",
+          "chromium": [120, 0, 1200, 617],
+          "turboSurf": [120, 0, 1200, 627.5]
+        },
+        {
+          "key": "img:0",
+          "chromium": [364.921875, 314, 86.796875, 61.984375],
+          "turboSurf": [282.5, 355.5, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "chromium": [621.953125, 314, 196.0625, 61.984375],
+          "turboSurf": [300.8722229003906, 324.5, 62.452362060546875, 62]
+        },
+        {
+          "key": "img:2",
+          "chromium": [942.875, 314, 177.53125, 61.984375],
+          "turboSurf": [463.4686279296875, 324.5, 142.036376953125, 62]
+        },
+        {
+          "key": "img:3",
+          "chromium": [353.40625, 454, 109.84375, 61.984375],
+          "turboSurf": [726.5787353515625, 324.5, 69.06793212890625, 62]
+        },
+        {
+          "key": "img:4",
+          "chromium": [672.328125, 454, 95.296875, 61.984375],
+          "turboSurf": [884.0401611328125, 324.5, 76.24029541015625, 62]
+        },
+        {
+          "key": "img:5",
+          "chromium": [1000.640625, 454, 62, 62],
+          "turboSurf": [1067.587646484375, 324.5, 49.5999755859375, 62]
+        },
+        {
+          "key": "button:0",
+          "chromium": [651.265625, 575, 137.46875, 42],
+          "turboSurf": [651.265625, 435.5, 137.46875, 42]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [120, 0, 1200, 617]
+        },
+        {
+          "key": "img:0",
+          "rect": [364.921875, 314, 86.796875, 61.984375]
+        },
+        {
+          "key": "img:1",
+          "rect": [621.953125, 314, 196.0625, 61.984375]
+        },
+        {
+          "key": "img:2",
+          "rect": [942.875, 314, 177.53125, 61.984375]
+        },
+        {
+          "key": "img:3",
+          "rect": [353.40625, 454, 109.84375, 61.984375]
+        },
+        {
+          "key": "img:4",
+          "rect": [672.328125, 454, 95.296875, 61.984375]
+        },
+        {
+          "key": "img:5",
+          "rect": [1000.640625, 454, 62, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [651.265625, 575, 137.46875, 42]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [120, 0, 1200, 627.5]
+        },
+        {
+          "key": "img:0",
+          "rect": [282.5, 355.5, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "rect": [300.8722229003906, 324.5, 62.452362060546875, 62]
+        },
+        {
+          "key": "img:2",
+          "rect": [463.4686279296875, 324.5, 142.036376953125, 62]
+        },
+        {
+          "key": "img:3",
+          "rect": [726.5787353515625, 324.5, 69.06793212890625, 62]
+        },
+        {
+          "key": "img:4",
+          "rect": [884.0401611328125, 324.5, 76.24029541015625, 62]
+        },
+        {
+          "key": "img:5",
+          "rect": [1067.587646484375, 324.5, 49.5999755859375, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [651.265625, 435.5, 137.46875, 42]
+        }
+      ],
+      "changedFraction": 0.09629583333333333,
+      "meanChannelError": 5.827168287037037,
+      "directRasterChangedFraction": 0.09004791666666667,
+      "chromiumErrors": []
+    },
+    {
+      "name": "partner-logos",
+      "width": 768,
+      "source": "website-global homepage partner logos (nested MUI Stack)",
+      "fixtureSha256": "a0eefdf3e3ec9557a394b58074bda2d01940f37f72aa9dead146bb589b28eb08",
+      "geometryDifferences": [
+        {
+          "key": ".MuiContainer-root:0",
+          "chromium": [0, 0, 768, 725],
+          "turboSurf": [0, 0, 768, 651.5]
+        },
+        {
+          "key": "img:0",
+          "chromium": [156.59375, 346, 86.796875, 61.984375],
+          "turboSurf": [34, 387.5, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "chromium": [469.96875, 346, 196.0625, 61.984375],
+          "turboSurf": [48.388832092285156, 356.5, 47.73820495605469, 62]
+        },
+        {
+          "key": "img:2",
+          "chromium": [111.234375, 462, 177.53125, 61.984375],
+          "turboSurf": [160.2705841064453, 356.5, 142.03636169433594, 62]
+        },
+        {
+          "key": "img:3",
+          "chromium": [513.078125, 462, 109.84375, 61.984375],
+          "turboSurf": [390.85662841796875, 356.5, 53.06024169921875, 62]
+        },
+        {
+          "key": "img:4",
+          "chromium": [152.34375, 578, 95.296875, 61.984375],
+          "turboSurf": [506.648193359375, 356.5, 76.24029541015625, 62]
+        },
+        {
+          "key": "img:5",
+          "chromium": [537, 578, 62, 62],
+          "turboSurf": [657.5620727539062, 356.5, 49.5999755859375, 62]
+        },
+        {
+          "key": "button:0",
+          "chromium": [315.265625, 679, 137.46875, 42],
+          "turboSurf": [315.265625, 447.5, 137.46875, 42]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 768, 725]
+        },
+        {
+          "key": "img:0",
+          "rect": [156.59375, 346, 86.796875, 61.984375]
+        },
+        {
+          "key": "img:1",
+          "rect": [469.96875, 346, 196.0625, 61.984375]
+        },
+        {
+          "key": "img:2",
+          "rect": [111.234375, 462, 177.53125, 61.984375]
+        },
+        {
+          "key": "img:3",
+          "rect": [513.078125, 462, 109.84375, 61.984375]
+        },
+        {
+          "key": "img:4",
+          "rect": [152.34375, 578, 95.296875, 61.984375]
+        },
+        {
+          "key": "img:5",
+          "rect": [537, 578, 62, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [315.265625, 679, 137.46875, 42]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 768, 651.5]
+        },
+        {
+          "key": "img:0",
+          "rect": [34, 387.5, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "rect": [48.388832092285156, 356.5, 47.73820495605469, 62]
+        },
+        {
+          "key": "img:2",
+          "rect": [160.2705841064453, 356.5, 142.03636169433594, 62]
+        },
+        {
+          "key": "img:3",
+          "rect": [390.85662841796875, 356.5, 53.06024169921875, 62]
+        },
+        {
+          "key": "img:4",
+          "rect": [506.648193359375, 356.5, 76.24029541015625, 62]
+        },
+        {
+          "key": "img:5",
+          "rect": [657.5620727539062, 356.5, 49.5999755859375, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [315.265625, 447.5, 137.46875, 42]
+        }
+      ],
+      "changedFraction": 0.24646484375,
+      "meanChannelError": 11.686069444444444,
+      "directRasterChangedFraction": 0.2346640625,
+      "chromiumErrors": []
+    },
+    {
+      "name": "partner-logos",
+      "width": 390,
+      "source": "website-global homepage partner logos (nested MUI Stack)",
+      "fixtureSha256": "a0eefdf3e3ec9557a394b58074bda2d01940f37f72aa9dead146bb589b28eb08",
+      "geometryDifferences": [
+        {
+          "key": ".MuiContainer-root:0",
+          "chromium": [0, 0, 390, 765],
+          "turboSurf": [0, 0, 390, 691]
+        },
+        {
+          "key": "img:0",
+          "chromium": [58.09375, 386, 86.796875, 61.984375],
+          "turboSurf": [26, 427, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "chromium": [228.09375, 397.90625, 120.796875, 38.1875],
+          "turboSurf": [32.14889144897461, 396, 17.30093765258789, 62]
+        },
+        {
+          "key": "img:2",
+          "chromium": [41.09375, 511.90625, 120.796875, 42.171875],
+          "turboSurf": [86.76197814941406, 396, 65.81532287597656, 62]
+        },
+        {
+          "key": "img:3",
+          "chromium": [233.578125, 502, 109.84375, 61.984375],
+          "turboSurf": [202.43150329589844, 396, 19.947174072265625, 62]
+        },
+        {
+          "key": "img:4",
+          "chromium": [53.84375, 618, 95.296875, 61.984375],
+          "turboSurf": [256.3210144042969, 396, 37.368255615234375, 62]
+        },
+        {
+          "key": "img:5",
+          "chromium": [257.5, 618, 62, 62],
+          "turboSurf": [332.38311767578125, 396, 22.483154296875, 62]
+        },
+        {
+          "key": "button:0",
+          "chromium": [126.265625, 719, 137.46875, 42],
+          "turboSurf": [126.265625, 487, 137.46875, 42]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 390, 765]
+        },
+        {
+          "key": "img:0",
+          "rect": [58.09375, 386, 86.796875, 61.984375]
+        },
+        {
+          "key": "img:1",
+          "rect": [228.09375, 397.90625, 120.796875, 38.1875]
+        },
+        {
+          "key": "img:2",
+          "rect": [41.09375, 511.90625, 120.796875, 42.171875]
+        },
+        {
+          "key": "img:3",
+          "rect": [233.578125, 502, 109.84375, 61.984375]
+        },
+        {
+          "key": "img:4",
+          "rect": [53.84375, 618, 95.296875, 61.984375]
+        },
+        {
+          "key": "img:5",
+          "rect": [257.5, 618, 62, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [126.265625, 719, 137.46875, 42]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 390, 691]
+        },
+        {
+          "key": "img:0",
+          "rect": [26, 427, 0, 0]
+        },
+        {
+          "key": "img:1",
+          "rect": [32.14889144897461, 396, 17.30093765258789, 62]
+        },
+        {
+          "key": "img:2",
+          "rect": [86.76197814941406, 396, 65.81532287597656, 62]
+        },
+        {
+          "key": "img:3",
+          "rect": [202.43150329589844, 396, 19.947174072265625, 62]
+        },
+        {
+          "key": "img:4",
+          "rect": [256.3210144042969, 396, 37.368255615234375, 62]
+        },
+        {
+          "key": "img:5",
+          "rect": [332.38311767578125, 396, 22.483154296875, 62]
+        },
+        {
+          "key": "button:0",
+          "rect": [126.265625, 487, 137.46875, 42]
+        }
+      ],
+      "changedFraction": 0.3025794871794872,
+      "meanChannelError": 17.562054700854702,
+      "directRasterChangedFraction": 0.2396102564102564,
+      "chromiumErrors": []
+    },
+    {
+      "name": "resources",
+      "width": 1440,
+      "source": "website-global homepage resource cards (nested MUI Stack)",
+      "fixtureSha256": "ec32995b17c007675e9da69ccdb4e55a22bef864bd6c2a9bee099177ee57fc38",
+      "geometryDifferences": [
+        {
+          "key": "h4:0",
+          "chromium": [172, 381, 301.328125, 48],
+          "turboSurf": [172, 381, 318, 48]
+        },
+        {
+          "key": "h4:1",
+          "chromium": [569.328125, 381, 301.328125, 24],
+          "turboSurf": [1364, 381, 318, 24]
+        },
+        {
+          "key": "h4:2",
+          "chromium": [966.65625, 381, 301.34375, 24],
+          "turboSurf": [2556, 381, 318, 24]
+        },
+        {
+          "key": "img:0",
+          "chromium": [160, 154, 325.328125, 195],
+          "turboSurf": [160, 154, 342, 195]
+        },
+        {
+          "key": "img:1",
+          "chromium": [557.328125, 154, 325.328125, 195],
+          "turboSurf": [1352, 154, 342, 195]
+        },
+        {
+          "key": "img:2",
+          "chromium": [954.65625, 154, 325.34375, 195],
+          "turboSurf": [2544, 154, 342, 195]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [120, 0, 1200, 583]
+        },
+        {
+          "key": "h2:0",
+          "rect": [414.25, 0, 611.484375, 42]
+        },
+        {
+          "key": "h4:0",
+          "rect": [172, 381, 301.328125, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [569.328125, 381, 301.328125, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [966.65625, 381, 301.34375, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [160, 154, 325.328125, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [557.328125, 154, 325.328125, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [954.65625, 154, 325.34375, 195]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [120, 0, 1200, 583]
+        },
+        {
+          "key": "h2:0",
+          "rect": [414.26171875, 0, 611.4765625, 42]
+        },
+        {
+          "key": "h4:0",
+          "rect": [172, 381, 318, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [1364, 381, 318, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [2556, 381, 318, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [160, 154, 342, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [1352, 154, 342, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [2544, 154, 342, 195]
+        }
+      ],
+      "changedFraction": 0.2902458333333333,
+      "meanChannelError": 18.300848842592593,
+      "directRasterChangedFraction": 0.2789041666666667,
+      "chromiumErrors": []
+    },
+    {
+      "name": "resources",
+      "width": 768,
+      "source": "website-global homepage resource cards (nested MUI Stack)",
+      "fixtureSha256": "ec32995b17c007675e9da69ccdb4e55a22bef864bd6c2a9bee099177ee57fc38",
+      "geometryDifferences": [
+        {
+          "key": ".MuiContainer-root:0",
+          "chromium": [0, 0, 768, 1040],
+          "turboSurf": [0, 0, 768, 1021]
+        },
+        {
+          "key": "h4:0",
+          "chromium": [52, 377, 284, 48],
+          "turboSurf": [52, 377, 318, 48]
+        },
+        {
+          "key": "h4:1",
+          "chromium": [432, 377, 284, 24],
+          "turboSurf": [812, 377, 318, 24]
+        },
+        {
+          "key": "h4:2",
+          "chromium": [52, 862, 284, 24],
+          "turboSurf": [52, 862, 318, 24]
+        },
+        {
+          "key": "img:0",
+          "chromium": [40, 150, 308, 195],
+          "turboSurf": [40, 150, 342, 195]
+        },
+        {
+          "key": "img:1",
+          "chromium": [420, 150, 308, 195],
+          "turboSurf": [800, 150, 342, 195]
+        },
+        {
+          "key": "img:2",
+          "chromium": [40, 635, 308, 195],
+          "turboSurf": [40, 635, 342, 195]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 768, 1040]
+        },
+        {
+          "key": "h2:0",
+          "rect": [97.359375, 0, 573.265625, 38]
+        },
+        {
+          "key": "h4:0",
+          "rect": [52, 377, 284, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [432, 377, 284, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [52, 862, 284, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [40, 150, 308, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [420, 150, 308, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [40, 635, 308, 195]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 768, 1021]
+        },
+        {
+          "key": "h2:0",
+          "rect": [97.3671875, 0, 573.265625, 38]
+        },
+        {
+          "key": "h4:0",
+          "rect": [52, 377, 318, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [812, 377, 318, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [52, 862, 318, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [40, 150, 342, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [800, 150, 342, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [40, 635, 342, 195]
+        }
+      ],
+      "changedFraction": 0.4400221354166667,
+      "meanChannelError": 35.040734809027775,
+      "directRasterChangedFraction": 0.34384895833333334,
+      "chromiumErrors": []
+    },
+    {
+      "name": "resources",
+      "width": 390,
+      "source": "website-global homepage resource cards (nested MUI Stack)",
+      "fixtureSha256": "ec32995b17c007675e9da69ccdb4e55a22bef864bd6c2a9bee099177ee57fc38",
+      "geometryDifferences": [],
+      "chromium": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 390, 1540]
+        },
+        {
+          "key": "h2:0",
+          "rect": [16, 0, 358, 52]
+        },
+        {
+          "key": "h4:0",
+          "rect": [44, 435, 302, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [44, 920, 302, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [44, 1362, 302, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [32, 208, 326, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [32, 693, 326, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [32, 1135, 326, 195]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".MuiContainer-root:0",
+          "rect": [0, 0, 390, 1540]
+        },
+        {
+          "key": "h2:0",
+          "rect": [16, 0, 358, 52]
+        },
+        {
+          "key": "h4:0",
+          "rect": [44, 435, 302, 48]
+        },
+        {
+          "key": "h4:1",
+          "rect": [44, 920, 302, 24]
+        },
+        {
+          "key": "h4:2",
+          "rect": [44, 1362, 302, 24]
+        },
+        {
+          "key": "img:0",
+          "rect": [32, 208, 326, 195]
+        },
+        {
+          "key": "img:1",
+          "rect": [32, 693, 326, 195]
+        },
+        {
+          "key": "img:2",
+          "rect": [32, 1135, 326, 195]
+        }
+      ],
+      "changedFraction": 0.3919,
+      "meanChannelError": 34.29187521367521,
+      "directRasterChangedFraction": 0.08851025641025641,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-expression",
+      "width": 1440,
+      "source": "Reduced exact MUI Grid width expression from both card components",
+      "fixtureSha256": "b8febe8619730f4ed0ea17381259a33cd3a6d866fcb59bd7b71f31f05fce6e70",
+      "geometryDifferences": [
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 362.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [394.65625, 0, 362.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [789.3125, 0, 362.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 362.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [394.65625, 0, 362.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [789.3125, 0, 362.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [426.65625, 32, 40, 40],
+          "turboSurf": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [821.3125, 32, 40, 40],
+          "turboSurf": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 298.65625, 56],
+          "turboSurf": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [426.65625, 92, 298.65625, 56],
+          "turboSurf": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [821.3125, 92, 298.65625, 56],
+          "turboSurf": [304, 92, 40, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [821.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.65625, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [821.3125, 92, 298.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [304, 92, 40, 120]
+        }
+      ],
+      "changedFraction": 0.11328888888888888,
+      "meanChannelError": 2.263211111111111,
+      "directRasterChangedFraction": 0.11328888888888888,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-expression",
+      "width": 768,
+      "source": "Reduced exact MUI Grid width expression from both card components",
+      "fixtureSha256": "b8febe8619730f4ed0ea17381259a33cd3a6d866fcb59bd7b71f31f05fce6e70",
+      "geometryDifferences": [
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 234.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [266.65625, 0, 234.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [533.3125, 0, 234.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 234.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [266.65625, 0, 234.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [533.3125, 0, 234.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [298.65625, 32, 40, 40],
+          "turboSurf": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [565.3125, 32, 40, 40],
+          "turboSurf": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 170.65625, 56],
+          "turboSurf": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [298.65625, 92, 170.65625, 56],
+          "turboSurf": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [565.3125, 92, 170.65625, 56],
+          "turboSurf": [304, 92, 40, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 234.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [266.65625, 0, 234.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [533.3125, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [266.65625, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [533.3125, 0, 234.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [298.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [565.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 170.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [298.65625, 92, 170.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [565.3125, 92, 170.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [304, 92, 40, 120]
+        }
+      ],
+      "changedFraction": 0.11455208333333333,
+      "meanChannelError": 2.3889027777777776,
+      "directRasterChangedFraction": 0.11455208333333333,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-expression",
+      "width": 390,
+      "source": "Reduced exact MUI Grid width expression from both card components",
+      "fixtureSha256": "b8febe8619730f4ed0ea17381259a33cd3a6d866fcb59bd7b71f31f05fce6e70",
+      "geometryDifferences": [
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 108.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [140.65625, 0, 108.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [281.3125, 0, 108.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 108.65625, 180],
+          "turboSurf": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [140.65625, 0, 108.65625, 180],
+          "turboSurf": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [281.3125, 0, 108.65625, 180],
+          "turboSurf": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [172.65625, 32, 40, 40],
+          "turboSurf": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [313.3125, 32, 40, 40],
+          "turboSurf": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 44.65625, 56],
+          "turboSurf": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [172.65625, 92, 44.65625, 56],
+          "turboSurf": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [313.3125, 92, 44.65625, 56],
+          "turboSurf": [304, 92, 40, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 108.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [140.65625, 0, 108.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [281.3125, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [140.65625, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [281.3125, 0, 108.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [172.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [313.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 44.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [172.65625, 92, 44.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [313.3125, 92, 44.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 104, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [136, 0, 104, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [272, 0, 104, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [168, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [304, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 40, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [168, 92, 40, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [304, 92, 40, 120]
+        }
+      ],
+      "changedFraction": 0.047979487179487176,
+      "meanChannelError": 1.3423726495726496,
+      "directRasterChangedFraction": 0.047979487179487176,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-grid-tracks",
+      "width": 1440,
+      "source": "Reduced resource-card CSS: full-width repeat(3,1fr) grid inside a centered flex column",
+      "fixtureSha256": "2b59c3aca86ca4d8cc10bbcbc52f402b788bc5e95b04c4f22af66e8adcbd20b2",
+      "geometryDifferences": [
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 357.328125, 347],
+          "turboSurf": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [397.328125, 0, 357.328125, 347],
+          "turboSurf": [1192, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [794.65625, 0, 357.34375, 347],
+          "turboSurf": [2384, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "chromium": [16, 16, 325.328125, 195],
+          "turboSurf": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "chromium": [413.328125, 16, 325.328125, 195],
+          "turboSurf": [1208, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "chromium": [810.65625, 16, 325.34375, 195],
+          "turboSurf": [2400, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "chromium": [16, 243, 325.328125, 72],
+          "turboSurf": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "chromium": [413.328125, 243, 325.328125, 72],
+          "turboSurf": [1208, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "chromium": [810.65625, 243, 325.34375, 72],
+          "turboSurf": [2400, 243, 342, 72]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 1152, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 357.328125, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [397.328125, 0, 357.328125, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [794.65625, 0, 357.34375, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 325.328125, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [413.328125, 16, 325.328125, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [810.65625, 16, 325.34375, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 325.328125, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [413.328125, 243, 325.328125, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [810.65625, 243, 325.34375, 72]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 1152, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [1192, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [2384, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [1208, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [2400, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [1208, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [2400, 243, 342, 72]
+        }
+      ],
+      "changedFraction": 0.23901319444444444,
+      "meanChannelError": 19.197649537037037,
+      "directRasterChangedFraction": 0.23901319444444444,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-grid-tracks",
+      "width": 768,
+      "source": "Reduced resource-card CSS: full-width repeat(3,1fr) grid inside a centered flex column",
+      "fixtureSha256": "2b59c3aca86ca4d8cc10bbcbc52f402b788bc5e95b04c4f22af66e8adcbd20b2",
+      "geometryDifferences": [
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 229.328125, 347],
+          "turboSurf": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [269.328125, 0, 229.328125, 347],
+          "turboSurf": [808, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [538.65625, 0, 229.328125, 347],
+          "turboSurf": [1616, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "chromium": [16, 16, 197.328125, 195],
+          "turboSurf": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "chromium": [285.328125, 16, 197.328125, 195],
+          "turboSurf": [824, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "chromium": [554.65625, 16, 197.328125, 195],
+          "turboSurf": [1632, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "chromium": [16, 243, 197.328125, 72],
+          "turboSurf": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "chromium": [285.328125, 243, 197.328125, 72],
+          "turboSurf": [824, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "chromium": [554.65625, 243, 197.328125, 72],
+          "turboSurf": [1632, 243, 342, 72]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 768, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 229.328125, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [269.328125, 0, 229.328125, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [538.65625, 0, 229.328125, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 197.328125, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [285.328125, 16, 197.328125, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [554.65625, 16, 197.328125, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 197.328125, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [285.328125, 243, 197.328125, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [554.65625, 243, 197.328125, 72]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 768, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [808, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [1616, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [824, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [1632, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [824, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [1632, 243, 342, 72]
+        }
+      ],
+      "changedFraction": 0.19798958333333333,
+      "meanChannelError": 15.989145833333334,
+      "directRasterChangedFraction": 0.19798958333333333,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-grid-tracks",
+      "width": 390,
+      "source": "Reduced resource-card CSS: full-width repeat(3,1fr) grid inside a centered flex column",
+      "fixtureSha256": "2b59c3aca86ca4d8cc10bbcbc52f402b788bc5e95b04c4f22af66e8adcbd20b2",
+      "geometryDifferences": [
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 103.328125, 347],
+          "turboSurf": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [143.328125, 0, 103.328125, 347],
+          "turboSurf": [430, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [286.65625, 0, 103.34375, 347],
+          "turboSurf": [860, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "chromium": [16, 16, 71.328125, 195],
+          "turboSurf": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "chromium": [159.328125, 16, 71.328125, 195],
+          "turboSurf": [446, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "chromium": [302.65625, 16, 71.34375, 195],
+          "turboSurf": [876, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "chromium": [16, 243, 71.328125, 72],
+          "turboSurf": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "chromium": [159.328125, 243, 71.328125, 72],
+          "turboSurf": [446, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "chromium": [302.65625, 243, 71.34375, 72],
+          "turboSurf": [876, 243, 342, 72]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 390, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 103.328125, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [143.328125, 0, 103.328125, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [286.65625, 0, 103.34375, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 71.328125, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [159.328125, 16, 71.328125, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [302.65625, 16, 71.34375, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 71.328125, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [159.328125, 243, 71.328125, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [302.65625, 243, 71.34375, 72]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".stack:0",
+          "rect": [0, 0, 390, 347]
+        },
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 347]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 374, 347]
+        },
+        {
+          "key": ".card:1",
+          "rect": [430, 0, 374, 347]
+        },
+        {
+          "key": ".card:2",
+          "rect": [860, 0, 374, 347]
+        },
+        {
+          "key": ".image:0",
+          "rect": [16, 16, 342, 195]
+        },
+        {
+          "key": ".image:1",
+          "rect": [446, 16, 342, 195]
+        },
+        {
+          "key": ".image:2",
+          "rect": [876, 16, 342, 195]
+        },
+        {
+          "key": ".content:0",
+          "rect": [16, 243, 342, 72]
+        },
+        {
+          "key": ".content:1",
+          "rect": [446, 243, 342, 72]
+        },
+        {
+          "key": ".content:2",
+          "rect": [876, 243, 342, 72]
+        }
+      ],
+      "changedFraction": 0.14917948717948717,
+      "meanChannelError": 13.282908547008548,
+      "directRasterChangedFraction": 0.14917948717948717,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-additive",
+      "width": 1440,
+      "source": "Same reduction with algebraically equivalent additive calc",
+      "fixtureSha256": "b699853828cf85909a298855aeb447f7edc86300c32301066798eec49591b3c0",
+      "geometryDifferences": [
+        {
+          "key": ".grid:0",
+          "chromium": [0, 0, 1152, 180],
+          "turboSurf": [0, 0, 1152, 376]
+        },
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 362.65625, 180],
+          "turboSurf": [0, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [394.65625, 0, 362.65625, 180],
+          "turboSurf": [415.9996337890625, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [789.3125, 0, 362.65625, 180],
+          "turboSurf": [0, 196, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 362.65625, 180],
+          "turboSurf": [0, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [394.65625, 0, 362.65625, 180],
+          "turboSurf": [415.9996337890625, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [789.3125, 0, 362.65625, 180],
+          "turboSurf": [0, 196, 383.9996337890625, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [426.65625, 32, 40, 40],
+          "turboSurf": [447.9996337890625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [821.3125, 32, 40, 40],
+          "turboSurf": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 298.65625, 56],
+          "turboSurf": [32, 92, 319.9996337890625, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [426.65625, 92, 298.65625, 56],
+          "turboSurf": [447.9996337890625, 92, 319.9996337890625, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [821.3125, 92, 298.65625, 56],
+          "turboSurf": [32, 288, 319.9996337890625, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [821.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.65625, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [821.3125, 92, 298.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 376]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [415.9996337890625, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 196, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [415.9996337890625, 0, 383.9996337890625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 196, 383.9996337890625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [447.9996337890625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 319.9996337890625, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [447.9996337890625, 92, 319.9996337890625, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 288, 319.9996337890625, 120]
+        }
+      ],
+      "changedFraction": 0.13705,
+      "meanChannelError": 2.747551851851852,
+      "directRasterChangedFraction": 0.13705,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-additive",
+      "width": 768,
+      "source": "Same reduction with algebraically equivalent additive calc",
+      "fixtureSha256": "b699853828cf85909a298855aeb447f7edc86300c32301066798eec49591b3c0",
+      "geometryDifferences": [
+        {
+          "key": ".grid:0",
+          "chromium": [0, 0, 768, 180],
+          "turboSurf": [0, 0, 768, 376]
+        },
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 234.65625, 180],
+          "turboSurf": [0, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [266.65625, 0, 234.65625, 180],
+          "turboSurf": [287.999755859375, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [533.3125, 0, 234.65625, 180],
+          "turboSurf": [0, 196, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 234.65625, 180],
+          "turboSurf": [0, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [266.65625, 0, 234.65625, 180],
+          "turboSurf": [287.999755859375, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [533.3125, 0, 234.65625, 180],
+          "turboSurf": [0, 196, 255.999755859375, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [298.65625, 32, 40, 40],
+          "turboSurf": [319.999755859375, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [565.3125, 32, 40, 40],
+          "turboSurf": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 170.65625, 56],
+          "turboSurf": [32, 92, 191.999755859375, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [298.65625, 92, 170.65625, 56],
+          "turboSurf": [319.999755859375, 92, 191.999755859375, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [565.3125, 92, 170.65625, 56],
+          "turboSurf": [32, 288, 191.999755859375, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 234.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [266.65625, 0, 234.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [533.3125, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [266.65625, 0, 234.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [533.3125, 0, 234.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [298.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [565.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 170.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [298.65625, 92, 170.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [565.3125, 92, 170.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 376]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [287.999755859375, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 196, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [287.999755859375, 0, 255.999755859375, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 196, 255.999755859375, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [319.999755859375, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 191.999755859375, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [319.999755859375, 92, 191.999755859375, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 288, 191.999755859375, 120]
+        }
+      ],
+      "changedFraction": 0.17296875,
+      "meanChannelError": 3.6778819444444446,
+      "directRasterChangedFraction": 0.17296875,
+      "chromiumErrors": []
+    },
+    {
+      "name": "mui-width-additive",
+      "width": 390,
+      "source": "Same reduction with algebraically equivalent additive calc",
+      "fixtureSha256": "b699853828cf85909a298855aeb447f7edc86300c32301066798eec49591b3c0",
+      "geometryDifferences": [
+        {
+          "key": ".grid:0",
+          "chromium": [0, 0, 390, 180],
+          "turboSurf": [0, 0, 390, 376]
+        },
+        {
+          "key": ".item:0",
+          "chromium": [0, 0, 108.65625, 180],
+          "turboSurf": [0, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".item:1",
+          "chromium": [140.65625, 0, 108.65625, 180],
+          "turboSurf": [161.9998779296875, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".item:2",
+          "chromium": [281.3125, 0, 108.65625, 180],
+          "turboSurf": [0, 196, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:0",
+          "chromium": [0, 0, 108.65625, 180],
+          "turboSurf": [0, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:1",
+          "chromium": [140.65625, 0, 108.65625, 180],
+          "turboSurf": [161.9998779296875, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:2",
+          "chromium": [281.3125, 0, 108.65625, 180],
+          "turboSurf": [0, 196, 129.9998779296875, 180]
+        },
+        {
+          "key": ".badge:1",
+          "chromium": [172.65625, 32, 40, 40],
+          "turboSurf": [193.9998779296875, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "chromium": [313.3125, 32, 40, 40],
+          "turboSurf": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 44.65625, 56],
+          "turboSurf": [32, 92, 65.9998779296875, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [172.65625, 92, 44.65625, 56],
+          "turboSurf": [193.9998779296875, 92, 65.9998779296875, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [313.3125, 92, 44.65625, 56],
+          "turboSurf": [32, 288, 65.9998779296875, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 108.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [140.65625, 0, 108.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [281.3125, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [140.65625, 0, 108.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [281.3125, 0, 108.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [172.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [313.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 44.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [172.65625, 92, 44.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [313.3125, 92, 44.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 376]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [161.9998779296875, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 196, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [161.9998779296875, 0, 129.9998779296875, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 196, 129.9998779296875, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [193.9998779296875, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 65.9998779296875, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [193.9998779296875, 92, 65.9998779296875, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 288, 65.9998779296875, 120]
+        }
+      ],
+      "changedFraction": 0.17778461538461537,
+      "meanChannelError": 4.3857367521367525,
+      "directRasterChangedFraction": 0.17778461538461537,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-flex-padding",
+      "width": 1440,
+      "source": "Width arithmetic removed: isolates nested flex grow, definite height and padding",
+      "fixtureSha256": "b6c65bd56a1ed50e7e1c0aa604117eae5564450f395a69455193aeeb997cb239",
+      "geometryDifferences": [
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 298.65625, 56],
+          "turboSurf": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [426.65625, 92, 298.65625, 56],
+          "turboSurf": [426.6640625, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [821.3125, 92, 298.65625, 56],
+          "turboSurf": [821.328125, 92, 298.6640625, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [789.3125, 0, 362.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [821.3125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.65625, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [821.3125, 92, 298.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 1152, 180]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.6640625, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [789.328125, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.6640625, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [789.328125, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.6640625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [821.328125, 32, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.6640625, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [821.328125, 92, 298.6640625, 120]
+        }
+      ],
+      "changedFraction": 0.039822222222222224,
+      "meanChannelError": 1.0221037037037037,
+      "directRasterChangedFraction": 0.039822222222222224,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-flex-padding",
+      "width": 768,
+      "source": "Width arithmetic removed: isolates nested flex grow, definite height and padding",
+      "fixtureSha256": "b6c65bd56a1ed50e7e1c0aa604117eae5564450f395a69455193aeeb997cb239",
+      "geometryDifferences": [
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 298.65625, 56],
+          "turboSurf": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [426.65625, 92, 298.65625, 56],
+          "turboSurf": [426.6640625, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [32, 288, 298.65625, 56],
+          "turboSurf": [32, 288, 298.6640625, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 376]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 196, 362.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.65625, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 196, 362.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.65625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.65625, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 288, 298.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 768, 376]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [394.6640625, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 196, 362.6640625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [394.6640625, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 196, 362.6640625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [426.6640625, 32, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [426.6640625, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 288, 298.6640625, 120]
+        }
+      ],
+      "changedFraction": 0.0684375,
+      "meanChannelError": 1.7897847222222223,
+      "directRasterChangedFraction": 0.0684375,
+      "chromiumErrors": []
+    },
+    {
+      "name": "nested-flex-padding",
+      "width": 390,
+      "source": "Width arithmetic removed: isolates nested flex grow, definite height and padding",
+      "fixtureSha256": "b6c65bd56a1ed50e7e1c0aa604117eae5564450f395a69455193aeeb997cb239",
+      "geometryDifferences": [
+        {
+          "key": ".body:0",
+          "chromium": [32, 92, 298.65625, 56],
+          "turboSurf": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "chromium": [32, 288, 298.65625, 56],
+          "turboSurf": [32, 288, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "chromium": [32, 484, 298.65625, 56],
+          "turboSurf": [32, 484, 298.6640625, 120]
+        }
+      ],
+      "chromium": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 572]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [0, 196, 362.65625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 392, 362.65625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.65625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [0, 196, 362.65625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 392, 362.65625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 424, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.65625, 56]
+        },
+        {
+          "key": ".body:1",
+          "rect": [32, 288, 298.65625, 56]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 484, 298.65625, 56]
+        }
+      ],
+      "turboSurf": [
+        {
+          "key": ".grid:0",
+          "rect": [0, 0, 390, 572]
+        },
+        {
+          "key": ".item:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".item:1",
+          "rect": [0, 196, 362.6640625, 180]
+        },
+        {
+          "key": ".item:2",
+          "rect": [0, 392, 362.6640625, 180]
+        },
+        {
+          "key": ".card:0",
+          "rect": [0, 0, 362.6640625, 180]
+        },
+        {
+          "key": ".card:1",
+          "rect": [0, 196, 362.6640625, 180]
+        },
+        {
+          "key": ".card:2",
+          "rect": [0, 392, 362.6640625, 180]
+        },
+        {
+          "key": ".badge:0",
+          "rect": [32, 32, 40, 40]
+        },
+        {
+          "key": ".badge:1",
+          "rect": [32, 228, 40, 40]
+        },
+        {
+          "key": ".badge:2",
+          "rect": [32, 424, 40, 40]
+        },
+        {
+          "key": ".body:0",
+          "rect": [32, 92, 298.6640625, 120]
+        },
+        {
+          "key": ".body:1",
+          "rect": [32, 288, 298.6640625, 120]
+        },
+        {
+          "key": ".body:2",
+          "rect": [32, 484, 298.6640625, 120]
+        }
+      ],
+      "changedFraction": 0.12266666666666666,
+      "meanChannelError": 3.279288888888889,
+      "directRasterChangedFraction": 0.12266666666666666,
+      "chromiumErrors": []
+    }
+  ]
+}

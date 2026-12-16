@@ -57,12 +57,59 @@ async fn template_contents_document_is_inert_like_chrome156() {
             "(()=>{const d=document.getElementById('t').content.ownerDocument;\
              return [d===document,d.defaultView,d.URL,d.documentURI,d.readyState,d.contentType,\
              d.location,d.cookie,d.hidden,d.visibilityState,d.referrer,d.currentScript,\
-             d===document.createElement('template').content.ownerDocument]})()",
+             d===document.createElement('template').content.ownerDocument,\
+             Object.getOwnPropertyDescriptor(d,'location').configurable,\
+             typeof Object.getOwnPropertyDescriptor(d,'location').set===typeof Object.getOwnPropertyDescriptor(document.implementation.createHTMLDocument(),'location').set]})()",
         )
         .await
         .unwrap();
     assert_eq!(
         raw,
-        r#"[false,null,"about:blank","about:blank","complete","text/html",null,"",true,"hidden","",null,true]"#
+        r#"[false,null,"about:blank","about:blank","complete","text/html",null,"",true,"hidden","",null,true,false,true]"#
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn inert_factory_location_and_import_use_the_native_document_contract() {
+    let mut page = PageSession::open(
+        "<!doctype html><body><button id=source>copied</button>",
+        "https://factories.test/",
+        "",
+        "",
+        60_000,
+    )
+    .await
+    .unwrap();
+    let actual = page
+        .eval_json_expression(
+            r#"(() => {
+              'use strict';
+              const source = document.querySelector('#source');
+              const documents = [document.implementation.createHTMLDocument(''),
+                new DOMParser().parseFromString('<p>parsed</p>', 'text/html'),
+                Document.parseHTMLUnsafe('<p>unsafe</p>')];
+              const factoryLocation = Object.getOwnPropertyDescriptor(documents[0], 'location');
+              return documents.map(doc => {
+                const descriptor = Object.getOwnPropertyDescriptor(doc, 'location');
+                let setterThrows = false, brandThrows = false;
+                try { doc.location = 'https://other.test/'; } catch (error) {
+                  setterThrows = error instanceof TypeError;
+                }
+                try { descriptor.get.call({}); } catch (error) {
+                  brandThrows = error instanceof TypeError;
+                }
+                const copy = doc.importNode(source, true);
+                doc.body.append(copy);
+                return [doc.location, doc.defaultView, descriptor.configurable,
+                  descriptor.set === factoryLocation.set, setterThrows, brandThrows,
+                  copy.ownerDocument === doc, copy.textContent];
+              });
+            })()"#,
+        )
+        .await
+        .unwrap();
+    page.close();
+    let row = serde_json::json!([null, null, false, true, true, true, true, "copied"]);
+    let actual: serde_json::Value = serde_json::from_str(&actual).unwrap();
+    assert_eq!(actual, serde_json::json!([row, row, row]));
 }

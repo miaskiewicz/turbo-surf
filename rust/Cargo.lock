@@ -6195,9 +6195,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom"
-version = "0.8.10"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53ee18517cea78b598492dac1fabcfb2fbd1e146af1fdd1c81c82917245d2abe"
+checksum = "5eabb1eae7e02ebfcec08f4641800264a2590d5bd62d4e6cc336af25cfdf67b9"
 dependencies = [
  "cssparser 0.37.0",
  "html5ever",
@@ -6207,15 +6207,17 @@ dependencies = [
  "smallvec",
  "smol_str",
  "unicode-bidi",
+ "xml",
 ]
 
 [[package]]
 name = "turbo-dom-browser-env"
-version = "0.8.10"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a96547b2eab92283bba70a0624f70c86c0b9deee5744bd0607dbc65a31ffd875"
+checksum = "de710c77890cd77028bf7f6491059bcf6cf23319cff42f554a864f86df889b07"
 dependencies = [
  "cssparser 0.37.0",
+ "encoding_rs",
  "kurbo",
  "lightningcss",
  "psl",
@@ -6226,26 +6228,31 @@ dependencies = [
  "turbo-dom",
  "turbo-dom-layout",
  "turbo-dom-v8",
+ "unicode-bidi",
+ "unicode-properties",
+ "unicode-script",
  "url",
- "xml",
 ]
 
 [[package]]
 name = "turbo-dom-layout"
-version = "0.8.10"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c1bca0076119e151cea1f32d5fbadcf53c5d4d4dc03042d40fc24e95fa2e383"
+checksum = "51abe732ac2a9e28875743477b565e59078775d35f1e47396908713ce62835dd"
 dependencies = [
  "core-foundation 0.9.4",
  "core-text",
+ "cssparser 0.37.0",
  "encoding_rs",
  "hyphenation",
  "jpeg-decoder",
+ "kurbo",
  "png 0.18.1",
  "resvg",
  "rustybuzz",
  "self_cell",
  "serde",
+ "svgtypes",
  "taffy",
  "thiserror 2.0.18",
  "turbo-dom",
@@ -6255,9 +6262,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom-raster"
-version = "0.8.10"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "374c53019572f627c755f04434703996883c784e83f70432967d0d4a12fa02ba"
+checksum = "5966cbc0a8a7b5aea36b5289f319f00b0958c74fbe72f9dae56353b1ef344a17"
 dependencies = [
  "base64",
  "core-foundation 0.9.4",

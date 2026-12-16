@@ -11595,6 +11595,13 @@ __defineDocumentAccessor("currentScript", state => state.currentScript);
 // native Tree. No bootstrap, script execution, or resource loader is installed.
 // Document.parseHTML/parseHTMLUnsafe are the binding's (sanitizer.js); every
 // native inert document reaches this initializer for its document state.
+// Host parsers reuse the native inert location slot.
+const __inertLocationOwn = Object.hasOwn;
+const __inertLocationDescriptor = Object.getOwnPropertyDescriptor(
+  __document.implementation.createHTMLDocument(), "location") ?? {
+    // Legacy bindings leave this getter to the host.
+    __proto__:null,get:__documentFunction(function(){__documentState(this);return null;},"get location",0),enumerable:true,configurable:false
+  };
 const __registerInertDocument = (doc,documentURL,contentType) => {
   const state={__proto__:null,document:doc,window:null,frame:null,url:documentURL,inactive:true,referrer:"",readyState:"complete",currentScript:null,
     fonts:__documentRuntimeState.fonts,handlers:__newDocumentMembers(),members:__newDocumentMembers(__documentRuntimeState.members),
@@ -11602,7 +11609,8 @@ const __registerInertDocument = (doc,documentURL,contentType) => {
   state.members.set("contentType",{value:contentType});
   state.members.set("hidden",{value:true});state.members.set("visibilityState",{value:"hidden"});
   __parsedDocumentStates.set(doc,state);
-  __DocumentMemberDefine(doc,"location",{__proto__:null,get:__documentFunction(function(){__documentState(this);return null;},"get location",0),enumerable:true,configurable:false});
+  if (!__inertLocationOwn(doc,"location"))
+    __DocumentMemberDefine(doc,"location",__inertLocationDescriptor);
   return doc;
 };
 ops.op_set_inert_document_initializer(__registerInertDocument);

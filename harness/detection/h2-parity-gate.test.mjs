@@ -282,6 +282,16 @@ test("ordinary battery report helper hashes actual executable and current native
   }
 });
 
+test("historical source evidence cannot certify a changed checkout", () => {
+  const ctx = context();
+  ctx.source = { ...ctx.source, sha256: "f".repeat(64) };
+  ctx.evidence.lifecycle.nativeSource = lifecycle.nativeSource;
+  assert.notEqual(ctx.source.sha256, lifecycle.nativeSource.sha256);
+  const result = gate(ctx);
+  assert.equal(result.status, "fail");
+  assert.ok(result.failures.includes("native-source"));
+});
+
 test("source and artifact hashes are deterministic", () => {
   assert.ok(source.fileCount >= lifecycle.nativeSource.fileCount);
   assert.match(source.sha256, /^[a-f0-9]{64}$/);

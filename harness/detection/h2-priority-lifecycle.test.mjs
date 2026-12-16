@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { collectorHashes } from "./chrome-identity-battery.mjs";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   assessPriorityTrace,
@@ -231,23 +231,16 @@ test("all held-stream Chrome controls obey the lifecycle rule", () => {
   }
 });
 
-test("captured native behavior is bound to the current native source and dependencies", () => {
-  const root = new URL("../../", import.meta.url);
-  const names = readdirSync(new URL("rust/", root), { recursive: true })
-    .filter((name) => !name.split("/").includes("target"))
-    .filter((name) => /\.(rs|js|mjs|toml)$|(^|\/)Cargo\.lock$/.test(name))
-    .map((name) => `rust/${name}`)
-    .filter((name) => statSync(new URL(name, root)).isFile());
-  names.push("rust-toolchain.toml");
-  names.sort();
-  const body = names
-    .map((name) => {
-      const sha = createHash("sha256")
-        .update(readFileSync(new URL(name, root)))
-        .digest("hex");
-      return `${name}\0${sha}\n`;
-    })
-    .join("");
+test("historical native source pin matches its recorded source manifest", () => {
+  const manifest = read("./fixtures/h2-priority-source-0f8101c4.json");
+  assert.equal(manifest.sourceCommit, "0f8101c4d66bb75aa59b10f48dd8bfbe705e0474");
+  const names = Object.keys(manifest.files);
+  assert.deepEqual(names, [...names].sort());
+  for (const name of names) {
+    assert.match(name, /^(rust\/.+|rust-toolchain\.toml)$/);
+    assert.match(manifest.files[name], /^[a-f0-9]{64}$/);
+  }
+  const body = names.map((name) => `${name}\0${manifest.files[name]}\n`).join("");
   assert.equal(names.length, lifecycle.nativeSource.fileCount);
   assert.equal(createHash("sha256").update(body).digest("hex"), lifecycle.nativeSource.sha256);
 });

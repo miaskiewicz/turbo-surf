@@ -3,10 +3,11 @@ use super::*;
 use crate::browser_env::{TouchError, TouchPolicy};
 use std::cell::Cell;
 use turbo_dom_browser_env::host_internals as host;
+use turbo_dom_parser::rtdom::tree::{Handle, Tree};
 
 struct Policy {
     backdrop: Cell<bool>,
-    initial_backdrop: Cell<Option<turbo_dom_parser::rtdom::tree::Handle>>,
+    initial_backdrop: Cell<Option<Handle>>,
 }
 
 fn check(scope: &mut v8::PinScope) -> Result<(), TouchError> {
@@ -37,52 +38,69 @@ impl Policy {
                 .ok_or(TouchError::Interrupted)?;
             let target =
                 v8::Local::<v8::Object>::try_from(value).map_err(|_| TouchError::InvalidTarget)?;
-            let handle = host::handle_of(scope, target).ok_or(TouchError::InvalidTarget)?;
-            let eligible = host::with_tree(|tree| {
-                let mut node = Some(handle);
-                let mut shadow = false;
-                while let Some(current) = node {
-                    if tree.has_attribute(current, "inert") {
-                        return None;
-                    }
-                    shadow |= tree.shadow_root(current).is_some();
-                    // Modal dialogs escape inherited inertness, not their own inert attr.
-                    if modal_nodes.contains(&current) {
-                        break;
-                    }
-                    node = tree.parent(current);
-                }
-                Some(shadow)
-            })
-            .ok_or(TouchError::Unavailable)?;
-            match eligible {
-                None => continue,
-                Some(true) => return Err(TouchError::InvalidTarget),
-                Some(false) => {}
+            if let Some(target) = self.candidate(scope, target, &modal_nodes)? {
+                return Ok(Some(target));
             }
-            let backdrop = crate::browser_env::modal_backdrop(scope, target);
-            if let Some(dialog) = backdrop {
-                let dialog_handle =
-                    host::handle_of(scope, dialog).ok_or(TouchError::InvalidTarget)?;
-                let inert_backdrop =
-                    host::with_tree(|tree| tree.has_attribute(dialog_handle, "inert"))
-                        .ok_or(TouchError::Unavailable)?;
-                if inert_backdrop {
-                    // An inert modal blocks its backdrop too; only the HTML fallback is hit.
-                    let root = host::with_tree(|tree| tree.local_name(handle) == Some("html"))
-                        .ok_or(TouchError::Unavailable)?;
-                    if !root {
-                        continue;
-                    }
-                    self.backdrop.set(false);
-                    return Ok(Some(target));
-                }
-            }
-            self.backdrop.set(backdrop.is_some());
-            return Ok(Some(backdrop.unwrap_or(target)));
         }
         Ok(None)
     }
+
+    fn candidate<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        target: v8::Local<'s, v8::Object>,
+        modal_nodes: &[Handle],
+    ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
+        let handle = host::handle_of(scope, target).ok_or(TouchError::InvalidTarget)?;
+        let eligible = host::with_tree(|tree| eligibility(tree, handle, modal_nodes))
+            .ok_or(TouchError::Unavailable)?;
+        match eligible {
+            None => Ok(None),
+            Some(true) => Err(TouchError::InvalidTarget),
+            Some(false) => self.backdrop_target(scope, target, handle),
+        }
+    }
+
+    fn backdrop_target<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        target: v8::Local<'s, v8::Object>,
+        handle: Handle,
+    ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
+        let backdrop = crate::browser_env::modal_backdrop(scope, target);
+        if let Some(dialog) = backdrop {
+            let dialog_handle = host::handle_of(scope, dialog).ok_or(TouchError::InvalidTarget)?;
+            let inert_backdrop = host::with_tree(|tree| tree.has_attribute(dialog_handle, "inert"))
+                .ok_or(TouchError::Unavailable)?;
+            if inert_backdrop {
+                // An inert modal blocks its backdrop too; only HTML remains hit.
+                let root = host::with_tree(|tree| tree.local_name(handle) == Some("html"))
+                    .ok_or(TouchError::Unavailable)?;
+                self.backdrop.set(false);
+                return Ok(root.then_some(target));
+            }
+        }
+        self.backdrop.set(backdrop.is_some());
+        Ok(Some(backdrop.unwrap_or(target)))
+    }
+}
+
+// None means inert; true means an unsupported initial shadow hit.
+fn eligibility(tree: &Tree, handle: Handle, modal_nodes: &[Handle]) -> Option<bool> {
+    let mut node = Some(handle);
+    let mut shadow = false;
+    while let Some(current) = node {
+        if tree.has_attribute(current, "inert") {
+            return None;
+        }
+        shadow |= tree.shadow_root(current).is_some();
+        // A modal escapes inherited inertness, not its own inert attribute.
+        if modal_nodes.contains(&current) {
+            break;
+        }
+        node = tree.parent(current);
+    }
+    Some(shadow)
 }
 
 impl TouchPolicy for Policy {

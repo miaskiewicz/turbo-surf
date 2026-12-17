@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 
 let shim;
 try {
@@ -125,8 +124,9 @@ test("page.touchscreen.tap keeps native payloads and suppresses canceled activat
                     touch.target === target,
                     touch.clientX,
                     touch.clientY,
+                    event.isTrusted,
                   ]
-                : [event.type],
+                : [event.type, event.isTrusted],
             );
             if (window.cancelNativeTouch && event.type === "touchstart") event.preventDefault();
           },
@@ -140,8 +140,8 @@ test("page.touchscreen.tap keeps native payloads and suppresses canceled activat
       ordinary.map(([type]) => type),
       ["pointerdown", "touchstart", "pointerup", "touchend", "mousedown", "mouseup", "click"],
     );
-    assert.deepEqual(ordinary[1], ["touchstart", 1, 1, 1, true, true, 30, 40]);
-    assert.deepEqual(ordinary[3], ["touchend", 0, 0, 1, true, true, 30, 40]);
+    assert.deepEqual(ordinary[1], ["touchstart", 1, 1, 1, true, true, 30, 40, true]);
+    assert.deepEqual(ordinary[3], ["touchend", 0, 0, 1, true, true, 30, 40, true]);
     await page.evaluate(() => {
       window.nativeTouchRows = [];
       window.cancelNativeTouch = true;
@@ -415,64 +415,6 @@ test("locator click forwards position modifiers button and clickCount (#439)", a
   } finally {
     await teardown();
   }
-});
-
-test("touch taps honor cancellation and genuine payload ordering (#442)", async () => {
-  const page = newPage();
-  page._session = 1;
-  const records = [];
-  let cancel = false;
-  class InputEvent {
-    constructor(type, init) {
-      this.type = type;
-      Object.assign(this, init);
-    }
-    preventDefault() {
-      if (this.cancelable) this.defaultPrevented = true;
-    }
-  }
-  class Touch {
-    constructor(init) {
-      Object.assign(this, init);
-    }
-  }
-  const target = {
-    dispatchEvent(event) {
-      records.push([event.type, event.touches?.length, event.changedTouches?.length]);
-      if (cancel && event.type === "touchstart") event.preventDefault();
-      return !event.defaultPrevented;
-    },
-  };
-  page._sessionEval = async (source) =>
-    runInNewContext(source, {
-      document: { elementFromPoint: () => target },
-      Touch,
-      TouchEvent: InputEvent,
-      PointerEvent: InputEvent,
-      MouseEvent: InputEvent,
-      Event: InputEvent,
-    });
-  await page.touchscreen.tap(10, 20);
-  assert.deepEqual(
-    records.map(([type]) => type),
-    ["pointerdown", "touchstart", "pointerup", "touchend", "mousedown", "mouseup", "click"],
-  );
-  assert.deepEqual(
-    records.find(([type]) => type === "touchstart"),
-    ["touchstart", 1, 1],
-  );
-  assert.deepEqual(
-    records.find(([type]) => type === "touchend"),
-    ["touchend", 0, 1],
-  );
-  records.length = 0;
-  cancel = true;
-  await page.touchscreen.tap(10, 20);
-  assert.deepEqual(
-    records.map(([type]) => type),
-    ["pointerdown", "touchstart", "pointerup", "touchend"],
-  );
-  page._session = null;
 });
 
 test("dispatchEvent targets the matched node without descending (#372)", async () => {

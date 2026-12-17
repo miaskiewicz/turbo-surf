@@ -910,8 +910,24 @@
     pointer("implicit");
     pointer("process");
   }
+  function touchAt(point) {
+    checkInput();
+    const hit = localHit(point);
+    if (!hit) throw new Error("Native touch requires an element under the point");
+    const child = ops.op_host_child_pointer(document, hit);
+    if (child) return child("touch", point, null);
+    const target = backdropOf(hit) || hit;
+    if (apply(matches, target, [":disabled"]))
+      throw new Error("Native touch on disabled controls is unsupported");
+    const client = ops.op_host_pointer_coordinates(document, point[0], point[1], false);
+    ops.op_host_touch(document, target, { client, screen: point }, (element) => {
+      apply(focus, element, []);
+    });
+    checkInput();
+  }
   function pagePointer(kind, point, command) {
     if (!ops.op_window_active(inputWindow)) return false;
+    if (kind === "touch") return touchAt(point);
     if (kind === "cancel") {
       cancelPointerState(point);
       return;
@@ -1555,6 +1571,10 @@
       }
       if (step.mouse) {
         await mouseCommand(step.mouse, run);
+        continue;
+      }
+      if (step.touch) {
+        sendPointer("touch", [step.touch.x, step.touch.y]);
         continue;
       }
       if (step.drag) {

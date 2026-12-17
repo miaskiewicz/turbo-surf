@@ -151,8 +151,7 @@ test(
   },
 );
 
-// touchscreen stays on the synthetic guest path, so a raw tap returns before the
-// replacement HTML it triggers commits.
+// Native touch keeps the raw dispatch-only navigation timing contract.
 test("raw touch returns before replacement HTML commit", { timeout: 10000 }, async () => {
   await fixture(async ({ page, held, htmlRequested }) => {
     await page.locator("#q").focus();

@@ -160,6 +160,10 @@ impl PageSession {
 // again before granting another event or default action to the same input run.
 #[op2(fast)]
 pub(super) fn op_host_input_check(state: &mut OpState) -> Result<(), JsErrorBox> {
+    check_host_input(state)
+}
+
+pub(super) fn check_host_input(state: &mut OpState) -> Result<(), JsErrorBox> {
     let pending = state.borrow::<Runs>().0.values().next();
     if pending.is_some_and(|run| {
         run.command_cancel

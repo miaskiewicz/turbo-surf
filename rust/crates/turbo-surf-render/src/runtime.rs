@@ -34,6 +34,8 @@ mod input_documents;
 mod input_runs;
 #[path = "module_preloads.rs"]
 mod module_preloads;
+#[path = "trusted_touch.rs"]
+mod trusted_touch;
 pub use input_documents::DocumentHandle;
 #[path = "blob_clone.rs"]
 pub(crate) mod blob_clone;
@@ -10195,6 +10197,7 @@ deno_core::extension!(
         input_runs::op_host_input_check,
         document_navigation::op_driver_navigation_active,
         input_runs::op_host_input_delay,
+        trusted_touch::op_host_touch,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
         input_documents::op_host_pointer_coordinates,

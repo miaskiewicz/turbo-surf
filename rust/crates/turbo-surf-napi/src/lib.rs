@@ -36,6 +36,7 @@ pub use session::{
     live_read_snapshot_async, live_reconcile_hover, live_reconcile_hover_in_frame, live_resize,
     live_serialize, live_set_content, live_set_cookies, live_target_configure,
     live_target_history_state, live_target_history_state_async, live_target_network_state,
+    live_touch_tap,
 };
 
 use napi::bindgen_prelude::*;

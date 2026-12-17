@@ -80,8 +80,9 @@ surfaces remain unavailable or approximate:
   coordinates (exact for untransformed frames; a CSS transform on an ancestor
   iframe is the one approximation). `Locator.dispatchEvent` remains deliberately
   synthetic/untrusted by design.
-  `touchscreen` still dispatches synthetic pointer/touch events at
-  `elementFromPoint(x, y)`.
+  `touchscreen.tap` uses trusted native single-touch taps, with native hit testing
+  and frame routing. Initial shadow-tree hits and disabled/inert control policies
+  outside the supported host contract reject explicitly; workers are unsupported.
   Without a live session every input call is a clean no-op. On the **main page**,
   `page.keyboard` (down/up/press/type) and `Locator.press` route through the
   **trusted native** keyboard stack (#568 over #542): the host dispatches
@@ -130,8 +131,8 @@ MCP/Rust input path. Consequences a suite may observe:
   simulate drag events on a non-draggable element.
 - `Locator.dispatchEvent` is unchanged: it stays **synthetic/untrusted** by design
   (`isTrusted === false`), so a test that needs an untrusted event keeps using it.
-  `page.touchscreen` likewise stays synthetic/untrusted (not migrated) — those two
-  are the only remaining synthetic input paths.
+  `page.touchscreen.tap` uses native touch; explicit guest event dispatch remains
+  untrusted.
 - `page.mouse` has no Playwright modifiers option; modifier state for a
   modifier+click comes from the held native keyboard (#542) via `Locator.click`,
   not from `page.mouse`.

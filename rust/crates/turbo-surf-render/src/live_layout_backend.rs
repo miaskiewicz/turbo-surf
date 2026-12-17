@@ -2842,3 +2842,17 @@ mod zoom_adjust_tests {
         assert_eq!(unzoom(-15, 2.0), -8);
     }
 }
+
+/// Coordinates from the host-owned viewport scroll state.
+pub(crate) fn touch_page_coordinates(
+    context: v8::Local<v8::Context>,
+    client: [f64; 2],
+) -> [f64; 2] {
+    let state = scroll_state(context);
+    let values = state.values.borrow();
+    let offset = values
+        .get(&turbo_dom_layout::cssom_view::scroll::VIEWPORT)
+        .copied()
+        .unwrap_or([0.0, 0.0]);
+    [client[0] + offset[0], client[1] + offset[1]]
+}

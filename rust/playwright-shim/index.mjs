@@ -5866,43 +5866,15 @@ function makeMouse(page) {
   return { move, down, up, click, dblclick, wheel };
 }
 
-// page.touchscreen — single-touch tap at (x, y): pointerdown/touchstart →
-// pointerup/touchend → click on elementFromPoint, so JS tap handlers fire (#227).
+// A tap uses the same native actor and frame routing as other host input.
 function makeTouchscreen(page) {
   return {
     async tap(x, y) {
-      if (!page._live) return;
-      const xi = Math.round(x);
-      const yi = Math.round(y);
-      const result = await page._sessionEval(`(() => {
-        const t = (document.elementFromPoint(${xi}, ${yi}) || document.documentElement || document.body);
-        if (!t) return;
-        const common = { bubbles: true, cancelable: true, view: globalThis, clientX: ${xi}, clientY: ${yi}, screenX: ${xi}, screenY: ${yi} };
-        let touch, start, end;
-        try {
-          touch = new Touch({ identifier: 1, target: t, clientX: ${xi}, clientY: ${yi}, screenX: ${xi}, screenY: ${yi}, pageX: ${xi}, pageY: ${yi} });
-          start = new TouchEvent("touchstart", { ...common, touches: [touch], targetTouches: [touch], changedTouches: [touch] });
-          end = new TouchEvent("touchend", { ...common, touches: [], targetTouches: [], changedTouches: [touch] });
-          if (start.touches?.length !== 1 || start.changedTouches?.length !== 1 || end.touches?.length !== 0 || end.changedTouches?.length !== 1) throw new Error("missing touch lists");
-        } catch {
-          globalThis.__RESULT = "TOUCH_UNAVAILABLE";
-          return;
-        }
-        const PE = globalThis.PointerEvent || globalThis.MouseEvent;
-        t.dispatchEvent(new PE("pointerdown", { ...common, pointerId: 1, isPrimary: true, pointerType: 'touch' }));
-        const accepted = t.dispatchEvent(start);
-        t.dispatchEvent(new PE("pointerup", { ...common, pointerId: 1, isPrimary: true, pointerType: 'touch' }));
-        const ended = t.dispatchEvent(end);
-        if (accepted && ended) {
-          for (const type of ["mousedown", "mouseup", "click"])
-            t.dispatchEvent(new MouseEvent(type, { ...common, button: 0, detail: 1 }));
-        }
-        globalThis.__RESULT = "OK";
-      })();`);
-      if (result === "TOUCH_UNAVAILABLE")
-        throw new Error(
-          "turbo-surf: touchscreen.tap unavailable — native Touch/TouchEvent payloads unsupported",
-        );
+      if (!page._live || page._session == null) return;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0)
+        throw new Error("Native touch requires finite nonnegative coordinates");
+      await native.liveTouchTap(page._session, x, y);
+      await page._afterNativeInput();
     },
   };
 }

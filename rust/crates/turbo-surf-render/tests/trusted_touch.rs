@@ -1,0 +1,112 @@
+//! Real producer touch delivery through Surf's private host driver.
+use serde_json::{json, Value};
+use turbo_surf_render::PageSession;
+
+async fn page() -> PageSession {
+    PageSession::open("<!doctype html><body style='margin:0'><input id=q style='width:100px;height:40px'><button id=b disabled style='display:block;width:100px;height:40px'>disabled</button></body>", "https://example.test/", "", "", 60_000).await.unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_is_trusted_focused_and_cancellation_suppresses_compatibility() {
+    let mut page = page().await;
+    page.eval(r#"globalThis.rows=[];globalThis.block=false;const q=document.querySelector('#q');for(const type of ['pointerdown','touchstart','pointerup','touchend','mousedown','mouseup','click'])q.addEventListener(type,e=>{rows.push([e.type,e.isTrusted]);if(block&&e.type==='touchstart')e.preventDefault()},{passive:false});"#).await.unwrap();
+    page.input(&json!([{ "touch": {"x":20.25,"y":20.5} }]))
+        .await
+        .unwrap();
+    let rows: Value =
+        serde_json::from_str(&page.eval("__RESULT=JSON.stringify(rows)").await.unwrap()).unwrap();
+    assert_eq!(
+        rows,
+        json!([
+            ["pointerdown", true],
+            ["touchstart", true],
+            ["pointerup", true],
+            ["touchend", true],
+            ["mousedown", true],
+            ["mouseup", true],
+            ["click", true]
+        ])
+    );
+    assert_eq!(
+        page.eval("__RESULT=document.activeElement.id")
+            .await
+            .unwrap(),
+        "q"
+    );
+    assert_eq!(
+        page.eval("__RESULT=String(navigator.userActivation.hasBeenActive)")
+            .await
+            .unwrap(),
+        "true"
+    );
+    page.eval("rows=[];block=true").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap();
+    let rows: Value =
+        serde_json::from_str(&page.eval("__RESULT=JSON.stringify(rows)").await.unwrap()).unwrap();
+    assert_eq!(
+        rows,
+        json!([
+            ["pointerdown", true],
+            ["touchstart", true],
+            ["pointerup", true],
+            ["touchend", true]
+        ])
+    );
+    assert_eq!(
+        page.eval("const e=new TouchEvent('touchstart');__RESULT=String(e.isTrusted)")
+            .await
+            .unwrap(),
+        "false"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_rejects_disabled_shadow_and_missing_hits() {
+    let mut page = page().await;
+    assert!(page
+        .input(&json!([{ "touch": {"x":20,"y":60} }]))
+        .await
+        .unwrap_err()
+        .contains("disabled"));
+    page.eval("document.body.innerHTML='<div id=h style=\"width:100px;height:100px\"></div>';document.querySelector('#h').attachShadow({mode:'closed'}).innerHTML='<div style=\"width:100px;height:100px\">shadow</div>'").await.unwrap();
+    assert!(page
+        .input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap_err()
+        .contains("shadow"));
+    assert!(page
+        .input(&json!([{ "touch": {"x":200000,"y":200000} }]))
+        .await
+        .unwrap_err()
+        .contains("under the point"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_routes_to_child_local_coordinates_and_rejects_retired_document() {
+    let mut page = PageSession::open(r#"<!doctype html><body style='margin:0'><iframe style='display:block;border:0;width:200px;height:100px' srcdoc="<body style='margin:0'><button id=q style='width:100px;height:50px'>child</button>"></iframe></body>"#, "https://example.test/", "", "", 60_000).await.unwrap();
+    let root = page.auxiliary_root_id().unwrap();
+    let documents = page.documents(root).unwrap();
+    let child = documents
+        .iter()
+        .find(|document| !document.is_main_frame())
+        .unwrap();
+    page.eval("const w=document.querySelector('iframe').contentWindow;w.rows=[];w.document.querySelector('#q').addEventListener('touchstart',e=>w.rows.push([e.isTrusted,e.changedTouches[0].clientX,e.changedTouches[0].clientY]))").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20.25,"y":20.5} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(document.querySelector('iframe').contentWindow.rows)")
+            .await
+            .unwrap(),
+        "[[true,20.25,20.5]]"
+    );
+    page.eval("document.querySelector('iframe').remove()")
+        .await
+        .unwrap();
+    assert!(page
+        .input_in_document(child, &json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .is_err());
+}

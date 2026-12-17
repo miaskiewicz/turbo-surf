@@ -61,6 +61,23 @@ impl Policy {
                 Some(false) => {}
             }
             let backdrop = crate::browser_env::modal_backdrop(scope, target);
+            if let Some(dialog) = backdrop {
+                let dialog_handle =
+                    host::handle_of(scope, dialog).ok_or(TouchError::InvalidTarget)?;
+                let inert_backdrop =
+                    host::with_tree(|tree| tree.has_attribute(dialog_handle, "inert"))
+                        .ok_or(TouchError::Unavailable)?;
+                if inert_backdrop {
+                    // An inert modal blocks its backdrop too; only the HTML fallback is hit.
+                    let root = host::with_tree(|tree| tree.local_name(handle) == Some("html"))
+                        .ok_or(TouchError::Unavailable)?;
+                    if !root {
+                        continue;
+                    }
+                    self.backdrop.set(false);
+                    return Ok(Some(target));
+                }
+            }
             self.backdrop.set(backdrop.is_some());
             return Ok(Some(backdrop.unwrap_or(target)));
         }

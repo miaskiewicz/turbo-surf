@@ -198,3 +198,24 @@ async fn host_touch_light_dismisses_popover_and_does_not_click_behind_closed_mod
         r#"[false,0,[["pointerdown","d",true],["pointerup","d",true]]]"#
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_modal_escapes_inherited_inert_but_inert_modal_has_no_backdrop_hit() {
+    let mut page = PageSession::open("<!doctype html><body style='margin:0'><div inert><dialog id=d style='position:fixed;left:0;top:0;right:auto;bottom:auto;margin:0;width:100px;height:100px;padding:0;border:0'><button id=q style='width:100px;height:50px'>tap</button></dialog></div></body>", "https://example.test/", "", "", 60_000).await.unwrap();
+    page.eval("globalThis.rows=[];document.querySelector('#q').addEventListener('click',e=>rows.push([e.target.id,e.isTrusted]));document.querySelector('#d').showModal()").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(rows)").await.unwrap(),
+        r#"[["q",true]]"#
+    );
+    page.eval("rows=[];document.querySelector('#d').setAttribute('inert','');document.addEventListener('touchstart',e=>rows.push(e.target.tagName))").await.unwrap();
+    page.input(&json!([{ "touch": {"x":150,"y":150} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(rows)").await.unwrap(),
+        r#"["HTML"]"#
+    );
+}

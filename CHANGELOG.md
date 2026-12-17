@@ -10,7 +10,9 @@
   same-origin source migration and direct OffscreenCanvas transfer (#632).
 - Decode image pixels only when the canvas pipeline requests them. Preserve
   native source identity, request generation, CORS/redirect taint and retirement.
-  See [the supported paths and limits](docs/DOM-0.8.11-HOST.md).
+  See [the supported paths and limits](docs/DOM-0.8.11-HOST.md). The final
+  local archive pin is producer `1729f26f9`; earlier functional receipts keep
+  their original source labels.
 
 ## [0.8.10] - 2026-12-12
 

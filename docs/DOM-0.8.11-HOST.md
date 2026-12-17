@@ -54,3 +54,17 @@ origins remain restricted.
 Decoded RGBA is limited to 4 MiB per source. Encoded resident image bodies share
 a bounded cache of 60 weak image records and 64 MiB. Unsupported or evicted
 sources can reject exact capture; the host does not invent replacement pixels.
+
+## Source-scoped validation
+
+The release branch selects verified local Turbo-DOM archives from exact source
+`1729f26f9d1cd63c7d731d410ae258e7b4c21a42`. The separate
+[final-pin build receipt](evidence/dom-0811-final-pin.json) records the ordinary
+addon build against that graph. Earlier functional controls and strict JS helper
+coverage remain attributed to producer `790e72a5f` in the
+[host integration receipt](evidence/dom-0811-host.json).
+
+The producer delta since those functional checks contains comments, adjacent
+export ordering, documentation and tests; it adds no runtime behavior. The final
+repin does not repeat the full suite or establish producer CI acceptance or
+published registry availability.

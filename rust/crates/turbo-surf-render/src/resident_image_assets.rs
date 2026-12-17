@@ -29,15 +29,18 @@ struct Pending {
     requested_url: String,
     url: String,
     bytes: Option<Arc<[u8]>>,
+    mime: String,
     finished: bool,
     claimed: bool,
 }
 struct Resident {
+    token: u32,
     image: v8::Weak<v8::Object>,
     reference: String,
     requested_url: String,
     url: String,
     bytes: Arc<[u8]>,
+    mime: String,
 }
 fn allocate_token(counter: &std::sync::atomic::AtomicU32) -> Option<u32> {
     use std::sync::atomic::Ordering;
@@ -60,19 +63,28 @@ fn context_assets(context: v8::Local<v8::Context>) -> Option<Assets> {
         .get_slot::<CspHandle>()
         .map(|handle| handle.image_assets.clone())
 }
-fn image_owner<'s>(
+fn image_context<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     image: v8::Local<'s, v8::Object>,
+    connected: bool,
 ) -> Option<v8::Local<'s, v8::Context>> {
     use turbo_dom_browser_env::host_internals::{
         current_document_context, enter_document_of, handle_of, is_connected, with_tree,
     };
     let _document = enter_document_of(scope, image);
     let handle = handle_of(scope, image)?;
-    let connected =
-        with_tree(|tree| tree.local_name(handle) == Some("img") && is_connected(tree, handle))?;
+    let valid = with_tree(|tree| {
+        tree.local_name(handle) == Some("img") && (!connected || is_connected(tree, handle))
+    })?;
     let context = current_document_context(scope)?;
-    (connected && context.get_slot::<FrameRetired>().is_none()).then_some(context)
+    (valid && context.get_slot::<FrameRetired>().is_none()).then_some(context)
+}
+
+fn image_owner<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    image: v8::Local<'s, v8::Object>,
+) -> Option<v8::Local<'s, v8::Context>> {
+    image_context(scope, image, true)
 }
 
 fn document_owner<'s>(
@@ -90,7 +102,7 @@ pub(super) fn op_begin_image_asset<'s>(
     #[string] reference: String,
     #[string] requested_url: String,
 ) -> u32 {
-    let Some(owner) = image_owner(scope, image).and_then(context_assets) else {
+    let Some(owner) = image_context(scope, image, false).and_then(context_assets) else {
         return 0;
     };
     let mut owner = owner.borrow_mut();
@@ -121,6 +133,7 @@ pub(super) fn op_begin_image_asset<'s>(
             requested_url,
             url: String::new(),
             bytes: None,
+            mime: String::new(),
             finished: false,
             claimed: false,
         },
@@ -155,7 +168,7 @@ impl Request {
         });
         Self { owner, token }
     }
-    pub(super) fn finish(&mut self, url: String, bytes: Vec<u8>) {
+    pub(super) fn finish(&mut self, url: String, bytes: Vec<u8>, mime: String) {
         let Some(owner) = &self.owner else {
             return;
         };
@@ -174,6 +187,7 @@ impl Request {
         let admitted = admits_bytes(owner.active, retained, bytes.len());
         if let Some(request) = owner.pending.get_mut(&self.token) {
             request.url = url;
+            request.mime = mime;
             request.finished = true;
             if admitted {
                 request.bytes = Some(Arc::from(bytes));
@@ -217,7 +231,7 @@ pub(super) fn op_commit_image_asset<'s>(
         return;
     }
     let request = owner.pending.remove(&token).unwrap();
-    if image_owner(scope, image) != Some(context) {
+    if image_context(scope, image, false) != Some(context) {
         return;
     }
     owner.resident.retain(|entry| {
@@ -231,14 +245,59 @@ pub(super) fn op_commit_image_asset<'s>(
             owner.resident.pop_front();
         }
         owner.resident.push_back(Resident {
+            token,
             image: request.image,
             reference: request.reference,
             requested_url: request.requested_url,
             url: request.url,
             bytes,
+            mime: request.mime,
         });
     }
     owner.revision = owner.revision.and_then(|value| value.checked_add(1));
+}
+
+// A native pixel read is the only path which invokes the actual decoder.
+#[op2]
+#[serde]
+pub(super) fn op_canvas_image_pixels<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    image: v8::Local<'s, v8::Object>,
+    token: u32,
+    #[string] source: String,
+) -> Option<canvas_image::Pixels> {
+    let context = image_context(scope, image, false)?;
+    let owner = context_assets(context)?;
+    let (bytes, mime) = {
+        let owner = owner.borrow();
+        if !owner.active {
+            return None;
+        }
+        let pending = owner
+            .pending
+            .get(&token)
+            .filter(|entry| {
+                entry.finished && entry.url == source && entry.image.to_local(scope) == Some(image)
+            })
+            .and_then(|entry| {
+                entry
+                    .bytes
+                    .as_ref()
+                    .map(|bytes| (bytes.clone(), entry.mime.clone()))
+            });
+        pending.or_else(|| {
+            owner
+                .resident
+                .iter()
+                .find(|entry| {
+                    entry.token == token
+                        && entry.url == source
+                        && entry.image.to_local(scope) == Some(image)
+                })
+                .map(|entry| (entry.bytes.clone(), entry.mime.clone()))
+        })?
+    };
+    canvas_image::decode(&bytes, &mime)
 }
 
 #[op2(fast)]

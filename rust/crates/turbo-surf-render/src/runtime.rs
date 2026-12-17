@@ -4462,7 +4462,6 @@ struct ImageOut {
     status: u16,
     width: u32,
     height: u32,
-    canvas_pixels: Option<canvas_image::Pixels>,
     origin_clean: bool,
     /// A viewBox-only SVG's natural aspect ratio (turbo-surf#161), else none.
     ratio: Option<f32>,
@@ -4540,11 +4539,13 @@ async fn op_load_image(
         RequestMode::NoCors
     };
     let mut context = RequestContext::resource(&source, Destination::Image, mode);
-    context.source = metadata
-        .get("canvas_origin")
-        .and_then(|value| value.as_str())
-        .filter(|origin| *origin != "null")
-        .map(str::to_string);
+    context.source = Some(
+        metadata
+            .get("canvas_origin")
+            .and_then(|value| value.as_str())
+            .unwrap_or("null")
+            .to_string(),
+    );
     context.referrer = Some(source.clone());
     if cors.is_some_and(|value| value.eq_ignore_ascii_case("use-credentials")) {
         context.credentials = Credentials::Include;
@@ -4654,21 +4655,23 @@ async fn op_load_image(
     };
     match natural_image_size(&response.bytes, &response.content_type) {
         Some((width, height, ratio)) => {
-            let canvas_pixels = canvas_image::decode(&response.bytes, &response.content_type);
             let origin_clean = mode == RequestMode::Cors
                 || target.starts_with("blob:")
                 || target
                     .get(..5)
                     .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
                 || !crossed_origin.load(std::sync::atomic::Ordering::Relaxed);
-            asset.finish(response.final_url.clone(), response.bytes);
+            asset.finish(
+                response.final_url.clone(),
+                response.bytes,
+                response.content_type,
+            );
             ImageOut {
                 url: response.final_url,
                 status: response.status,
                 width,
                 height,
                 ratio,
-                canvas_pixels,
                 origin_clean,
                 ok: true,
             }
@@ -4697,9 +4700,6 @@ fn op_decode_data_image(#[string] url: String) -> ImageOut {
             width,
             height,
             ratio,
-            canvas_pixels: data
-                .as_ref()
-                .and_then(|data| canvas_image::decode(&data.bytes, &data.mime)),
             origin_clean: true,
             ok: true,
         },
@@ -4708,6 +4708,13 @@ fn op_decode_data_image(#[string] url: String) -> ImageOut {
             ..Default::default()
         },
     }
+}
+
+#[op2]
+#[serde]
+fn op_canvas_data_image_pixels(#[string] url: String) -> Option<canvas_image::Pixels> {
+    let data = turbo_dom_layout::image::decode_data_url(&url)?;
+    canvas_image::decode(&data.bytes, &data.mime)
 }
 
 /// Whether an `<img>` response decodes, and its `naturalWidth`/`naturalHeight`, as Chrome
@@ -10354,6 +10361,8 @@ deno_core::extension!(
         resident_image_assets::op_commit_image_asset,
         resident_image_assets::op_discard_image_asset,
         op_decode_data_image,
+        op_canvas_data_image_pixels,
+        resident_image_assets::op_canvas_image_pixels,
         op_dictionary_active,
         op_dictionary_headers,
         op_dictionary_links,
@@ -13729,10 +13738,17 @@ const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.protot
     include_str!("compression_dictionary.js"),
     include_str!("canvas_snapshot.js"),
     include_str!("canvas_capture_host.js"),
+    include_str!("canvas_image_host.js"),
     r##"
 const __canvasFrameClose = VideoFrame.prototype.close;
 const __canvasDocumentOrigin = ops.op_canvas_document_origin(__document);
 __canvasHost.setDocumentOrigin(__canvasDocumentOrigin);
+__canvasHost.setImagePixelResolver(__createCanvasImageResolver(
+  image => __intrinsicApply(__intrinsicWeakGet,__resources,[image]),
+  (image,token,source) => ops.op_canvas_image_pixels(image,token,source),
+  source => ops.op_canvas_data_image_pixels(source),
+  __canvasSnapshotBytes,
+));
 __canvasHost.surfCapturePump = __createCanvasCapturePump(
   __canvasHost,
   track => { const owner=__canvasHost.captureOwner(track); return owner ? ops.op_interface_record_get(owner).canvasHost : null; },
@@ -13807,11 +13823,11 @@ function __imageLoaded(el, choice, result, url) {
   const size = loaded ? __imageHost.naturalSize(result.width, result.height, choice.density) : null;
   const width = size ? size.naturalWidth : 0, height = size ? size.naturalHeight : 0;
   ops.op_live_image_loaded(el,choice.key,width,height,loaded&&result.ratio>0?result.ratio:0);
+  const state=__intrinsicApply(__intrinsicWeakGet,__resources,[el]);
+  if(state)state.currentSrc=loaded?result.url:null;
   __imageHost.setState(el,loaded?{complete:true,naturalWidth:width,naturalHeight:height,currentSrc:result.url}:{complete:true,naturalWidth:0,naturalHeight:0,currentSrc:url});
   if (loaded) {
     __canvasHost.setOriginClean(el,result.origin_clean===true);
-    const pixels=result.canvas_pixels;
-    if(pixels)__canvasHost.setImageSourcePixels(el,pixels.width,pixels.height,new __canvasSnapshotBytes(pixels.rgba));
   }
   return loaded;
 }
@@ -13825,7 +13841,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   const selection = src + "\n" + choice.density;
   const previous = __resources.get(el);
   if (previous && previous.src === selection && !restart) return previous.promise;
-  const state = {src:selection,promise:null};
+  const state = {__proto__:null,src:selection,promise:null,currentSrc:null,dataSource:null,assetToken:0};
   __resources.set(el,state);
   __canvasHost.clearImageSourcePixels(el);
   if (!src) {__imageHost.setState(el,null);return state.promise=Promise.resolve();}
@@ -13836,6 +13852,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   // turbo-surf#38: a data: image is decoded synchronously, as Chrome loads it the moment
   // its source is set; its load/error event still fires as a later task.
   const data = /^data:/i.test(currentSrc);
+  state.dataSource = data ? currentSrc : null;
   const decoded = data && ops.op_csp_request(doc,currentSrc,"img-src","") ? ops.op_decode_data_image(currentSrc) : null;
   if (!parserGate && (decoded && decoded.ok || data && parser)) __imageLoaded(el,choice,decoded,currentSrc);
   else __imageHost.setState(el,{complete:false,naturalWidth:0,naturalHeight:0,currentSrc});
@@ -13847,6 +13864,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
       await 0;
       if (!data && ops.op_csp_request(doc,url,"img-src","")) {
         assetToken = ops.op_begin_image_asset(el,choice.key,url);
+        state.assetToken=assetToken;
         result = await ops.op_load_image(url, __intrinsicApply(__documentURL,doc,[]),ops.op_csp_context(doc),__stringify({...ops.op_document_cookie_site(doc),crossorigin:__intrinsicApply(__resourceAttribute,el,["crossorigin"]),canvas_origin:__canvasDocumentOrigin,opaque_origin:ops.op_window_opaque(doc),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(doc):undefined}),assetToken);
       }
     } catch (_) {}
@@ -14177,7 +14195,7 @@ function __startResourceScript(element, prepared) {
     __trackResource(next);
   } else __trackResource(__G.execScriptEl(element, prepared));
 }
-ops.op_set_host_capabilities({retireResourceDocument:()=>{__canvasHost.setCanvasCaptureObserver(null);__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
+ops.op_set_host_capabilities({retireResourceDocument:()=>{__canvasHost.setImagePixelResolver(null);__canvasHost.setCanvasCaptureObserver(null);__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
 const __cspStyleSheetGetter=(()=>{
   for(let prototype=HTMLStyleElement.prototype;prototype;prototype=Object.getPrototypeOf(prototype)){
     const descriptor=Object.getOwnPropertyDescriptor(prototype,"sheet");

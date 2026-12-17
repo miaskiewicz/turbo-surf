@@ -225,6 +225,63 @@ test("PiP preserves native methods and rejects without a platform window", async
       JSON.stringify([absent.__coverage__, nativeContext.__coverage__, installed.__coverage__]),
     );
 });
+const imageContext = vm.createContext({});
+vm.runInContext(
+  fs.readFileSync(
+    process.env.CANVAS_IMAGE_SOURCE ||
+      require("node:path").join(
+        __dirname,
+        "../rust/crates/turbo-surf-render/src/canvas_image_host.js",
+      ),
+    "utf8",
+  ),
+  imageContext,
+);
+test("image pixels decode only on genuine current source demand", () => {
+  const image = {},
+    calls = [],
+    states = new WeakMap();
+  const rgba = { width: 1, height: 1, rgba: [255, 0, 0, 255] };
+  let networkResult = rgba,
+    dataResult = rgba;
+  const resolve = imageContext.__createCanvasImageResolver(
+    (image) => states.get(image),
+    (...args) => {
+      calls.push(args);
+      return networkResult;
+    },
+    (source) => {
+      calls.push(source);
+      return dataResult;
+    },
+    Uint8Array,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(resolve(image, "/pixel"), null);
+  states.set(image, { currentSrc: "/pixel", dataSource: null, assetToken: 7 });
+  assert.equal(resolve(image, "/old"), null);
+  assert.equal(calls.length, 0);
+  const result = resolve(image, "/pixel");
+  assert.deepEqual(Array.from(result.rgba), [255, 0, 0, 255]);
+  assert.equal(result.width, 1);
+  assert.equal(result.height, 1);
+  assert.equal(Object.getPrototypeOf(result), null);
+  assert.deepEqual(calls, [[image, 7, "/pixel"]]);
+  networkResult = null;
+  assert.equal(resolve(image, "/pixel"), null);
+  states.set(image, { currentSrc: "data:pixel", dataSource: "data:pixel", assetToken: 0 });
+  assert.deepEqual(Array.from(resolve(image, "data:pixel").rgba), [255, 0, 0, 255]);
+  assert.equal(calls.at(-1), "data:pixel");
+  dataResult = null;
+  assert.equal(resolve(image, "data:pixel"), null);
+});
+if (process.env.CANVAS_IMAGE_COVERAGE_OUT)
+  process.on("exit", () =>
+    fs.writeFileSync(
+      process.env.CANVAS_IMAGE_COVERAGE_OUT,
+      JSON.stringify(imageContext.__coverage__),
+    ),
+  );
 if (process.env.CANVAS_COVERAGE_OUT)
   process.on("exit", () =>
     fs.writeFileSync(process.env.CANVAS_COVERAGE_OUT, JSON.stringify(context.__coverage__)),

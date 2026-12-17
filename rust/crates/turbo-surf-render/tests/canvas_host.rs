@@ -18,7 +18,7 @@ async fn canvas_host_manual_red_blue_pixels_and_fanout() {
       const next=video=>new Promise(resolve=>video.requestVideoFrameCallback(resolve));
       const one=next(first),two=next(second);first.srcObject=stream;second.srcObject=stream;
       const playOne=first.play(),playTwo=second.play();await Promise.all([one,two,playOne,playTwo]);
-      const pixels=async video=>{const bitmap=await createImageBitmap(video),frame=new VideoFrame(bitmap,{timestamp:0}),data=new Uint8Array(4);await frame.copyTo(data,{format:'RGBA'});frame.close();bitmap.close();return Array.from(data);};
+      const pixels=async video=>{const surface=document.createElement('canvas');surface.width=1;surface.height=1;surface.getContext('2d').drawImage(video,0,0);const frame=new VideoFrame(surface,{timestamp:0}),data=new Uint8Array(4);await frame.copyTo(data,{format:'RGBA'});frame.close();return Array.from(data);};
       const red=await pixels(first);
       const blueOne=next(first),blueTwo=next(second);context.fillStyle='blue';context.fillRect(0,0,1,1);track.requestFrame();
       await Promise.all([blueOne,blueTwo]);first.pause();second.pause();
@@ -49,4 +49,100 @@ async fn canvas_host_placeholder_transfer_and_atomic_rejection() {
     assert_eq!(value["attached"], 4);
     assert_eq!(value["moved"], serde_json::json!([0, 1]));
     assert_eq!(value["pixels"], serde_json::json!([0, 0, 255, 255]));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn canvas_host_same_origin_child_and_guest_tampering() {
+    let value = evaluate(r#"(async()=>{
+      const frame=document.createElement('iframe');const loaded=new Promise(resolve=>frame.onload=resolve);document.body.append(frame);await loaded;
+      const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
+      const context=canvas.getContext('2d');context.fillStyle='red';context.fillRect(0,0,1,1);
+      const stream=canvas.captureStream(0),track=stream.getVideoTracks()[0];
+      const video=frame.contentDocument.createElement('video');
+      const proto=frame.contentWindow.HTMLMediaElement.prototype;
+      const setSource=Object.getOwnPropertyDescriptor(proto,'srcObject').set,play=proto.play,pause=proto.pause;
+      const callback=frame.contentWindow.HTMLVideoElement.prototype.requestVideoFrameCallback;
+      Object.defineProperty(video,'paused',{value:true});Object.defineProperty(video,'srcObject',{value:null});
+      Object.defineProperty(track,'readyState',{value:'ended'});
+      const presented=new Promise(resolve=>callback.call(video,resolve));setSource.call(video,stream);await Promise.all([play.call(video),presented]);pause.call(video);
+      const surface=document.createElement('canvas');surface.width=1;surface.height=1;surface.getContext('2d').drawImage(video,0,0);const pixels=new Uint8Array(4),vf=new VideoFrame(surface,{timestamp:0});await vf.copyTo(pixels,{format:'RGBA'});vf.close();track.stop();frame.remove();
+      globalThis.__RESULT=JSON.stringify({pixels:Array.from(pixels),spoof:video.paused});
+    })()"#).await;
+    assert_eq!(value["pixels"], serde_json::json!([255, 0, 0, 255]));
+    assert_eq!(value["spoof"], true);
+}
+
+async fn image_origins() -> (String, String) {
+    use base64::Engine;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let first = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let second = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let primary = format!("http://{}", first.local_addr().unwrap());
+    let other = format!("http://{}", second.local_addr().unwrap());
+    for listener in [first, second] {
+        let primary = primary.clone();
+        let other = other.clone();
+        tokio::task::spawn_local(async move {
+            let png = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGP4z8DwH4YZkDkAm34L9XKwuTwAAAAASUVORK5CYII=").unwrap();
+            while let Ok(Ok((mut socket, _))) =
+                tokio::time::timeout(std::time::Duration::from_secs(20), listener.accept()).await
+            {
+                let mut request = [0; 4096];
+                let count = socket.read(&mut request).await.unwrap_or(0);
+                let text = String::from_utf8_lossy(&request[..count]);
+                let path = text.split_whitespace().nth(1).unwrap_or("/");
+                let redirect = match path {
+                    "/via-cross" => Some(format!("{other}/back")),
+                    "/back" => Some(format!("{primary}/pixel")),
+                    _ => None,
+                };
+                let reply = if let Some(target) = redirect {
+                    format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes()
+                } else {
+                    let cors = if path == "/nocors" {
+                        ""
+                    } else {
+                        "Access-Control-Allow-Origin: *\r\n"
+                    };
+                    let mut reply = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n{cors}Content-Length: {}\r\nConnection: close\r\n\r\n", png.len()).into_bytes();
+                    reply.extend_from_slice(&png);
+                    reply
+                };
+                let _ = socket.write_all(&reply).await;
+            }
+        });
+    }
+    (primary, other)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn canvas_host_lazy_decoder_origin_redirect_and_stale_generation() {
+    tokio::task::LocalSet::new().run_until(async {
+        let (primary, other) = image_origins().await;
+        let script = r#"(async()=>{
+          const primary=$PRIMARY,other=$OTHER;
+          const load=async(url,cors)=>{const image=new Image();if(cors!==undefined)image.crossOrigin=cors;image.src=url;await image.decode();return image;};
+          const read=async(image)=>{const surface=document.createElement('canvas');surface.width=image.naturalWidth;surface.height=image.naturalHeight;surface.getContext('2d').drawImage(image,0,0);const frame=new VideoFrame(surface,{timestamp:0}),data=new Uint8Array(frame.allocationSize());await frame.copyTo(data,{format:'RGBA'});frame.close();return Array.from(data.slice(0,4));};
+          const denied=async(image)=>{try{await read(image);return false;}catch(error){return error.name==='NotSupportedError'||error.name==='SecurityError';}};
+          const same=await load(primary+'/pixel'),pixels=await read(same);
+          const cross=await load(other+'/pixel'),crossDenied=await denied(cross);
+          const redirected=await load(primary+'/via-cross'),redirectDenied=await denied(redirected);
+          const cors=await load(other+'/pixel','anonymous'),corsPixels=await read(cors);
+          let corsDenied=false;try{await load(other+'/nocors','anonymous');}catch(error){corsDenied=true;}
+          const base=document.createElement('base');base.href=other+'/';document.head.append(base);
+          const based=await load('pixel'),baseDenied=await denied(based);base.remove();
+          same.src='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="2000" height="2000"/%3E';await same.decode();const staleDenied=await denied(same);
+          const child=document.createElement('iframe'),loaded=new Promise(resolve=>child.onload=resolve);document.body.append(child);await loaded;
+          const inherited=new child.contentWindow.Image();inherited.src=primary+'/pixel';await inherited.decode();const inheritedPixels=await read(inherited);child.remove();
+          const sandboxed=document.createElement('iframe');sandboxed.sandbox='allow-scripts';
+          const opaqueDone=new Promise(resolve=>{const listener=event=>{if(event.source===sandboxed.contentWindow&&event.data?.kind==='opaque-canvas'){removeEventListener('message',listener);resolve(event.data.denied);}};addEventListener('message',listener);});
+          sandboxed.srcdoc=`<script>(async()=>{const image=new Image();image.src="${primary}/pixel";await image.decode();let denied=false;try{const c=document.createElement('canvas');c.width=3;c.height=2;c.getContext('2d').drawImage(image,0,0);new VideoFrame(c,{timestamp:0}).close();}catch(error){denied=error.name==='NotSupportedError'||error.name==='SecurityError';}parent.postMessage({kind:'opaque-canvas',denied},'*');})()<\/script>`;
+          document.body.append(sandboxed);const opaqueDenied=await opaqueDone;sandboxed.remove();
+          globalThis.__RESULT=JSON.stringify({pixels,crossDenied,redirectDenied,corsPixels,corsDenied,baseDenied,staleDenied,inheritedPixels,opaqueDenied});
+        })()"#.replace("$PRIMARY", &serde_json::to_string(&primary).unwrap()).replace("$OTHER", &serde_json::to_string(&other).unwrap());
+        let mut page=PageSession::open("<html><head></head><body></body></html>",&format!("{primary}/"),"","",5000).await.unwrap();
+        let value:serde_json::Value=serde_json::from_str(&page.eval(&script).await.unwrap()).unwrap();
+        for key in ["pixels","corsPixels","inheritedPixels"] { assert_eq!(value[key],serde_json::json!([255,0,0,255]),"{key}: {value}"); }
+        for key in ["crossDenied","redirectDenied","corsDenied","baseDenied","staleDenied","opaqueDenied"] { assert_eq!(value[key],true,"{key}: {value}"); }
+    }).await;
 }

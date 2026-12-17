@@ -103,7 +103,17 @@
     "strictClippy": "PASS: turbo-surf-render + turbo-surf-napi, all targets, -D warnings; final subsequent edit was one passing canvas regression only",
     "rustComplexity": "PASS: all tracked Rust, maximum 15",
     "javascriptComplexity": "PASS: existing gate plus all three embedded canvas scripts, maximum 15",
-    "rustFormat": "PASS"
+    "rustFormat": "PASS",
+    "existingCanvasApiContract": {
+      "passed": 1,
+      "failed": 0
+    },
+    "relatedChangedFilesRealAddon": {
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "includesSixTouchRoutingTests": true
+    }
   },
   "commands": {
     "nativeBuild": "source /private/tmp/pi-strict-sdk-env.sh; CARGO_HOME=/private/tmp/rc0811-surf-host-cargo-home-790e72a5f CARGO_TARGET_DIR=\"$PWD/target\" cargo test --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-render --test trusted_touch --test canvas_host --no-run",
@@ -111,7 +121,9 @@
     "canvas": "target/debug/deps/canvas_host-f51497a2626af33e --test-threads=1",
     "clippy": "cargo clippy --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-render -p turbo-surf-napi --all-targets -- -D warnings",
     "napi": "cargo build --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-napi",
-    "addonSmoke": "TURBO_SURF_NAPI_PATH=/private/tmp/rc0811-new-debug.node node /private/tmp/rc0811-trusted-touch-addon-smoke.mjs"
+    "addonSmoke": "TURBO_SURF_NAPI_PATH=/private/tmp/rc0811-new-debug.node node /private/tmp/rc0811-trusted-touch-addon-smoke.mjs",
+    "relatedRealAddon": "TURBO_SURF_NAPI_PATH=/private/tmp/rc0811-new-debug.node node --test rust/playwright-shim/host-touch-routing.test.mjs rust/playwright-shim/touchscreen-routing.test.mjs rust/playwright-shim/input-hardware.test.mjs rust/playwright-shim/press-signal-scope.test.mjs",
+    "existingCanvasApiContract": "cargo test --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-render --test api_contracts canvas_media_native_members_and_pip_shape -- --exact --test-threads=1"
   },
   "rawEvidenceDirectory": "/Users/grzegorz/github-flux/turbo-dom/.evidence/surf-host-integration-790e72a5f",
   "logsSha256": {
@@ -125,7 +137,9 @@
     "rust-complexity-final.log": "5b51ad3054f776d0ac285fc40874e34e1a4e22c067dfedb72bc871722b363549",
     "js-complexity-final.log": "993faa1c6c88d2827a9ced4c36af6fe7d6715a02c62937fc504e19b16e7c0837",
     "napi-build.log": "68e524ebfdafea6556ef32d8ce316d0fc321f78ef2fa5e3023563df6ea83926b",
-    "playwright-addon-touch-smoke.log": "13d1ff42b89e4b2acbadc9ead6433e19d69675795f55c71993c4381e79020516"
+    "playwright-addon-touch-smoke.log": "13d1ff42b89e4b2acbadc9ead6433e19d69675795f55c71993c4381e79020516",
+    "touch-routing-related-native.log": "f78841571e9da2e972b6a1f06466bc17dae51054e4ac0718f75f088788c7a0ef",
+    "canvas-api-contract.log": "10c592831f868f73bebc7774b6ab5f8c7e3cbe9f404adbe1940b9236111cc94d"
   },
   "artifactsSha256": {
     "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target/debug/libturbo_surf_napi.dylib": "b894e62666ef7e09704f1d45cb8f00d0cabeed4973cc20bcc0e7f23987e70987",
@@ -150,5 +164,6 @@
   "fullSuiteRerun": false,
   "rustBranchCoverageClaimed": false,
   "releasePublished": false,
-  "remoteCiRun": false
+  "remoteCiRun": false,
+  "debugNapiLinkWarning": "Debug-only linker warning: __eh_frame exceeds compact unwind table size; build succeeded. No release performance claim."
 }

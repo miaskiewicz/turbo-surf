@@ -6,6 +6,7 @@ use turbo_dom_browser_env::host_internals as host;
 
 struct Policy {
     backdrop: Cell<bool>,
+    initial_backdrop: Cell<Option<turbo_dom_parser::rtdom::tree::Handle>>,
 }
 
 fn check(scope: &mut v8::PinScope) -> Result<(), TouchError> {
@@ -75,6 +76,15 @@ impl TouchPolicy for Policy {
         _original_hit: v8::Local<'s, v8::Object>,
         client: [f64; 2],
     ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
+        if let Some(dialog) = self.initial_backdrop.get() {
+            let _document = host::enter_document_of(scope, document);
+            let open =
+                host::with_tree(|tree| tree.is_live(dialog) && tree.has_attribute(dialog, "open"));
+            // Match the native mouse policy: a dismissed backdrop cannot click behind it.
+            if open != Some(true) {
+                return Ok(None);
+            }
+        }
         self.hit(scope, document, client)
     }
 
@@ -101,6 +111,7 @@ pub(super) fn op_host_touch_hit<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
     let policy = Policy {
         backdrop: Cell::new(false),
+        initial_backdrop: Cell::new(None),
     };
     policy
         .hit(scope, document, [x, y])
@@ -145,6 +156,7 @@ pub(super) fn op_host_touch<'s>(
     let _document = host::enter_document_of(scope, document);
     let policy = Policy {
         backdrop: Cell::new(false),
+        initial_backdrop: Cell::new(None),
     };
     let hit = policy
         .hit(scope, document, coordinates.client)
@@ -152,6 +164,9 @@ pub(super) fn op_host_touch<'s>(
         .ok_or_else(|| JsErrorBox::generic("Native touch requires an element under the point"))?;
     let target = host::handle_of(scope, hit)
         .ok_or_else(|| JsErrorBox::type_error("Native touch target unavailable"))?;
+    if policy.backdrop.get() {
+        policy.initial_backdrop.set(Some(target));
+    }
     let internal = host::with_tree(|tree| match tree.local_name(target) {
         Some("textarea") => true,
         Some("input") => !matches!(

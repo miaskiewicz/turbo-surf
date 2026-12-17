@@ -169,3 +169,32 @@ async fn host_touch_suppresses_later_mouse_when_handler_disables_control() {
         r#"["mousedown"]"#
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_light_dismisses_popover_and_does_not_click_behind_closed_modal() {
+    let mut page = PageSession::open("<!doctype html><body style='margin:0'><button id=outside style='position:absolute;left:150px;top:150px;width:100px;height:50px'>outside</button><div id=p popover style='position:fixed;left:0;top:0;right:auto;bottom:auto;margin:0;width:20px;height:20px'>p</div><dialog id=d closedby=any style='position:fixed;left:0;top:0;right:auto;bottom:auto;margin:0;width:100px;height:100px;border:0;padding:0'><button>inside</button></dialog></body>", "https://example.test/", "", "", 60_000).await.unwrap();
+    page.eval("globalThis.outsideClicks=0;globalThis.pointer=[];document.querySelector('#outside').addEventListener('click',()=>outsideClicks++);for(const t of ['pointerdown','pointerup'])document.querySelector('#d').addEventListener(t,e=>pointer.push([t,e.target.id,e.isTrusted]));document.querySelector('#p').showPopover()").await.unwrap();
+    page.input(&json!([{ "touch": {"x":170,"y":170} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=String(document.querySelector('#p').matches(':popover-open'))")
+            .await
+            .unwrap(),
+        "false"
+    );
+    page.eval("outsideClicks=0;document.querySelector('#d').showModal()")
+        .await
+        .unwrap();
+    page.input(&json!([{ "touch": {"x":170,"y":170} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval(
+            "__RESULT=JSON.stringify([document.querySelector('#d').open,outsideClicks,pointer])"
+        )
+        .await
+        .unwrap(),
+        r#"[false,0,[["pointerdown","d",true],["pointerup","d",true]]]"#
+    );
+}

@@ -286,3 +286,94 @@ if (process.env.CANVAS_COVERAGE_OUT)
   process.on("exit", () =>
     fs.writeFileSync(process.env.CANVAS_COVERAGE_OUT, JSON.stringify(context.__coverage__)),
   );
+
+test("paused first-frame notification cannot duplicate a sink", () => {
+  const a = realm(),
+    track = { source: a.host, frame: {} },
+    video = { track };
+  const present = a.host.presentCanvasFrame;
+  let previous,
+    attempts = 0;
+  a.host.presentCanvasFrame = (sink, source, frame, time) => {
+    attempts++;
+    if (previous === frame) return false;
+    const first = !sink.presented;
+    const accepted = present(sink, source, frame, time);
+    previous = frame;
+    if (first && !sink.playing) a.host.surfCapturePump.notify("video", sink);
+    return accepted;
+  };
+  a.host.surfCapturePump.notify("video", video);
+  a.run();
+  while (a.pending.length) a.run();
+  const before = attempts;
+  track.frame = {};
+  video.playing = true;
+  a.host.surfCapturePump.notify("video", video);
+  a.run();
+  assert.equal(attempts - before, 1);
+  assert.equal(a.errors.length, 0);
+});
+test("reentrant same-document source change keeps one future registration", () => {
+  const a = realm(),
+    old = { source: a.host, frame: {} },
+    next = { source: a.host, frame: {} };
+  const video = { track: old, playing: true },
+    present = a.host.presentCanvasFrame;
+  let switched = false;
+  a.host.presentCanvasFrame = (...args) => {
+    if (!switched) {
+      switched = true;
+      video.track = next;
+      a.host.surfCapturePump.notify("video", video);
+      return false;
+    }
+    return present(...args);
+  };
+  a.host.surfCapturePump.notify("video", video);
+  a.run();
+  assert.equal(a.shown.length, 0);
+  assert.equal(a.pending.length, 1);
+  a.run();
+  assert.equal(a.shown.length, 1);
+  assert.equal(a.shown[0][1], next);
+});
+test("new sinks registered during presentation wait for the next render batch", () => {
+  const a = realm(),
+    track = { source: a.host, frame: {} };
+  const first = { track, playing: true },
+    second = { track, playing: true };
+  const present = a.host.presentCanvasFrame;
+  let registered = false;
+  a.host.presentCanvasFrame = (...args) => {
+    if (!registered) {
+      registered = true;
+      a.host.surfCapturePump.notify("video", second);
+    }
+    return present(...args);
+  };
+  a.host.surfCapturePump.notify("video", first);
+  a.run();
+  assert.equal(a.shown.length, 1);
+  a.run();
+  assert.equal(a.shown.length, 3);
+});
+test("retirement during presentation cannot resurrect or visit remaining sinks", () => {
+  const a = realm(),
+    track = { source: a.host, frame: {} };
+  const first = { track, playing: true },
+    second = { track, playing: true };
+  const present = a.host.presentCanvasFrame;
+  a.host.presentCanvasFrame = (...args) => {
+    a.host.surfCapturePump.notify("retire");
+    return present(...args);
+  };
+  a.host.surfCapturePump.notify("video", first);
+  a.host.surfCapturePump.notify("video", second);
+  a.run();
+  assert.equal(a.shown.length, 1);
+  assert.equal(a.closed.length, 1);
+  assert.equal(a.pending.length, 0);
+  a.host.surfCapturePump.notify("video", first);
+  assert.equal(a.pending.length, 0);
+});

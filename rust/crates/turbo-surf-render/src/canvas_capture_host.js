@@ -21,12 +21,13 @@ function __createCanvasCapturePump(
   const route = { __proto__: null, host, sourceHost, sinkNow };
   let sinks = [],
     queued = false,
-    retired = false;
+    retired = false,
+    ticking = false;
   function read(reference) {
     return apply(deref, reference, []);
   }
   function request() {
-    if (retired || queued || !sinks.length) return;
+    if (retired || queued || (!sinks.length && !ticking)) return;
     queued = true;
     schedule(tick);
   }
@@ -34,12 +35,20 @@ function __createCanvasCapturePump(
     if (retired) return;
     let entry = apply(get, known, [video]);
     if (!entry) {
-      entry = { __proto__: null, video: new WeakReference(video), owner: null, active: false };
+      entry = {
+        __proto__: null,
+        video: new WeakReference(video),
+        owner: null,
+        active: false,
+        listed: false,
+      };
       apply(set, known, [video, entry]);
     }
     entry.owner = new WeakReference(owner);
-    if (!entry.active) {
-      entry.active = true;
+    // Presentation may synchronously register this same sink again.
+    entry.active = true;
+    if (!entry.listed) {
+      entry.listed = true;
       sinks[sinks.length] = entry;
     }
     request();
@@ -74,20 +83,27 @@ function __createCanvasCapturePump(
   function tick(now) {
     queued = false;
     if (retired) return;
+    ticking = true;
+    // New sinks wait for the next render batch.
+    const current = sinks;
+    sinks = [];
     const live = [],
       byTrack = new FrameMap(),
       frames = [];
     let playing = false;
     try {
-      for (let i = 0; i < sinks.length; i++) {
+      for (let i = 0; i < current.length && !retired; i++) {
+        const entry = current[i];
         try {
-          if (visit(sinks[i], now, byTrack, frames)) playing = true;
+          if (visit(entry, now, byTrack, frames)) playing = true;
         } catch (error) {
           reportError(error);
         }
-        if (sinks[i].active) live[live.length] = sinks[i];
+        if (entry.active) live[live.length] = entry;
+        else entry.listed = false;
       }
     } finally {
+      ticking = false;
       for (let i = 0; i < frames.length; i++) {
         if (!frames[i]) continue;
         try {
@@ -97,6 +113,8 @@ function __createCanvasCapturePump(
         }
       }
     }
+    if (retired) return;
+    for (let i = 0; i < sinks.length; i++) live[live.length] = sinks[i];
     sinks = live;
     if (playing) request();
   }

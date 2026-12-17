@@ -176,3 +176,28 @@ async fn canvas_host_lazy_decoder_origin_redirect_and_stale_generation() {
         for key in ["crossDenied","redirectDenied","corsDenied","baseDenied","staleDenied","opaqueDenied"] { assert_eq!(value[key],true,"{key}: {value}"); }
     }).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn canvas_host_stream_track_migrates_to_same_origin_child_source() {
+    let value = evaluate(r#"(async()=>{
+      globalThis.__CANVAS_TEST_STAGE='prepare child source';
+      const child=document.createElement('iframe'),loaded=new Promise(resolve=>child.onload=resolve);document.body.append(child);await loaded;
+      const make=(doc,color)=>{const canvas=doc.createElement('canvas');canvas.width=1;canvas.height=1;const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return canvas;};
+      const canvasA=make(document,'red'),canvasC=make(child.contentDocument,'#00ff00');
+      const stream=canvasA.captureStream(0),trackA=stream.getVideoTracks()[0],childStream=canvasC.captureStream(0),trackC=childStream.getVideoTracks()[0];
+      const video=document.createElement('video');video.muted=true;
+      const next=()=>new Promise(resolve=>video.requestVideoFrameCallback(resolve));
+      const pixels=async()=>{const surface=document.createElement('canvas');surface.width=1;surface.height=1;surface.getContext('2d').drawImage(video,0,0);const frame=new VideoFrame(surface,{timestamp:0}),data=new Uint8Array(4);await frame.copyTo(data,{format:'RGBA'});frame.close();return Array.from(data);};
+      globalThis.__CANVAS_TEST_STAGE='first source presentation';
+      const first=next();video.srcObject=stream;await Promise.all([video.play(),first]);const red=await pixels();
+      globalThis.__CANVAS_TEST_STAGE='migrate stream track to child source';
+      const migrated=next();stream.removeTrack(trackA);stream.addTrack(trackC);trackC.requestFrame();await migrated;
+      video.pause();
+      globalThis.__CANVAS_TEST_STAGE='read migrated green pixels';
+      const green=await pixels();trackA.stop();trackC.stop();child.remove();
+      globalThis.__RESULT=JSON.stringify({red,green,sameStream:video.srcObject===stream});
+    })()"#).await;
+    assert_eq!(value["red"], serde_json::json!([255, 0, 0, 255]));
+    assert_eq!(value["green"], serde_json::json!([0, 255, 0, 255]));
+    assert_eq!(value["sameStream"], true);
+}

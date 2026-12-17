@@ -1,0 +1,79 @@
+{
+  "scope": "exact final archive pin; ordinary debug NAPI build and addon load only",
+  "consumerCodeBase": "e86e67cadc9056af0f3f74a5b6479241765bb517",
+  "consumerVersion": "0.8.10",
+  "producerSource": "1729f26f9d1cd63c7d731d410ae258e7b4c21a42",
+  "producerReceiptSha256": "499f8f6ec509b6f7f1f93aa0396cb6d9c3c4b1c86538e9b434d871636b2a1c2b",
+  "archives": [
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-0.8.11.crate",
+      "bytes": 972346,
+      "sha256": "bd1dec0f97ba3422ccdbc895c21751dacfdef7a92281c86aaa26f53891a1747a"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-browser-env-0.8.11.crate",
+      "bytes": 3701944,
+      "sha256": "438a22bdc78554ce91b2ccc167f105df7e392c8a6040bc1f59d2e6d7c8a16f51"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-layout-0.8.11.crate",
+      "bytes": 7846645,
+      "sha256": "4d08b5e35656859032ba60d1fe65c11ff3608f7c9732066364dc8cd83164718a"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-raster-0.8.11.crate",
+      "bytes": 815026,
+      "sha256": "85dd407d29e53948d8d7607edff690808358bd47d0f048dfc9b162a982560d68"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-tiny-skia-0.11.4.crate",
+      "bytes": 214225,
+      "sha256": "013f1561b35d97a4757459e5ac31918092d63219a2c1cf1c02f27adc5cbe7fb1"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-v8-158.0.0.crate",
+      "bytes": 424276,
+      "sha256": "570ffdc2204ac2fa339e886ef82d0f400b1ba6b0dd7bb176f8fdab8a932f0b9d"
+    }
+  ],
+  "sdkArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+  "sdkBindingSha256": "d9bd6f77bfcfc6910c68c13c6894b55c4f11773888a4fd786045a6de1fa055c0",
+  "buildCommand": "source /private/tmp/pi-strict-sdk-env.sh; CARGO_HOME=/private/tmp/rc0811-surf-host-cargo-home-1729f26f9 CARGO_TARGET_DIR=\"$PWD/target\" cargo build --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-napi",
+  "sourceRoot": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf",
+  "target": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target",
+  "jobs": 2,
+  "buildExitCode": 0,
+  "buildElapsed": "4m22s",
+  "buildLogSha256": "4ee1c30983b2923f60283642e9ac9081dcc42e90dc306b6fefc03a2f186a5a69",
+  "sourceInputsUnchangedDuringBuild": true,
+  "lockSha256": "bf3e03993322492e2af965b7cf11535a35edff23709a582bcb1428917cd270f7",
+  "addonLoad": {
+    "loaded": true,
+    "liveTouchTap": true,
+    "liveOpen": true,
+    "version": "0.8.10"
+  },
+  "addonLoadLogSha256": "7fc65ed4b94d6e1a2ef61717c603428fc9e993b6702456dd1ebced46e042ec83",
+  "artifacts": {
+    "raw": {
+      "path": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target/debug/libturbo_surf_napi.dylib",
+      "sha256": "3ac4dd43c477efc8af1595272c2b1475f1c943cc91c33c3324f87ed44912470c"
+    },
+    "signedLoadCopy": {
+      "path": "/private/tmp/rc0811-final-1729-debug.node",
+      "sha256": "e0eea61b6f84ed1136cc20ce8733a603c9c7151a56b54a7f972f08a9ec3979e1"
+    }
+  },
+  "prior790RawArtifactPreserved": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-1729f26f9/surf/prior-790-debug.dylib",
+  "prior790SignedArtifactPreserved": "/private/tmp/rc0811-new-debug.node",
+  "priorFunctionalReceipt": "dom-0811-host.json",
+  "priorFunctionalSource": "790e72a5f52bd514fc3240342ca1aa18bebe8bd5",
+  "producerDelta": "seven comments, adjacent export ordering, documentation and tests; no runtime behavior change",
+  "deltaAudit": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-1729f26f9/producer-delta-from-790.json",
+  "fullSuiteRerun": false,
+  "coverageRerun": false,
+  "producerFullCIClaimed": false,
+  "registryPublicationClaimed": false,
+  "buildWarning": "Debug linker __eh_frame compact unwind table size warning; build succeeded. No release performance claim.",
+  "loadCheckCorrection": "Initial check expected liveTouchTap on Session.prototype; actual public API is top-level binding.liveTouchTap. Corrected against exports; initial test-check error retained separately."
+}

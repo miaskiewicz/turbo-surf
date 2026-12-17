@@ -1,79 +1,101 @@
 {
-  "scope": "exact final archive pin; ordinary debug NAPI build and addon load only",
-  "consumerCodeBase": "e86e67cadc9056af0f3f74a5b6479241765bb517",
+  "scope": "Exact verified archive repin; ordinary debug NAPI build and actual addon load only",
+  "consumerCodeBase": "00df4dbfedaefe057ed749fd4738e64a6625ddc5",
   "consumerVersion": "0.8.10",
-  "producerSource": "1729f26f9d1cd63c7d731d410ae258e7b4c21a42",
-  "producerReceiptSha256": "499f8f6ec509b6f7f1f93aa0396cb6d9c3c4b1c86538e9b434d871636b2a1c2b",
+  "producerSource": "4ad6519a211d9ac2b7e0b31e2d207eead64fe99d",
+  "producerReceipt": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/rust-artifacts-receipt.json",
+  "producerReceiptSha256": "9c1b4a6f540d20a2d322d26475796d32e32f8f530fc0546b6e648543db1a033c",
   "archives": [
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-0.8.11.crate",
-      "bytes": 972346,
-      "sha256": "bd1dec0f97ba3422ccdbc895c21751dacfdef7a92281c86aaa26f53891a1747a"
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-0.8.11.crate",
+      "bytes": 972382,
+      "sha256": "7644fd2639b8c8a47058f8f39177fcfa136099274a88bcff2131de5c92b3bba3"
     },
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-browser-env-0.8.11.crate",
-      "bytes": 3701944,
-      "sha256": "438a22bdc78554ce91b2ccc167f105df7e392c8a6040bc1f59d2e6d7c8a16f51"
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-browser-env-0.8.11.crate",
+      "bytes": 3714448,
+      "sha256": "f5323813a09805e12fad9a6525955c2cd5f744cc589ce6d1aee06e9221867c68"
     },
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-layout-0.8.11.crate",
-      "bytes": 7846645,
-      "sha256": "4d08b5e35656859032ba60d1fe65c11ff3608f7c9732066364dc8cd83164718a"
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-layout-0.8.11.crate",
+      "bytes": 7853235,
+      "sha256": "39ea7ab58f23cd2e84f3a2aa8b87b32e0ba127cfb48f67b4fc766f6efca7ae9b"
     },
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-raster-0.8.11.crate",
-      "bytes": 815026,
-      "sha256": "85dd407d29e53948d8d7607edff690808358bd47d0f048dfc9b162a982560d68"
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-raster-0.8.11.crate",
+      "bytes": 815564,
+      "sha256": "872d90baaa7f2fb853c4f673c453227f7c865eb31a6d432c79c61a8875bbc7d2"
     },
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-tiny-skia-0.11.4.crate",
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-tiny-skia-0.11.4.crate",
       "bytes": 214225,
       "sha256": "013f1561b35d97a4757459e5ac31918092d63219a2c1cf1c02f27adc5cbe7fb1"
     },
     {
-      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-1729f26f9-20261217T200917Z/artifacts/turbo-dom-v8-158.0.0.crate",
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-4ad6519a2-20261217T233514Z/artifacts/turbo-dom-v8-158.0.0.crate",
       "bytes": 424276,
       "sha256": "570ffdc2204ac2fa339e886ef82d0f400b1ba6b0dd7bb176f8fdab8a932f0b9d"
     }
   ],
   "sdkArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
   "sdkBindingSha256": "d9bd6f77bfcfc6910c68c13c6894b55c4f11773888a4fd786045a6de1fa055c0",
-  "buildCommand": "source /private/tmp/pi-strict-sdk-env.sh; CARGO_HOME=/private/tmp/rc0811-surf-host-cargo-home-1729f26f9 CARGO_TARGET_DIR=\"$PWD/target\" cargo build --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-napi",
-  "sourceRoot": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf",
-  "target": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target",
-  "jobs": 2,
-  "buildExitCode": 0,
-  "buildElapsed": "4m22s",
-  "buildLogSha256": "4ee1c30983b2923f60283642e9ac9081dcc42e90dc306b6fefc03a2f186a5a69",
-  "sourceInputsUnchangedDuringBuild": true,
-  "lockSha256": "bf3e03993322492e2af965b7cf11535a35edff23709a582bcb1428917cd270f7",
-  "addonLoad": {
-    "loaded": true,
-    "liveTouchTap": true,
-    "liveOpen": true,
-    "version": "0.8.10"
-  },
-  "addonLoadLogSha256": "7fc65ed4b94d6e1a2ef61717c603428fc9e993b6702456dd1ebced46e042ec83",
-  "artifacts": {
-    "raw": {
-      "path": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target/debug/libturbo_surf_napi.dylib",
-      "sha256": "3ac4dd43c477efc8af1595272c2b1475f1c943cc91c33c3324f87ed44912470c"
+  "build": {
+    "producerSource": "4ad6519a211d9ac2b7e0b31e2d207eead64fe99d",
+    "consumerBaseCommit": "00df4dbfedaefe057ed749fd4738e64a6625ddc5",
+    "command": [
+      "cargo",
+      "build",
+      "--manifest-path",
+      "rust/Cargo.toml",
+      "--locked",
+      "--offline",
+      "--jobs",
+      "2",
+      "-p",
+      "turbo-surf-napi",
+      "--message-format=json"
+    ],
+    "exitCode": 0,
+    "seconds": 221.2,
+    "inputsUnchanged": true,
+    "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+    "sourceRoot": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf",
+    "target": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target",
+    "cargoHome": "/private/tmp/rc0811-surf-host-cargo-home-4ad6519a2",
+    "logSHA256": "5480510083b0a0a80fb536215c506c50d3e5669560376bc3d9a6be56235c3fc1",
+    "artifact": {
+      "built": "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target/debug/libturbo_surf_napi.dylib",
+      "saved": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-4ad6519a2/surf/turbo-surf-4ad6519a2.node",
+      "rawSHA256": "38bf495616ebe4620099d9f57b8e2ea34f0a6291593de7aa22ee60c4ecb69384",
+      "signedSHA256": "d517a9ab2e61192f585657b6012df34e01dff5c4efc93d3e7c55d9dd9eb3f768",
+      "bytes": 346467296
     },
-    "signedLoadCopy": {
-      "path": "/private/tmp/rc0811-final-1729-debug.node",
-      "sha256": "e0eea61b6f84ed1136cc20ce8733a603c9c7151a56b54a7f972f08a9ec3979e1"
-    }
+    "addonLoadExit": 0,
+    "addonLoad": "{\"version\":\"0.8.10\",\"liveOpen\":true,\"liveTouchTap\":true}"
   },
-  "prior790RawArtifactPreserved": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-1729f26f9/surf/prior-790-debug.dylib",
-  "prior790SignedArtifactPreserved": "/private/tmp/rc0811-new-debug.node",
+  "sourceInputsUnchangedDuringBuild": true,
+  "unchangedSourceFilesVerified": 1650,
+  "singleV8Packages": [
+    "registry+https://github.com/rust-lang/crates.io-index#turbo-dom-v8@158.0.0"
+  ],
+  "addonLoad": {
+    "version": "0.8.10",
+    "liveOpen": true,
+    "liveTouchTap": true
+  },
+  "warnings": [
+    "linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected"
+  ],
+  "previousPinReceipt": "dom-0811-1729-build.json",
+  "prior1729RawArtifact": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-4ad6519a2/surf/prior-1729-debug.dylib",
+  "prior1729SignedArtifact": "/private/tmp/rc0811-final-1729-debug.node",
   "priorFunctionalReceipt": "dom-0811-host.json",
   "priorFunctionalSource": "790e72a5f52bd514fc3240342ca1aa18bebe8bd5",
-  "producerDelta": "seven comments, adjacent export ordering, documentation and tests; no runtime behavior change",
-  "deltaAudit": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-1729f26f9/producer-delta-from-790.json",
   "fullSuiteRerun": false,
   "coverageRerun": false,
   "producerFullCIClaimed": false,
   "registryPublicationClaimed": false,
-  "buildWarning": "Debug linker __eh_frame compact unwind table size warning; build succeeded. No release performance claim.",
-  "loadCheckCorrection": "Initial check expected liveTouchTap on Session.prototype; actual public API is top-level binding.liveTouchTap. Corrected against exports; initial test-check error retained separately."
+  "rawEvidence": "/Users/grzegorz/github-flux/turbo-dom/.evidence/consumer-final-4ad6519a2/surf",
+  "consumerRuntimeChanges": false,
+  "producerDelta": "Includes reviewed producer layout performance improvements and native UTF-16 fatal stream recovery fix; earlier functional controls retain their original source."
 }

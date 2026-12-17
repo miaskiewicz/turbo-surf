@@ -58,13 +58,15 @@ sources can reject exact capture; the host does not invent replacement pixels.
 ## Source-scoped validation
 
 The release branch selects verified local Turbo-DOM archives from exact source
-`1729f26f9d1cd63c7d731d410ae258e7b4c21a42`. The separate
+`4ad6519a211d9ac2b7e0b31e2d207eead64fe99d`. The separate
 [final-pin build receipt](evidence/dom-0811-final-pin.json) records the ordinary
 addon build against that graph. Earlier functional controls and strict JS helper
 coverage remain attributed to producer `790e72a5f` in the
 [host integration receipt](evidence/dom-0811-host.json).
 
-The producer delta since those functional checks contains comments, adjacent
-export ordering, documentation and tests; it adds no runtime behavior. The final
-repin does not repeat the full suite or establish producer CI acceptance or
-published registry availability.
+This pin includes reviewed producer layout performance improvements and native
+UTF-16 fatal stream recovery. The dependency-only consumer validation checks
+build and actual addon loading; it does not repeat the full suite or claim all
+changed producer behavior was retested in Surf. Earlier functional and coverage
+controls retain their exact source. The [previous1729 build](evidence/dom-0811-1729-build.json)
+and artifacts remain saved. Producer full CI and registry availability remain separate.

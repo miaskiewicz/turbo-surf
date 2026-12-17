@@ -9,7 +9,7 @@ fn focus(scope: &mut v8::PinScope, target: v8::Local<v8::Object>) {
     if let Some(hook) = context.get_slot::<TouchFocus>() {
         let callback = v8::Local::new(scope, &hook.0);
         let receiver = v8::undefined(scope);
-        callback.call(scope, receiver.into(), &[target.into()]);
+        let _ = callback.call(scope, receiver.into(), &[target.into()]);
     }
 }
 

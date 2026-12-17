@@ -9,6 +9,12 @@ async fn page() -> PageSession {
 #[tokio::test(flavor = "current_thread")]
 async fn host_touch_is_trusted_focused_and_cancellation_suppresses_compatibility() {
     let mut page = page().await;
+    // Keep bootstrap stack headroom independent of later assertion futures.
+    Box::pin(assert_trusted_touch_focus_and_activation(&mut page)).await;
+    Box::pin(assert_touch_cancellation_and_synthetic_trust(&mut page)).await;
+}
+
+async fn assert_trusted_touch_focus_and_activation(page: &mut PageSession) {
     page.eval(r#"globalThis.rows=[];globalThis.block=false;const q=document.querySelector('#q');for(const type of ['pointerdown','touchstart','pointerup','touchend','mousedown','mouseup','click'])q.addEventListener(type,e=>{rows.push([e.type,e.isTrusted]);if(block&&e.type==='touchstart')e.preventDefault()},{passive:false});"#).await.unwrap();
     page.input(&json!([{ "touch": {"x":20.25,"y":20.5} }]))
         .await
@@ -39,6 +45,9 @@ async fn host_touch_is_trusted_focused_and_cancellation_suppresses_compatibility
             .unwrap(),
         "true"
     );
+}
+
+async fn assert_touch_cancellation_and_synthetic_trust(page: &mut PageSession) {
     page.eval("rows=[];block=true").await.unwrap();
     page.input(&json!([{ "touch": {"x":20,"y":20} }]))
         .await
@@ -262,63 +271,5 @@ async fn touch_bootstrap_combined_disabled() {
         result.is_ok(),
         "bootstrap failed for {html:?}: {:?}",
         result.as_ref().err()
-    );
-}
-
-// Same markup and assertions as the original; only helper-future storage differs.
-#[tokio::test(flavor = "current_thread")]
-async fn host_touch_heapboxed_helper_is_trusted_focused_and_cancellation_suppresses_compatibility()
-{
-    let mut page = Box::pin(page()).await;
-    page.eval(r#"globalThis.rows=[];globalThis.block=false;const q=document.querySelector('#q');for(const type of ['pointerdown','touchstart','pointerup','touchend','mousedown','mouseup','click'])q.addEventListener(type,e=>{rows.push([e.type,e.isTrusted]);if(block&&e.type==='touchstart')e.preventDefault()},{passive:false});"#).await.unwrap();
-    page.input(&json!([{ "touch": {"x":20.25,"y":20.5} }]))
-        .await
-        .unwrap();
-    let rows: Value =
-        serde_json::from_str(&page.eval("__RESULT=JSON.stringify(rows)").await.unwrap()).unwrap();
-    assert_eq!(
-        rows,
-        json!([
-            ["pointerdown", true],
-            ["touchstart", true],
-            ["pointerup", true],
-            ["touchend", true],
-            ["mousedown", true],
-            ["mouseup", true],
-            ["click", true]
-        ])
-    );
-    assert_eq!(
-        page.eval("__RESULT=document.activeElement.id")
-            .await
-            .unwrap(),
-        "q"
-    );
-    assert_eq!(
-        page.eval("__RESULT=String(navigator.userActivation.hasBeenActive)")
-            .await
-            .unwrap(),
-        "true"
-    );
-    page.eval("rows=[];block=true").await.unwrap();
-    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
-        .await
-        .unwrap();
-    let rows: Value =
-        serde_json::from_str(&page.eval("__RESULT=JSON.stringify(rows)").await.unwrap()).unwrap();
-    assert_eq!(
-        rows,
-        json!([
-            ["pointerdown", true],
-            ["touchstart", true],
-            ["pointerup", true],
-            ["touchend", true]
-        ])
-    );
-    assert_eq!(
-        page.eval("const e=new TouchEvent('touchstart');__RESULT=String(e.isTrusted)")
-            .await
-            .unwrap(),
-        "false"
     );
 }

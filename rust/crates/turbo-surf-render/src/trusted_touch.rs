@@ -12,7 +12,14 @@ struct Policy {
 
 fn check(scope: &mut v8::PinScope) -> Result<(), TouchError> {
     let state = JsRuntime::op_state_from(scope);
-    input_runs::check_host_input(&mut state.borrow_mut()).map_err(|_| TouchError::Interrupted)
+    let result = input_runs::check_host_input(&mut state.borrow_mut());
+    result.map_err(|_| TouchError::Interrupted)
+}
+
+// The producer callback permits independently scoped input handles.
+fn activate(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) {
+    let document = v8::Local::new(scope, document);
+    user_activation::activate_host_document(scope, document);
 }
 
 impl Policy {
@@ -246,7 +253,7 @@ pub(super) fn op_host_touch<'s>(
         document,
         crate::browser_env::TouchPhase::Start,
         &[point],
-        user_activation::activate_host_document,
+        activate,
         focus,
         &policy,
     )
@@ -258,7 +265,7 @@ pub(super) fn op_host_touch<'s>(
                 document,
                 crate::browser_env::TouchPhase::Cancel,
                 &[point],
-                user_activation::activate_host_document,
+                activate,
                 focus,
                 &policy,
             );
@@ -270,7 +277,7 @@ pub(super) fn op_host_touch<'s>(
             document,
             crate::browser_env::TouchPhase::End,
             &[point],
-            user_activation::activate_host_document,
+            activate,
             focus,
             &policy,
         )

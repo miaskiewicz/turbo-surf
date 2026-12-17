@@ -5,7 +5,18 @@ async fn evaluate(script: &str) -> serde_json::Value {
     let mut page = PageSession::open("<body></body>", "https://canvas-host.test/", "", "", 5000)
         .await
         .unwrap();
-    serde_json::from_str(&page.eval(script).await.unwrap()).unwrap()
+    let wrapped = format!(
+        r#"globalThis.__CANVAS_TEST_STAGE='start';
+({script}).catch(error=>{{globalThis.__RESULT=JSON.stringify({{__failure:{{stage:globalThis.__CANVAS_TEST_STAGE,name:error?.name,message:error?.message,stack:error?.stack}}}});}})"#
+    );
+    let result = page.eval(&wrapped).await.unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result)
+        .unwrap_or_else(|error| panic!("Canvas result missing: {error}; raw={result:?}"));
+    assert!(
+        value.get("__failure").is_none(),
+        "Canvas async failure: {value}"
+    );
+    value
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -13,18 +24,28 @@ async fn canvas_host_manual_red_blue_pixels_and_fanout() {
     let value = evaluate(r#"(async()=>{
       const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
       const context=canvas.getContext('2d');context.fillStyle='red';context.fillRect(0,0,1,1);
+      globalThis.__CANVAS_TEST_STAGE='capture stream';
       const stream=canvas.captureStream(0),track=stream.getVideoTracks()[0];
       const first=document.createElement('video'),second=document.createElement('video');
       const next=video=>new Promise(resolve=>video.requestVideoFrameCallback(resolve));
+      globalThis.__CANVAS_TEST_STAGE='attach same-document sinks';
       const one=next(first),two=next(second);first.srcObject=stream;second.srcObject=stream;
+      globalThis.__CANVAS_TEST_STAGE='unmuted autoplay control';
+      let autoplay='';try{await first.play();}catch(error){autoplay=error.name;}
+      first.muted=true;second.muted=true;
+      globalThis.__CANVAS_TEST_STAGE='await first play and presentations';
       const playOne=first.play(),playTwo=second.play();await Promise.all([one,two,playOne,playTwo]);
       const pixels=async video=>{const surface=document.createElement('canvas');surface.width=1;surface.height=1;surface.getContext('2d').drawImage(video,0,0);const frame=new VideoFrame(surface,{timestamp:0}),data=new Uint8Array(4);await frame.copyTo(data,{format:'RGBA'});frame.close();return Array.from(data);};
+      globalThis.__CANVAS_TEST_STAGE='read red video pixels';
       const red=await pixels(first);
+      globalThis.__CANVAS_TEST_STAGE='request blue frame';
       const blueOne=next(first),blueTwo=next(second);context.fillStyle='blue';context.fillRect(0,0,1,1);track.requestFrame();
       await Promise.all([blueOne,blueTwo]);first.pause();second.pause();
+      globalThis.__CANVAS_TEST_STAGE='read blue video pixels';
       const blue=[await pixels(first),await pixels(second)];track.stop();
-      globalThis.__RESULT=JSON.stringify({red,blue,ended:track.readyState});
+      globalThis.__RESULT=JSON.stringify({red,blue,ended:track.readyState,autoplay});
     })()"#).await;
+    assert_eq!(value["autoplay"], "NotAllowedError");
     assert_eq!(value["red"], serde_json::json!([255, 0, 0, 255]));
     assert_eq!(
         value["blue"],
@@ -57,19 +78,28 @@ async fn canvas_host_same_origin_child_and_guest_tampering() {
       const frame=document.createElement('iframe');const loaded=new Promise(resolve=>frame.onload=resolve);document.body.append(frame);await loaded;
       const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
       const context=canvas.getContext('2d');context.fillStyle='red';context.fillRect(0,0,1,1);
+      globalThis.__CANVAS_TEST_STAGE='capture stream';
       const stream=canvas.captureStream(0),track=stream.getVideoTracks()[0];
       const video=frame.contentDocument.createElement('video');
       const proto=frame.contentWindow.HTMLMediaElement.prototype;
-      const setSource=Object.getOwnPropertyDescriptor(proto,'srcObject').set,play=proto.play,pause=proto.pause;
+      const setSource=Object.getOwnPropertyDescriptor(proto,'srcObject').set,setMuted=Object.getOwnPropertyDescriptor(proto,'muted').set,play=proto.play,pause=proto.pause;
       const callback=frame.contentWindow.HTMLVideoElement.prototype.requestVideoFrameCallback;
       Object.defineProperty(video,'paused',{value:true});Object.defineProperty(video,'srcObject',{value:null});
       Object.defineProperty(track,'readyState',{value:'ended'});
-      const presented=new Promise(resolve=>callback.call(video,resolve));setSource.call(video,stream);await Promise.all([play.call(video),presented]);pause.call(video);
+      globalThis.__CANVAS_TEST_STAGE='attach child sink';
+      const presented=new Promise(resolve=>callback.call(video,resolve));setSource.call(video,stream);
+      globalThis.__CANVAS_TEST_STAGE='unmuted child autoplay control';
+      let autoplay='';try{await play.call(video);}catch(error){autoplay=error.name;}
+      setMuted.call(video,true);
+      globalThis.__CANVAS_TEST_STAGE='await child play and presentation';
+      await Promise.all([play.call(video),presented]);pause.call(video);
+      globalThis.__CANVAS_TEST_STAGE='read child video pixels';
       const surface=document.createElement('canvas');surface.width=1;surface.height=1;surface.getContext('2d').drawImage(video,0,0);const pixels=new Uint8Array(4),vf=new VideoFrame(surface,{timestamp:0});await vf.copyTo(pixels,{format:'RGBA'});vf.close();track.stop();frame.remove();
-      globalThis.__RESULT=JSON.stringify({pixels:Array.from(pixels),spoof:video.paused});
+      globalThis.__RESULT=JSON.stringify({pixels:Array.from(pixels),spoof:video.paused,autoplay});
     })()"#).await;
     assert_eq!(value["pixels"], serde_json::json!([255, 0, 0, 255]));
     assert_eq!(value["spoof"], true);
+    assert_eq!(value["autoplay"], "NotAllowedError");
 }
 
 async fn image_origins() -> (String, String) {

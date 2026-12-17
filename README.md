@@ -533,6 +533,9 @@ for acceptance results and remaining limits.
 A shell must be executed before classifying the final outcome; `/sorry` alone does not
 prove IP reputation is the cause.
 
+For the Turbo-DOM 0.8.11 native tap and canvas capture paths, see
+[host integration and current limits](docs/DOM-0.8.11-HOST.md).
+
 ### Historical Chrome parity (0.6.0)
 
 Remeasured on 2026-10-29 (turbo-surf 166d2d6, turbo-dom 0189e4d) against frozen headless

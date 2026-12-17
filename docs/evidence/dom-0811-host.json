@@ -1,0 +1,154 @@
+{
+  "consumer": "turbo-surf",
+  "consumerVersion": "0.8.10",
+  "validatedCodeCommit": "fef4facdeb317155e1a8dde5de2f4c2c0f3d10d7",
+  "producerVersion": "0.8.11",
+  "producerSource": "790e72a5f52bd514fc3240342ca1aa18bebe8bd5",
+  "producerReceiptSha256": "6df396db2560590340cac5fef05cf846513c2386d8c47215017d331d0276d960",
+  "provisionalCandidate": true,
+  "archives": [
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-0.8.11.crate",
+      "bytes": 972198,
+      "sha256": "1376ad6581c0d8442b7be7f821501052a8902388d89d5b79dd254a3e49d5a67b"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-browser-env-0.8.11.crate",
+      "bytes": 3701595,
+      "sha256": "e58babc08760f69849d26f75f5df1711d24c30817459c31056b36e6cc698cfbd"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-layout-0.8.11.crate",
+      "bytes": 7846336,
+      "sha256": "d461da9046dfaa9cc44c57b9363cb3c62bbe1711b26b4c60dfb3deea226d08e3"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-raster-0.8.11.crate",
+      "bytes": 814362,
+      "sha256": "c04383dfc7a852dc60c1e601dc247976856e691a56b42cfd42ee2340ac1a0921"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-tiny-skia-0.11.4.crate",
+      "bytes": 214225,
+      "sha256": "013f1561b35d97a4757459e5ac31918092d63219a2c1cf1c02f27adc5cbe7fb1"
+    },
+    {
+      "path": "/Users/grzegorz/github-flux/turbo-dom/.evidence/local-rc-0.8.11-790e72a5f-20261217T171731Z/artifacts/turbo-dom-v8-158.0.0.crate",
+      "bytes": 424276,
+      "sha256": "570ffdc2204ac2fa339e886ef82d0f400b1ba6b0dd7bb176f8fdab8a932f0b9d"
+    }
+  ],
+  "sdkArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+  "sdkBindingSha256": "d9bd6f77bfcfc6910c68c13c6894b55c4f11773888a4fd786045a6de1fa055c0",
+  "sourceInputsSha256": {
+    "harness/canvas-capture-host.test.cjs": "de6919d0f0509ec8e2459167b33f0a9ec32072aa8b49314013dd02957b8a823e",
+    "package.json": "a68662eca0d786b1cf3f7e0b0588245970d6aa01f3763bc7b9a80dd010a33fc7",
+    "rust/Cargo.lock": "c87a654d1b5ea4cf9e889e9ae7774528f8723b79a1758c17c1ecd1c4dd741dec",
+    "rust/crates/turbo-surf-napi/src/lib.rs": "af9ac13cf2a6b9c5e4d5692b1f762cd294a7762f707900b6e29776b626f242b3",
+    "rust/crates/turbo-surf-napi/src/session.rs": "07c2e52b1c96a7275e5c5bf9e5144bb1365a170245297f7d694a906b687d9e50",
+    "rust/crates/turbo-surf-render/Cargo.toml": "7152ff17636f06344b71b33045d4a2c3044027e0571b3f5a8e18d1212722b591",
+    "rust/crates/turbo-surf-render/src/canvas_capture_host.js": "0d002a4ac494366b70f0f5ca8d12e5388aa4290a27c39dda351c2ce2316a8e54",
+    "rust/crates/turbo-surf-render/src/canvas_image.rs": "c15279cc2c656b4ef4d84031bcfe5526a62ca64e14d995bb95257376c95dcf95",
+    "rust/crates/turbo-surf-render/src/canvas_image_host.js": "6e40abf0d83e3b4095cd887c7a84c4f2957ca86081b7aeb0f972325905c390c8",
+    "rust/crates/turbo-surf-render/src/canvas_media_stubs.js": "8f694e7b1f74fcc0cd0a1bb359cd24b8012d149ed4f5bbdccdd2c71df8c731b4",
+    "rust/crates/turbo-surf-render/src/host_input.js": "114bad591fa3be76efcf5366375e7653548b9f7233df95d570976b8097269a22",
+    "rust/crates/turbo-surf-render/src/input_runs.rs": "3eaf35d79558c283425bfa61ac1f8a7c7be94c48aa4d21f7a2557a92790732e3",
+    "rust/crates/turbo-surf-render/src/live_layout_backend.rs": "3abad01a1cfb545f37241aaf9e18499106fe9e3d0be8c51fa47fbcec8956d50b",
+    "rust/crates/turbo-surf-render/src/resident_image_assets.rs": "f5e25a5f8d57ce50ee6751582f0078aa8750040ce104ebe8a3107103ddddf338",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "36719b34a4d3578efd6262ed5272fb2ad79ca1c810d3e3dd4e71254949af54f5",
+    "rust/crates/turbo-surf-render/src/trusted_touch.rs": "106956e7bfe06d4ee929180d4deff8d8831ac5bb827d74b9b27cd0a1f09667bb",
+    "rust/crates/turbo-surf-render/src/user_activation.rs": "19b81077e2a05b7f2e55a012446376a0e142f80e126079f5d30c9a78993eb42b",
+    "rust/crates/turbo-surf-render/tests/api_contracts.rs": "b3f87d947eade8083c4d2c0207849f5bcf3de3c8896f6ad25f0cbcadd36755dd",
+    "rust/crates/turbo-surf-render/tests/canvas_host.rs": "59d045d3a1a575312dbb05c603bdd78d2d561ae5168822b938a65f404991a7cb",
+    "rust/crates/turbo-surf-render/tests/trusted_touch.rs": "bc33fa1f7e4991603e8b9d9ff45f81a516e3c428a146d85c2d7afed720674e0b",
+    "rust/playwright-shim/host-touch-routing.test.mjs": "161022614febf2b81e8bb21c078ef8e1a976c79cb33bbfcc906e8960d364364a",
+    "rust/playwright-shim/index.mjs": "274394e6833eb99ef9384ffb8829fa6a15c8337f22013f6df3df5e1956aef15f",
+    "rust/playwright-shim/input-hardware.test.mjs": "d9f3d371fa001cc5a899ae30137c8940223d6fe54f1a34b8fec99e7d8ceec1c4",
+    "rust/playwright-shim/press-signal-scope.test.mjs": "98c20d1380447ff51e6d2ee9a185a1c79cbfdc91296e1e04dae9c23644ba6276",
+    "rust/playwright-shim/touchscreen-routing.test.mjs": "202ddc7efa00a3a83889be2152e0dc3faf18b58168eb89fa0f757da92d3cc71b"
+  },
+  "validation": {
+    "nativeCanvas": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "nativeTouch": {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    "nativeBootstrap": {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "touchRoutingJavaScript": {
+      "passed": 6,
+      "failed": 0
+    },
+    "canvasHostJavaScript": {
+      "passed": 16,
+      "failed": 0,
+      "coverage": {
+        "lines": [111, 111],
+        "branches": [68, 68],
+        "statements": [134, 134],
+        "functions": [11, 11]
+      },
+      "files": ["canvas_capture_host.js", "canvas_image_host.js", "canvas_media_stubs.js"]
+    },
+    "actualDebugNapiBuild": "PASS",
+    "realPlaywrightAddonTouchSmoke": "PASS: seven trusted events, focus, cancellation suppresses compatibility mouse events",
+    "strictClippy": "PASS: turbo-surf-render + turbo-surf-napi, all targets, -D warnings; final subsequent edit was one passing canvas regression only",
+    "rustComplexity": "PASS: all tracked Rust, maximum 15",
+    "javascriptComplexity": "PASS: existing gate plus all three embedded canvas scripts, maximum 15",
+    "rustFormat": "PASS"
+  },
+  "commands": {
+    "nativeBuild": "source /private/tmp/pi-strict-sdk-env.sh; CARGO_HOME=/private/tmp/rc0811-surf-host-cargo-home-790e72a5f CARGO_TARGET_DIR=\"$PWD/target\" cargo test --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-render --test trusted_touch --test canvas_host --no-run",
+    "touch": "target/debug/deps/trusted_touch-a3412e41e1981968 --test-threads=1",
+    "canvas": "target/debug/deps/canvas_host-f51497a2626af33e --test-threads=1",
+    "clippy": "cargo clippy --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-render -p turbo-surf-napi --all-targets -- -D warnings",
+    "napi": "cargo build --manifest-path rust/Cargo.toml --locked --offline --jobs 2 -p turbo-surf-napi",
+    "addonSmoke": "TURBO_SURF_NAPI_PATH=/private/tmp/rc0811-new-debug.node node /private/tmp/rc0811-trusted-touch-addon-smoke.mjs"
+  },
+  "rawEvidenceDirectory": "/Users/grzegorz/github-flux/turbo-dom/.evidence/surf-host-integration-790e72a5f",
+  "logsSha256": {
+    "scoped-build.log": "17f71fb5cb9573753ea5b949cfa3c89911adffbd1ba53de84b1969a979274784",
+    "scoped-build-fixtures.log": "5037cc1b0d7b04706c2d1e0fa18ca2d61f37cf86446db496a263a4cbdafc25cb",
+    "touch-build-stack-safe.log": "d7dd370cab264b12723e39a56d75a3ea62925892aa9bf15313bacd4c58655744",
+    "trusted-touch-stack-safe-tests.log": "e1ed48e000e5daa9ef7634d8acaba4f47677fe6e6fa8420834a444dc95ac6c03",
+    "canvas-build-migration.log": "ddf5b84010f9f9a73f93aec282f95fb3a6b11d61153271daf36d65f330898f5d",
+    "canvas-host-tests-final.log": "afa2eef5281db51ad18060be36085f61418492ac4a2d197703d24a45945ca911",
+    "scoped-clippy.log": "44462435124f94a7169f17b7a11ffb88ce68614bf5a51eeda31990182be1ee9a",
+    "rust-complexity-final.log": "5b51ad3054f776d0ac285fc40874e34e1a4e22c067dfedb72bc871722b363549",
+    "js-complexity-final.log": "993faa1c6c88d2827a9ced4c36af6fe7d6715a02c62937fc504e19b16e7c0837",
+    "napi-build.log": "68e524ebfdafea6556ef32d8ce316d0fc321f78ef2fa5e3023563df6ea83926b",
+    "playwright-addon-touch-smoke.log": "13d1ff42b89e4b2acbadc9ead6433e19d69675795f55c71993c4381e79020516"
+  },
+  "artifactsSha256": {
+    "/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target/debug/libturbo_surf_napi.dylib": "b894e62666ef7e09704f1d45cb8f00d0cabeed4973cc20bcc0e7f23987e70987",
+    "/private/tmp/rc0811-new-debug.node": "7547784c996a1dfbe2346eeb7f835f33451903d2fef2084d63b4f6a05ac6c4ac",
+    "/private/tmp/rc0811-trusted-touch-addon-smoke.mjs": "f548477af06bdb73e5ed98bc5170282b4d07bc9dd1c7a4757f4b3b59075e86b5"
+  },
+  "reviewFixes": [
+    "reentrant paused-video presentation deduplication",
+    "stream track migration across source documents",
+    "copy native dense RGBA indices without guest iterator"
+  ],
+  "testCorrections": [
+    "explicit unmuted autoplay rejection then native muted playback",
+    "same touch assertions split into small async phases; no V8/OS limit changes"
+  ],
+  "limits": [
+    "single tap; no initial shadow hit support",
+    "direct OffscreenCanvas transfer only; no worker/general graph transfer",
+    "bounded exact capture paths; unsupported pixels are not fabricated",
+    "final frozen producer pin and published registry release remain pending"
+  ],
+  "fullSuiteRerun": false,
+  "rustBranchCoverageClaimed": false,
+  "releasePublished": false,
+  "remoteCiRun": false
+}

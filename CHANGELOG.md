@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Route `page.touchscreen.tap(x, y)` through the native trusted touch device,
+  including frame coordinates, focus, activation, cancellation and disabled/inert
+  compatibility policy (#573).
+- Replace canvas capture/OffscreenCanvas presence stubs with the Turbo-DOM host
+  pipeline: document render clocks, weak video registrations, real frame fanout,
+  same-origin source migration and direct OffscreenCanvas transfer (#632).
+- Decode image pixels only when the canvas pipeline requests them. Preserve
+  native source identity, request generation, CORS/redirect taint and retirement.
+  See [the supported paths and limits](docs/DOM-0.8.11-HOST.md).
+
 ## [0.8.10] - 2026-12-12
 
 - Re-pin the Turbo-DOM family to the published 0.8.10 crates (`turbo-dom`,

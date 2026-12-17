@@ -110,3 +110,31 @@ async fn host_touch_routes_to_child_local_coordinates_and_rejects_retired_docume
         .await
         .is_err());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_keeps_captured_focus_and_native_hit_under_guest_replacement() {
+    let mut page = page().await;
+    page.eval("globalThis.trusted=[];document.querySelector('#q').addEventListener('touchstart',e=>trusted.push(e.isTrusted));HTMLElement.prototype.focus=()=>{throw new Error('guest focus')};document.elementFromPoint=()=>{throw new Error('guest hit')};globalThis.TouchEvent=function(){throw new Error('guest constructor')}").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify([trusted,document.activeElement.id])")
+            .await
+            .unwrap(),
+        "[[true],\"q\"]"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_page_coordinates_use_current_native_scroll() {
+    let mut page = PageSession::open("<!doctype html><body style='margin:0;height:2000px'><input id=q style='position:absolute;top:120px;left:0;width:100px;height:40px'></body>", "https://example.test/", "", "", 60_000).await.unwrap();
+    page.eval("globalThis.rows=[];document.querySelector('#q').addEventListener('touchstart',e=>{const t=e.changedTouches[0];rows.push([t.clientX,t.clientY,t.pageX,t.pageY])});scrollTo(0,100)").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20.25,"y":30.5} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(rows)").await.unwrap(),
+        "[[20.25,30.5,20.25,130.5]]"
+    );
+}

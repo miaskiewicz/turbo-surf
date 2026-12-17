@@ -81,8 +81,9 @@ surfaces remain unavailable or approximate:
   iframe is the one approximation). `Locator.dispatchEvent` remains deliberately
   synthetic/untrusted by design.
   `touchscreen.tap` uses trusted native single-touch taps, with native hit testing
-  and frame routing. Initial shadow-tree hits and disabled/inert control policies
-  outside the supported host contract reject explicitly; workers are unsupported.
+  and frame routing. Disabled controls retain touch events while native policy
+  suppresses compatibility clicks; inert hits pass through. Initial shadow-tree
+  hits reject explicitly; workers and multi-contact gestures are unsupported.
   Without a live session every input call is a clean no-op. On the **main page**,
   `page.keyboard` (down/up/press/type) and `Locator.press` route through the
   **trusted native** keyboard stack (#568 over #542): the host dispatches

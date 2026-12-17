@@ -1,6 +1,116 @@
 //! One host-recognized tap; the producer owns contact and trusted event state.
 use super::*;
+use crate::browser_env::{TouchError, TouchPolicy};
+use std::cell::Cell;
 use turbo_dom_browser_env::host_internals as host;
+
+struct Policy {
+    backdrop: Cell<bool>,
+}
+
+fn check(scope: &mut v8::PinScope) -> Result<(), TouchError> {
+    let state = JsRuntime::op_state_from(scope);
+    input_runs::check_host_input(&mut state.borrow_mut()).map_err(|_| TouchError::Interrupted)
+}
+
+impl Policy {
+    fn hit<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        document: v8::Local<'s, v8::Object>,
+        client: [f64; 2],
+    ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
+        check(scope)?;
+        let candidates = crate::live_layout_backend::touch_hit_candidates(scope, document, client)
+            .map_err(|_| TouchError::Unavailable)?;
+        let _document = host::enter_document_of(scope, document);
+        let membership =
+            host::top_layer_membership(scope, document, 1024).ok_or(TouchError::Unavailable)?;
+        if membership.truncated {
+            return Err(TouchError::Capacity);
+        }
+        let modal_nodes = membership.modal_dialogs;
+        for index in 0..candidates.length() {
+            let value = candidates
+                .get_index(scope, index)
+                .ok_or(TouchError::Interrupted)?;
+            let target =
+                v8::Local::<v8::Object>::try_from(value).map_err(|_| TouchError::InvalidTarget)?;
+            let handle = host::handle_of(scope, target).ok_or(TouchError::InvalidTarget)?;
+            let eligible = host::with_tree(|tree| {
+                let mut node = Some(handle);
+                let mut shadow = false;
+                while let Some(current) = node {
+                    if tree.has_attribute(current, "inert") {
+                        return None;
+                    }
+                    shadow |= tree.shadow_root(current).is_some();
+                    // Modal dialogs escape inherited inertness, not their own inert attr.
+                    if modal_nodes.contains(&current) {
+                        break;
+                    }
+                    node = tree.parent(current);
+                }
+                Some(shadow)
+            })
+            .ok_or(TouchError::Unavailable)?;
+            match eligible {
+                None => continue,
+                Some(true) => return Err(TouchError::InvalidTarget),
+                Some(false) => {}
+            }
+            let backdrop = crate::browser_env::modal_backdrop(scope, target);
+            self.backdrop.set(backdrop.is_some());
+            return Ok(Some(backdrop.unwrap_or(target)));
+        }
+        Ok(None)
+    }
+}
+
+impl TouchPolicy for Policy {
+    fn compatibility_hit<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        document: v8::Local<'s, v8::Object>,
+        _original_hit: v8::Local<'s, v8::Object>,
+        client: [f64; 2],
+    ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
+        self.hit(scope, document, client)
+    }
+
+    fn pointer_default<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        _document: v8::Local<'s, v8::Object>,
+        _hit: v8::Local<'s, v8::Object>,
+        _client: [f64; 2],
+        event: v8::Local<'s, v8::Object>,
+    ) -> Result<(), TouchError> {
+        check(scope)?;
+        crate::browser_env::light_dismiss(scope, event, self.backdrop.get());
+        check(scope)
+    }
+}
+
+#[op2(reentrant)]
+pub(super) fn op_host_touch_hit<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    x: f64,
+    y: f64,
+) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
+    let policy = Policy {
+        backdrop: Cell::new(false),
+    };
+    policy
+        .hit(scope, document, [x, y])
+        .map(|target| target.map_or_else(|| v8::null(scope).into(), Into::into))
+        .map_err(|error| {
+            JsErrorBox::generic(format!(
+                "Native touch hit unsupported (including initial shadow targets): {error:?}"
+            ))
+        })
+}
 
 struct TouchFocus(v8::Global<v8::Function>);
 
@@ -23,7 +133,6 @@ pub(super) struct Coordinates {
 pub(super) fn op_host_touch<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     document: v8::Local<'s, v8::Object>,
-    hit: v8::Local<'s, v8::Object>,
     #[serde] coordinates: Coordinates,
     focus_hook: v8::Local<'s, v8::Function>,
 ) -> Result<(), JsErrorBox> {
@@ -34,29 +143,41 @@ pub(super) fn op_host_touch<'s>(
         return Err(JsErrorBox::generic("Native touch is busy"));
     }
     let _document = host::enter_document_of(scope, document);
+    let policy = Policy {
+        backdrop: Cell::new(false),
+    };
+    let hit = policy
+        .hit(scope, document, coordinates.client)
+        .map_err(|error| JsErrorBox::generic(format!("Native touch hit unavailable: {error:?}")))?
+        .ok_or_else(|| JsErrorBox::generic("Native touch requires an element under the point"))?;
     let target = host::handle_of(scope, hit)
         .ok_or_else(|| JsErrorBox::type_error("Native touch target unavailable"))?;
-    let internal = host::with_tree(|tree| {
-        let mut node = Some(target);
-        while let Some(current) = node {
-            if tree.has_attribute(current, "inert") || tree.shadow_root(current).is_some() {
-                return None;
-            }
-            node = tree.parent(current);
-        }
-        Some(match tree.local_name(target) {
-            Some("textarea") => true,
-            Some("input") => matches!(
-                tree.get_attribute(target, "type").unwrap_or("text"),
-                "text" | "search" | "password" | "email" | "url" | "tel" | "number"
-            ),
-            _ => false,
-        })
+    let internal = host::with_tree(|tree| match tree.local_name(target) {
+        Some("textarea") => true,
+        Some("input") => !matches!(
+            tree.get_attribute(target, "type")
+                .unwrap_or("text")
+                .to_ascii_lowercase()
+                .as_str(),
+            "button"
+                | "checkbox"
+                | "color"
+                | "date"
+                | "datetime-local"
+                | "file"
+                | "hidden"
+                | "image"
+                | "month"
+                | "radio"
+                | "range"
+                | "reset"
+                | "submit"
+                | "time"
+                | "week"
+        ),
+        _ => false,
     })
-    .flatten()
-    .ok_or_else(|| {
-        JsErrorBox::generic("Native touch initial shadow or inert target is unsupported")
-    })?;
+    .ok_or_else(|| JsErrorBox::generic("Native touch document unavailable"))?;
     let page = crate::live_layout_backend::touch_page_coordinates(context, coordinates.client);
     let mut point = crate::browser_env::TouchPoint {
         identifier: 1,
@@ -70,35 +191,38 @@ pub(super) fn op_host_touch<'s>(
         tap_count: 1,
     };
     context.set_slot(Rc::new(TouchFocus(v8::Global::new(scope, focus_hook))));
-    let result = crate::browser_env::host_touch(
+    let result = crate::browser_env::host_touch_with_policy(
         scope,
         document,
         crate::browser_env::TouchPhase::Start,
         &[point],
         user_activation::activate_host_document,
         focus,
+        &policy,
     )
     .and_then(|_| {
         if input_runs::check_host_input(&mut state.borrow_mut()).is_err() {
             // Cancel actual host interruption; do not retain a pressed contact.
-            let _ = crate::browser_env::host_touch(
+            let _ = crate::browser_env::host_touch_with_policy(
                 scope,
                 document,
                 crate::browser_env::TouchPhase::Cancel,
                 &[point],
                 user_activation::activate_host_document,
                 focus,
+                &policy,
             );
             return Err(crate::browser_env::TouchError::Interrupted);
         }
         point.force = 0.0;
-        crate::browser_env::host_touch(
+        crate::browser_env::host_touch_with_policy(
             scope,
             document,
             crate::browser_env::TouchPhase::End,
             &[point],
             user_activation::activate_host_document,
             focus,
+            &policy,
         )
     });
     context.remove_slot::<TouchFocus>();

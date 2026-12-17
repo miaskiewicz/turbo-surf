@@ -16,8 +16,6 @@ function fixture(options = {}) {
   const touch = runInNewContext(source.slice(start, end) + ";touchAt", {
     document: {},
     checkInput: () => calls.push("check"),
-    localHit: () => hit,
-    backdropOf: () => options.backdrop || null,
     matches() {
       return !!options.disabled;
     },
@@ -28,7 +26,9 @@ function fixture(options = {}) {
     ops: {
       op_host_child_pointer: () => options.child && ((kind, point) => calls.push([kind, ...point])),
       op_host_pointer_coordinates: (_document, x, y) => [x - 10, y - 20],
-      op_host_touch: (_document, target, coordinates, focus) => {
+      op_host_touch_hit: () => hit,
+      op_host_touch: (_document, coordinates, focus) => {
+        const target = hit;
         calls.push([target.id, ...coordinates.client, ...coordinates.screen]);
         focus(target);
       },
@@ -43,16 +43,12 @@ test("host touch uses frame-local clients, root screen coordinates and captured 
   assert.deepEqual(calls, ["check", ["hit", 20.25, 20.5, 30.25, 40.5], ["focus", "hit"], "check"]);
 });
 
-test("host touch descends child frames and targets a modal backdrop owner", () => {
+test("host touch descends child frames without dispatching in the parent", () => {
   const child = fixture({ child: true });
   child.touch([30, 40]);
   assert.deepEqual(child.calls, ["check", ["touch", 30, 40]]);
-  const modal = fixture({ backdrop: { id: "dialog" } });
-  modal.touch([30, 40]);
-  assert.equal(modal.calls[1][0], "dialog");
 });
 
-test("host touch rejects missing hits and unsupported disabled targets", () => {
+test("host touch rejects missing hits", () => {
   assert.throws(() => fixture({ hit: null }).touch([30, 40]), /under the point/);
-  assert.throws(() => fixture({ disabled: true }).touch([30, 40]), /disabled/);
 });

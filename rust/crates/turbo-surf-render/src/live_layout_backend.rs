@@ -2856,3 +2856,12 @@ pub(crate) fn touch_page_coordinates(
         .unwrap_or([0.0, 0.0]);
     [client[0] + offset[0], client[1] + offset[1]]
 }
+
+/// Reuse the native hit engine; no guest method participates in touch routing.
+pub(crate) fn touch_hit_candidates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    point: [f64; 2],
+) -> Result<v8::Local<'s, v8::Array>, String> {
+    hit(scope, document, point)
+}

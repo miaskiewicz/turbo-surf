@@ -63,13 +63,18 @@ async fn host_touch_is_trusted_focused_and_cancellation_suppresses_compatibility
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn host_touch_rejects_disabled_shadow_and_missing_hits() {
+async fn host_touch_delivers_disabled_contacts_and_rejects_shadow_and_missing_hits() {
     let mut page = page().await;
-    assert!(page
-        .input(&json!([{ "touch": {"x":20,"y":60} }]))
+    page.eval("globalThis.disabledRows=[];const b=document.querySelector('#b');for(const t of ['pointerdown','touchstart','pointerup','touchend','mousedown','mouseup','click'])b.addEventListener(t,e=>disabledRows.push([t,e.isTrusted]))").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":60} }]))
         .await
-        .unwrap_err()
-        .contains("disabled"));
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(disabledRows)")
+            .await
+            .unwrap(),
+        r#"[["pointerdown",true],["touchstart",true],["pointerup",true],["touchend",true]]"#
+    );
     page.eval("document.body.innerHTML='<div id=h style=\"width:100px;height:100px\"></div>';document.querySelector('#h').attachShadow({mode:'closed'}).innerHTML='<div style=\"width:100px;height:100px\">shadow</div>'").await.unwrap();
     assert!(page
         .input(&json!([{ "touch": {"x":20,"y":20} }]))
@@ -136,5 +141,31 @@ async fn host_touch_page_coordinates_use_current_native_scroll() {
     assert_eq!(
         page.eval("__RESULT=JSON.stringify(rows)").await.unwrap(),
         "[[20.25,30.5,20.25,130.5]]"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_rehits_after_touchend_and_skips_inert_overlay() {
+    let mut page = PageSession::open("<!doctype html><body style='margin:0'><button id=a style='position:absolute;width:100px;height:50px;z-index:2'>a</button><button id=b style='position:absolute;width:100px;height:50px'>b</button><div inert style='position:absolute;width:100px;height:50px;z-index:3'></div></body>", "https://example.test/", "", "", 60_000).await.unwrap();
+    page.eval("globalThis.clicked=[];a.addEventListener('touchend',()=>a.style.left='200px');for(const q of [a,b])q.addEventListener('click',e=>clicked.push([q.id,e.isTrusted]));").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(clicked)").await.unwrap(),
+        r#"[["b",true]]"#
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn host_touch_suppresses_later_mouse_when_handler_disables_control() {
+    let mut page = PageSession::open("<!doctype html><body style='margin:0'><button id=q style='width:100px;height:50px'>tap</button></body>", "https://example.test/", "", "", 60_000).await.unwrap();
+    page.eval("globalThis.rows=[];const q=document.querySelector('#q');for(const t of ['mousedown','mouseup','click'])q.addEventListener(t,()=>{rows.push(t);if(t==='mousedown')q.disabled=true})").await.unwrap();
+    page.input(&json!([{ "touch": {"x":20,"y":20} }]))
+        .await
+        .unwrap();
+    assert_eq!(
+        page.eval("__RESULT=JSON.stringify(rows)").await.unwrap(),
+        r#"["mousedown"]"#
     );
 }

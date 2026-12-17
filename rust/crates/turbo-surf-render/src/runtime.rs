@@ -10198,6 +10198,7 @@ deno_core::extension!(
         document_navigation::op_driver_navigation_active,
         input_runs::op_host_input_delay,
         trusted_touch::op_host_touch,
+        trusted_touch::op_host_touch_hit,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
         input_documents::op_host_pointer_coordinates,

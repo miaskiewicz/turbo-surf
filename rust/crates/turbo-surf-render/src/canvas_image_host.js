@@ -8,11 +8,16 @@ function __createCanvasImageResolver(readState, networkPixels, dataPixels, Bytes
         ? networkPixels(image, state.assetToken, currentSrc)
         : dataPixels(state.dataSource);
     if (!pixels) return null;
+    // Native decode returns dense own indices; never call a guest Array iterator.
+    const source = pixels.rgba,
+      length = source.length,
+      rgba = new Bytes(length);
+    for (let index = 0; index < length; index++) rgba[index] = source[index];
     return {
       __proto__: null,
       width: pixels.width,
       height: pixels.height,
-      rgba: new Bytes(pixels.rgba),
+      rgba,
     };
   };
 }

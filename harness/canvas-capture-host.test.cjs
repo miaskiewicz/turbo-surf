@@ -226,17 +226,15 @@ test("PiP preserves native methods and rejects without a platform window", async
     );
 });
 const imageContext = vm.createContext({});
-vm.runInContext(
-  fs.readFileSync(
-    process.env.CANVAS_IMAGE_SOURCE ||
-      require("node:path").join(
-        __dirname,
-        "../rust/crates/turbo-surf-render/src/canvas_image_host.js",
-      ),
-    "utf8",
-  ),
-  imageContext,
+const imageSource = fs.readFileSync(
+  process.env.CANVAS_IMAGE_SOURCE ||
+    require("node:path").join(
+      __dirname,
+      "../rust/crates/turbo-surf-render/src/canvas_image_host.js",
+    ),
+  "utf8",
 );
+vm.runInContext(imageSource, imageContext);
 test("image pixels decode only on genuine current source demand", () => {
   const image = {},
     calls = [],
@@ -421,4 +419,28 @@ test("source handoff drops unavailable, foreign-uninstalled and retired hosts", 
     assert.equal(a.errors.length, 0);
   }
   assert.equal(retired.pending.length, 0);
+});
+
+test("native image byte arrays ignore guest Array iterators", () => {
+  const sandbox = vm.createContext({});
+  vm.runInContext(imageSource, sandbox);
+  vm.runInContext(
+    `
+    const state = {currentSrc:'/red',dataSource:null,assetToken:1};
+    const resolve = __createCanvasImageResolver(
+      () => state,
+      () => ({width:1,height:1,rgba:[255,0,0,255]}),
+      () => null,
+      Uint8Array,
+    );
+    globalThis.iteratorCalls=0;
+    Array.prototype[Symbol.iterator]=function*(){
+      iteratorCalls++;yield 0;yield 0;yield 255;yield 255;
+    };
+    globalThis.result=resolve({},'/red');
+  `,
+    sandbox,
+  );
+  assert.deepEqual(Array.from(sandbox.result.rgba), [255, 0, 0, 255]);
+  assert.equal(sandbox.iteratorCalls, 0);
 });

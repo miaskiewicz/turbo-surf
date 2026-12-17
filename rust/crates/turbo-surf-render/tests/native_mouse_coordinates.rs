@@ -536,20 +536,17 @@ async fn guest_number_conversion_cannot_change_trusted_coordinates() {
     )
     .await
     .unwrap();
-    page.eval("globalThis.moves=[];document.addEventListener('pointermove',e=>moves.push(e.clientX));globalThis.originalNumber=Number;globalThis.Number=value=>typeof value==='number'?value+100:originalNumber(value)").await.unwrap();
+    page.eval("globalThis.moves=[];globalThis.numberCalls=0;document.addEventListener('pointermove',e=>moves.push([e.clientX,e.clientY,e.isTrusted]));globalThis.originalNumber=Number;globalThis.Number=value=>{numberCalls++;return typeof value==='number'?value+100:originalNumber(value)}").await.unwrap();
     let result = page
         .input(&json!([{"mouse":{"kind":"move","x":20.,"y":20.}}]))
         .await;
     assert_eq!(
-        page.eval("globalThis.Number=originalNumber;globalThis.__RESULT=JSON.stringify(moves)")
+        page.eval("globalThis.Number=originalNumber;globalThis.__RESULT=JSON.stringify({moves,numberCalls})")
             .await
             .unwrap(),
-        "[]"
+        r#"{"moves":[[20,20,true]],"numberCalls":0}"#
     );
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Host input event was changed"));
+    result.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -219,3 +219,48 @@ async fn host_touch_modal_escapes_inherited_inert_but_inert_modal_has_no_backdro
         r#"["HTML"]"#
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn touch_bootstrap_input_only() {
+    let html =
+        "<!doctype html><body style='margin:0'><input id=q style='width:100px;height:40px'></body>";
+    let result = PageSession::open(html, "https://example.test/", "", "", 60_000).await;
+    assert!(
+        result.is_ok(),
+        "bootstrap failed for {html:?}: {:?}",
+        result.as_ref().err()
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn touch_bootstrap_button_only() {
+    let html = "<!doctype html><body style='margin:0'><button id=b style='display:block;width:100px;height:40px'>button</button></body>";
+    let result = PageSession::open(html, "https://example.test/", "", "", 60_000).await;
+    assert!(
+        result.is_ok(),
+        "bootstrap failed for {html:?}: {:?}",
+        result.as_ref().err()
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn touch_bootstrap_combined() {
+    let html = "<!doctype html><body style='margin:0'><input id=q style='width:100px;height:40px'><button id=b style='display:block;width:100px;height:40px'>button</button></body>";
+    let result = PageSession::open(html, "https://example.test/", "", "", 60_000).await;
+    assert!(
+        result.is_ok(),
+        "bootstrap failed for {html:?}: {:?}",
+        result.as_ref().err()
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn touch_bootstrap_combined_disabled() {
+    let html = "<!doctype html><body style='margin:0'><input id=q style='width:100px;height:40px'><button id=b disabled style='display:block;width:100px;height:40px'>disabled</button></body>";
+    let result = PageSession::open(html, "https://example.test/", "", "", 60_000).await;
+    assert!(
+        result.is_ok(),
+        "bootstrap failed for {html:?}: {:?}",
+        result.as_ref().err()
+    );
+}

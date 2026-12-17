@@ -47,14 +47,6 @@ fn document_context<'s>(
             "Native touch installed and creation contexts differ",
         ));
     }
-    if std::env::var_os("TURBO_SURF_TOUCH_TRACE").is_some() {
-        eprintln!(
-            "touch document={} root={} live=true current_matches_creation={}",
-            host::current_document_id(),
-            handle.raw(),
-            scope.get_current_context() == creation
-        );
-    }
     Ok(creation)
 }
 

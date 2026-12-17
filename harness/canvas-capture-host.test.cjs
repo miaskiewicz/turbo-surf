@@ -377,3 +377,48 @@ test("retirement during presentation cannot resurrect or visit remaining sinks",
   a.host.surfCapturePump.notify("video", first);
   assert.equal(a.pending.length, 0);
 });
+
+test("stream mutation reroutes a playing sink to the newly selected source document", () => {
+  const a = realm(),
+    b = realm(),
+    c = realm();
+  const old = { source: a.host, frame: {} },
+    next = { source: c.host, frame: {} };
+  const stream = { tracks: [old] },
+    video = { stream, playing: true };
+  b.host.selectedCanvasTrack = (sink) => sink.stream.tracks[0] || null;
+  b.host.surfCapturePump.notify("video", video);
+  a.run();
+  assert.equal(b.shown.length, 1);
+  stream.tracks.splice(0, 1, next);
+  // The producer's MediaStream add/remove operation emits stream, not video.
+  a.host.surfCapturePump.notify("stream", stream);
+  a.run();
+  assert.equal(a.pending.length, 0);
+  assert.equal(c.pulls.length, 0);
+  assert.equal(c.pending.length, 1);
+  c.run();
+  assert.equal(c.pulls[0][0], next);
+  assert.equal(b.shown.length, 2);
+  assert.equal(b.shown[1][1], next);
+});
+test("source handoff drops unavailable, foreign-uninstalled and retired hosts", () => {
+  const retired = realm();
+  retired.host.surfCapturePump.notify("retire");
+  for (const source of [null, {}, retired.host]) {
+    const a = realm(),
+      b = realm(),
+      old = { source: a.host, frame: {} };
+    const video = { track: old, playing: true };
+    b.host.surfCapturePump.notify("video", video);
+    a.run();
+    video.track = { source, frame: {} };
+    a.host.surfCapturePump.notify("stream", {});
+    a.run();
+    assert.equal(b.shown.length, 1);
+    assert.equal(a.pending.length, 0);
+    assert.equal(b.pending.length, 0);
+    assert.equal(a.errors.length, 0);
+  }
+  assert.equal(retired.pending.length, 0);
+});

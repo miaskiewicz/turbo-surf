@@ -59,7 +59,13 @@ function __createCanvasCapturePump(
       owner = read(entry.owner);
     if (!video || !owner) return false;
     const track = owner.host.selectedCanvasTrack(video);
-    if (!track || owner.sourceHost(track) !== host) return false;
+    if (!track) return false;
+    const source = owner.sourceHost(track);
+    if (source !== host) {
+      const next = source && source.surfCapturePump;
+      if (next) next.register(owner, video);
+      return false;
+    }
     if (!owner.host.isCanvasVideoActive(video)) {
       entry.active = true;
       return false;

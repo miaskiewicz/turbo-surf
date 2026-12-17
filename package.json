@@ -38,7 +38,7 @@
   "scripts": {
     "lint": "oxlint",
     "complexity:rust": "git ls-files -z '*.rs' | xargs -0 cc-check --max 15",
-    "complexity:js": "npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness",
+    "complexity:js": "npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness rust/crates/turbo-surf-render/src/canvas_capture_host.js rust/crates/turbo-surf-render/src/canvas_image_host.js rust/crates/turbo-surf-render/src/canvas_media_stubs.js",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "build:addon": "cd rust && cargo build --release -p turbo-surf-napi",

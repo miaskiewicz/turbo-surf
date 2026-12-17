@@ -22,6 +22,42 @@ fn activate(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) {
     user_activation::activate_host_document(scope, document);
 }
 
+fn document_context<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Context>, JsErrorBox> {
+    let _document = host::enter_document_of(scope, document);
+    let handle = host::handle_of(scope, document)
+        .ok_or_else(|| JsErrorBox::generic("Native touch document owner unavailable"))?;
+    if host::with_tree(Tree::root) != Some(handle) {
+        return Err(JsErrorBox::generic(
+            "Native touch receiver is not its physical document root",
+        ));
+    }
+    if !host::is_browsing_context() {
+        return Err(JsErrorBox::generic(
+            "Native touch document is retired or inert",
+        ));
+    }
+    let creation = document
+        .get_creation_context(scope)
+        .ok_or_else(|| JsErrorBox::generic("Native touch document creation context unavailable"))?;
+    if host::current_document_context(scope) != Some(creation) {
+        return Err(JsErrorBox::generic(
+            "Native touch installed and creation contexts differ",
+        ));
+    }
+    if std::env::var_os("TURBO_SURF_TOUCH_TRACE").is_some() {
+        eprintln!(
+            "touch document={} root={} live=true current_matches_creation={}",
+            host::current_document_id(),
+            handle.raw(),
+            scope.get_current_context() == creation
+        );
+    }
+    Ok(creation)
+}
+
 impl Policy {
     fn hit<'s>(
         &self,
@@ -151,6 +187,8 @@ pub(super) fn op_host_touch_hit<'s>(
     x: f64,
     y: f64,
 ) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
+    let context = document_context(scope, document)?;
+    let scope = &mut v8::ContextScope::new(scope, context);
     let policy = Policy {
         backdrop: Cell::new(false),
         initial_backdrop: Cell::new(None),
@@ -191,7 +229,8 @@ pub(super) fn op_host_touch<'s>(
 ) -> Result<(), JsErrorBox> {
     let state = JsRuntime::op_state_from(scope);
     input_runs::check_host_input(&mut state.borrow_mut())?;
-    let context = scope.get_current_context();
+    let context = document_context(scope, document)?;
+    let scope = &mut v8::ContextScope::new(scope, context);
     if context.get_slot::<TouchFocus>().is_some() {
         return Err(JsErrorBox::generic("Native touch is busy"));
     }
@@ -248,6 +287,7 @@ pub(super) fn op_host_touch<'s>(
         tap_count: 1,
     };
     context.set_slot(Rc::new(TouchFocus(v8::Global::new(scope, focus_hook))));
+    let mut phase = "start";
     let result = crate::browser_env::host_touch_with_policy(
         scope,
         document,
@@ -259,6 +299,7 @@ pub(super) fn op_host_touch<'s>(
     )
     .and_then(|_| {
         if input_runs::check_host_input(&mut state.borrow_mut()).is_err() {
+            phase = "cancel";
             // Cancel actual host interruption; do not retain a pressed contact.
             let _ = crate::browser_env::host_touch_with_policy(
                 scope,
@@ -272,6 +313,7 @@ pub(super) fn op_host_touch<'s>(
             return Err(crate::browser_env::TouchError::Interrupted);
         }
         point.force = 0.0;
+        phase = "end";
         crate::browser_env::host_touch_with_policy(
             scope,
             document,
@@ -285,7 +327,7 @@ pub(super) fn op_host_touch<'s>(
     context.remove_slot::<TouchFocus>();
     result.map(|_| ()).map_err(|error| {
         JsErrorBox::generic(format!(
-            "Native touch interrupted or unsupported: {error:?}"
+            "Native touch {phase} interrupted or unsupported: {error:?}"
         ))
     })
 }

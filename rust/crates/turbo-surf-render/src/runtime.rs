@@ -4453,12 +4453,17 @@ fn http_cache_partition(top_level: &str, source: &str, anonymous: u32, opaque: u
     )
 }
 
+#[path = "canvas_image.rs"]
+mod canvas_image;
+
 #[derive(Default, serde::Serialize)]
 struct ImageOut {
     url: String,
     status: u16,
     width: u32,
     height: u32,
+    canvas_pixels: Option<canvas_image::Pixels>,
+    origin_clean: bool,
     /// A viewBox-only SVG's natural aspect ratio (turbo-surf#161), else none.
     ratio: Option<f32>,
     ok: bool,
@@ -4528,7 +4533,22 @@ async fn op_load_image(
     let request_policy =
         |target: &str, redirected: bool| policy.allows_request("img-src", target, "", redirected);
     let metadata: serde_json::Value = serde_json::from_str(&context_json).unwrap_or_default();
-    let mut context = RequestContext::resource(&source, Destination::Image, RequestMode::NoCors);
+    let cors = metadata.get("crossorigin").and_then(|value| value.as_str());
+    let mode = if cors.is_some() {
+        RequestMode::Cors
+    } else {
+        RequestMode::NoCors
+    };
+    let mut context = RequestContext::resource(&source, Destination::Image, mode);
+    context.source = metadata
+        .get("canvas_origin")
+        .and_then(|value| value.as_str())
+        .filter(|origin| *origin != "null")
+        .map(str::to_string);
+    context.referrer = Some(source.clone());
+    if cors.is_some_and(|value| value.eq_ignore_ascii_case("use-credentials")) {
+        context.credentials = Credentials::Include;
+    }
     context.credentialless =
         embedder_policy == crate::resource_policy::EmbedderPolicy::Credentialless;
     context.viewport = metadata
@@ -4577,6 +4597,24 @@ async fn op_load_image(
                 state.borrow().borrow::<ResourceBudget>().0,
             )
         });
+    let crossed_origin = std::sync::atomic::AtomicBool::new(
+        context.opaque_origin
+            || !context.source.as_deref().is_some_and(|origin| {
+                turbo_surf_core::request_context::same_origin(origin, &target)
+            }),
+    );
+    let response_policy = |context: &RequestContext, target: &str, headers: &[(String, String)]| {
+        let cross = context.opaque_origin
+            || context.origin_tainted
+            || !context.source.as_deref().is_some_and(|source| {
+                turbo_surf_core::request_context::same_origin(source, target)
+            });
+        crossed_origin.fetch_or(cross, std::sync::atomic::Ordering::Relaxed);
+        crate::resource_policy::embedder_allowed(embedder_policy, context, target, headers)
+            && (context.mode != RequestMode::Cors
+                || !cross
+                || crate::fetch_cors::allowed(context, headers))
+    };
     let opts = FetchOptions {
         http_credentials: auth_credentials.as_ref(),
         max_bytes: state.borrow().borrow::<ResourceBudget>().0,
@@ -4584,9 +4622,7 @@ async fn op_load_image(
         http_cache: Some(&http_cache),
         cache_partition,
         request_policy: Some(&request_policy),
-        response_policy: Some(&|context, target, headers| {
-            crate::resource_policy::embedder_allowed(embedder_policy, context, target, headers)
-        }),
+        response_policy: Some(&response_policy),
         headers,
         context: Some(context),
         client_hints: Some(&hints),
@@ -4618,6 +4654,13 @@ async fn op_load_image(
     };
     match natural_image_size(&response.bytes, &response.content_type) {
         Some((width, height, ratio)) => {
+            let canvas_pixels = canvas_image::decode(&response.bytes, &response.content_type);
+            let origin_clean = mode == RequestMode::Cors
+                || target.starts_with("blob:")
+                || target
+                    .get(..5)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+                || !crossed_origin.load(std::sync::atomic::Ordering::Relaxed);
             asset.finish(response.final_url.clone(), response.bytes);
             ImageOut {
                 url: response.final_url,
@@ -4625,6 +4668,8 @@ async fn op_load_image(
                 width,
                 height,
                 ratio,
+                canvas_pixels,
+                origin_clean,
                 ok: true,
             }
         }
@@ -4641,7 +4686,9 @@ async fn op_load_image(
 #[op2]
 #[serde]
 fn op_decode_data_image(#[string] url: String) -> ImageOut {
-    let size = turbo_dom_layout::image::decode_data_url(&url)
+    let data = turbo_dom_layout::image::decode_data_url(&url);
+    let size = data
+        .as_ref()
         .and_then(|data| natural_image_size(&data.bytes, &data.mime));
     match size {
         Some((width, height, ratio)) => ImageOut {
@@ -4650,6 +4697,10 @@ fn op_decode_data_image(#[string] url: String) -> ImageOut {
             width,
             height,
             ratio,
+            canvas_pixels: data
+                .as_ref()
+                .and_then(|data| canvas_image::decode(&data.bytes, &data.mime)),
+            origin_clean: true,
             ok: true,
         },
         None => ImageOut {
@@ -7519,6 +7570,18 @@ fn op_window_opaque(scope: &mut v8::PinScope, window: v8::Local<v8::Object>) -> 
         .is_none_or(|context| window_is_opaque(scope, context))
 }
 
+#[op2]
+#[string]
+fn op_canvas_document_origin(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> String {
+    let Some(context) = document.get_creation_context(scope) else {
+        return "null".to_string();
+    };
+    if context.get_slot::<FrameRetired>().is_some() || window_is_opaque(scope, context) {
+        return "null".to_string();
+    }
+    window_origin(scope, context)
+}
+
 fn window_is_opaque(scope: &mut v8::PinScope, context: v8::Local<v8::Context>) -> bool {
     context.get_slot::<FrameSandbox>().map_or_else(
         || !context.get_security_token(scope).is_string(),
@@ -10087,6 +10150,7 @@ deno_core::extension!(
         op_location_seed,
         op_location_ancestor_origins,
         op_window_opaque,
+        op_canvas_document_origin,
         op_document_scripts_allowed,
         op_set_frame_navigator,
         op_window_child_frames,
@@ -12036,6 +12100,7 @@ globalThis.fetch = async (input, init = undefined) => {
 // ArrayBuffer ownership transfers are validated and detached by the native bridge.
 {
   const clone=ops.op_surf_structured_clone, owner=globalThis;
+  const canvasCloneHost=ops.op_interface_record_get(document).canvasHost;
   const push=Array.prototype.push, apply=Reflect.apply, iterator=Symbol.iterator, setPrototype=Object.setPrototypeOf;
   const objectLike=value=>value!==null&&(typeof value==="object"||typeof value==="function");
   const cloneContext="Failed to execute 'structuredClone' on 'Window': ";
@@ -12064,7 +12129,9 @@ globalThis.fetch = async (input, init = undefined) => {
     if(!ops.op_surf_is_window(receiver))throw new __exceptionTypeError("Illegal invocation");
     if(options!=null && !objectLike(options))throw new __exceptionTypeError(cloneContext+"The provided value is not of type 'StructuredSerializeOptions'.");
     const transfer=options?.transfer;
-    return clone(value,receiver,transfer===undefined?undefined:sequence(transfer),cloneContext);
+    const list=transfer===undefined?undefined:sequence(transfer);
+    if(canvasCloneHost.offscreenState(value))return canvasCloneHost.cloneOffscreen(value,list);
+    return clone(value,receiver,list,cloneContext);
   }}).structuredClone,"structuredClone",1);
 }
 // NOTE: getComputedStyle is provided by the binding's browser_env.js (a jsdom-style
@@ -13661,6 +13728,22 @@ const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.protot
 "##,
     include_str!("compression_dictionary.js"),
     include_str!("canvas_snapshot.js"),
+    include_str!("canvas_capture_host.js"),
+    r##"
+const __canvasFrameClose = VideoFrame.prototype.close;
+const __canvasDocumentOrigin = ops.op_canvas_document_origin(__document);
+__canvasHost.setDocumentOrigin(__canvasDocumentOrigin);
+__canvasHost.surfCapturePump = __createCanvasCapturePump(
+  __canvasHost,
+  track => { const owner=__canvasHost.captureOwner(track); return owner ? ops.op_interface_record_get(owner).canvasHost : null; },
+  step => { __viewTransitionSteps[__viewTransitionSteps.length] = step; __scheduleFrame(); },
+  frame => __intrinsicApply(__canvasFrameClose, frame, []),
+  WeakRef,
+  error => __print("canvas capture: " + (typeof error === "string" ? error : "invalid source or sink") + "\n"),
+  __perfNow,
+);
+__canvasHost.setCanvasCaptureObserver(__canvasHost.surfCapturePump.notify);
+"##,
     r##"
 function __cssHost(doc) {let host=__intrinsicApply(__intrinsicWeakGet,__resourceCSSHosts,[doc]);if(!host){host=ops.op_interface_record_get(doc).cssHost;__intrinsicApply(__intrinsicWeakSet,__resourceCSSHosts,[doc,host]);}return host;}
 function __cssOriginClean(response) {return response.originClean===true;}
@@ -13725,6 +13808,11 @@ function __imageLoaded(el, choice, result, url) {
   const width = size ? size.naturalWidth : 0, height = size ? size.naturalHeight : 0;
   ops.op_live_image_loaded(el,choice.key,width,height,loaded&&result.ratio>0?result.ratio:0);
   __imageHost.setState(el,loaded?{complete:true,naturalWidth:width,naturalHeight:height,currentSrc:result.url}:{complete:true,naturalWidth:0,naturalHeight:0,currentSrc:url});
+  if (loaded) {
+    __canvasHost.setOriginClean(el,result.origin_clean===true);
+    const pixels=result.canvas_pixels;
+    if(pixels)__canvasHost.setImageSourcePixels(el,pixels.width,pixels.height,new __canvasSnapshotBytes(pixels.rgba));
+  }
   return loaded;
 }
 // `parser`: a document-scan (parser) image, whose broken data: source is already
@@ -13739,6 +13827,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   if (previous && previous.src === selection && !restart) return previous.promise;
   const state = {src:selection,promise:null};
   __resources.set(el,state);
+  __canvasHost.clearImageSourcePixels(el);
   if (!src) {__imageHost.setState(el,null);return state.promise=Promise.resolve();}
   const doc = __resourceNativeOwner(el);
   const source = __resourceNativeBase(el);
@@ -13758,7 +13847,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
       await 0;
       if (!data && ops.op_csp_request(doc,url,"img-src","")) {
         assetToken = ops.op_begin_image_asset(el,choice.key,url);
-        result = await ops.op_load_image(url, source,ops.op_csp_context(doc),JSON.stringify({...ops.op_document_cookie_site(doc),opaque_origin:ops.op_window_opaque(doc),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(doc):undefined}),assetToken);
+        result = await ops.op_load_image(url, __intrinsicApply(__documentURL,doc,[]),ops.op_csp_context(doc),__stringify({...ops.op_document_cookie_site(doc),crossorigin:__intrinsicApply(__resourceAttribute,el,["crossorigin"]),canvas_origin:__canvasDocumentOrigin,opaque_origin:ops.op_window_opaque(doc),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(doc):undefined}),assetToken);
       }
     } catch (_) {}
     __recordResource(win, url, "img", start);
@@ -14088,7 +14177,7 @@ function __startResourceScript(element, prepared) {
     __trackResource(next);
   } else __trackResource(__G.execScriptEl(element, prepared));
 }
-ops.op_set_host_capabilities({retireResourceDocument:()=>{__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
+ops.op_set_host_capabilities({retireResourceDocument:()=>{__canvasHost.setCanvasCaptureObserver(null);__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
 const __cspStyleSheetGetter=(()=>{
   for(let prototype=HTMLStyleElement.prototype;prototype;prototype=Object.getPrototypeOf(prototype)){
     const descriptor=Object.getOwnPropertyDescriptor(prototype,"sheet");
@@ -14124,7 +14213,7 @@ function __containsInsertedResource(node) {
   return kind === "LINK" || kind === "IMG" || kind === "STYLE" ||
     kind !== "" && __resourceApply(__resourceElementQuery,node,["link,img,style"]) !== null;
 }
-const __imageMutationAttributes = {__proto__: null, src:true, srcset:true, sizes:true};
+const __imageMutationAttributes = {__proto__: null, src:true, srcset:true, sizes:true, crossorigin:true};
 const __resourceElementQueryAll = Element.prototype.querySelectorAll;
 const __resourceFragmentQueryAll = DocumentFragment.prototype.querySelectorAll;
 // An <img> this document owns starts (or restarts) its load when its src or srcset

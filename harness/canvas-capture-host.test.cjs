@@ -1,0 +1,231 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const source = fs.readFileSync(
+  process.env.CANVAS_HOST_SOURCE ||
+    require("node:path").join(
+      __dirname,
+      "../rust/crates/turbo-surf-render/src/canvas_capture_host.js",
+    ),
+  "utf8",
+);
+const context = vm.createContext({});
+vm.runInContext(source, context);
+const create = context.__createCanvasCapturePump;
+class Reference {
+  static entries = [];
+  constructor(value) {
+    this.value = value;
+    Reference.entries.push(this);
+  }
+  deref() {
+    return this.value;
+  }
+}
+function realm() {
+  const pending = [],
+    pulls = [],
+    shown = [],
+    closed = [],
+    errors = [];
+  const host = {
+    selectedCanvasTrack: (video) => video.track,
+    isCanvasVideoActive: (video) => video.playing || !video.presented,
+    takeCanvasFrame(track, time) {
+      pulls.push([track, time]);
+      return track.frame;
+    },
+    presentCanvasFrame(video, track, frame, time) {
+      shown.push([video, track, frame, time]);
+      if (video.fail) throw new Error("sink failed");
+      if (!video.reject) video.presented = true;
+      return !video.reject;
+    },
+  };
+  host.surfCapturePump = create(
+    host,
+    (track) => track.source,
+    (fn) => pending.push(fn),
+    (frame) => {
+      closed.push(frame);
+      if (frame.failClose) throw new Error("close failed");
+    },
+    Reference,
+    (error) => errors.push(error),
+    () => 77.5,
+  );
+  return {
+    host,
+    pending,
+    pulls,
+    shown,
+    closed,
+    errors,
+    run(time = 1.25) {
+      const fn = pending.shift();
+      assert.ok(fn);
+      fn(time);
+    },
+  };
+}
+test("one source frame fans out across sink documents and closes once", () => {
+  const a = realm(),
+    b = realm(),
+    c = realm();
+  const track = { source: a.host, frame: {} };
+  const one = { track },
+    two = { track };
+  b.host.surfCapturePump.notify("video", one);
+  c.host.surfCapturePump.notify("video", two);
+  b.host.surfCapturePump.notify("video", one);
+  assert.equal(a.pending.length, 1);
+  a.run();
+  assert.deepEqual(a.pulls, [[track, 1250]]);
+  assert.equal(b.shown.length, 1);
+  assert.equal(c.shown.length, 1);
+  assert.equal(b.shown[0][2], c.shown[0][2]);
+  assert.equal(b.shown[0][3], 77.5);
+  assert.deepEqual(a.closed, [track.frame]);
+  assert.equal(a.pending.length, 0);
+});
+test("play ticks; paused, detached and source switches stop", () => {
+  const a = realm(),
+    b = realm();
+  const t = { source: a.host, frame: {} },
+    t2 = { source: b.host, frame: {} };
+  const v = { track: t, playing: true },
+    w = { track: t2 };
+  a.host.surfCapturePump.notify("track", t);
+  assert.equal(a.pending.length, 0);
+  a.host.surfCapturePump.notify("video", v);
+  a.run();
+  assert.equal(a.pending.length, 1);
+  v.playing = false;
+  a.run();
+  assert.equal(a.pending.length, 0);
+  a.host.surfCapturePump.notify("stop", t);
+  a.run();
+  v.track = t2;
+  v.presented = false;
+  a.host.surfCapturePump.notify("video", v);
+  b.host.surfCapturePump.notify("video", w);
+  a.run();
+  assert.equal(a.pending.length, 0);
+  b.run();
+  assert.equal(b.shown.length, 1);
+  assert.equal(a.shown.at(-1)[1], t2);
+  v.track = null;
+  w.track = null;
+  b.host.surfCapturePump.notify("video", w);
+  b.run();
+  assert.equal(b.pending.length, 0);
+});
+test("clones keep separate frame state and unavailable frames never present", () => {
+  const a = realm(),
+    t = { source: a.host, frame: {} },
+    clone = { source: a.host, frame: null };
+  a.host.surfCapturePump.notify("video", { track: t });
+  a.host.surfCapturePump.notify("video", { track: clone });
+  a.run();
+  assert.equal(a.pulls.length, 2);
+  assert.equal(a.shown.length, 1);
+  assert.equal(a.closed.length, 1);
+});
+test("retire cancels queued steps and all later registration", () => {
+  const a = realm(),
+    t = { source: a.host, frame: {} };
+  a.host.surfCapturePump.notify("video", { track: t });
+  a.host.surfCapturePump.notify("retire");
+  a.run();
+  assert.equal(a.pulls.length, 0);
+  a.host.surfCapturePump.notify("video", { track: t });
+  a.host.surfCapturePump.register({}, {});
+  assert.equal(a.pending.length, 0);
+});
+test("dead weak sink and owner entries are pruned and may register again", () => {
+  const a = realm(),
+    t = { source: a.host, frame: {} },
+    video = { track: t };
+  let start = Reference.entries.length;
+  a.host.surfCapturePump.notify("video", video);
+  Reference.entries[start + 1].value = undefined;
+  a.run();
+  assert.equal(a.pulls.length, 0);
+  a.host.surfCapturePump.notify("video", video);
+  a.run();
+  assert.equal(a.pulls.length, 1);
+  start = Reference.entries.length;
+  a.host.surfCapturePump.notify("video", { track: t });
+  Reference.entries[start].value = undefined;
+  a.run();
+  assert.equal(a.pulls.length, 1);
+});
+test("bad first sink never poisons good cross-document sink or its clock", () => {
+  const a = realm(),
+    b = realm(),
+    c = realm(),
+    t = { source: a.host, frame: {} };
+  b.host.surfCapturePump.notify("video", { track: t, fail: true });
+  const good = { track: t, playing: true };
+  c.host.surfCapturePump.notify("video", good);
+  a.run();
+  assert.equal(a.pulls.length, 1);
+  assert.equal(c.shown.length, 1);
+  assert.equal(a.closed.length, 1);
+  assert.equal(a.errors.length, 1);
+  a.run();
+  assert.equal(c.shown.length, 2);
+  good.playing = false;
+  a.run();
+  assert.equal(a.pending.length, 0);
+});
+test("explicit rejection and close failure report once and do not wedge other tracks", () => {
+  const a = realm(),
+    t = { source: a.host, frame: { failClose: true } },
+    u = { source: a.host, frame: {} };
+  a.host.surfCapturePump.notify("video", { track: t, reject: true });
+  a.host.surfCapturePump.notify("video", { track: u });
+  a.run();
+  assert.equal(a.closed.length, 2);
+  assert.equal(a.errors.length, 2);
+  assert.equal(a.pending.length, 0);
+});
+const mediaSource = fs.readFileSync(
+  process.env.CANVAS_MEDIA_SOURCE ||
+    require("node:path").join(
+      __dirname,
+      "../rust/crates/turbo-surf-render/src/canvas_media_stubs.js",
+    ),
+  "utf8",
+);
+test("PiP preserves native methods and rejects without a platform window", async () => {
+  const absent = vm.createContext({});
+  vm.runInContext(mediaSource, absent);
+  const native = () => "native",
+    owner = { requestPictureInPicture: native };
+  const nativeContext = vm.createContext({ HTMLVideoElement: { prototype: owner } });
+  vm.runInContext(mediaSource, nativeContext);
+  assert.equal(owner.requestPictureInPicture, native);
+  const installed = vm.createContext({ HTMLVideoElement: { prototype: {} }, DOMException });
+  vm.runInContext(mediaSource, installed);
+  await assert.rejects(installed.HTMLVideoElement.prototype.requestPictureInPicture(), {
+    name: "InvalidStateError",
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(
+    installed.HTMLVideoElement.prototype,
+    "requestPictureInPicture",
+  );
+  assert.equal(descriptor.enumerable, true);
+  assert.equal(descriptor.configurable, true);
+  assert.equal(descriptor.writable, true);
+  if (process.env.CANVAS_MEDIA_COVERAGE_OUT)
+    fs.writeFileSync(
+      process.env.CANVAS_MEDIA_COVERAGE_OUT,
+      JSON.stringify([absent.__coverage__, nativeContext.__coverage__, installed.__coverage__]),
+    );
+});
+if (process.env.CANVAS_COVERAGE_OUT)
+  process.on("exit", () =>
+    fs.writeFileSync(process.env.CANVAS_COVERAGE_OUT, JSON.stringify(context.__coverage__)),
+  );

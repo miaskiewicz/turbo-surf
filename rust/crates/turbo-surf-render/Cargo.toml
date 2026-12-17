@@ -7,6 +7,8 @@ repository.workspace = true
 description = "turbo-surf JS-execution tier (tier 3): deno_core isolate + rtdom↔V8 DOM binding"
 
 [features]
+avif = ["turbo-dom-raster/avif"]
+jxl = ["turbo-dom-raster/jxl"]
 # Interceptor should-throw mode read from the V8 frame instead of the turbo-dom-v8
 # fork accessor. Only for native V8 SDKs without the fork fix (the engine-154/155
 # overlay enables it); see turbo-dom-browser-env's README.
@@ -46,6 +48,7 @@ turbo-dom-browser-env = { version = "=0.8.11", features = ["host-internals"] }
 # live-tree snapshots preserve source provenance without HTML serialization. Default
 # features plus `svg-rasterize` (the shared SVG parser, for live `<img>` natural sizes —
 # turbo-surf#30); never `svg` or the PDF-side `xref`/`pdf-ua`/`print-color` gates.
+turbo-dom-raster = { version = "=0.8.11", default-features = false }
 turbo-dom-layout = { version = "=0.8.11", features = ["serde", "svg-rasterize"] }
 # default-features off: the render tier doesn't need the `impersonate` (BoringSSL)
 # fetch backend, so downstream non-binary consumers (the PyO3 wheel) avoid its

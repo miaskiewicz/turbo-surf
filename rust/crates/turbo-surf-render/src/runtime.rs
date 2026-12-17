@@ -13071,18 +13071,24 @@ if (typeof globalThis.CSS === "undefined") {
   }
 }
 // Encoding/crypto/base64 web globals deno_core doesn't ship but app bundles use.
+// Keep SDK codecs; older bindings need the host fallback.
 // WHATWG encodings use a native incremental decoder, including BOM/fatal state.
-{
+if (typeof globalThis.TextEncoder === "undefined" || typeof globalThis.TextDecoder === "undefined") {
+ const legacyCodecs=[];
  const encoders=new WeakSet(),decoders=new WeakMap();
  const record=receiver=>{const value=decoders.get(receiver);if(!value)throw new TypeError("Illegal invocation");return value;};
  const cleanup=typeof FinalizationRegistry==="function"?new FinalizationRegistry(id=>ops.op_text_decoder_drop(id)):null;
  const text=value=>{if(typeof value==="symbol")throw new TypeError("A Symbol cannot be converted to a string");return String(value);};
+ if(typeof globalThis.TextEncoder === "undefined") {
  globalThis.TextEncoder=class TextEncoder {
   constructor(){encoders.add(this);}
   get encoding(){if(!encoders.has(this))throw new TypeError("Illegal invocation");return "utf-8";}
   encode(input=""){if(!encoders.has(this))throw new TypeError("Illegal invocation");return ops.op_text_encode(text(input));}
   encodeInto(input,destination){if(!encoders.has(this))throw new TypeError("Illegal invocation");if(arguments.length<2)throw new TypeError("Two arguments required");const getter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),Symbol.toStringTag).get;if(getter.call(destination)!=="Uint8Array")throw new TypeError("Destination must be a Uint8Array");input=text(input);let read=0,written=0;for(const char of input){const bytes=ops.op_text_encode(char);if(written+bytes.length>destination.length)break;destination.set(bytes,written);written+=bytes.length;read+=char.length;}return {read,written};}
  };
+ legacyCodecs.push([TextEncoder,"TextEncoder"]);
+ }
+ if(typeof globalThis.TextDecoder === "undefined") {
  globalThis.TextDecoder=class TextDecoder {
   constructor(label="utf-8",options={}){const value=ops.op_text_decoder_new(text(label),!!options.fatal,!!options.ignoreBOM);Object.assign(value,{fatal:!!options.fatal,ignoreBOM:!!options.ignoreBOM});decoders.set(this,value);cleanup?.register(this,value.id);}
   get encoding(){return record(this).encoding;}
@@ -13090,7 +13096,9 @@ if (typeof globalThis.CSS === "undefined") {
   get ignoreBOM(){return record(this).ignoreBOM;}
   decode(input=undefined,options={}){const value=record(this);let bytes;if(input===undefined)bytes=new Uint8Array();else if(ArrayBuffer.isView(input))bytes=new Uint8Array(input.buffer,input.byteOffset,input.byteLength);else if(input instanceof ArrayBuffer || typeof SharedArrayBuffer==="function"&&input instanceof SharedArrayBuffer)bytes=new Uint8Array(input);else throw new TypeError("Input must be a BufferSource");return ops.op_text_decode(value.id,bytes,!!options.stream);}
  };
- for(const [ctor,name] of [[TextEncoder,"TextEncoder"],[TextDecoder,"TextDecoder"]])Object.defineProperty(ctor.prototype,Symbol.toStringTag,{value:name,configurable:true});
+ legacyCodecs.push([TextDecoder,"TextDecoder"]);
+ }
+ for(const [ctor,name] of legacyCodecs)Object.defineProperty(ctor.prototype,Symbol.toStringTag,{value:name,configurable:true});
 }
 // Bootstrap-captured UTF-8 decode for Blob#text and the Body readers: a
 // page-patched TextDecoder never sees their bytes.

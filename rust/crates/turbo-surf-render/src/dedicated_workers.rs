@@ -189,6 +189,9 @@ fn bootstrap<'s>(
         crate::context_ownership::object(scope, core)
             .ok_or_else(|| JsErrorBox::generic("Worker core capture failed"))?,
     )));
+    turbo_dom_browser_env::browser_env::install_platform_globals(scope).map_err(|error| {
+        JsErrorBox::generic(format!("Worker platform initialization failed: {error}"))
+    })?;
     register_modules(scope, url, worker.borrow().sources.clone())?;
     let factory = compile_function(scope, include_str!("dedicated_worker_scope.js"))?;
     let id = v8::Integer::new_from_unsigned(scope, id);

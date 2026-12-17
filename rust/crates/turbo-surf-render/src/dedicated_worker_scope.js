@@ -332,9 +332,17 @@
       ops.op_worker_classic(id, response.body, response.final_url);
     }
   };
-  const encoding = core.loadExtScript("ext:deno_web/08_text_encoding.js");
-  globalThis.TextEncoder = encoding.TextEncoder;
-  globalThis.TextDecoder = encoding.TextDecoder;
+  // Older bindings need the Deno codec fallback.
+  if (
+    typeof globalThis.TextEncoder === "undefined" ||
+    typeof globalThis.TextDecoder === "undefined"
+  ) {
+    const encoding = core.loadExtScript("ext:deno_web/08_text_encoding.js");
+    if (typeof globalThis.TextEncoder === "undefined")
+      globalThis.TextEncoder = encoding.TextEncoder;
+    if (typeof globalThis.TextDecoder === "undefined")
+      globalThis.TextDecoder = encoding.TextDecoder;
+  }
   const portStates = new WeakMap();
   class MessagePort extends EventTarget {
     constructor() {
@@ -413,9 +421,12 @@
     },
     (port) => setTimeout(() => ops.op_port_deliver(port), 0),
   );
-  const urls = core.loadExtScript("ext:deno_web/00_url.js");
-  globalThis.URL = urls.URL;
-  globalThis.URLSearchParams = urls.URLSearchParams;
+  if (typeof globalThis.URL === "undefined" || typeof globalThis.URLSearchParams === "undefined") {
+    const urls = core.loadExtScript("ext:deno_web/00_url.js");
+    if (typeof globalThis.URL === "undefined") globalThis.URL = urls.URL;
+    if (typeof globalThis.URLSearchParams === "undefined")
+      globalThis.URLSearchParams = urls.URLSearchParams;
+  }
   const locationURL = new URL(workerURL);
   class WorkerLocation {
     constructor() {

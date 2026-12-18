@@ -14,6 +14,7 @@ struct Payload {
 }
 
 pub(super) struct Pending {
+    pub leave_permit: Option<before_unload::Permit>,
     pub initiator: Option<u64>,
     pub target: Option<u64>,
     pub activity: Option<crate::network_activity::RequestActivity>,
@@ -105,7 +106,8 @@ fn submit<'s>(
 ) {
     let operation = args.get(0).to_rust_string_lossy(scope);
     let context = scope.get_current_context();
-    let active = context.get_slot::<FrameRetired>().is_none();
+    let active = context.get_slot::<FrameRetired>().is_none()
+        && !before_unload::simple_dialogs_blocked(scope);
     if operation == "active" {
         result.set_bool(active);
         return;
@@ -284,6 +286,7 @@ fn navigate<'s>(
         navigate_child(scope, context, form, navigable, &plan, &source);
         return Ok(true);
     }
+    let leave_permit = before_unload::admit(scope, navigable)?.ok_or(before_unload::CANCELED)?;
     let Some(handle) = context.get_slot::<CspHandle>() else {
         return Ok(false);
     };
@@ -309,6 +312,7 @@ fn navigate<'s>(
     });
     state.borrow_mut().borrow_mut::<Queue>().admit(
         Pending {
+            leave_permit: Some(leave_permit),
             initiator,
             target,
             activity,
@@ -579,11 +583,22 @@ fn navigate_child<'s>(
     };
     let undefined = v8::undefined(scope);
     let scope = &mut v8::ContextScope::new(scope, parent);
-    navigator.call(
+    before_unload::clear_frame_cancellation(navigable);
+    let completion = navigator.call(
         scope,
         undefined.into(),
         &[host.into(), url.into(), source.into(), request.into()],
     );
+    if before_unload::take_frame_cancellation(navigable) || completion.is_none() {
+        if let Some(id) = gated {
+            let shared = JsRuntime::op_state_from(scope);
+            let mut state = shared.borrow_mut();
+            state.borrow_mut::<CspContexts>().0.remove(&id);
+            if let Some(navigations) = state.try_borrow_mut::<FrameFormNavigations>() {
+                navigations.0.remove(&id);
+            }
+        }
+    }
 }
 
 /// Registers a policy context for one child-frame form navigation: the parent's
@@ -1116,8 +1131,65 @@ fn submission_form_data<'s>(
 mod admission_tests {
     use super::*;
 
+    #[tokio::test(flavor = "current_thread")]
+    async fn retired_child_form_submit_cannot_admit_navigation() {
+        let mut page=PageSession::open("<iframe srcdoc='<form action=http://127.0.0.1:9/never method=post><input name=x value=one></form>'></iframe>","https://retired-form.test/root","","",3000).await.unwrap();
+        let target = page.auxiliary_root_id().unwrap();
+        page.eval_expression("window.retiredSubmit=frames[0].HTMLFormElement.prototype.submit.bind(frames[0].document.forms[0]);document.querySelector('iframe').remove();void 0").await.unwrap();
+        let before = page
+            .network_event_log()
+            .target_network_state(&target.to_string());
+        assert_eq!(
+            page.eval_expression("(()=>{retiredSubmit();return true})()")
+                .await
+                .unwrap(),
+            "true"
+        );
+        assert_eq!(
+            page.network_event_log()
+                .target_network_state(&target.to_string()),
+            before
+        );
+        assert!(page.rt.op_state().borrow().borrow::<Queue>().0.is_empty());
+        assert_eq!(page.documents(target).unwrap().len(), 1);
+        page.close();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn interrupted_child_form_releases_the_policy_before_owner_reuse() {
+        let mut page=PageSession::open("<iframe srcdoc='<form action=http://127.0.0.1:9/never method=post><input name=x value=one></form>'></iframe>","https://form-deadline.test/root","","",3000).await.unwrap();
+        page.eval_expression("window.originalChild=frames[0].document;frames[0].onbeforeunload=()=>{while(true){}};void 0").await.unwrap();
+        let policies = page.rt.op_state().borrow().borrow::<CspContexts>().0.len();
+        page.set_execution_budget_for_testing(30);
+        let error = page
+            .eval_expression("frames[0].document.forms[0].submit()")
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_ascii_lowercase().contains("budget")
+                || error.to_ascii_lowercase().contains("deadline"),
+            "{error}"
+        );
+        page.set_execution_budget_for_testing(3000);
+        let shared = page.rt.op_state();
+        {
+            let state = shared.borrow();
+            assert_eq!(state.borrow::<CspContexts>().0.len(), policies);
+            assert!(state.borrow::<FrameFormNavigations>().0.is_empty());
+            assert!(state.borrow::<Queue>().0.is_empty());
+        }
+        assert_eq!(
+            page.eval_expression("frames[0].document===originalChild")
+                .await
+                .unwrap(),
+            "true"
+        );
+        page.close();
+    }
+
     fn pending(initiator: u64, target: u64, url: &str) -> Pending {
         Pending {
+            leave_permit: None,
             initiator: Some(initiator),
             target: Some(target),
             activity: None,

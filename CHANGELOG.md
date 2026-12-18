@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.11] - Unreleased
+
+- Add bounded native dialog controls, concurrent stdio replies, and beforeunload
+  handling for retained pages (#609). See [dialog controls](docs/DIALOGS.md).
+- Add retained document replacement, bounded real image/canvas assets, and screenshot
+  device scale (#611). See [capture tools](docs/MCP-CAPTURE.md).
+- Add predicate waits and bounded initial-hydration continuation (#613).
+  See [retained waits](docs/RETAINED-WAITS.md).
 
 - Route `page.touchscreen.tap(x, y)` through the native trusted touch device,
   including frame coordinates, focus, activation, cancellation and disabled/inert

@@ -9,7 +9,7 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.10 release candidate**. See the [changelog](./CHANGELOG.md) for
+Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 ## What can I do with it?
@@ -141,9 +141,9 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # navigation:  goto, go_back, go_forward, reload, set_user_agent
 # content:     interactive_elements, accessibility_tree, aria_snapshot, markdown,
 #              text, html, links, requests, snapshot, query, get_by,
-#              hydration_state, extract
+#              hydration_state, extract, set_content (retained)
 # screenshot:  screenshot (PNG/SVG of the page or a dom_history snapshot),
-#              set_viewport
+#              set_viewport, capture_assets (retained); screenshot accepts deviceScale
 # interaction: click, fill, submit, click_selector, fill_selector, select_option,
 #              check, uncheck, fill_many, find_text, extract_links,
 #              set_bypass_consent, set_consent_socs
@@ -158,16 +158,24 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
 # targets:     list_targets, close_target, create_page, select_target, close_session
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
+# dialogs:     dialog_configure, dialog_pending, dialog_respond, dialog_cancel (retained)
 # input:       mouse, mouse_actions, drag, keyboard, gestures, input_profile  # trusted native device (retained)
 # perception:  scan_affordances, element_handlers, set_of_mark_screenshot, list_scripts,
 #              frame_map, network_inventory, storage_inspect
 # live waits:  wait_for_selector, wait_for_text, wait_for_url, wait_for_element_stable, wait_for_load_state
+#              wait_for_function (retained)
+# initial load: initial_hydration_status, continue_initial_hydration (retained actor root)
 # workflow:    workflow, form_plan, form_commit, collect, extract_contract, ad_refresh_watch
 # artifacts:   artifact_create, artifact_list, artifact_read, artifact_delete
 # files:       set_input_files, download_arm, download_read, download_wait, download_delete
 # stealth:     stealth_status, set_fingerprint, analyze_akamai, probe_mint
 # session:     get_cookies, set_cookie, set_extra_headers, robots_check
 ```
+
+The retained additions in #609/#611/#613 have targeted native
+acceptance and coverage. See [dialog controls](docs/DIALOGS.md),
+[capture/content limits](docs/MCP-CAPTURE.md), and
+[predicate waits and initial-load continuation](docs/RETAINED-WAITS.md).
 
 ### Retained targets, event diagnostics, and artifacts
 

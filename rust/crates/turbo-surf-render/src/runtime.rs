@@ -112,6 +112,8 @@ pub use auxiliary_policy::AuxiliaryResourcePolicy;
 mod auxiliary_pages;
 #[path = "background_work.rs"]
 mod background_work;
+#[path = "before_unload.rs"]
+mod before_unload;
 #[path = "code_generation.rs"]
 mod code_generation;
 #[path = "dialog_ops.rs"]
@@ -10335,6 +10337,9 @@ deno_core::extension!(
         op_page_lifecycle,
         op_console_message,
         dialog_ops::op_dialog,
+        before_unload::op_before_unload_frame,
+        before_unload::op_before_unload_document_allowed,
+        before_unload::op_before_unload_reset,
         network_transports::op_connect_allowed,
         network_transports::op_ws_open,
         network_transports::op_ws_send_text,
@@ -13399,6 +13404,8 @@ if (typeof globalThis.URL === "undefined") {
 __BodyParamsString=URLSearchParams.prototype.toString;
 "##,
     include_str!("event_handler_attributes.js"),
+    include_str!("before_unload.js"),
+    include_str!("before_unload_install.js"),
     include_str!("xhr.js"),
     include_str!("file_reader.js"),
     include_str!("websocket.js"),
@@ -13685,7 +13692,11 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __orderedDynamicScripts=__initialDynamicScriptGate;
   __replacingDocumentContent=true;
   try{
+    __beforeUnloadApply(__beforeUnloadNativeOpen, __document, []);
+    __beforeUnloadHost.reset();
     scripts=ops.op_replace_document_content(__document,html);
+    __beforeUnloadHost.reset();
+    __beforeUnloadHost.initialize();
     __resetParserResourceGates(scripts);
     // Native replacement bypasses the guest insertion delegates.
     ops.op_frame_host_helper(__document,"syncFrameConnections",[__document]);
@@ -13740,6 +13751,7 @@ const __elementFirstElementChild=Object.getOwnPropertyDescriptor(Element.prototy
 const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.prototype,"nextElementSibling").get;
 "##,
     include_str!("compression_dictionary.js"),
+    include_str!("exact_canvas_assets.js"),
     include_str!("canvas_snapshot.js"),
     include_str!("canvas_capture_host.js"),
     include_str!("canvas_image_host.js"),
@@ -15126,26 +15138,31 @@ __G.domSig = (() => {
       // Publish the initial realm synchronously; authored child work still waits
       // until trusted bootstrap has finished installing the owner's geometry.
       let window = frameRealm(el, attempt);
+      const metadata = record.metadata;
+      const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
+      const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
+      const requestedURL = record.navigationURL || (srcdoc === null ? resolveFrameUrl(el) : "");
+      const navigationSource = record.navigationSource;
+      const request = record.navigationRequest, capturedResponse = record.navigationResponse;
+      const replacing = record.navigation;
+      record.navigationRequest = ""; record.navigationResponse = "";
       const parserGate = __parserElementResourceGate(el);
       await undefined;
       if (parserGate) await parserGate;
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
-      let frameUrl = record.metadata.url;
+      let frameUrl = metadata.url;
       let html = "", responseId = 0, historyAction = 0;
-      const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
-      const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
       if (srcdoc !== null) html = srcdoc;
       else {
-        const url = record.navigationURL || resolveFrameUrl(el);
+        const url = requestedURL;
         if (url && url !== "about:blank") {
           const cancelId = /^https?:/.test(url) ? ops.op_fetch_prepare_frame(__document,el) : 0;
-          const init = __stringify({__proto__:null,cancel_id:cancelId,destination: "iframe", referrerPolicy:ops.op_frame_referrer_policy(el), partition:ops.op_frame_request_partition(__document,el), source: record.navigationSource || ops.op_document_request_url(),csp:ops.op_csp_context(__document),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(__document):undefined});
-          const request = record.navigationRequest; record.navigationRequest = "";
+          const init = __stringify({__proto__:null,cancel_id:cancelId,destination: "iframe", referrerPolicy:ops.op_frame_referrer_policy(el), partition:ops.op_frame_request_partition(__document,el), source: navigationSource || ops.op_document_request_url(),csp:ops.op_csp_context(__document),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(__document):undefined});
           let response;
           // The iframe request belongs to this captured parent document, not the
           // private realm that owns the native op wrapper.
-          try { response = record.navigationResponse ? frameParseResponse(record.navigationResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); record.navigationResponse = ""; }
+          try { response = capturedResponse ? frameParseResponse(capturedResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); }
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
@@ -15156,10 +15173,10 @@ __G.domSig = (() => {
       }
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
-      if (!blank || record.navigation) {
+      if (!blank || replacing) {
         window = ops.op_frame_set_document(window, record.owner, el,
           html || "<!DOCTYPE html><html><head></head><body></body></html>",
-          __stringify({__proto__:null,...record.metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
+          __stringify({__proto__:null,...metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
         record.realm = window; record.navigation = false;
         refreshFrameTree();
       }
@@ -15222,9 +15239,12 @@ __G.domSig = (() => {
     };
     Object.defineProperty(Document.prototype, "adoptNode", {value: __documentFunction(delegate, "adoptNode", 1), writable: true, configurable: true, enumerable: true});
   }
-  const changedSource = (el) => {
+  const changedSource = (el, attribute) => {
     const record = recordFor(el);
     if (!record) return;
+    const srcdoc = frameSrcdocOf(el);
+    if (attribute === "src" && srcdoc !== null) return;
+    if (record.realm && !ops.op_before_unload_frame(record.owner, el, srcdoc === null ? resolveFrameUrl(el) : null)) return;
     record.navigationURL = null; record.navigationSource = null;
     if (!frameConnected(el)) return;
     if (ops.op_native_window_proxy()) {
@@ -15299,7 +15319,7 @@ __G.domSig = (() => {
         if (originalSetter) {
           frameApply(originalSetter, this, [value]);
           const owner=frameOwner(this);
-          if(owner)ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this]);
+          if(owner)ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this, name]);
         } else this.setAttribute(name, String(value));
       }}, name).set;
       descriptor.set = __documentFunction(setter, "set " + name, 1);
@@ -15378,7 +15398,7 @@ __G.domSig = (() => {
       const attribute = __lower(String(args[__intrinsicApply(__intrinsicEndsWith, name, ["NS"]) ? 1 : 0]));
       if (frameApply(iframeTag, this, []) === "IFRAME" && (attribute === "src" || attribute === "srcdoc")) {
         const owner = frameOwner(this);
-        if (owner) ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this]);
+        if (owner) ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this, attribute]);
       }
       return result;
     };
@@ -15388,6 +15408,7 @@ __G.domSig = (() => {
   const navigateFrame = (el,url,source,request,response) => {
     const record = recordFor(el);
     if (!record || !frameConnected(el) || !record.realm) return;
+    if (!ops.op_before_unload_frame(record.owner, el)) return;
     record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || ""; record.navigationResponse = response || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
@@ -19417,7 +19438,40 @@ async fn evaluate_loaded_module(
 // budget, and is cancelled (thread joined) on drop. Replaces the hand-rolled
 // done-flag + spawn + join that each one-shot entry point repeats.
 #[derive(Default)]
-struct ActiveWatchdogs(Vec<std::sync::Weak<std::sync::atomic::AtomicBool>>);
+struct ActiveWatchdogs(
+    Vec<(
+        std::sync::Weak<std::sync::atomic::AtomicBool>,
+        std::sync::Weak<std::sync::atomic::AtomicBool>,
+    )>,
+);
+impl ActiveWatchdogs {
+    fn live(done: &std::sync::Weak<std::sync::atomic::AtomicBool>) -> bool {
+        done.upgrade()
+            .is_some_and(|done| !done.load(std::sync::atomic::Ordering::Acquire))
+    }
+    fn register(
+        &mut self,
+        done: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        exceeded: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        self.0.retain(|(done, _)| Self::live(done));
+        self.0.push((
+            std::sync::Arc::downgrade(done),
+            std::sync::Arc::downgrade(exceeded),
+        ));
+    }
+    fn any_active(&self) -> bool {
+        self.0.iter().any(|(done, _)| Self::live(done))
+    }
+    fn has_exceeded(&self) -> bool {
+        self.0.iter().any(|(done, exceeded)| {
+            Self::live(done)
+                && exceeded
+                    .upgrade()
+                    .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        })
+    }
+}
 
 struct Watchdog {
     exceeded: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -19430,7 +19484,13 @@ impl Watchdog {
     fn any_active(isolate: &v8::Isolate) -> bool {
         isolate
             .get_slot::<ActiveWatchdogs>()
-            .is_some_and(|active| active.0.iter().any(|flag| flag.strong_count() > 0))
+            .is_some_and(ActiveWatchdogs::any_active)
+    }
+    // Native blocking ops cannot wait for V8 to reach a JavaScript safepoint.
+    fn has_exceeded(isolate: &v8::Isolate) -> bool {
+        isolate
+            .get_slot::<ActiveWatchdogs>()
+            .is_some_and(ActiveWatchdogs::has_exceeded)
     }
     fn start(isolate: &mut v8::Isolate, budget_ms: u64) -> Self {
         Self::start_clock(isolate, budget_ms, None)
@@ -19452,8 +19512,7 @@ impl Watchdog {
             isolate.set_slot(ActiveWatchdogs::default());
         }
         let active = isolate.get_slot_mut::<ActiveWatchdogs>().unwrap();
-        active.0.retain(|flag| flag.strong_count() > 0);
-        active.0.push(std::sync::Arc::downgrade(&done));
+        active.register(&done, &exceeded);
         let timed_out = exceeded.clone();
         #[cfg(all(test, not(turbo_surf_native_proxy)))]
         let termination_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -19497,9 +19556,76 @@ impl Drop for Watchdog {
 
 #[cfg(test)]
 mod watchdog_cancellation_tests {
-    use super::Watchdog;
-    use std::sync::{atomic::AtomicBool, mpsc, Arc};
+    use super::{ActiveWatchdogs, Watchdog};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    };
     use std::time::Duration;
+
+    #[test]
+    fn live_registry_observes_deadline_atomic_and_ignores_finished_guard() {
+        let mut registry = ActiveWatchdogs::default();
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let done = Arc::new(AtomicBool::new(false));
+        let exceeded = Arc::new(AtomicBool::new(false));
+        registry.register(&done, &exceeded);
+        assert_eq!(Arc::strong_count(&done), 1);
+        assert_eq!(Arc::strong_count(&exceeded), 1);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        exceeded.store(true, Ordering::Release);
+        assert!(registry.has_exceeded());
+        done.store(true, Ordering::Release);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let next = Arc::new(AtomicBool::new(false));
+        registry.register(&next, &exceeded);
+        assert_eq!(registry.0.len(), 1);
+        assert!(registry.has_exceeded());
+    }
+
+    #[test]
+    fn registry_does_not_keep_dead_guards_or_missing_deadline_flags_alive() {
+        let mut registry = ActiveWatchdogs::default();
+        let done = Arc::new(AtomicBool::new(false));
+        let exceeded = Arc::new(AtomicBool::new(true));
+        registry.register(&done, &exceeded);
+        drop(exceeded);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        let live_exceeded = Arc::new(AtomicBool::new(true));
+        registry.register(&done, &live_exceeded);
+        assert!(registry.has_exceeded());
+        drop(done);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let next = Arc::new(AtomicBool::new(false));
+        registry.register(&next, &live_exceeded);
+        assert_eq!(registry.0.len(), 1);
+        assert!(registry.has_exceeded());
+    }
+
+    #[test]
+    fn nested_guard_completion_cannot_hide_a_live_parent_deadline() {
+        let mut registry = ActiveWatchdogs::default();
+        let parent = Arc::new(AtomicBool::new(false));
+        let parent_exceeded = Arc::new(AtomicBool::new(true));
+        let child = Arc::new(AtomicBool::new(false));
+        let child_exceeded = Arc::new(AtomicBool::new(false));
+        registry.register(&parent, &parent_exceeded);
+        registry.register(&child, &child_exceeded);
+        assert!(registry.has_exceeded());
+        parent.store(true, Ordering::Release);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        child_exceeded.store(true, Ordering::Release);
+        assert!(registry.has_exceeded());
+        drop(child);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+    }
 
     #[test]
     fn dropping_watchdog_wakes_its_waiting_thread() {

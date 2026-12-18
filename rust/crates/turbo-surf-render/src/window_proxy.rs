@@ -16,7 +16,17 @@ pub(super) fn navigate_hyperlink_fragment<'s>(
     target: v8::Local<'s, v8::Context>,
     url: &ModuleSpecifier,
 ) -> bool {
-    location::navigate_fragment(scope, target, url, false, false, false)
+    navigate_fragment(scope, target, url, false)
+}
+
+/// Share the native Location fragment algorithm in every engine profile.
+pub(super) fn navigate_fragment<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    target: v8::Local<'s, v8::Context>,
+    url: &ModuleSpecifier,
+    replace: bool,
+) -> bool {
+    location::navigate_fragment(scope, target, url, replace, false, false)
 }
 
 struct Proxy(v8::Weak<v8::Object>);

@@ -139,56 +139,73 @@ impl PageSession {
         request: Option<&str>,
         response: Option<&str>,
     ) -> Result<DocumentNavigation, String> {
-        let registry = registry(&self.rt)?;
-        let owner = self
-            .documents(handle.page_id())?
-            .into_iter()
-            .next()
-            .ok_or("Frame owner is unavailable")?;
-        let _activation = self.rt.activation_key().enter();
-        let selected = input_documents::resolve(&mut self.rt, handle)?;
-        deno_core::scope!(scope, self.rt);
-        let context = v8::Local::new(scope, selected);
-        let scope = &mut v8::ContextScope::new(scope, context);
-        let host = context
-            .get_slot::<FrameHost>()
-            .and_then(|host| host.0.to_local(scope))
-            .ok_or("Frame navigation requires a live child document")?;
-        let parent = context
-            .get_slot::<FrameParent>()
-            .and_then(|parent| parent.0.to_local(scope))
-            .ok_or("Frame navigation parent has retired")?;
-        let navigator = parent
-            .get_slot::<FrameNavigator>()
-            .and_then(|callback| callback.0.to_local(scope))
-            .ok_or("Native frame navigation is unavailable")?;
-        let url = resolve_url(scope, context, url)?;
-        if request.is_none() && window_proxy::navigate_hyperlink_fragment(scope, context, &url) {
-            return Ok(retain(scope, &registry, handle, owner, host, None));
+        let watchdog = Watchdog::start(self.rt.v8_isolate(), self.budget_ms);
+        let result = (|| {
+            let registry = registry(&self.rt)?;
+            let owner = self
+                .documents(handle.page_id())?
+                .into_iter()
+                .next()
+                .ok_or("Frame owner is unavailable")?;
+            let _activation = self.rt.activation_key().enter();
+            let selected = input_documents::resolve(&mut self.rt, handle)?;
+            deno_core::scope!(scope, self.rt);
+            let context = v8::Local::new(scope, selected);
+            let scope = &mut v8::ContextScope::new(scope, context);
+            let host = context
+                .get_slot::<FrameHost>()
+                .and_then(|host| host.0.to_local(scope))
+                .ok_or("Frame navigation requires a live child document")?;
+            let parent = context
+                .get_slot::<FrameParent>()
+                .and_then(|parent| parent.0.to_local(scope))
+                .ok_or("Frame navigation parent has retired")?;
+            let navigator = parent
+                .get_slot::<FrameNavigator>()
+                .and_then(|callback| callback.0.to_local(scope))
+                .ok_or("Native frame navigation is unavailable")?;
+            let url = resolve_url(scope, context, url)?;
+            if request.is_none() && window_proxy::navigate_hyperlink_fragment(scope, context, &url)
+            {
+                return Ok(retain(scope, &registry, handle, owner, host, None));
+            }
+            let arguments =
+                navigation_arguments(scope, context, host, url.as_str(), request, response)?;
+            let receiver = v8::undefined(scope);
+            let scope = &mut v8::ContextScope::new(scope, parent);
+            v8::tc_scope!(let scope, scope);
+            before_unload::clear_frame_cancellation(context);
+            let completion = navigator
+                .call(scope, receiver.into(), &arguments)
+                .ok_or_else(|| {
+                    scope
+                        .exception()
+                        .map(|error| error.to_rust_string_lossy(scope))
+                        .unwrap_or_else(|| "Native frame navigation failed".into())
+                })?;
+            if before_unload::take_frame_cancellation(context) {
+                return Err(before_unload::CANCELED.into());
+            }
+            let completion = v8::Local::<v8::Promise>::try_from(completion)
+                .map_err(|_| "Native frame navigation was not admitted")?;
+            Ok(retain(
+                scope,
+                &registry,
+                handle,
+                owner,
+                host,
+                Some(completion),
+            ))
+        })();
+        let exceeded = watchdog.exceeded.clone();
+        drop(watchdog);
+        if exceeded.load(std::sync::atomic::Ordering::Relaxed) {
+            if !Watchdog::any_active(self.rt.v8_isolate()) {
+                self.rt.v8_isolate().cancel_terminate_execution();
+            }
+            return Err("Frame navigation exceeded its execution deadline".into());
         }
-        let arguments =
-            navigation_arguments(scope, context, host, url.as_str(), request, response)?;
-        let receiver = v8::undefined(scope);
-        let scope = &mut v8::ContextScope::new(scope, parent);
-        v8::tc_scope!(let scope, scope);
-        let completion = navigator
-            .call(scope, receiver.into(), &arguments)
-            .ok_or_else(|| {
-                scope
-                    .exception()
-                    .map(|error| error.to_rust_string_lossy(scope))
-                    .unwrap_or_else(|| "Native frame navigation failed".into())
-            })?;
-        let completion = v8::Local::<v8::Promise>::try_from(completion)
-            .map_err(|_| "Native frame navigation was not admitted")?;
-        Ok(retain(
-            scope,
-            &registry,
-            handle,
-            owner,
-            host,
-            Some(completion),
-        ))
+        result
     }
 
     /// Resolve only a replacement document mounted on the exact retained iframe host.

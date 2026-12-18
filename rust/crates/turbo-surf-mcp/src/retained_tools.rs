@@ -33,7 +33,7 @@ impl Session {
         self.accept_live_snapshot(&snapshot)
     }
 
-    fn accept_live_snapshot(&mut self, snapshot: &Value) -> Result<(), String> {
+    pub(crate) fn accept_live_snapshot(&mut self, snapshot: &Value) -> Result<(), String> {
         let html = snapshot["html"]
             .as_str()
             .ok_or("Native snapshot is missing HTML")?;
@@ -258,6 +258,7 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         );
     }
     let budget_ms = timeout(args)?;
+    let initial_hydration_budget_ms = crate::wait_tools::initial_budget(args, budget_ms)?;
     let initial_cursor = crate::retained_cursor::parse(
         args,
         [
@@ -292,6 +293,7 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
     let (actor, snapshot) = LiveActor::open(Open {
         html,
         budget_ms,
+        initial_hydration_budget_ms,
         url: session.url.clone(),
         cookies: session.jar.storage_state(),
         user_agent: session.ua.clone().unwrap_or_default(),
@@ -308,7 +310,7 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
     Ok(public_snapshot(snapshot))
 }
 
-fn public_snapshot(mut snapshot: Value) -> Value {
+pub(super) fn public_snapshot(mut snapshot: Value) -> Value {
     // Every caller supplies the host-built document snapshot, never guest JSON.
     let object = snapshot
         .as_object_mut()

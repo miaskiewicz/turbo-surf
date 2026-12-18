@@ -39,7 +39,10 @@ pub use artifacts::{
     sanitize_artifact_name, ArtifactDescriptor, SessionArtifact, MAX_ARTIFACT_BYTES,
     MAX_ARTIFACT_TOTAL_BYTES,
 };
+mod capture_tools;
+pub mod dialog_tools;
 mod enid;
+mod wait_tools;
 // ===== ad_refresh_watch (#579) =====
 mod ad_refresh_watch;
 // ===== end ad_refresh_watch (#579) =====
@@ -1845,6 +1848,41 @@ impl Session {
     // cascaded, unless `{ external_css: false }`. PNG comes back base64 (MCP
     // transports JSON text), SVG as the document string.
     async fn screenshot(&mut self, args: &Value) -> Result<Value, String> {
+        self.screenshot_capture(args, |html, css, vp, images, options| {
+            let scaled = capture_tools::pixel_size(vp.width, vp.height, options.device_scale)?;
+            match arg_str(args, "format").unwrap_or("png") {
+            "svg" => {
+                let svg = raster::screenshot_svg_with_options(html, css, vp, images, options)?;
+                Ok(json!({
+                    "format": "svg", "mimeType": "image/svg+xml",
+                    "width": scaled[0], "height": svg_height(&svg).unwrap_or(scaled[1]), "svg": svg,
+                }))
+            }
+            "png" => {
+                let png = raster::screenshot_png_with_options(html, css, vp, images, options)?;
+                let (w, h) = png_dims(&png).unwrap_or((scaled[0], scaled[1]));
+                Ok(json!({
+                    "format": "png", "mimeType": "image/png",
+                    "width": w, "height": h, "base64": BASE64.encode(&png),
+                }))
+            }
+            other => Err(format!("screenshot: unknown format '{other}' (png|svg)")),
+        }
+        })
+        .await
+    }
+
+    async fn screenshot_capture<T>(
+        &mut self,
+        args: &Value,
+        capture: impl FnOnce(
+            &str,
+            &str,
+            raster::Viewport,
+            &raster::ImageAssets,
+            &raster::ScreenshotOptions<'_>,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
         let (html, canvases) = match args.get("snapshot").and_then(Value::as_u64) {
             Some(i) => {
                 let html = self.dom_history.get(i as usize).cloned().ok_or_else(|| {
@@ -1880,6 +1918,8 @@ impl Session {
                 vp.width, vp.height
             ));
         }
+        let device_scale = capture_tools::device_scale(args)?;
+        capture_tools::pixel_size(vp.width, vp.height, device_scale)?;
         let want_css = args
             .get("external_css")
             .and_then(Value::as_bool)
@@ -1921,27 +1961,11 @@ impl Session {
             });
         let mut options = raster::ScreenshotOptions::default();
         options.full_page = full_page;
+        options.device_scale = device_scale;
         options.fonts = fonts.as_ref();
         options.idl_states = idl_states.as_ref();
         options.canvases = (!canvases.is_empty()).then_some(canvases.as_ref());
-        match arg_str(args, "format").unwrap_or("png") {
-            "svg" => {
-                let svg = raster::screenshot_svg_with_options(&html, &css, vp, &images, &options)?;
-                Ok(json!({
-                    "format": "svg", "mimeType": "image/svg+xml",
-                    "width": vp.width, "height": svg_height(&svg).unwrap_or(vp.height), "svg": svg,
-                }))
-            }
-            "png" => {
-                let png = raster::screenshot_png_with_options(&html, &css, vp, &images, &options)?;
-                let (w, h) = png_dims(&png).unwrap_or((vp.width, vp.height));
-                Ok(json!({
-                    "format": "png", "mimeType": "image/png",
-                    "width": w, "height": h, "base64": BASE64.encode(&png),
-                }))
-            }
-            other => Err(format!("screenshot: unknown format '{other}' (png|svg)")),
-        }
+        capture(&html, &css, vp, &images, &options)
     }
 
     // Fetch the page's `<link rel="stylesheet">` sheets and concatenate their
@@ -4237,6 +4261,9 @@ pub fn tools() -> Value {
         .collect();
     retained_tools::schemas(&mut list);
     artifact_tools::schemas(&mut list);
+    dialog_tools::schemas(&mut list);
+    wait_tools::schemas(&mut list);
+    capture_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     json!({ "tools": list })
@@ -4403,10 +4430,22 @@ async fn refresh_checkpoint(session: &mut Session, name: &str, args: &Value) -> 
 
 /// Run a tool by name, returning its result value (the caller wraps it in the
 /// MCP `content` envelope).
-pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+pub fn call_tool<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
+    // Keep every tool's future state out of callers that also enter V8 directly.
+    Box::pin(call_tool_inner(session, name, args))
+}
+
+async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     refresh_checkpoint(session, name, args).await?;
     if let Some(result) = named_sessions::command(session, name, args) {
         return result;
+    }
+    if dialog_tools::handles(name) {
+        return session.dialog_access().call(name, args);
     }
     let session = if let Some(selected) = args.get("session_name") {
         let selected = selected.as_str().ok_or("session_name must be a string")?;
@@ -4432,6 +4471,9 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
     if let Some(result) = artifact_tools::call(session, name, args).await {
         return result;
     }
+    if let Some(result) = call_live_features(session, name, args).await {
+        return result;
+    }
     if let Some(result) = retained_tools::call(session, name, args).await {
         return result;
     }
@@ -4439,6 +4481,18 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
         return res;
     }
     boxed_tool_call(session, name, args).await
+}
+
+async fn call_live_features(
+    session: &mut Session,
+    name: &str,
+    args: &Value,
+) -> Option<Result<Value, String>> {
+    match name {
+        name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),
+        name if wait_tools::handles(name) => Some(wait_tools::run(session, name, args).await),
+        _ => None,
+    }
 }
 
 // Construct large dispatch state before polling it, so the construction frame
@@ -5015,6 +5069,25 @@ mod tests {
 
     async fn call(s: &mut Session, name: &str, args: Value) -> Value {
         call_tool(s, name, &args).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn unsupported_screenshot_format_preserves_session_and_artifacts() {
+        let mut session = Session::new();
+        session.load("https://capture.invalid/", "<p>ready</p>");
+        let before = session.artifact_list();
+        let args = json!({"format":"gif","width":2,"height":3,"deviceScale":2,"external_css":false,"images":false,"fonts":false});
+        assert_eq!(
+            session.screenshot(&args).await.unwrap_err(),
+            "screenshot: unknown format 'gif' (png|svg)"
+        );
+        assert_eq!(session.url, "https://capture.invalid/");
+        assert_eq!(session.artifact_list(), before);
+        let image=session.screenshot(&json!({"format":"png","width":2,"height":3,"deviceScale":2,"external_css":false,"images":false,"fonts":false})).await.unwrap();
+        assert_eq!(
+            (image["width"].as_u64(), image["height"].as_u64()),
+            (Some(4), Some(6))
+        );
     }
 
     // ===== storage_inspect (#566) =====

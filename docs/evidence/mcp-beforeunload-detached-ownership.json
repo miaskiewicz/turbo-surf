@@ -1,0 +1,128 @@
+{
+  "producerSource": "4ad6519a211d9ac2b7e0b31e2d207eead64fe99d",
+  "addonSha256": "d517a9ab2e61192f585657b6012df34e01dff5c4efc93d3e7c55d9dd9eb3f768",
+  "helperSha256": "68a43a299d307032f53d4ad3ae79b860f5f5768c0774ca50d623344ed0fd05cc",
+  "scope": "Signed native baseline versus same addon plus injected helper; genuine native BeforeUnloadEvent public untrusted dispatch; no trusted Rust gate tested.",
+  "rows": [
+    {
+      "withHelper": false,
+      "name": "detachedAttribute",
+      "result": {
+        "connected": false,
+        "handlerBefore": "object",
+        "first": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        },
+        "bodyHandler": "object",
+        "handlerAfter": "object",
+        "second": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        }
+      }
+    },
+    {
+      "withHelper": false,
+      "name": "detachedProperty",
+      "result": {
+        "connected": false,
+        "handlerBefore": "function",
+        "first": {
+          "calls": ["property"],
+          "canceled": true,
+          "returnValue": ""
+        },
+        "bodyHandler": "function",
+        "handlerAfter": "function",
+        "second": {
+          "calls": ["property"],
+          "canceled": true,
+          "returnValue": ""
+        }
+      }
+    },
+    {
+      "withHelper": false,
+      "name": "connectedAttribute",
+      "result": {
+        "connected": true,
+        "handlerBefore": "object",
+        "first": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        },
+        "bodyHandler": "object",
+        "handlerAfter": "object",
+        "second": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        }
+      }
+    },
+    {
+      "withHelper": true,
+      "name": "detachedAttribute",
+      "result": {
+        "connected": false,
+        "handlerBefore": "object",
+        "first": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        },
+        "bodyHandler": "object",
+        "handlerAfter": "object",
+        "second": {
+          "calls": [],
+          "canceled": false,
+          "returnValue": ""
+        }
+      }
+    },
+    {
+      "withHelper": true,
+      "name": "detachedProperty",
+      "result": {
+        "connected": false,
+        "handlerBefore": "function",
+        "first": {
+          "calls": ["property"],
+          "canceled": true,
+          "returnValue": "stay"
+        },
+        "bodyHandler": "function",
+        "handlerAfter": "function",
+        "second": {
+          "calls": ["property"],
+          "canceled": true,
+          "returnValue": "stay"
+        }
+      }
+    },
+    {
+      "withHelper": true,
+      "name": "connectedAttribute",
+      "result": {
+        "connected": true,
+        "handlerBefore": "function",
+        "first": {
+          "calls": ["attribute"],
+          "canceled": true,
+          "returnValue": "stay"
+        },
+        "bodyHandler": "function",
+        "handlerAfter": "function",
+        "second": {
+          "calls": ["attribute"],
+          "canceled": true,
+          "returnValue": "stay"
+        }
+      }
+    }
+  ]
+}

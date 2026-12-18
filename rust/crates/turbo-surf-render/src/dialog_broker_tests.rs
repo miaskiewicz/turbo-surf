@@ -222,3 +222,84 @@ fn deadline_and_execution_cancellation_remove_pending_replies() {
     );
     assert!(result.unwrap_err().contains("cancelled"));
 }
+
+#[test]
+fn unhandled_beforeunload_auto_accepts_and_other_dialogs_still_dismiss() {
+    let broker = DialogBroker::default();
+    for kind in [
+        DialogKind::Alert,
+        DialogKind::Confirm,
+        DialogKind::Prompt,
+        DialogKind::BeforeUnload,
+    ] {
+        let accepted = kind == DialogKind::BeforeUnload;
+        let mut current = request("root");
+        current.kind = kind;
+        let reply = broker
+            .request(
+                current,
+                None,
+                || false,
+                |_| panic!("auto reply must not publish"),
+            )
+            .unwrap();
+        assert_eq!(reply.accepted, accepted);
+        assert_eq!(reply.prompt_text, None);
+    }
+}
+
+#[test]
+fn host_reply_racing_the_real_deadline_always_releases_one_pending_request() {
+    for _ in 0..16 {
+        let broker = DialogBroker::default();
+        broker.configure("root", true).unwrap();
+        let deadline = Instant::now() + Duration::from_millis(5);
+        let waiting = broker.clone();
+        let (published, event) = mpsc::channel();
+        let (completed, result) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            let reply = waiting.request(
+                request("root"),
+                deadline,
+                || false,
+                |request| published.send(request.id).unwrap(),
+            );
+            completed.send(reply).unwrap();
+        });
+        let id = event.recv_timeout(Duration::from_secs(1)).unwrap();
+        let answering = broker.clone();
+        let responder = std::thread::spawn(move || {
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            answering.respond(
+                "root",
+                id,
+                DialogReply {
+                    accepted: true,
+                    prompt_text: Some(vec![0x61]),
+                },
+            )
+        });
+        let reply = result
+            .recv_timeout(Duration::from_secs(1))
+            .expect("reply/deadline race must wake the native waiter");
+        let response = responder.join().unwrap();
+        waiter.join().unwrap();
+        match reply {
+            Ok(reply) => {
+                assert_eq!(
+                    reply,
+                    DialogReply {
+                        accepted: true,
+                        prompt_text: Some(vec![0x61])
+                    }
+                );
+                assert!(response.is_ok());
+            }
+            Err(error) => assert!(error.contains("timeout"), "{error}"),
+        }
+        assert!(broker.pending_requests().unwrap().is_empty());
+        assert!(broker
+            .respond("root", id, DialogReply::dismissed())
+            .is_err());
+    }
+}

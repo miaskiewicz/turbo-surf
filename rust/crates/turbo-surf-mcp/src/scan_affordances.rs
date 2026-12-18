@@ -4,10 +4,10 @@
 //! The taxonomy itself is `turbo_surf_view::scan_affordances`. When a retained
 //! Page is live, the render tier runs it over the live rtdom tree with honest
 //! listener classification and optional live-layout geometry (via
-//! [`LiveCommand::Affordances`](crate::retained::LiveCommand)); the static/no-JS
+//! [`ReadCommand::Affordances`](crate::retained::ReadCommand)); the static/no-JS
 //! tier runs the same pass over the parsed tree with no live enrichment, so
 //! handler effects fall back to the `onclick`-attribute heuristic.
-use crate::retained::LiveCommand;
+use crate::retained::{LiveCommand, ReadCommand};
 use crate::Session;
 use serde_json::Value;
 use turbo_dom_parser::rtdom::Tree;
@@ -55,14 +55,20 @@ fn selector(args: &Value) -> Result<String, String> {
 /// Live-tier scan: the render tier runs the pass with listeners + geometry.
 pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, String> {
     session
-        .live_command(args, LiveCommand::Affordances(options(args)?))
+        .live_command(
+            args,
+            LiveCommand::NativeRead(ReadCommand::Affordances(options(args)?)),
+        )
         .await
 }
 
 /// Live-tier element_handlers: the registered listeners on one element.
 pub(super) async fn handlers(session: &mut Session, args: &Value) -> Result<Value, String> {
     session
-        .live_command(args, LiveCommand::ElementHandlers(selector(args)?))
+        .live_command(
+            args,
+            LiveCommand::NativeRead(ReadCommand::ElementHandlers(selector(args)?)),
+        )
         .await
 }
 
@@ -134,5 +140,103 @@ mod tests {
         let tree = Tree::parse("<button>b</button>");
         assert!(static_handlers(&tree, &json!({})).is_err());
         assert!(static_handlers(&tree, &json!({"selector":"#nope"})).is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn retained_tools_read_actual_live_handlers_geometry_and_reuse_after_errors() {
+        let mut session = Session::new();
+        crate::call_tool(&mut session,"create_page",&json!({
+            "url":"https://affordances.test/base/",
+            "html":"<a id=next href=/next>Next</a><button id=action style='display:block;width:44px;height:24px'>Old</button><script>window.hits=0;document.querySelector('#action').addEventListener('click',()=>window.hits++,{capture:true})</script>"
+        })).await.unwrap();
+        crate::call_tool(
+            &mut session,
+            "evaluate",
+            &json!({
+                "script":"document.querySelector('#action').textContent='Live action';true"
+            }),
+        )
+        .await
+        .unwrap();
+        let report = crate::call_tool(
+            &mut session,
+            "scan_affordances",
+            &json!({
+                "include_handlers":true,"include_geometry":true
+            }),
+        )
+        .await
+        .unwrap();
+        let button = report["groups"]["buttons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|button| button["ref"] == "id:action")
+            .unwrap();
+        assert_eq!(button["name"], "Live action");
+        assert_eq!(button["effect"], "exact");
+        assert!(button["geometry"]["rect"]["width"].as_f64().unwrap() > 0.0);
+        assert_eq!(button["geometry"]["visible"], true);
+        assert_eq!(
+            report["groups"]["links"][0]["href"],
+            "https://affordances.test/next"
+        );
+        let handlers = crate::call_tool(
+            &mut session,
+            "element_handlers",
+            &json!({"selector":"#action"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(handlers["ref"], "id:action");
+        let click = handlers["listeners"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["event_type"] == "click")
+            .unwrap();
+        assert_eq!(click["count"], 1);
+        assert_eq!(click["capture"], true);
+        assert_eq!(click["source"], "addEventListener");
+        for (name, args, expected) in [
+            (
+                "scan_affordances",
+                json!({"max_items":0}),
+                "max_items must be between",
+            ),
+            ("element_handlers", json!({}), "missing 'selector'"),
+            (
+                "element_handlers",
+                json!({"selector":"#missing"}),
+                "No element matches selector",
+            ),
+        ] {
+            let error = crate::call_tool(&mut session, name, &args)
+                .await
+                .unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+        crate::call_tool(&mut session, "click", &json!({"selector":"#action"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::call_tool(&mut session, "evaluate", &json!({"script":"window.hits"}))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            crate::call_tool(
+                &mut session,
+                "element_handlers",
+                &json!({"selector":"#action"})
+            )
+            .await
+            .unwrap()["listeners"],
+            handlers["listeners"]
+        );
+        crate::call_tool(&mut session, "close_session", &json!({}))
+            .await
+            .unwrap();
     }
 }

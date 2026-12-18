@@ -10,11 +10,11 @@ pub(super) fn op_replace_document_content<'s>(
     crate::live_layout_backend::clear_document_images(scope, document);
     let scripts = crate::browser_env::replace_document_content(scope, document, &units)
         .map_err(JsErrorBox::generic)?;
-    if let Some(policy) = document
-        .get_creation_context(scope)
-        .and_then(|context| context.get_slot::<CspHandle>())
-    {
-        policy.module_preloads.replace_document();
+    if let Some(context) = document.get_creation_context(scope) {
+        initial_hydration::replaced_content(context);
+        if let Some(policy) = context.get_slot::<CspHandle>() {
+            policy.module_preloads.replace_document();
+        }
     }
     let values = scripts
         .into_iter()

@@ -6,5 +6,5 @@
   "unfinishedIssues": [616, 617, 618, 619, 621, 624],
   "validatedDeadlineFunctionBodiesPreserved": ["capture_assets", "progress", "read_document"],
   "resolution": "Keep release versions of first-three-only conflict files. Merge six-feature additions into shared modules. Retain the complete original checkpoint as a merge parent.",
-  "cachePreview": "surf-six-collection-cache-preview.patch is archived and NOT applied"
+  "cachePreview": "surf-six-collection-cache-preview.json: exact unapplied patch text with SHA256"
 }

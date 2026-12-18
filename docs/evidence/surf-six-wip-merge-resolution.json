@@ -1,0 +1,125 @@
+[
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/lib.rs",
+    "hunk": 1,
+    "choice": "six-feature additions",
+    "oursFirst": ["mod enid;"],
+    "theirsFirst": ["mod element_inspect;", "mod enid;"]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/lib.rs",
+    "hunk": 2,
+    "choice": "six-feature additions",
+    "oursFirst": ["    capture_tools::schemas(&mut list);"],
+    "theirsFirst": [
+      "    element_inspect::schemas(&mut list);",
+      "    capture_tools::schemas(&mut list);"
+    ]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/lib.rs",
+    "hunk": 3,
+    "choice": "six-feature additions",
+    "oursFirst": [],
+    "theirsFirst": [
+      "async fn resolve_tool_reference(session: &mut Session, args: &Value) -> Result<Value, String> {",
+      "    match locator_tools::resolve_args(session, args).await? {"
+    ]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/lib.rs",
+    "hunk": 4,
+    "choice": "six-feature additions",
+    "oursFirst": [
+      "        name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),",
+      "        name if wait_tools::handles(name) => Some(wait_tools::run(session, name, args).await),"
+    ],
+    "theirsFirst": [
+      "        name if annotated_screenshot::handles(name, args) => {",
+      "            Some(annotated_screenshot::run(session, args).await)"
+    ]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 1,
+    "choice": "six-feature additions",
+    "oursFirst": ["const DRIVER: &str = include_str!(\"retained_driver.js\");"],
+    "theirsFirst": ["const DRIVER: &str = concat!(", "    \"__tsNs.makeMcpInspector = \","]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 2,
+    "choice": "six-feature additions",
+    "oursFirst": ["    Affordances(turbo_surf_view::ScanOptions),", "    ElementHandlers(String),"],
+    "theirsFirst": ["    AnnotatedSnapshot,", "    ShapeSnapshot(Value),"]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 3,
+    "choice": "six-feature additions",
+    "oursFirst": ["        let driver = DRIVER.to_owned();"],
+    "theirsFirst": ["        let driver = crate::annotated_screenshot::driver(DRIVER);"]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 4,
+    "choice": "release deadline fix",
+    "oursFirst": [
+      "                self.capture_assets(document, request, follow, deadline)",
+      "                    .await"
+    ],
+    "theirsFirst": [
+      "                let document = self.progress(document, follow, deadline).await?;",
+      "                crate::capture_tools::capture(&mut self.page, &document, request)"
+    ]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 5,
+    "choice": "release deadline fix",
+    "oursFirst": ["    async fn capture_assets(", "        &mut self,"],
+    "theirsFirst": []
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 6,
+    "choice": "six-feature additions",
+    "oursFirst": [],
+    "theirsFirst": ["    fn shape_snapshot(", "        &mut self,"]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 7,
+    "choice": "six-feature additions",
+    "oursFirst": [],
+    "theirsFirst": [
+      "            ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),",
+      "            ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),"
+    ]
+  },
+  {
+    "file": "rust/crates/turbo-surf-mcp/src/retained.rs",
+    "hunk": 8,
+    "choice": "six-feature additions",
+    "oursFirst": [],
+    "theirsFirst": [
+      "            ReadCommand::Locate(query) => {",
+      "                let url = self.document_url(&document)?;"
+    ]
+  },
+  {
+    "file": "package.json",
+    "hunk": 1,
+    "choice": "six-feature additions",
+    "oursFirst": [
+      "    \"complexity:js\": \"npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness rust/crates/turbo-surf-render/src/canvas_capture_host.js rust/crates/turbo-surf-render/src/canvas_image_host.js rust/crates/turbo-surf-render/src/canvas_media_stubs.js rust/crates/turbo-surf-render/src/exact_canvas_assets.js rust/crates/turbo-surf-render/src/before_unload.js rust/crates/turbo-surf-render/src/before_unload_install.js\","
+    ],
+    "theirsFirst": [
+      "    \"complexity:js\": \"npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness rust/crates/turbo-surf-render/src/canvas_capture_host.js rust/crates/turbo-surf-render/src/canvas_image_host.js rust/crates/turbo-surf-render/src/canvas_media_stubs.js rust/crates/turbo-surf-mcp/src/element_inspect.js rust/crates/turbo-surf-render/src/exact_canvas_assets.js rust/crates/turbo-surf-mcp/src/snapshot_shape.js rust/crates/turbo-surf-mcp/src/snapshot_hints.js rust/crates/turbo-surf-render/src/before_unload.js rust/crates/turbo-surf-render/src/before_unload_install.js\","
+    ]
+  },
+  {
+    "protectedFunctions": ["capture_assets", "progress", "read_document"],
+    "releaseBytesPreserved": true
+  }
+]

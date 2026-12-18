@@ -22,6 +22,8 @@ mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
+#[path = "mcp_locator_nodes.rs"]
+mod mcp_locator_nodes;
 // ===== scan_affordances (#560) =====
 #[path = "affordance_scan.rs"]
 mod affordance_scan;

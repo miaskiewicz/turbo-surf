@@ -4,8 +4,11 @@
   const string = String;
   const trim = String.prototype.trim;
   const SetCtor = Set;
+  const MapCtor = Map;
   const add = Set.prototype.add;
   const has = Set.prototype.has;
+  const forget = Set.prototype.delete;
+  const setSize = Object.getOwnPropertyDescriptor(Set.prototype, "size").get;
   const owner = window;
   const all = Document.prototype.querySelectorAll;
   const attr = Element.prototype.getAttribute;
@@ -13,6 +16,7 @@
   const set = WeakMap.prototype.set;
   const remove = WeakMap.prototype.delete;
   const each = Map.prototype.forEach;
+  const lookup = Map.prototype.get;
   const put = Map.prototype.set;
   const drop = Map.prototype.delete;
   const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
@@ -20,25 +24,35 @@
   const plain = Object.setPrototypeOf;
   const identities = new WeakMap();
   const retained = new Map();
+  const shapeHandles = new SetCtor();
+  const nodeDocument = Object.getOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
   const retain = __tsNs.remoteHandleRetain;
+  const locatorNode = __tsNs.remoteHandleGet;
   const dispose = __tsNs.remoteHandleDispose;
   const controlSelector =
     "a[href],button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable],[tabindex],[onclick]";
   const field = (node, key) => apply(attr, node, [key]) || "";
   const apply = Reflect.apply;
+  const hintControls = __tsNs.makeMcpHints(doc, (id) => apply(lookup, retained, [id]));
   const query = Document.prototype.querySelector;
+  const listLength = Object.getOwnPropertyDescriptor(NodeList.prototype, "length").get;
+  const listItem = NodeList.prototype.item;
+  const LocalError = Error;
   const state = Object.getOwnPropertyDescriptor(Document.prototype, "readyState").get;
   const rect = Element.prototype.getBoundingClientRect;
   const style = getComputedStyle;
+  const styleValue = CSSStyleDeclaration.prototype.getPropertyValue;
+  const rectWidth = Object.getOwnPropertyDescriptor(DOMRectReadOnly.prototype, "width").get;
+  const rectHeight = Object.getOwnPropertyDescriptor(DOMRectReadOnly.prototype, "height").get;
   const visible = (node) => {
     if (!node) return false;
     const box = apply(rect, node, []);
-    const css = style(node);
+    const css = apply(style, owner, [node]);
     return (
-      box.width > 0 &&
-      box.height > 0 &&
-      css.visibility !== "hidden" &&
-      css.visibility !== "collapse"
+      apply(rectWidth, box, []) > 0 &&
+      apply(rectHeight, box, []) > 0 &&
+      apply(styleValue, css, ["visibility"]) !== "hidden" &&
+      apply(styleValue, css, ["visibility"]) !== "collapse"
     );
   };
   const text = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").get;
@@ -76,24 +90,32 @@
   ]) {
     formGetters[name] = Object.getOwnPropertyDescriptor(constructor.prototype, "form").get;
   }
-  const nameOf = (node) => {
+  const labelIndex = (pass) => {
+    if (pass.labels) return pass.labels;
+    const labels = new MapCtor();
+    const nodes = apply(all, doc, ["label"]);
+    for (let at = 0, count = apply(listLength, nodes, []); at < count; at++) {
+      const node = apply(listItem, nodes, [at]);
+      const id = field(node, "for");
+      if (id)
+        apply(put, labels, [id, (apply(lookup, labels, [id]) || "") + " " + apply(text, node, [])]);
+    }
+    pass.labels = labels;
+    return labels;
+  };
+  const nameOf = (node, pass) => {
     const explicit = field(node, "aria-label") || field(node, "title");
     if (explicit) return explicit;
     const id = field(node, "id");
-    let labelText = "";
-    const currentLabels = apply(all, doc, ["label"]);
-    for (let at = 0; at < currentLabels.length; at++) {
-      const label = currentLabels[at];
-      if (id && field(label, "for") === id) labelText += " " + apply(text, label, []);
-    }
+    const labelText = id ? apply(lookup, labelIndex(pass), [id]) : "";
     return apply(trim, labelText || apply(text, node, []), []);
   };
-  const controlRecord = (node, name, isControl, id) => {
+  const controlRecord = (node, name, isControl, id, pass) => {
     const role = nativeRole(node);
     const record = create(null);
     record.key = string(id);
     record.role = role;
-    record.name = nameOf(node);
+    record.name = nameOf(node, pass);
     record.value = isControl && name !== "BUTTON" ? apply(valueProperty(node).get, node, []) : null;
     record.checked =
       role === "checkbox" || role === "radio"
@@ -106,13 +128,60 @@
     record.form = isControl ? (form ? field(form, "id") || field(form, "name") : "") : null;
     return record;
   };
+  const releaseControl = (node, id) => {
+    dispose(id);
+    apply(drop, retained, [id]);
+    apply(remove, identities, [node]);
+    apply(forget, shapeHandles, [id]);
+  };
+  const ownedControl = (node) =>
+    apply(connected, node, []) && apply(nodeDocument, node, []) === doc;
+  const releaseDetachedControls = () => {
+    apply(each, retained, [
+      (node, id) => {
+        if (!ownedControl(node)) releaseControl(node, id);
+      },
+    ]);
+  };
+  const controlByHandle = (id) => {
+    const node = apply(lookup, retained, [id]);
+    if (!node || !ownedControl(node) || !apply(matches, node, [controlSelector]) || !visible(node))
+      return null;
+    const name = apply(tag, node, []);
+    const isControl =
+      name === "INPUT" || name === "TEXTAREA" || name === "SELECT" || name === "BUTTON";
+    return controlRecord(node, name, isControl, id, create(null));
+  };
+  const shapeControl = (node, formsOnly, admit, pass) => {
+    if (!apply(matches, node, [controlSelector]) || !visible(node)) return null;
+    const name = apply(tag, node, []);
+    const isControl =
+      name === "INPUT" || name === "TEXTAREA" || name === "SELECT" || name === "BUTTON";
+    if (formsOnly && !isControl) return null;
+    if (!admit) return true;
+    let id = apply(get, identities, [node]);
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      releaseDetachedControls();
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      throw new LocalError(
+        "Shaped snapshots retain at most 8192 controls per document; remove old controls or close the Page",
+      );
+    if (id === undefined) {
+      id = retain(owner, node);
+      apply(set, identities, [node, id]);
+      apply(put, retained, [id, node]);
+    }
+    apply(add, shapeHandles, [id]);
+    return controlRecord(node, name, isControl, id, pass);
+  };
   const controls = (formsOnly = false) => {
     const nodes = apply(all, doc, [controlSelector]);
     const result = plain([], null);
     const seen = new SetCtor();
+    const pass = create(null);
     let total = 0;
-    for (let index = 0; index < nodes.length; index++) {
-      const node = nodes[index];
+    for (let index = 0, count = apply(listLength, nodes, []); index < count; index++) {
+      const node = apply(listItem, nodes, [index]);
       if (!visible(node)) continue;
       const name = apply(tag, node, []);
       const isControl =
@@ -127,16 +196,16 @@
         apply(put, retained, [id, node]);
       }
       apply(add, seen, [id]);
-      result[result.length] = controlRecord(node, name, isControl, id);
+      result[result.length] = controlRecord(node, name, isControl, id, pass);
     }
     apply(each, retained, [
       (node, id) => {
-        if (apply(has, seen, [id]) && apply(connected, node, [])) return;
-        dispose(id);
-        apply(drop, retained, [id]);
-        apply(remove, identities, [node]);
+        if (ownedControl(node) && (apply(has, seen, [id]) || apply(has, shapeHandles, [id])))
+          return;
+        releaseControl(node, id);
       },
     ]);
+    hintControls(result);
     const reply = create(null);
     reply.controls = result;
     reply.total = total;
@@ -149,10 +218,11 @@
   ).get;
   const paintControls = () => {
     const nodes = apply(all, doc, ["input,textarea,select"]);
-    if (nodes.length > 4096) throw new Error("Native paint controls exceed 4096");
+    const count = apply(listLength, nodes, []);
+    if (count > 4096) throw new LocalError("Native paint controls exceed 4096");
     const result = plain([], null);
-    for (let at = 0; at < nodes.length; at++) {
-      const node = nodes[at];
+    for (let at = 0; at < count; at++) {
+      const node = apply(listItem, nodes, [at]);
       const input = apply(tag, node, []) === "INPUT";
       const record = create(null);
       record.value = apply(valueProperty(node).get, node, []);
@@ -171,6 +241,15 @@
     return apply(trim, value, []).length === 0;
   };
   __tsNs.mcp = {
+    annotationControls: __tsNs.annotationCaptureFactory(doc, controls, (id) =>
+      apply(lookup, retained, [id]),
+    ),
+    controlByHandle,
+    shape: __tsNs.makeSnapshotShape(doc, shapeControl, hintControls),
+    inspect: __tsNs.makeMcpInspector(
+      doc,
+      (id) => apply(lookup, retained, [id]) || locatorNode(id, owner),
+    ),
     paintControls,
     url() {
       return apply(urlGetter, doc, []);

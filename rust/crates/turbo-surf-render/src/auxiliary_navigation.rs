@@ -2372,6 +2372,40 @@ mod tests {
     }
 
     #[test]
+    fn driver_request_plan_keeps_explicit_header_and_byte_precedence() {
+        let cases = [
+            (serde_json::json!({}), None, None, None),
+            (
+                serde_json::json!({"method":"post","body":"text","contentType":"text/plain"}),
+                Some("POST"),
+                Some(b"text".to_vec()),
+                Some("text/plain"),
+            ),
+            (
+                serde_json::json!({"body":"ignored","bodyBytes":[0,255],"contentType":"ignored","headers":{"Content-Type":"explicit"}}),
+                None,
+                Some(vec![0, 255]),
+                Some("explicit"),
+            ),
+        ];
+        for (options, method, body, content_type) in cases {
+            let plan: NavigationOptions = serde_json::from_value(options).unwrap();
+            let plan = plan.into_request_plan();
+            assert_eq!(plan.method.as_deref(), method);
+            assert_eq!(plan.body, body);
+            assert_eq!(
+                plan.headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+                    .map(|(_, value)| value.as_str()),
+                content_type
+            );
+            assert!(plan.driver_navigation);
+            assert!(!plan.form_action);
+        }
+    }
+
+    #[test]
     fn navigation_completion_error_priority_preserves_owned_interruptions() {
         let hard = "Execution interrupted by the session execution budget";
         let cases = [

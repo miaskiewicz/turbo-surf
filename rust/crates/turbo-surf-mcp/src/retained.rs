@@ -6,7 +6,18 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use turbo_surf_render::{MouseCommand, PageSession, PageSessionOptions, WindowTimerMode};
 
-const DRIVER: &str = include_str!("retained_driver.js");
+const DRIVER: &str = concat!(
+    "__tsNs.makeMcpInspector = ",
+    include_str!("element_inspect.js"),
+    ";\n",
+    "__tsNs.makeMcpHints = ",
+    include_str!("snapshot_hints.js"),
+    ";\n",
+    "__tsNs.makeSnapshotShape = ",
+    include_str!("snapshot_shape.js"),
+    ";\n",
+    include_str!("retained_driver.js")
+);
 
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
 const MAX_QUEUE: usize = 32;
@@ -46,8 +57,13 @@ pub(crate) enum LiveCommand {
 }
 
 pub(crate) enum ReadCommand {
+    AnnotatedSnapshot,
+    ShapeSnapshot(Value),
+    ResolveSnapshot(u32),
     Affordances(turbo_surf_view::ScanOptions),
     ElementHandlers(String),
+    Locate(crate::locator_tools::Query),
+    ResolveLocator(u32),
 }
 
 pub(crate) enum Wait {
@@ -285,7 +301,7 @@ impl Owner {
         network: turbo_surf_render::NetworkEventLog,
         pages: turbo_surf_render::AuxiliaryPageEventLog,
     ) -> Result<Self, String> {
-        let driver = DRIVER.to_owned();
+        let driver = crate::annotated_screenshot::driver(DRIVER);
         let services = turbo_surf_render::AuxiliaryHostServices {
             events: pages,
             bootstrap: turbo_surf_render::AuxiliaryBootstrap {
@@ -688,6 +704,48 @@ impl Owner {
         Ok(result)
     }
 
+    fn shape_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        options: Value,
+    ) -> Result<Value, String> {
+        parse(
+            self.page
+                .read_in_document(document, &format!("return __tsNs.mcp.shape({options});"))?,
+        )
+    }
+
+    fn snapshot_control_state(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        id: u32,
+    ) -> Result<Value, String> {
+        if !self.page.locator_node_is_connected(document, id)? {
+            return Err("stale snapshot reference: control was removed".into());
+        }
+        let control = parse(self.page.read_in_document(
+            document,
+            &format!("return __tsNs.mcp.controlByHandle({id});"),
+        )?)?;
+        Ok(
+            json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"control":control}),
+        )
+    }
+
+    fn annotated_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+    ) -> Result<Value, String> {
+        let mut scene = json!({});
+        crate::annotated_screenshot::capture_scene(&mut self.page, document, &mut scene)?;
+        let frames = scene["_canvas_frames"]
+            .as_str()
+            .ok_or("Missing exact canvas frames")?;
+        let mut snapshot = self.document_snapshot_with_canvases(document, frames)?;
+        snapshot["_annotations"] = scene["_annotations"].take();
+        Ok(snapshot)
+    }
+
     async fn native_read(
         &mut self,
         document: turbo_surf_render::DocumentHandle,
@@ -702,6 +760,9 @@ impl Owner {
         self.page
             .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
         let result = match command {
+            ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),
+            ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),
+            ReadCommand::ResolveSnapshot(id) => self.snapshot_control_state(&document, id),
             ReadCommand::Affordances(options) => {
                 let base = self.document_url(&document)?;
                 self.page
@@ -709,6 +770,32 @@ impl Owner {
             }
             ReadCommand::ElementHandlers(selector) => {
                 self.page.element_handlers_in_document(&document, &selector)
+            }
+            ReadCommand::Locate(query) => {
+                let url = self.document_url(&document)?;
+                let scope = crate::snapshot_views::Scope {
+                    target: self.id(document.page_id()),
+                    frame: Some(self.frame_id(document.token())),
+                    document_generation: document.generation(),
+                };
+                let rows = crate::locator_tools::native_query(
+                    &mut self.page,
+                    &document,
+                    &query,
+                    deadline,
+                    scope.clone(),
+                    &url,
+                )?;
+                // The native helper admits the deadline before its atomic lease commit.
+                return Ok(json!({"scope":scope,"url":url,"rows":rows}));
+            }
+            ReadCommand::ResolveLocator(id) => {
+                if !self.page.locator_node_is_connected(&document, id)? {
+                    return Err("stale locator reference: node removed".into());
+                }
+                Ok(
+                    json!({"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()}),
+                )
             }
         }?;
         if Instant::now() >= deadline {

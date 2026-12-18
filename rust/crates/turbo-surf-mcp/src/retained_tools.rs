@@ -720,7 +720,7 @@ async fn frame_read(session: &mut Session, name: &str, args: &Value) -> Result<V
 
 // The selected-page read state displaced while a frame read runs over the child
 // document, restored verbatim once the read returns (ok or err).
-struct ProjectedFrame {
+pub(super) struct ProjectedFrame {
     url: String,
     tree: Option<Tree>,
     live_paint_html: Option<String>,
@@ -729,7 +729,7 @@ struct ProjectedFrame {
 }
 
 impl ProjectedFrame {
-    fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
+    pub(super) fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
         let html = snapshot["html"]
             .as_str()
             .ok_or("Frame snapshot is missing HTML")?;
@@ -757,7 +757,7 @@ impl ProjectedFrame {
         })
     }
 
-    fn restore(self, session: &mut Session) {
+    pub(super) fn restore(self, session: &mut Session) {
         session.url = self.url;
         session.tree = self.tree;
         session.live_paint_html = self.live_paint_html;

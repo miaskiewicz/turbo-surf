@@ -1,0 +1,10 @@
+{
+  "branch": "codex/surf-six-wip-0811-20261218",
+  "status": "WIP code preservation only; no six-feature test or acceptance claim",
+  "releaseParent": "9f038a3c57896270c6306128f86d769edf6cad9b",
+  "checkpointParent": "ef49fab3981ef66a62c6135106a8feaa514f2576",
+  "unfinishedIssues": [616, 617, 618, 619, 621, 624],
+  "validatedDeadlineFunctionBodiesPreserved": ["capture_assets", "progress", "read_document"],
+  "resolution": "Keep release versions of first-three-only conflict files. Merge six-feature additions into shared modules. Retain the complete original checkpoint as a merge parent.",
+  "cachePreview": "surf-six-collection-cache-preview.patch is archived and NOT applied"
+}

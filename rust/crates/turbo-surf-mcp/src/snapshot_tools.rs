@@ -9,6 +9,9 @@ pub(super) async fn call(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        "snapshot" if crate::snapshot_shape::handles(args) => {
+            Some(crate::snapshot_shape::capture(session, args).await)
+        }
         "snapshot" if args.get("view").is_some() => Some(capture(session, args).await),
         "snapshot_diff" => Some(diff(session, args)),
         "snapshot_compare" => Some(compare(session, args)),
@@ -89,8 +92,7 @@ async fn live_capture(session: &mut Session, args: &Value) -> Result<Capture, St
             LiveCommand::Read(format!("return __tsNs.mcp.controls({forms_only});")),
         )
         .await?;
-    let controls = serde_json::from_value(captured["controls"].clone())
-        .map_err(|error| format!("Invalid live control snapshot: {error}"))?;
+    let controls = crate::snapshot_hints::from_live(captured["controls"].clone())?;
     let observed_total = Some(
         captured["total"]
             .as_u64()
@@ -165,6 +167,44 @@ fn scoped_args(args: &Value, scope: &Scope) -> Value {
     scoped
 }
 
+fn snapshot_ref_error(error: String) -> String {
+    if error.starts_with("Stale document_generation") || error == "Unknown or detached frame ID" {
+        "stale snapshot reference: document scope changed".into()
+    } else if error.starts_with("stale locator reference")
+        || error.starts_with("Native locator node is disposed, foreign, or unavailable")
+    {
+        "stale snapshot reference: control was removed".into()
+    } else {
+        error
+    }
+}
+
+async fn live_snapshot_ref_state(
+    session: &mut Session,
+    args: &Value,
+    reference: &str,
+) -> Result<(Scope, Vec<Control>), String> {
+    let (_, control) = session.snapshots.entry_for_ref(reference)?;
+    let id = control
+        .key
+        .parse::<u32>()
+        .map_err(|_| "Invalid native control identity")?;
+    let current = session
+        .live_command(
+            args,
+            crate::retained::LiveCommand::NativeRead(
+                crate::retained::ReadCommand::ResolveSnapshot(id),
+            ),
+        )
+        .await
+        .map_err(snapshot_ref_error)?;
+    let scope = serde_json::from_value::<Scope>(current["scope"].clone())
+        .map_err(|error| format!("Invalid live snapshot scope: {error}"))?;
+    let control = serde_json::from_value::<Option<Control>>(current["control"].clone())
+        .map_err(|error| format!("Invalid live snapshot control: {error}"))?;
+    Ok((scope, control.into_iter().collect()))
+}
+
 /// Resolve again at the action boundary; a reference is never just a selector alias.
 pub(super) async fn resolve_args(session: &mut Session, args: &Value) -> Result<Value, String> {
     let Some(reference) = args.get("ref") else {
@@ -174,11 +214,33 @@ pub(super) async fn resolve_args(session: &mut Session, args: &Value) -> Result<
     if args.get("selector").is_some() || args.get("handle").is_some() {
         return Err("ref cannot be combined with selector or handle".into());
     }
-    let current = current(session, args).await?;
+    let seeded;
+    let capture_args = if session.live.is_some() {
+        let scope = session.snapshots.scope_for_ref(reference)?;
+        let expected = scoped_args(&json!({}), &scope);
+        for key in ["target", "frame", "document_generation"] {
+            if args
+                .get(key)
+                .is_some_and(|value| Some(value) != expected.get(key))
+            {
+                return Err(format!("snapshot ref conflicts with {key}"));
+            }
+        }
+        seeded = scoped_args(args, &scope);
+        &seeded
+    } else {
+        args
+    };
+    let (current_scope, current_controls) = if session.live.is_some() {
+        live_snapshot_ref_state(session, capture_args, reference).await?
+    } else {
+        let current = current(session, capture_args).await?;
+        (current.scope, current.controls)
+    };
     let key = session
         .snapshots
-        .resolve(reference, &current.scope, &current.controls)?;
-    let mut resolved = args.clone();
+        .resolve(reference, &current_scope, &current_controls)?;
+    let mut resolved = capture_args.clone();
     resolved
         .as_object_mut()
         .ok_or("tool arguments must be an object")?
@@ -187,7 +249,7 @@ pub(super) async fn resolve_args(session: &mut Session, args: &Value) -> Result<
         resolved["handle"] = json!(key
             .parse::<u32>()
             .map_err(|_| "Invalid native control identity")?);
-        resolved = scoped_args(&resolved, &current.scope);
+        resolved = scoped_args(&resolved, &current_scope);
     } else {
         resolved["selector"] = json!(snapshot_dom::resolve_selector(session.tree()?, &key)?);
     }

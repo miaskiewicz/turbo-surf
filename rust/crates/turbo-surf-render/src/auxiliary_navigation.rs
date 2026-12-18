@@ -92,6 +92,30 @@ struct NavigationOptions {
     reload: bool,
 }
 
+impl NavigationOptions {
+    fn into_request_plan(self) -> RequestPlan {
+        let mut headers = self.headers;
+        if let Some(content_type) = self.content_type {
+            if !headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("content-type"))
+            {
+                headers.insert("content-type".into(), content_type);
+            }
+        }
+        RequestPlan {
+            method: self.method.map(|method| method.to_ascii_uppercase()),
+            body: self
+                .body_bytes
+                .or_else(|| self.body.map(String::into_bytes)),
+            headers,
+            referer: self.referer,
+            form_action: false,
+            driver_navigation: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CoopValue {
     UnsafeNone,
@@ -184,6 +208,7 @@ enum NavigationFetchError {
 }
 type FetchFuture = Pin<Box<dyn Future<Output = Result<Fetched, NavigationFetchError>>>>;
 struct Job {
+    deadline: std::time::Instant,
     download: bool,
     activity: crate::network_activity::RequestActivity,
     generation: u64,
@@ -218,6 +243,7 @@ struct PendingInit {
 }
 
 struct Loading {
+    deadline: std::time::Instant,
     _activity: crate::network_activity::RequestActivity,
     generation: u64,
     promise: v8::Global<v8::Value>,
@@ -366,7 +392,7 @@ fn fetch_job(
     state: &OpState,
     navigation: auxiliary_pages::Navigation,
     frame: RequestFrameMetadata,
-    budget_ms: u64,
+    deadline: std::time::Instant,
 ) -> FetchFuture {
     let jar = state.borrow::<Jar>().clone();
     let ua = state.borrow::<Ua>().0.clone();
@@ -444,8 +470,8 @@ fn fetch_job(
         if !ua.is_empty() {
             headers.insert("user-agent".into(), ua);
         }
-        let result = tokio::time::timeout(
-            std::time::Duration::from_millis(budget_ms),
+        let result = tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
             fetch_html(
                 &navigation.url,
                 FetchOptions {
@@ -544,7 +570,7 @@ fn navigate_self_hyperlink_fragment(
 
 fn start(
     rt: &mut OwnedRuntime,
-    navigation: auxiliary_pages::Navigation,
+    mut navigation: auxiliary_pages::Navigation,
     mode: HistoryMode,
     budget_ms: u64,
 ) -> Result<u64, String> {
@@ -559,16 +585,44 @@ fn start(
             .clone()
             .unwrap_or_else(|| request_frame_metadata(scope, context, None))
     };
+    let started = navigation
+        .leave_permit
+        .as_ref()
+        .map_or_else(std::time::Instant::now, |permit| permit.started);
+    let deadline = started
+        .checked_add(std::time::Duration::from_millis(budget_ms))
+        .ok_or("Native navigation deadline is outside the clock range")?;
+    {
+        let shared = rt.op_state();
+        let shared = shared.borrow();
+        if navigation.url.len()
+            > shared
+                .borrow::<auxiliary_pages::Pages>()
+                .policy
+                .max_navigation_url_bytes
+        {
+            return Err("Native target navigation URL budget exceeded".into());
+        }
+        native_history::admit_navigation(&shared, target.0, mode, &navigation.url)?;
+    }
+    // Downloads do not leave their current document.
+    let checked = navigation.leave_permit.take().is_some_and(|permit| {
+        deno_core::scope!(scope, rt);
+        auxiliary_pages::context(scope, target)
+            .is_ok_and(|context| before_unload::permits(scope, context, &permit))
+    });
+    if navigation.snapshot.download_name.is_none()
+        && !checked
+        && !before_unload::check_until(rt, target.0, deadline)?
+    {
+        return Err(before_unload::CANCELED.into());
+    }
+    if std::time::Instant::now() >= deadline {
+        return Err("Native target navigation deadline exceeded".into());
+    }
     let shared = rt.op_state();
     let mut shared = shared.borrow_mut();
-    if navigation.url.len()
-        > shared
-            .borrow::<auxiliary_pages::Pages>()
-            .policy
-            .max_navigation_url_bytes
-    {
-        return Err("Native target navigation URL budget exceeded".into());
-    }
+    // Handlers can change same-document history. Revalidate after dispatch.
     let mode = native_history::admit_navigation(&shared, target.0, mode, &navigation.url)?;
     let activity = navigation.activity.clone().unwrap_or_else(|| {
         shared
@@ -579,7 +633,7 @@ fn start(
     let driver_navigation = navigation.snapshot.request.driver_navigation;
     let form_action = navigation.snapshot.request.form_action;
     let download = navigation.snapshot.download_name.is_some();
-    let future = fetch_job(&shared, navigation, frame, budget_ms);
+    let future = fetch_job(&shared, navigation, frame, deadline);
     let state = self::state(&mut shared);
     state.sequence = state
         .sequence
@@ -589,6 +643,7 @@ fn start(
     state.jobs.insert(
         target.0,
         Job {
+            deadline,
             download,
             activity,
             generation,
@@ -937,6 +992,7 @@ fn finish_pending_init(
     state.loading.insert(
         target,
         Loading {
+            deadline: pending.job.deadline,
             _activity: pending.job.activity.clone(),
             generation: pending.job.generation,
             promise,
@@ -1345,30 +1401,13 @@ impl PageSession {
                 .ok_or("Target identity is unavailable")?
                 .id;
             let mut snapshot = SourceSnapshot::capture(scope, context, source)?;
-            let mut headers = options.headers;
-            if let Some(content_type) = options.content_type {
-                if !headers
-                    .keys()
-                    .any(|name| name.eq_ignore_ascii_case("content-type"))
-                {
-                    headers.insert("content-type".into(), content_type);
-                }
-            }
-            snapshot.request = RequestPlan {
-                method: options.method.map(|method| method.to_ascii_uppercase()),
-                body: options
-                    .body_bytes
-                    .or_else(|| options.body.map(String::into_bytes)),
-                headers,
-                referer: options.referer,
-                form_action: false,
-                driver_navigation: true,
-            };
+            let reload = options.reload;
+            snapshot.request = options.into_request_plan();
             let mode = native_history::resolve_mode(
                 &JsRuntime::op_state_from(scope).borrow(),
                 target,
                 history,
-                options.reload,
+                reload,
             )?;
             let resolved = if let HistoryMode::Traverse(row) = mode {
                 native_history::traversal_url(
@@ -1381,6 +1420,7 @@ impl PageSession {
             };
             (
                 auxiliary_pages::Navigation {
+                    leave_permit: None,
                     target: source,
                     url: resolved,
                     noreferrer: false,
@@ -1395,9 +1435,57 @@ impl PageSession {
         if let Some(receipt) = self.same_document_history_receipt(target, mode, budget)? {
             return Ok(receipt);
         }
+        if let Some(receipt) = self.same_document_fragment_receipt(&navigation, mode, budget)? {
+            return Ok(receipt);
+        }
         let generation = start(&mut self.rt, navigation, mode, budget)?;
         self.wait_target_navigation(target, generation, budget, None, goal)
             .await
+    }
+
+    fn same_document_fragment_receipt(
+        &mut self,
+        navigation: &auxiliary_pages::Navigation,
+        mode: HistoryMode,
+        budget: u64,
+    ) -> Result<Option<String>, String> {
+        if !matches!(mode, HistoryMode::Push | HistoryMode::Replace)
+            || navigation.snapshot.request.form_action
+            || navigation.snapshot.request.body.is_some()
+            || navigation
+                .snapshot
+                .request
+                .method
+                .as_deref()
+                .is_some_and(|method| method != "GET")
+        {
+            return Ok(None);
+        }
+        let url = ModuleSpecifier::parse(&navigation.url).map_err(|error| error.to_string())?;
+        let _activation = self.rt.activation_key().enter();
+        let watchdog = Watchdog::start(self.rt.v8_isolate(), budget);
+        let result = (|| {
+            deno_core::scope!(scope, self.rt);
+            let context = auxiliary_pages::context(scope, navigation.target)?;
+            if !window_proxy::navigate_fragment(
+                scope,
+                context,
+                &url,
+                matches!(mode, HistoryMode::Replace),
+            ) {
+                return Ok(None);
+            }
+            Ok(Some(serde_json::json!({"sameDocument":true,"finalUrl":window_proxy::location_url(context).ok_or("Native fragment Location unavailable")?}).to_string()))
+        })();
+        let exceeded = watchdog.exceeded.clone();
+        drop(watchdog);
+        if exceeded.load(std::sync::atomic::Ordering::Relaxed) {
+            if !Watchdog::any_active(self.rt.v8_isolate()) {
+                self.rt.v8_isolate().cancel_terminate_execution();
+            }
+            return Err("Native fragment navigation exceeded its execution deadline".into());
+        }
+        self.finish_history_command(result)
     }
 
     fn same_document_history_receipt(
@@ -1476,6 +1564,7 @@ impl PageSession {
             },
         };
         let navigation = auxiliary_pages::Navigation {
+            leave_permit: pending.leave_permit,
             target: identity,
             url: pending.plan.url,
             noreferrer: false,
@@ -1558,6 +1647,34 @@ impl PageSession {
         admission: Option<u64>,
         goal: navigation_deadline::ExecutionGoal,
     ) -> Result<String, NavigationWaitError> {
+        let deadline = {
+            let shared = self.rt.op_state();
+            let state = shared.borrow();
+            state.try_borrow::<State>().and_then(|state| {
+                state
+                    .jobs
+                    .get(&target)
+                    .filter(|job| job.generation == generation)
+                    .map(|job| job.deadline)
+                    .or_else(|| {
+                        state
+                            .pending_init
+                            .get(&target)
+                            .filter(|init| init.job.generation == generation)
+                            .map(|init| init.job.deadline)
+                    })
+                    .or_else(|| {
+                        state
+                            .loading
+                            .get(&target)
+                            .filter(|load| load.generation == generation)
+                            .map(|load| load.deadline)
+                    })
+            })
+        }
+        .unwrap_or_else(|| std::time::Instant::now() + std::time::Duration::from_millis(budget));
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let budget = budget.min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX));
         let shared = self.rt.op_state();
         self::state(&mut shared.borrow_mut())
             .waiters
@@ -1576,8 +1693,8 @@ impl PageSession {
             goal,
         );
         let result = key
-            .during(tokio::time::timeout(
-                std::time::Duration::from_millis(budget),
+            .during(tokio::time::timeout_at(
+                tokio::time::Instant::from_std(deadline),
                 async {
                     loop {
                         let result = {
@@ -1995,6 +2112,40 @@ impl PageSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn driver_request_plan_keeps_explicit_header_and_byte_precedence() {
+        let cases = [
+            (serde_json::json!({}), None, None, None),
+            (
+                serde_json::json!({"method":"post","body":"text","contentType":"text/plain"}),
+                Some("POST"),
+                Some(b"text".to_vec()),
+                Some("text/plain"),
+            ),
+            (
+                serde_json::json!({"body":"ignored","bodyBytes":[0,255],"contentType":"ignored","headers":{"Content-Type":"explicit"}}),
+                None,
+                Some(vec![0, 255]),
+                Some("explicit"),
+            ),
+        ];
+        for (options, method, body, content_type) in cases {
+            let plan: NavigationOptions = serde_json::from_value(options).unwrap();
+            let plan = plan.into_request_plan();
+            assert_eq!(plan.method.as_deref(), method);
+            assert_eq!(plan.body, body);
+            assert_eq!(
+                plan.headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+                    .map(|(_, value)| value.as_str()),
+                content_type
+            );
+            assert!(plan.driver_navigation);
+            assert!(!plan.form_action);
+        }
+    }
 
     #[test]
     fn navigation_completion_error_priority_preserves_owned_interruptions() {

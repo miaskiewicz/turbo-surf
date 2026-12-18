@@ -1,6 +1,6 @@
 {
   "name": "turbo-surf",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "description": "Native-speed, browserless web crawler + MCP server for AI agents. A standalone Rust engine (turbo-dom + a V8 JS-render tier) \u2014 fetch + parse + extract + run page JS with no headless browser. This npm package is a thin launcher that spawns the native binary.",
   "license": "MIT",
   "main": "index.js",
@@ -30,15 +30,15 @@
     "rust/crates/turbo-surf-napi/README.md"
   ],
   "optionalDependencies": {
-    "@miaskiewicz/turbo-surf-darwin-arm64": "0.8.10",
-    "@miaskiewicz/turbo-surf-linux-x64": "0.8.10",
-    "@miaskiewicz/turbo-surf-linux-arm64": "0.8.10",
-    "@miaskiewicz/turbo-surf-win32-x64": "0.8.10"
+    "@miaskiewicz/turbo-surf-darwin-arm64": "0.8.11",
+    "@miaskiewicz/turbo-surf-linux-x64": "0.8.11",
+    "@miaskiewicz/turbo-surf-linux-arm64": "0.8.11",
+    "@miaskiewicz/turbo-surf-win32-x64": "0.8.11"
   },
   "scripts": {
     "lint": "oxlint",
     "complexity:rust": "git ls-files -z '*.rs' | xargs -0 cc-check --max 15",
-    "complexity:js": "npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness rust/crates/turbo-surf-render/src/canvas_capture_host.js rust/crates/turbo-surf-render/src/canvas_image_host.js rust/crates/turbo-surf-render/src/canvas_media_stubs.js",
+    "complexity:js": "npx --yes oxlint@1.87.0 -c .oxlintrc.complexity.json cli.js index.js harness rust/crates/turbo-surf-render/src/canvas_capture_host.js rust/crates/turbo-surf-render/src/canvas_image_host.js rust/crates/turbo-surf-render/src/canvas_media_stubs.js rust/crates/turbo-surf-mcp/src/element_inspect.js rust/crates/turbo-surf-render/src/exact_canvas_assets.js rust/crates/turbo-surf-mcp/src/snapshot_shape.js rust/crates/turbo-surf-mcp/src/snapshot_hints.js rust/crates/turbo-surf-render/src/before_unload.js rust/crates/turbo-surf-render/src/before_unload_install.js",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "build:addon": "cd rust && cargo build --release -p turbo-surf-napi",

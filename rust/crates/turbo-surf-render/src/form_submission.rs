@@ -14,6 +14,7 @@ struct Payload {
 }
 
 pub(super) struct Pending {
+    pub leave_permit: Option<before_unload::Permit>,
     pub initiator: Option<u64>,
     pub target: Option<u64>,
     pub activity: Option<crate::network_activity::RequestActivity>,
@@ -105,7 +106,8 @@ fn submit<'s>(
 ) {
     let operation = args.get(0).to_rust_string_lossy(scope);
     let context = scope.get_current_context();
-    let active = context.get_slot::<FrameRetired>().is_none();
+    let active = context.get_slot::<FrameRetired>().is_none()
+        && !before_unload::simple_dialogs_blocked(scope);
     if operation == "active" {
         result.set_bool(active);
         return;
@@ -284,6 +286,7 @@ fn navigate<'s>(
         navigate_child(scope, context, form, navigable, &plan, &source);
         return Ok(true);
     }
+    let leave_permit = before_unload::admit(scope, navigable)?.ok_or(before_unload::CANCELED)?;
     let Some(handle) = context.get_slot::<CspHandle>() else {
         return Ok(false);
     };
@@ -309,6 +312,7 @@ fn navigate<'s>(
     });
     state.borrow_mut().borrow_mut::<Queue>().admit(
         Pending {
+            leave_permit: Some(leave_permit),
             initiator,
             target,
             activity,
@@ -579,11 +583,22 @@ fn navigate_child<'s>(
     };
     let undefined = v8::undefined(scope);
     let scope = &mut v8::ContextScope::new(scope, parent);
-    navigator.call(
+    before_unload::clear_frame_cancellation(navigable);
+    let completion = navigator.call(
         scope,
         undefined.into(),
         &[host.into(), url.into(), source.into(), request.into()],
     );
+    if before_unload::take_frame_cancellation(navigable) || completion.is_none() {
+        if let Some(id) = gated {
+            let shared = JsRuntime::op_state_from(scope);
+            let mut state = shared.borrow_mut();
+            state.borrow_mut::<CspContexts>().0.remove(&id);
+            if let Some(navigations) = state.try_borrow_mut::<FrameFormNavigations>() {
+                navigations.0.remove(&id);
+            }
+        }
+    }
 }
 
 /// Registers a policy context for one child-frame form navigation: the parent's
@@ -1118,6 +1133,7 @@ mod admission_tests {
 
     fn pending(initiator: u64, target: u64, url: &str) -> Pending {
         Pending {
+            leave_permit: None,
             initiator: Some(initiator),
             target: Some(target),
             activity: None,

@@ -114,6 +114,7 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     let cancel_id = request
         .get("id")
         .filter(|_| request["method"] == "tools/call");
+    let dialogs = session.dialog_access();
     let response = {
         let operation = handle(session, &request);
         tokio::pin!(operation);
@@ -126,6 +127,10 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                         && cancel.as_ref().and_then(cancellation_id) == cancel_id
                     {
                         break Some(canceled(&request["id"]));
+                    }
+                    if let Some(response) = cancel.as_ref().and_then(|request| dialogs.rpc(request)) {
+                        write(output, &response).await?;
+                        continue;
                     }
                     receive(&line, pending, output).await?;
                 }
@@ -397,3 +402,7 @@ mod bounded_tests {
             .all(|reply| reply["error"]["message"] == "Request queue is full (32 requests)"));
     }
 }
+
+#[cfg(test)]
+#[path = "dialog_stdio_tests.rs"]
+mod dialog_tests;

@@ -15,6 +15,8 @@ pub struct Control {
     pub key: String,
     pub role: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
     pub value: Option<String>,
     pub checked: Option<bool>,
     pub disabled: bool,
@@ -70,6 +72,7 @@ pub struct Diff {
     pub removed: Vec<Control>,
     pub complete: bool,
 }
+#[derive(Clone)]
 pub struct SnapshotStore {
     namespace: String,
     next: u64,
@@ -96,6 +99,19 @@ impl SnapshotStore {
         title: &str,
         controls: &[Control],
         options: Options,
+    ) -> Result<Snapshot, String> {
+        self.capture_transform(scope, url, title, controls, options, Ok)
+    }
+
+    /// Commit only the final bounded projection after a successful transform.
+    pub(super) fn capture_transform(
+        &mut self,
+        scope: Scope,
+        url: &str,
+        title: &str,
+        controls: &[Control],
+        options: Options,
+        transform: impl FnOnce(Snapshot) -> Result<Snapshot, String>,
     ) -> Result<Snapshot, String> {
         options.validate()?;
         validate_scope(&scope)?;
@@ -137,12 +153,58 @@ impl SnapshotStore {
         }
         // The total count can add digits after the last admitted control.
         trim_snapshot(&mut snapshot, options.max_bytes)?;
+        crate::snapshot_hints::select(&mut snapshot.controls);
+        let snapshot = transform(snapshot)?;
         self.next = next;
         self.snapshots.push_back(snapshot.clone());
         if self.snapshots.len() > 8 {
             self.snapshots.pop_front();
         }
         Ok(snapshot)
+    }
+
+    pub(super) fn entry_for_ref(&self, reference: &str) -> Result<(Scope, Control), String> {
+        self.snapshots
+            .iter()
+            .find_map(|snapshot| {
+                snapshot
+                    .controls
+                    .iter()
+                    .find(|entry| entry.reference == reference)
+                    .map(|entry| (snapshot.scope.clone(), entry.control.clone()))
+            })
+            .ok_or_else(|| "unknown or expired snapshot reference".into())
+    }
+
+    pub(super) fn native_keys_in_scope(
+        &self,
+        scope: &Scope,
+    ) -> Result<std::collections::BTreeSet<u32>, String> {
+        self.snapshots
+            .iter()
+            .filter(|snapshot| &snapshot.scope == scope)
+            .flat_map(|snapshot| &snapshot.controls)
+            .map(|entry| {
+                entry
+                    .control
+                    .key
+                    .parse::<u32>()
+                    .map_err(|_| "Invalid native locator key".into())
+            })
+            .collect()
+    }
+
+    pub fn scope_for_ref(&self, reference: &str) -> Result<Scope, String> {
+        self.snapshots
+            .iter()
+            .find(|snapshot| {
+                snapshot
+                    .controls
+                    .iter()
+                    .any(|entry| entry.reference == reference)
+            })
+            .map(|snapshot| snapshot.scope.clone())
+            .ok_or_else(|| "unknown or expired snapshot reference".into())
     }
 
     pub fn resolve(

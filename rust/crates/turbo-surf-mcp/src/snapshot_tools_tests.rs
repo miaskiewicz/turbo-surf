@@ -304,17 +304,12 @@ async fn live_refs_cannot_cross_same_url_frames_with_lookalike_controls() {
     )
     .await
     .unwrap_err();
-    assert_eq!(wrong, "stale snapshot reference: document scope changed");
+    assert_eq!(wrong, "snapshot ref conflicts with frame");
     assert_eq!(
         tool(&mut session, "evaluate", json!({"script":"window.hits"})).await,
         0
     );
-    tool(
-        &mut session,
-        "click",
-        json!({"ref":reference,"frame":children[0]["id"]}),
-    )
-    .await;
+    tool(&mut session, "click", json!({"ref":reference})).await;
     assert_eq!(
         tool(&mut session, "evaluate", json!({"script":"window.hits"})).await,
         1

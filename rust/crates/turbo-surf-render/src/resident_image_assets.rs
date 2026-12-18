@@ -3,6 +3,9 @@ use super::*;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+#[path = "resident_image_output.rs"]
+mod output;
+
 const MAX_RECORDS: usize = 60;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) type Assets = Rc<RefCell<DocumentAssets>>;
@@ -354,11 +357,9 @@ struct Query {
     generation: Option<String>,
     #[serde(default)]
     cached_refs: Vec<String>,
-}
-#[derive(serde::Serialize)]
-struct Snapshot {
-    generation: Option<String>,
-    images: BTreeMap<String, String>,
+    max_bytes: Option<usize>,
+    #[serde(default)]
+    decoded: bool,
 }
 fn query(source: &str) -> Result<Query, String> {
     let query: Query =
@@ -377,56 +378,57 @@ fn snapshot<'s>(
         return Err("Image document has retired".into());
     }
     let Some(handle) = context.get_slot::<CspHandle>() else {
-        return serde_json::to_string(&Snapshot {
-            generation: None,
-            images: BTreeMap::new(),
-        })
-        .map_err(|error| error.to_string());
+        return output::serialize(None, &[], &[], query.max_bytes);
     };
     let owner = handle.image_assets.borrow();
     if !owner.active {
         return Err("Image document has retired".into());
     }
-    let generation = owner
-        .revision
-        .map(|revision| format!("{}:{revision}", handle.id));
+    let generation = owner.revision.map(|revision| {
+        format!(
+            "{}:{revision}{}",
+            handle.id,
+            if query.decoded { ":decoded-png" } else { "" }
+        )
+    });
     let same = generation.is_some() && query.generation == generation;
     let wanted = query
         .refs
         .iter()
         .filter(|reference| !same || !query.cached_refs.contains(reference))
+        .map(String::as_str)
         .collect::<Vec<_>>();
-    let images = collect_images(scope, context, &owner.resident, &wanted);
-    serde_json::to_string(&Snapshot { generation, images }).map_err(|error| error.to_string())
+    let sources = owner
+        .resident
+        .iter()
+        .filter_map(|entry| image_source(scope, context, entry))
+        .collect::<Vec<_>>();
+    if query.decoded {
+        output::serialize_decoded(generation.as_deref(), &sources, &wanted, query.max_bytes)
+    } else {
+        output::serialize(generation.as_deref(), &sources, &wanted, query.max_bytes)
+    }
 }
-fn collect_images<'s>(
+fn image_source<'a, 's>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
-    entries: &VecDeque<Resident>,
-    refs: &[&String],
-) -> BTreeMap<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-    let mut out = BTreeMap::new();
-    for entry in entries {
-        let Some(image) = entry.image.to_local(scope) else {
-            continue;
-        };
-        if image_owner(scope, image) != Some(context) {
-            continue;
-        }
-        for reference in refs {
-            if *reference == &entry.reference
-                || *reference == &entry.requested_url
-                || *reference == &entry.url
-            {
-                out.insert((*reference).clone(), STANDARD.encode(&entry.bytes));
-            }
-        }
+    entry: &'a Resident,
+) -> Option<output::ImageSource<'a>> {
+    let image = entry.image.to_local(scope)?;
+    if image_owner(scope, image) != Some(context) {
+        return None;
     }
-    out
+    Some(output::ImageSource {
+        aliases: [&entry.reference, &entry.requested_url, &entry.url],
+        bytes: &entry.bytes,
+        mime: &entry.mime,
+    })
 }
+
 impl PageSession {
     /// Trusted host image data; no guest script or guest serializer is invoked.
+    /// Query `maxBytes` optionally bounds complete JSON before base64 allocation.
+    /// Omitting it preserves the existing unrestricted response-size behavior.
     pub fn screenshot_image_assets(&mut self, source: &str) -> Result<String, String> {
         if self.closed {
             return Err("Page session is closed".into());
@@ -477,6 +479,27 @@ mod tests {
         assert!(query(&serde_json::json!({"refs": excess}).to_string()).is_err());
         assert!(query(&serde_json::json!({"refs": [], "cachedRefs": excess}).to_string()).is_err());
         assert!(query("{invalid").is_err());
+        assert_eq!(query(r#"{"refs":[]}"#).unwrap().max_bytes, None);
+        assert!(!query(r#"{"refs":[]}"#).unwrap().decoded);
+        assert!(query(r#"{"refs":[],"decoded":true}"#).unwrap().decoded);
+        assert!(query(r#"{"refs":[],"decoded":1}"#).is_err());
+        assert_eq!(
+            query(r#"{"refs":[],"maxBytes":0}"#).unwrap().max_bytes,
+            Some(0)
+        );
+        assert_eq!(
+            query(r#"{"refs":[],"maxBytes":16777216}"#)
+                .unwrap()
+                .max_bytes,
+            Some(16777216)
+        );
+        for value in [
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+            serde_json::json!("2"),
+        ] {
+            assert!(query(&serde_json::json!({"refs":[],"maxBytes":value}).to_string()).is_err());
+        }
     }
     #[test]
     fn exhausted_asset_tokens_never_wrap_or_reauthorize_an_old_request() {

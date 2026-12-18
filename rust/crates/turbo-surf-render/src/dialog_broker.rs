@@ -11,6 +11,7 @@ pub enum DialogKind {
     Alert,
     Confirm,
     Prompt,
+    BeforeUnload,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogRequest {
@@ -48,6 +49,8 @@ struct State {
     pending: BTreeMap<u64, Pending>,
 }
 struct Pending {
+    request: Option<DialogRequest>,
+    text_units: usize,
     owner: String,
     primary: bool,
     reply: mpsc::SyncSender<ReplyResult>,
@@ -103,7 +106,10 @@ impl DialogBroker {
     ) -> Result<DialogReply, String> {
         let deadline = deadline.into();
         let Some(receiver) = self.begin_request(&mut request)? else {
-            return Ok(DialogReply::dismissed());
+            return Ok(DialogReply {
+                accepted: request.kind == DialogKind::BeforeUnload,
+                prompt_text: None,
+            });
         };
         let _pending = PendingGuard {
             broker: self.clone(),
@@ -156,9 +162,15 @@ impl DialogBroker {
             .ok_or("Dialog request IDs exhausted")?;
         state.next = request.id;
         let (reply, receiver) = mpsc::sync_channel(1);
+        let text_units = request
+            .message
+            .len()
+            .saturating_add(request.default_value.len());
         state.pending.insert(
             request.id,
             Pending {
+                request: (text_units <= 65536).then(|| request.clone()),
+                text_units,
                 owner: request.owner.clone(),
                 primary: request.primary,
                 reply,
@@ -233,3 +245,6 @@ impl DialogBroker {
 #[cfg(test)]
 #[path = "dialog_broker_tests.rs"]
 mod tests;
+
+#[path = "dialog_pending.rs"]
+mod pending_metadata;

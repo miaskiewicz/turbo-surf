@@ -4,10 +4,10 @@
 //! The taxonomy itself is `turbo_surf_view::scan_affordances`. When a retained
 //! Page is live, the render tier runs it over the live rtdom tree with honest
 //! listener classification and optional live-layout geometry (via
-//! [`LiveCommand::Affordances`](crate::retained::LiveCommand)); the static/no-JS
+//! [`ReadCommand::Affordances`](crate::retained::ReadCommand)); the static/no-JS
 //! tier runs the same pass over the parsed tree with no live enrichment, so
 //! handler effects fall back to the `onclick`-attribute heuristic.
-use crate::retained::LiveCommand;
+use crate::retained::{LiveCommand, ReadCommand};
 use crate::Session;
 use serde_json::Value;
 use turbo_dom_parser::rtdom::Tree;
@@ -55,14 +55,20 @@ fn selector(args: &Value) -> Result<String, String> {
 /// Live-tier scan: the render tier runs the pass with listeners + geometry.
 pub(super) async fn run(session: &mut Session, args: &Value) -> Result<Value, String> {
     session
-        .live_command(args, LiveCommand::Affordances(options(args)?))
+        .live_command(
+            args,
+            LiveCommand::NativeRead(ReadCommand::Affordances(options(args)?)),
+        )
         .await
 }
 
 /// Live-tier element_handlers: the registered listeners on one element.
 pub(super) async fn handlers(session: &mut Session, args: &Value) -> Result<Value, String> {
     session
-        .live_command(args, LiveCommand::ElementHandlers(selector(args)?))
+        .live_command(
+            args,
+            LiveCommand::NativeRead(ReadCommand::ElementHandlers(selector(args)?)),
+        )
         .await
 }
 

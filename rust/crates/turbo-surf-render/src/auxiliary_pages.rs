@@ -270,6 +270,7 @@ struct TargetSnapshot {
 }
 
 pub(super) struct Navigation {
+    pub leave_permit: Option<before_unload::Permit>,
     pub target: AuxiliaryContextId,
     pub url: String,
     pub noreferrer: bool,
@@ -398,6 +399,7 @@ pub(super) fn admitted(
     request: &OpenRequest,
     source_page: Option<AuxiliaryContextId>,
     snapshot: auxiliary_navigation::SourceSnapshot,
+    leave_permit: Option<before_unload::Permit>,
 ) {
     let state = JsRuntime::op_state_from(scope);
     let mut state = state.borrow_mut();
@@ -425,6 +427,7 @@ pub(super) fn admitted(
             .pending
             .retain(|navigation| navigation.target != request.target_id);
         pages.pending.push_back(Navigation {
+            leave_permit,
             target: request.target_id,
             url: request.url.clone(),
             noreferrer: request.noreferrer,
@@ -592,9 +595,17 @@ pub(super) fn queue_navigation_mode(
     replace: bool,
     mode: Option<auxiliary_navigation::HistoryMode>,
 ) -> bool {
+    if before_unload::simple_dialogs_blocked(scope) {
+        return false;
+    }
     if auxiliary_context_identity(source_context).map(|identity| identity.id) != Some(source) {
         return false;
     }
+    let leave_permit =
+        match context(scope, target).and_then(|target| before_unload::admit(scope, target)) {
+            Ok(Some(permit)) => Some(permit),
+            _ => return false,
+        };
     let Ok(snapshot) = auxiliary_navigation::SourceSnapshot::capture(scope, source_context, target)
     else {
         return false;
@@ -617,6 +628,7 @@ pub(super) fn queue_navigation_mode(
         return false;
     }
     pages.pending.push_back(Navigation {
+        leave_permit,
         target,
         url,
         noreferrer: false,
@@ -889,11 +901,10 @@ impl PageSession {
 
     /// True means another owned Page still needs this isolate's actor.
     pub fn close_target(&mut self, target: u64) -> Result<bool, String> {
-        let _activation = self.rt.activation_key().enter();
-        deno_core::scope!(scope, self.rt);
-        let context = match context(scope, AuxiliaryContextId(target)) {
-            Ok(context) => context,
-            Err(error) => {
+        {
+            let _activation = self.rt.activation_key().enter();
+            deno_core::scope!(scope, self.rt);
+            if let Err(error) = context(scope, AuxiliaryContextId(target)) {
                 let state = JsRuntime::op_state_from(scope);
                 let state = state.borrow();
                 if event_log(&state)
@@ -904,7 +915,11 @@ impl PageSession {
                 }
                 return Err(error);
             }
-        };
+        }
+        before_unload::require(&mut self.rt, target, self.budget_ms)?;
+        let _activation = self.rt.activation_key().enter();
+        deno_core::scope!(scope, self.rt);
+        let context = context(scope, AuxiliaryContextId(target))?;
         if !close(scope, context) {
             return Err("Target native retirement was refused".into());
         }
@@ -1560,18 +1575,22 @@ pub(super) fn target_call(
         .unwrap_or_else(|| format!("Target capability {name} failed")))
 }
 
-pub(super) fn queue_history_navigation(
-    scope: &mut v8::PinScope,
-    context: v8::Local<v8::Context>,
+pub(super) fn queue_history_navigation<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
     target: AuxiliaryContextId,
     url: String,
     mode: auxiliary_navigation::HistoryMode,
 ) -> Result<(), String> {
+    if before_unload::simple_dialogs_blocked(scope) {
+        return Err(before_unload::CANCELED.into());
+    }
     let identity =
         auxiliary_context_identity(context).ok_or("Native history source identity unavailable")?;
     if identity.id != target || identity.closed || self::context(scope, target)? != context {
         return Err("Native history navigation has no active document owner".into());
     }
+    let leave_permit = before_unload::admit(scope, context)?.ok_or(before_unload::CANCELED)?;
     let snapshot = auxiliary_navigation::SourceSnapshot::capture(scope, context, target)?;
     let shared = JsRuntime::op_state_from(scope);
     let mut state = shared.borrow_mut();
@@ -1586,6 +1605,7 @@ pub(super) fn queue_history_navigation(
         .pending
         .retain(|navigation| navigation.target != target);
     pages.pending.push_back(Navigation {
+        leave_permit: Some(leave_permit),
         target,
         url,
         noreferrer: false,

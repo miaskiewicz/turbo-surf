@@ -21,9 +21,10 @@ pub(super) fn op_dialog<'s>(
     if context.get_slot::<FrameRetired>().is_some() {
         return Err(JsErrorBox::generic("Dialog target closed"));
     }
-    if context
-        .get_slot::<FrameSandbox>()
-        .is_some_and(|policy| policy.modals_blocked)
+    if before_unload::simple_dialogs_blocked_state(state)
+        || context
+            .get_slot::<FrameSandbox>()
+            .is_some_and(|policy| policy.modals_blocked)
     {
         return Ok(match kind {
             crate::DialogKind::Confirm => v8::Boolean::new(scope, false).into(),
@@ -49,6 +50,7 @@ pub(super) fn op_dialog<'s>(
         default_value: units(scope, default_value),
     };
     let log = state.borrow::<NetworkLog>().clone();
+    let command_cancel = input_runs::command_cancel_flag(state);
     let reply = log
         .dialogs()
         .request(
@@ -56,12 +58,17 @@ pub(super) fn op_dialog<'s>(
             // The actor's existing watchdog owns this operation's exact budget.
             // No independent dialog timeout shortens or extends it.
             None::<std::time::Instant>,
-            || scope.is_execution_terminating(),
+            || {
+                Watchdog::has_exceeded(scope)
+                    || scope.is_execution_terminating()
+                    || command_cancel.load(std::sync::atomic::Ordering::Acquire)
+            },
             |request| {
                 let kind = match request.kind {
                     crate::DialogKind::Alert => "alert",
                     crate::DialogKind::Confirm => "confirm",
                     crate::DialogKind::Prompt => "prompt",
+                    crate::DialogKind::BeforeUnload => "beforeunload",
                 };
                 log.push(
                     serde_json::json!({"event":"dialog","id":request.id.to_string(),
@@ -73,7 +80,9 @@ pub(super) fn op_dialog<'s>(
         .map_err(JsErrorBox::generic)?;
     Ok(match kind {
         crate::DialogKind::Alert => v8::null(scope).into(),
-        crate::DialogKind::Confirm => v8::Boolean::new(scope, reply.accepted).into(),
+        crate::DialogKind::Confirm | crate::DialogKind::BeforeUnload => {
+            v8::Boolean::new(scope, reply.accepted).into()
+        }
         crate::DialogKind::Prompt if reply.accepted => match reply.prompt_text {
             Some(units) => v8::String::new_from_two_byte(scope, &units, v8::NewStringType::Normal)
                 .ok_or_else(|| JsErrorBox::generic("Dialog reply string unavailable"))?

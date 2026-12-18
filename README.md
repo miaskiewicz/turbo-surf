@@ -9,7 +9,7 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.10 release candidate**. See the [changelog](./CHANGELOG.md) for
+Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 ## What can I do with it?
@@ -133,6 +133,7 @@ source-build overrides.
 
 ## MCP server (agents)
 
+Live [element geometry and CSS reads](docs/MCP-INSPECT.md) use retained native documents.
 Compact `snapshot` views, scoped action refs, semantic baselines, and synthetic PNG
 comparisons are described in [Bounded snapshots](docs/SNAPSHOTS.md).
 
@@ -147,7 +148,7 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # interaction: click, fill, submit, click_selector, fill_selector, select_option,
 #              check, uncheck, fill_many, find_text, extract_links,
 #              set_bypass_consent, set_consent_socs
-# accessors:   get_attribute, text_content, inner_html, input_value, count,
+# accessors:   get_attribute, get_box, get_styles, text_content, inner_html, input_value, count,
 #              is_visible, is_checked, is_enabled, is_editable, is_focused,
 #              is_empty, aria_role, accessible_name, accessible_description
 # bulk:        crawl, batch

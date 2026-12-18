@@ -184,6 +184,9 @@ fn navigate_kind<'s>(
     replace: bool,
     reload: bool,
 ) {
+    if before_unload::simple_dialogs_blocked(scope) {
+        return;
+    }
     let Some(text) = value.to_string(scope) else {
         return;
     };

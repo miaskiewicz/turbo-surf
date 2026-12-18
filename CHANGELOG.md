@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.11] - Unreleased
 
 - Route `page.touchscreen.tap(x, y)` through the native trusted touch device,
   including frame coordinates, focus, activation, cancellation and disabled/inert

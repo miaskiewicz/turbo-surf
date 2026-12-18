@@ -6,6 +6,19 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 use turbo_surf_render::{MouseCommand, PageSession, PageSessionOptions, WindowTimerMode};
 
+const DRIVER: &str = concat!(
+    "__tsNs.makeMcpInspector = ",
+    include_str!("element_inspect.js"),
+    ";\n",
+    "__tsNs.makeMcpHints = ",
+    include_str!("snapshot_hints.js"),
+    ";\n",
+    "__tsNs.makeSnapshotShape = ",
+    include_str!("snapshot_shape.js"),
+    ";\n",
+    include_str!("retained_driver.js")
+);
+
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
 const MAX_QUEUE: usize = 32;
 const MAX_IDLE: Duration = Duration::from_secs(300);
@@ -13,6 +26,12 @@ pub(crate) const MAX_HTML: usize = 16 * 1024 * 1024;
 static NEXT_ACTOR: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) enum LiveCommand {
+    InitialHydration(bool),
+    SetContent {
+        html: String,
+        wait_until: String,
+    },
+    CaptureAssets(crate::capture_tools::AssetRequest),
     Eval(String),
     Read(String),
     Input(Value),
@@ -34,13 +53,21 @@ pub(crate) enum LiveCommand {
     Resize(u32, u32),
     NetworkEvents,
     DownloadEvents,
-    // ===== scan_affordances (#560) =====
+    NativeRead(ReadCommand),
+}
+
+pub(crate) enum ReadCommand {
+    AnnotatedSnapshot,
+    ShapeSnapshot(Value),
+    ResolveSnapshot(u32),
     Affordances(turbo_surf_view::ScanOptions),
     ElementHandlers(String),
-    // ===== end scan_affordances (#560) =====
+    Locate(crate::locator_tools::Query),
+    ResolveLocator(u32),
 }
 
 pub(crate) enum Wait {
+    Function(String),
     Selector {
         selector: String,
         state: String,
@@ -71,6 +98,7 @@ pub(crate) struct Address {
 pub(crate) struct Open {
     pub html: String,
     pub budget_ms: u64,
+    pub initial_hydration_budget_ms: Option<u64>,
     pub url: String,
     pub cookies: String,
     pub user_agent: String,
@@ -102,9 +130,21 @@ pub(crate) struct LiveActor {
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     pub selected: String,
+    prefix: String,
+    broker: turbo_surf_render::DialogBroker,
+    pages: turbo_surf_render::AuxiliaryPageEventLog,
 }
 
 impl LiveActor {
+    pub(crate) fn dialog_control(&self) -> crate::dialog_tools::DialogControl {
+        crate::dialog_tools::DialogControl::new(
+            self.broker.clone(),
+            self.pages.clone(),
+            self.prefix.clone(),
+            self.selected.clone(),
+        )
+    }
+
     pub async fn open(options: Open) -> Result<(Self, Value), String> {
         if options.html.len() > MAX_HTML {
             return Err("Retained Page HTML exceeds 16 MiB".into());
@@ -113,10 +153,25 @@ impl LiveActor {
         let (sender, receiver) = mpsc::channel(MAX_QUEUE);
         let (shutdown, stop) = oneshot::channel();
         let (ready, opened) = oneshot::channel();
+        let network = turbo_surf_render::NetworkEventLog::default();
+        let broker = network.dialogs();
+        let pages = turbo_surf_render::AuxiliaryPageEventLog::default();
+        let actor_prefix = prefix.clone();
+        let actor_pages = pages.clone();
         let thread = std::thread::Builder::new()
             .name("turbo-surf-mcp-page".into())
             .stack_size(8 * 1024 * 1024)
-            .spawn(move || actor_thread(options, prefix, receiver, stop, ready))
+            .spawn(move || {
+                actor_thread(
+                    options,
+                    actor_prefix,
+                    receiver,
+                    stop,
+                    ready,
+                    network,
+                    actor_pages,
+                )
+            })
             .map_err(|error| format!("Cannot start retained Page owner: {error}"))?;
         let result = opened
             .await
@@ -133,6 +188,9 @@ impl LiveActor {
                         shutdown: Some(shutdown),
                         thread: Some(thread),
                         selected,
+                        prefix,
+                        broker,
+                        pages,
                     },
                     snapshot,
                 ))
@@ -200,6 +258,8 @@ fn actor_thread(
     receiver: mpsc::Receiver<Job>,
     stop: oneshot::Receiver<()>,
     ready: oneshot::Sender<Result<Value, String>>,
+    network: turbo_surf_render::NetworkEventLog,
+    pages: turbo_surf_render::AuxiliaryPageEventLog,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -212,7 +272,7 @@ fn actor_thread(
         }
     };
     runtime.block_on(async move {
-        match Owner::open(options, prefix).await {
+        match Owner::open(options, prefix, network, pages).await {
             Ok(mut owner) => {
                 let root = owner.root;
                 let initial = owner.snapshot(root);
@@ -235,14 +295,21 @@ struct Owner {
 }
 
 impl Owner {
-    async fn open(options: Open, prefix: String) -> Result<Self, String> {
+    async fn open(
+        options: Open,
+        prefix: String,
+        network: turbo_surf_render::NetworkEventLog,
+        pages: turbo_surf_render::AuxiliaryPageEventLog,
+    ) -> Result<Self, String> {
+        let driver = crate::annotated_screenshot::driver(DRIVER);
         let services = turbo_surf_render::AuxiliaryHostServices {
+            events: pages,
             bootstrap: turbo_surf_render::AuxiliaryBootstrap {
-                engine_init_script: include_str!("retained_driver.js").into(),
+                engine_init_script: driver.clone(),
                 ..Default::default()
             },
             root_bootstrap: turbo_surf_render::AuxiliaryBootstrap {
-                engine_init_script: include_str!("retained_driver.js").into(),
+                engine_init_script: driver.clone(),
                 ..Default::default()
             },
             ..Default::default()
@@ -262,13 +329,17 @@ impl Owner {
             PageSessionOptions {
                 window_timer_mode: WindowTimerMode::RealTime,
                 initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
-                initial_hydration_budget_ms: Some(options.budget_ms),
+                initial_hydration_budget_ms: Some(
+                    options
+                        .initial_hydration_budget_ms
+                        .unwrap_or(options.budget_ms),
+                ),
                 viewport: Some(options.viewport),
                 initial_cursor: options.initial_cursor,
                 ..Default::default()
             },
-            include_str!("retained_driver.js"),
-            Some(turbo_surf_render::NetworkEventLog::default()),
+            &driver,
+            Some(network),
             services,
         )
         .await?;
@@ -352,14 +423,22 @@ impl Owner {
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
     ) -> Result<Value, String> {
+        let canvases = self
+            .page
+            .read_in_document(document, "return __tsNs.screenshotCanvasFrames();")?;
+        self.document_snapshot_with_canvases(document, &canvases)
+    }
+
+    fn document_snapshot_with_canvases(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        canvases: &str,
+    ) -> Result<Value, String> {
         let html = self.page.serialize_in_document(document)?;
         if html.len() > MAX_HTML {
             return Err("Retained Page snapshot exceeds 16 MiB".into());
         }
         let target = document.page_id();
-        let canvases = self
-            .page
-            .read_in_document(document, "return __tsNs.screenshotCanvasFrames();")?;
         let controls = parse(
             self.page
                 .read_in_document(document, "return __tsNs.mcp.paintControls();")?,
@@ -489,6 +568,30 @@ impl Owner {
         validate_page_scope(&document, &command)?;
         match command {
             LiveCommand::Cookie(args) => self.set_cookie(&args),
+            LiveCommand::SetContent { html, wait_until } => {
+                self.page
+                    .set_target_content(
+                        target,
+                        &html,
+                        &wait_until,
+                        Some(
+                            deadline
+                                .saturating_duration_since(Instant::now())
+                                .as_millis()
+                                .max(1) as u64,
+                        ),
+                    )
+                    .await?;
+                self.snapshot(target)
+            }
+            LiveCommand::CaptureAssets(request) => {
+                let document = self.progress(document, follow, deadline).await?;
+                crate::capture_tools::capture(&mut self.page, &document, request)
+            }
+
+            LiveCommand::InitialHydration(resume) => {
+                self.initial_hydration(&document, resume).await
+            }
             LiveCommand::Eval(expression) => {
                 parse(self.page.eval_in_document(&document, &expression).await?)
             }
@@ -537,15 +640,25 @@ impl Owner {
             }
             LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
-            // ===== scan_affordances (#560) =====
-            LiveCommand::Affordances(opts) => {
-                self.scan_affordances(document, opts, follow, deadline)
-                    .await
+            LiveCommand::NativeRead(command) => {
+                self.native_read(document, command, deadline, follow).await
             }
-            LiveCommand::ElementHandlers(selector) => {
-                let document = self.progress(document, follow, deadline).await?;
-                self.page.element_handlers_in_document(&document, &selector)
-            } // ===== end scan_affordances (#560) =====
+        }
+    }
+
+    async fn initial_hydration(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        resume: bool,
+    ) -> Result<Value, String> {
+        if document.page_id() != self.root || !document.is_main_frame() {
+            return Err("Initial hydration requires the actor root main frame".into());
+        }
+        if resume {
+            let outcome = self.page.continue_initial_hydration().await?;
+            Ok(json!({"outcome":outcome.as_str()}))
+        } else {
+            Ok(crate::wait_tools::initial_status(&self.page))
         }
     }
 
@@ -558,22 +671,116 @@ impl Owner {
         deadline: Instant,
     ) -> Result<Value, String> {
         let document = self.progress(document, follow, deadline).await?;
-        parse(self.page.read_in_document(&document, &source)?)
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or("Native read timed out")?;
+        self.page
+            .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
+        let result = parse(self.page.read_in_document(&document, &source)?)?;
+        if Instant::now() >= deadline {
+            return Err("Native read timed out".into());
+        }
+        Ok(result)
     }
 
-    /// `LiveCommand::Affordances`: progress deferred work, then scan over the
-    /// document's own URL base (#560), exactly as the inline arm did.
-    async fn scan_affordances(
+    fn shape_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        options: Value,
+    ) -> Result<Value, String> {
+        parse(
+            self.page
+                .read_in_document(document, &format!("return __tsNs.mcp.shape({options});"))?,
+        )
+    }
+
+    fn snapshot_control_state(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        id: u32,
+    ) -> Result<Value, String> {
+        if !self.page.locator_node_is_connected(document, id)? {
+            return Err("stale snapshot reference: control was removed".into());
+        }
+        let control = parse(self.page.read_in_document(
+            document,
+            &format!("return __tsNs.mcp.controlByHandle({id});"),
+        )?)?;
+        Ok(
+            json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"control":control}),
+        )
+    }
+
+    fn annotated_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+    ) -> Result<Value, String> {
+        let mut scene = json!({});
+        crate::annotated_screenshot::capture_scene(&mut self.page, document, &mut scene)?;
+        let frames = scene["_canvas_frames"]
+            .as_str()
+            .ok_or("Missing exact canvas frames")?;
+        let mut snapshot = self.document_snapshot_with_canvases(document, frames)?;
+        snapshot["_annotations"] = scene["_annotations"].take();
+        Ok(snapshot)
+    }
+
+    async fn native_read(
         &mut self,
         document: turbo_surf_render::DocumentHandle,
-        opts: turbo_surf_view::ScanOptions,
-        follow: bool,
+        command: ReadCommand,
         deadline: Instant,
+        follow: bool,
     ) -> Result<Value, String> {
         let document = self.progress(document, follow, deadline).await?;
-        let base = self.document_url(&document)?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or("Native read timed out")?;
         self.page
-            .scan_affordances_in_document(&document, &base, opts)
+            .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
+        let result = match command {
+            ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),
+            ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),
+            ReadCommand::ResolveSnapshot(id) => self.snapshot_control_state(&document, id),
+            ReadCommand::Affordances(options) => {
+                let base = self.document_url(&document)?;
+                self.page
+                    .scan_affordances_in_document(&document, &base, options)
+            }
+            ReadCommand::ElementHandlers(selector) => {
+                self.page.element_handlers_in_document(&document, &selector)
+            }
+            ReadCommand::Locate(query) => {
+                let url = self.document_url(&document)?;
+                let scope = crate::snapshot_views::Scope {
+                    target: self.id(document.page_id()),
+                    frame: Some(self.frame_id(document.token())),
+                    document_generation: document.generation(),
+                };
+                let rows = crate::locator_tools::native_query(
+                    &mut self.page,
+                    &document,
+                    &query,
+                    deadline,
+                    scope.clone(),
+                    &url,
+                )?;
+                // The native helper admits the deadline before its atomic lease commit.
+                return Ok(json!({"scope":scope,"url":url,"rows":rows}));
+            }
+            ReadCommand::ResolveLocator(id) => {
+                if !self.page.locator_node_is_connected(&document, id)? {
+                    return Err("stale locator reference: node removed".into());
+                }
+                Ok(
+                    json!({"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()}),
+                )
+            }
+        }?;
+        if Instant::now() >= deadline {
+            return Err("Native read timed out".into());
+        }
+        Ok(result)
     }
 
     // ===== scan_affordances (#560) =====
@@ -713,8 +920,21 @@ impl Owner {
                     .max(1) as u64,
             )?;
             document = self.progress(document, follow, deadline).await?;
-            if self.matches_wait(&document, &wait, &mut idle_since)? {
-                return self.document_snapshot(&document);
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or("Retained wait timed out")?;
+            self.page
+                .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
+            let matched = self.matches_wait(&document, &wait, &mut idle_since).await?;
+            if Instant::now() >= deadline {
+                return Err("Retained wait timed out".into());
+            }
+            if matched {
+                let snapshot = self.document_snapshot(&document)?;
+                if Instant::now() >= deadline {
+                    return Err("Retained wait timed out".into());
+                }
+                return Ok(snapshot);
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -748,7 +968,7 @@ impl Owner {
         }
     }
 
-    fn matches_wait(
+    async fn matches_wait(
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
         wait: &Wait,
@@ -756,6 +976,13 @@ impl Owner {
     ) -> Result<bool, String> {
         let target = document.page_id();
         let expression = match wait {
+            Wait::Function(source) => {
+                let expression = crate::wait_tools::predicate(source);
+                let value = self.page.eval_in_document(document, &expression).await?;
+                return parse(value)?
+                    .as_bool()
+                    .ok_or("Native predicate wait did not return a boolean".into());
+            }
             Wait::Selector { selector, state } => format!(
                 "return __tsNs.mcp.selectorState({},{});",
                 json!(selector),
@@ -871,8 +1098,13 @@ fn validate_page_scope(
     document: &turbo_surf_render::DocumentHandle,
     command: &LiveCommand,
 ) -> Result<(), String> {
-    if matches!(command, LiveCommand::Close | LiveCommand::Resize(_, _))
-        && !document.is_main_frame()
+    if matches!(
+        command,
+        LiveCommand::Close
+            | LiveCommand::Resize(_, _)
+            | LiveCommand::SetContent { .. }
+            | LiveCommand::CaptureAssets(_)
+    ) && !document.is_main_frame()
     {
         return Err("This Page-level operation cannot address a child frame".into());
     }
@@ -892,7 +1124,11 @@ fn holds_device_input(command: &LiveCommand) -> bool {
 
 fn validate_command(command: &LiveCommand) -> Result<(), String> {
     match command {
-        LiveCommand::Eval(source) | LiveCommand::Read(source) if source.len() > 1024 * 1024 => {
+        LiveCommand::Eval(source)
+        | LiveCommand::Read(source)
+        | LiveCommand::Wait(Wait::Function(source))
+            if source.len() > 1024 * 1024 =>
+        {
             Err("Retained script exceeds 1 MiB".into())
         }
         // ===== mcp native mouse (#539) =====
@@ -985,6 +1221,7 @@ mod lifecycle_tests {
         Open {
             html: "<p>ready</p>".into(),
             budget_ms: 5000,
+            initial_hydration_budget_ms: None,
             url: "https://owned.test/".into(),
             cookies: "[]".into(),
             user_agent: String::new(),
@@ -1074,6 +1311,9 @@ mod lifecycle_tests {
             shutdown: Some(shutdown),
             thread: Some(std::thread::spawn(|| {})),
             selected: "page-owned".into(),
+            prefix: "page-".into(),
+            broker: turbo_surf_render::DialogBroker::default(),
+            pages: turbo_surf_render::AuxiliaryPageEventLog::default(),
         };
         let first = actor.command(Address::default(), LiveCommand::List, 1000);
         tokio::pin!(first);
@@ -1107,7 +1347,17 @@ mod lifecycle_tests {
         let start = Instant::now();
         std::thread::Builder::new()
             .stack_size(8 * 1024 * 1024)
-            .spawn(move || actor_thread(options(), "cancelled-".into(), receiver, stopped, ready))
+            .spawn(move || {
+                actor_thread(
+                    options(),
+                    "cancelled-".into(),
+                    receiver,
+                    stopped,
+                    ready,
+                    Default::default(),
+                    Default::default(),
+                )
+            })
             .unwrap()
             .join()
             .unwrap();
@@ -1206,7 +1456,14 @@ mod lifecycle_tests {
     // ===== end wait_for (#567) =====
     #[tokio::test]
     async fn expired_target_observation_leaves_owner_usable() {
-        let mut owner = Owner::open(options(), "observe-".into()).await.unwrap();
+        let mut owner = Owner::open(
+            options(),
+            "observe-".into(),
+            Default::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             owner
                 .observe_targets(Instant::now() - Duration::from_millis(1))
@@ -1222,7 +1479,14 @@ mod lifecycle_tests {
 
     #[tokio::test]
     async fn cookie_serialization_limit_preserves_the_native_jar() {
-        let mut owner = Owner::open(options(), "cookies-".into()).await.unwrap();
+        let mut owner = Owner::open(
+            options(),
+            "cookies-".into(),
+            Default::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
         owner
             .set_cookie(&json!({"name":"kept","value":"before","domain":"owned.test"}))
             .unwrap();
@@ -1243,7 +1507,14 @@ mod lifecycle_tests {
 
     #[tokio::test]
     async fn expired_progress_deadline_does_not_run_pending_native_tasks() {
-        let mut owner = Owner::open(options(), "deadline-".into()).await.unwrap();
+        let mut owner = Owner::open(
+            options(),
+            "deadline-".into(),
+            Default::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
         let document = owner
             .document(&Address {
                 target: Some(owner.id(owner.root)),
@@ -1373,7 +1644,14 @@ mod lifecycle_tests {
 
     #[tokio::test]
     async fn lost_reply_during_held_mouse_input_cleans_device_state() {
-        let mut owner = Owner::open(mouse_options(), "mouse-".into()).await.unwrap();
+        let mut owner = Owner::open(
+            mouse_options(),
+            "mouse-".into(),
+            Default::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
         let (reply, receiver) = oneshot::channel();
         // Dropping the receiver makes reply.closed() ready, so run_job takes the
         // lost-caller branch and must release the held pointer before returning.

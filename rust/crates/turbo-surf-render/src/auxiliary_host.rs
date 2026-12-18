@@ -85,7 +85,10 @@ fn open<'s>(
     selected: Option<v8::Local<'s, v8::Context>>,
     request: &binding::OpenRequest,
 ) -> Option<v8::Local<'s, v8::Context>> {
-    if source.get_slot::<FrameRetired>().is_some() || blocked(source) {
+    if before_unload::simple_dialogs_blocked(scope)
+        || source.get_slot::<FrameRetired>().is_some()
+        || blocked(source)
+    {
         return None;
     }
     let _reservation = auxiliary_policy::reserve(scope, request)?;
@@ -111,12 +114,34 @@ fn open<'s>(
             }
         }
     };
+    let leave_permit = if leaves_current(target, request, snapshot.download_name.is_some()) {
+        match before_unload::admit(scope, target) {
+            Ok(Some(permit)) => Some(permit),
+            _ => return None,
+        }
+    } else {
+        None
+    };
     let source_page = auxiliary_pages::top_level_identity(scope, source);
-    auxiliary_pages::admitted(scope, target, request, source_page, snapshot);
+    auxiliary_pages::admitted(scope, target, request, source_page, snapshot, leave_permit);
     Some(target)
 }
 
+fn leaves_current(
+    target: v8::Local<v8::Context>,
+    request: &binding::OpenRequest,
+    download: bool,
+) -> bool {
+    let fragment = window_proxy::location_url(target).is_some_and(|current| {
+        request.url.contains('#') && current.split('#').next() == request.url.split('#').next()
+    });
+    request.navigate && !request.new_context && !fragment && !download
+}
+
 fn close<'s>(scope: &mut v8::PinScope<'s, '_>, target: v8::Local<'s, v8::Context>) -> bool {
+    if !before_unload::check_scope(scope, target, None).unwrap_or(false) {
+        return false;
+    }
     auxiliary_pages::close(scope, target)
 }
 

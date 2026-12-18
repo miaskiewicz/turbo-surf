@@ -152,14 +152,16 @@ impl PollExecutionBudget {
         if isolate.get_slot::<ActiveWatchdogs>().is_none() {
             isolate.set_slot(ActiveWatchdogs::default());
         }
-        let registry = isolate.get_slot_mut::<ActiveWatchdogs>().unwrap();
-        registry.0.retain(|flag| flag.strong_count() > 0);
-        registry.0.push(Arc::downgrade(&active));
         let handle = isolate.thread_safe_handle();
+        let supervisor = Supervisor::start(Duration::from_millis(budget_ms), move || {
+            handle.terminate_execution();
+        });
+        isolate
+            .get_slot_mut::<ActiveWatchdogs>()
+            .unwrap()
+            .register(&active, &supervisor.exceeded);
         Self {
-            supervisor: Supervisor::start(Duration::from_millis(budget_ms), move || {
-                handle.terminate_execution();
-            }),
+            supervisor,
             _active: active,
             deadline: Instant::now() + Duration::from_millis(budget_ms),
             expired: AtomicBool::new(false),

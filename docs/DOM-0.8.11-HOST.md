@@ -57,16 +57,18 @@ sources can reject exact capture; the host does not invent replacement pixels.
 
 ## Source-scoped validation
 
-The release branch selects verified local Turbo-DOM archives from exact source
-`4ad6519a211d9ac2b7e0b31e2d207eead64fe99d`. The separate
-[final-pin build receipt](evidence/dom-0811-final-pin.json) records the ordinary
-addon build against that graph. Earlier functional controls and strict JS helper
-coverage remain attributed to producer `790e72a5f` in the
-[host integration receipt](evidence/dom-0811-host.json).
+The current lockfile selects the published crates.io Turbo-DOM 0.8.11 archives,
+whose package VCS source is `e3b04b9aa37568f809c7b235343d30e0ee8a509c`.
+The published tag and verified main head resolve to that same commit.
+The [published-pin receipt](evidence/dom-0811-published-pin.json) records archive
+checksums and the bounded consumer build/smoke against the stock registry graph.
+This dependency-only update changes no Surf runtime source.
 
-This pin includes reviewed producer layout performance improvements and native
-UTF-16 fatal stream recovery. The dependency-only consumer validation checks
-build and actual addon loading; it does not repeat the full suite or claim all
-changed producer behavior was retested in Surf. Earlier functional and coverage
-controls retain their exact source. The [previous1729 build](evidence/dom-0811-1729-build.json)
-and artifacts remain saved. Producer full CI and registry availability remain separate.
+Earlier proof keeps its exact source. The [4ad final-pin receipt](evidence/dom-0811-final-pin.json)
+records the prior ordinary addon build. Earlier host functional controls and
+strict JS helper coverage remain attributed to producer `790e72a5f` in the
+[host integration receipt](evidence/dom-0811-host.json). The
+[previous 1729 build](evidence/dom-0811-1729-build.json) also remains saved.
+The first-three feature receipt, [MCP evidence](evidence/mcp-first3-0811.json),
+measures its recorded 4ad graph; it is not a new full-suite or coverage run on the
+published graph. No Surf publication is claimed by this repin.

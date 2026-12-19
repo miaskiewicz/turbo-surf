@@ -1,13 +1,14 @@
-# Surf 0.8.11 handoff — 2026-12-18
+# Surf 0.8.11 handoff — updated 2026-12-19
 
-Paused by user request. Both branches were pushed. No PR, tag or package publication.
+Paused by user request. Both branches were pushed. The published Turbo-DOM dependency repin is recorded below. No Surf PR, tag or package publication.
 
 ## Branches
 
 | Purpose | Branch / commit | State |
 |---|---|---|
 | Release | `codex/release-turbo-dom-0.8.11` | Remote verified |
-| Release commit | `9f038a3c57896270c6306128f86d769edf6cad9b` | #609, #611, #613 complete and closed |
+| Release commit | `bbc569c81d5cd3126e83e2eac1bb169714e5e108` | Published DOM repin; first3 source remains at 9f038a3 |
+| First3 acceptance | `9f038a3c57896270c6306128f86d769edf6cad9b` | #609, #611, #613 complete and closed |
 | Six-feature WIP | `codex/surf-six-wip-0811-20261218` | Pushed; unfinished and unvalidated |
 | WIP source merge | `863263a96aa3cad6c9dd03bf759e0f93de924c63` | First parent is release; second parent is original checkpoint |
 | Original checkpoint | `ef49fab3981ef66a62c6135106a8feaa514f2576` | All original code retained and reachable from remote WIP |
@@ -23,21 +24,25 @@ No six-feature acceptance or integrated test pass is claimed.
 | Path | Role |
 |---|---|
 | `/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf` | Attached checkout, now on WIP branch |
-| `/Users/grzegorz/.codex/worktrees/rc0811-release/turbo-surf` | Release checkout at 9f038a3; keep its node_modules link |
+| `/Users/grzegorz/.codex/worktrees/rc0811-release/turbo-surf` | Release checkout at the release commit above; persistent node_modules link |
 | `/Users/grzegorz/github-flux/turbo-surf` | Main user checkout, had unrelated edits; not changed |
 | `/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target` | Source-owned target for attached checkout; binaries below are release tests, NOT WIP builds |
 | `/Users/grzegorz/.codex/worktrees/rc0811-surf-canvas/turbo-surf/target` | Earlier producer-pin build, not a feature build |
-| `/private/tmp/pi-strict-sdk-env.sh` | Strict V8 SDK environment |
-| `/private/tmp/rc0811-surf-host-cargo-home-4ad6519a2` | Reviewed Cargo home |
-| `/private/tmp/rc0811-release-vendor-4ad6519a2` | Immutable reviewed vendor |
+| `/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/resume-env.sh` | Persistent build environment, stock published registry |
+| `/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home` | SHA-verified registry archives and sources |
+| `/Users/grzegorz/github-flux/turbo-dom/.evidence/restart-safe-0.8.11-20261218/build-inputs/sdk` | Persistent strict V8 SDK |
 
 Never share a populated target across checkouts. Branch switches in this same
 checkout may reuse its target, but Cargo must rebuild changed inputs. Do not
 reset the main checkout, delete unrelated targets or alter saved SDK/vendor files.
 Keep all five app worktrees under rc0811-apps-20261216.
 
-Rust 1.98.0 / LLVM 22.1.8 compiled the release tests. The dependency receipt is
+Rust 1.98.0 / LLVM 22.1.8 compiled the release tests. The original feature dependency receipt is
 `docs/evidence/dom-0811-final-pin.json` (verified 4ad DOM 0.8.11 graph).
+The current dependency receipt is `docs/evidence/dom-0811-published-pin.json`,
+for actual published 0.8.11 archives from e3b04b9aa37568f809c7b235343d30e0ee8a509c.
+Only a bounded ordinary MCP build and tiny offline smoke ran for that repin;
+198 tests and feature coverage below retain the original 4ad attribution.
 SDK archive SHA256: `c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665`.
 SDK binding SHA256: `d9bd6f77bfcfc6910c68c13c6894b55c4f11773888a4fd786045a6de1fa055c0`.
 No new producer API, mutation sweep or new V8 fork was added.
@@ -86,14 +91,11 @@ about:blank; unsupported blob/srcdoc routes reject without replacing the documen
 ## Resume
 
 Coordinate a bounded jobs2 slot if other workers compile. Do not interrupt them.
-Use only verified producer APIs and the immutable reviewed graph.
+Use only verified producer APIs and the checksum-pinned published graph.
 
 ```sh
 cd /Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf
-source /private/tmp/pi-strict-sdk-env.sh
-export CARGO_HOME=/private/tmp/rc0811-surf-host-cargo-home-4ad6519a2
-export CARGO_TARGET_DIR="$PWD/target"
-export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+source /Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/resume-env.sh
 cargo +1.98.0 test --manifest-path rust/Cargo.toml --locked --offline --jobs 2 \
   -p turbo-surf-mcp --lib <narrow-feature-filter> -- --test-threads=1
 ```
@@ -132,3 +134,30 @@ When resumed, validate #616/#617/#619, then #618/#621/#624 in small batches.
 No next work is authorized now: user paused after two pushes and this handoff.
 Wider 23-ticket milestone plan is future scope only. Keep #634/#637, #631, #632,
 #606, #575, #633 and CC-reduction tickets out of this release plan.
+
+## Restart-safe files
+
+Durable recovery root:
+`/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811`.
+Read its RECOVERY.md. This folder survives a normal restart and is outside temp
+and managed worktrees. It is a local backup; remote Git branches preserve source.
+
+The APFS target-snapshot (6,955,648,512 file bytes), evidence (2,180,928,585 bytes)
+and node_modules (82,711,226 bytes) were hash-checked against their sources.
+Read snapshot-verification.json and the three per-file SHA256 manifests.
+The target snapshot is historical R11 first3, not a WIP or published-graph build.
+Never use that snapshot as a target shared across checkouts.
+Both known Surf node_modules links now point to the durable copy. Old temp
+originals were kept. The published-cargo-home has 759 checksum-verified archives.
+
+surf-before-published-repin.bundle is a verified complete-history backup of
+release 9f, WIP c7 and checkpoint ef49. surf-final.bundle adds the published repin
+and latest WIP handoff. The latest bundle and remote heads are recorded in the
+recovery folder's final-state.json; no self-referential handoff commit is needed.
+Published build logs and ordinary binary are saved there after the pin build.
+
+Shared SDK/old RC inputs and the Test/HTML handoff are under
+`/Users/grzegorz/github-flux/turbo-dom/.evidence/restart-safe-0.8.11-20261218`.
+Historical RC vendor is for original proofs only. Resume published builds through
+resume-env.sh, not a temporary vendor config. Preserve all existing source-owned
+build targets and the five app worktrees. No cleanup was done by this save.

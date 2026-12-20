@@ -41,7 +41,10 @@ pub use artifacts::{
 };
 mod capture_tools;
 pub mod dialog_tools;
+mod element_inspect;
 mod enid;
+mod locator_tools;
+mod snapshot_hints;
 mod wait_tools;
 // ===== ad_refresh_watch (#579) =====
 mod ad_refresh_watch;
@@ -301,6 +304,7 @@ pub struct Session {
     gesture_profile: Option<turbo_surf_render::GestureProfilePatch>,
     // ===== end mcp keyboard+gestures (#543) =====
     snapshots: snapshot_views::SnapshotStore,
+    locator_snapshots: snapshot_views::SnapshotStore,
     snapshot_document_generation: u64,
     named_sessions: BTreeMap<String, Session>,
     live_paint_html: Option<String>,
@@ -4263,7 +4267,9 @@ pub fn tools() -> Value {
     artifact_tools::schemas(&mut list);
     dialog_tools::schemas(&mut list);
     wait_tools::schemas(&mut list);
+    element_inspect::schemas(&mut list);
     capture_tools::schemas(&mut list);
+    locator_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     json!({ "tools": list })
@@ -4463,7 +4469,7 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     }
     let resolved;
     let args = if args.get("ref").is_some() {
-        resolved = snapshot_tools::resolve_args(session, args).await?;
+        resolved = resolve_tool_reference(session, args).await?;
         &resolved
     } else {
         args
@@ -4483,13 +4489,24 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     boxed_tool_call(session, name, args).await
 }
 
+async fn resolve_tool_reference(session: &mut Session, args: &Value) -> Result<Value, String> {
+    match locator_tools::resolve_args(session, args).await? {
+        Some(resolved) => Ok(resolved),
+        None => snapshot_tools::resolve_args(session, args).await,
+    }
+}
+
 async fn call_live_features(
     session: &mut Session,
     name: &str,
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        "get_by" => Some(locator_tools::run(session, args).await),
         name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),
+        name if element_inspect::handles(name) => {
+            Some(element_inspect::run(session, name, args).await)
+        }
         name if wait_tools::handles(name) => Some(wait_tools::run(session, name, args).await),
         _ => None,
     }

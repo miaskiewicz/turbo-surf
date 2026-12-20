@@ -12,6 +12,7 @@ fn control(key: &str, name: &str) -> Control {
         key: key.into(),
         role: "button".into(),
         name: name.into(),
+        hint: None,
         value: None,
         checked: None,
         disabled: false,
@@ -479,4 +480,40 @@ fn refs_from_another_session_never_resolve_to_a_lookalike_control() {
             .unwrap_err(),
         "unknown or expired snapshot reference"
     );
+}
+
+#[test]
+fn native_keys_include_only_admitted_controls_in_the_exact_scope() {
+    let mut store = SnapshotStore::default();
+    assert!(store.native_keys_in_scope(&scope()).unwrap().is_empty());
+    for key in ["1", "2", "1"] {
+        store
+            .capture(
+                scope(),
+                "x",
+                "",
+                &[control(key, "Keep")],
+                Options::default(),
+            )
+            .unwrap();
+    }
+    let mut foreign = scope();
+    foreign.frame = Some("child".into());
+    store
+        .capture(
+            foreign.clone(),
+            "x",
+            "",
+            &[control("bad", "Other")],
+            Options::default(),
+        )
+        .unwrap();
+    assert_eq!(store.native_keys_in_scope(&scope()).unwrap(), [1, 2].into());
+    assert!(store
+        .native_keys_in_scope(&foreign)
+        .unwrap_err()
+        .contains("Invalid native locator key"));
+    let mut newer = scope();
+    newer.document_generation += 1;
+    assert!(store.native_keys_in_scope(&newer).unwrap().is_empty());
 }

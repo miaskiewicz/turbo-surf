@@ -11,7 +11,15 @@ pub fn controls(tree: &Tree, base: &str) -> Vec<Control> {
             .or_insert(0) += 1;
     }
     let mut controls = Vec::new();
-    for element in view::interactive_elements(tree, base, true) {
+    let elements = view::interactive_elements(tree, base, true);
+    let hint_names = crate::snapshot_hints::candidates(
+        elements
+            .iter()
+            .filter(|element| element.visible)
+            .map(|element| element.name.as_str()),
+    );
+    let mut hints = crate::snapshot_hints::Collector::new(tree);
+    for element in elements {
         if !element.visible {
             continue;
         }
@@ -23,6 +31,11 @@ pub fn controls(tree: &Tree, base: &str) -> Vec<Control> {
         );
         controls.push(Control {
             key: identity(tree, element.node, &ids),
+            hint: if hint_names.contains(&element.name) {
+                hints.hint(element.node)
+            } else {
+                None
+            },
             role: element.role,
             name: element.name,
             value: form_control.then(|| form_value(tree, element.node, &element.tag)),

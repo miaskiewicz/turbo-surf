@@ -208,16 +208,22 @@ fn native_label_name(tree: &Tree, h: Handle) -> Option<String> {
     )
 }
 
-/// Accessible name from ordered ID references, ARIA labels, native labels and content.
-pub fn accessible_name(tree: &Tree, h: Handle) -> String {
+/// The ordered ID/ARIA/native-label name, before content/value/title fallbacks.
+/// Some("") preserves a resolved but empty naming source and its precedence.
+pub fn explicit_accessible_name(tree: &Tree, h: Handle) -> Option<String> {
     if let Some(name) = labelledby_name(tree, h) {
-        return name;
+        return Some(name);
     }
     let label = normalized(tree.get_attribute(h, "aria-label").unwrap_or(""));
     if !label.is_empty() {
-        return label;
+        return Some(label);
     }
-    if let Some(name) = native_label_name(tree, h) {
+    native_label_name(tree, h)
+}
+
+/// Accessible name from ordered ID references, ARIA labels, native labels and content.
+pub fn accessible_name(tree: &Tree, h: Handle) -> String {
+    if let Some(name) = explicit_accessible_name(tree, h) {
         return name;
     }
     if let Some(name) = image_name(tree, h) {
@@ -398,5 +404,49 @@ mod tests {
         assert_eq!(accessible_error_message(&ok, first(&ok, "input")), "");
         let bad = Tree::parse("<input aria-invalid='true' aria-errormessage='e'><p id='e'>bad</p>");
         assert_eq!(accessible_error_message(&bad, first(&bad, "input")), "bad");
+    }
+    #[test]
+    fn explicit_names_keep_precedence_empty_sources_and_native_label_ownership() {
+        let tree = Tree::parse(
+            r#"<span id=empty></span><span id=reference>Reference</span><input id=ordered aria-labelledby=reference aria-label=Fallback><input id=empty-ref aria-labelledby=empty aria-label=Fallback title=Fallback><input id=invalid-ref aria-labelledby=missing aria-label=' Fallback Name '><label aria-label=' Label Name ' for=owned></label><input id=owned><label for=empty-native></label><input id=empty-native title=Fallback><label>Wrap<input id=first><input id=second></label><input id=plain placeholder=Placeholder value=Value><input id=title title=Title><img id=image alt=Alternative><button id=content>Content</button>"#,
+        );
+        for (id, expected) in [
+            ("ordered", Some("Reference")),
+            ("empty-ref", Some("")),
+            ("invalid-ref", Some("Fallback Name")),
+            ("owned", Some("Label Name")),
+            ("empty-native", Some("")),
+            ("first", Some("Wrap")),
+            ("second", None),
+            ("plain", None),
+            ("title", None),
+            ("image", None),
+            ("content", None),
+        ] {
+            assert_eq!(
+                explicit_accessible_name(&tree, tree.get_element_by_id(id).unwrap()).as_deref(),
+                expected,
+                "{id}"
+            );
+        }
+        for (id, expected) in [
+            ("ordered", "Reference"),
+            ("empty-ref", ""),
+            ("invalid-ref", "Fallback Name"),
+            ("owned", "Label Name"),
+            ("empty-native", ""),
+            ("first", "Wrap"),
+            ("second", ""),
+            ("plain", "Placeholder"),
+            ("title", "Title"),
+            ("image", "Alternative"),
+            ("content", "Content"),
+        ] {
+            assert_eq!(
+                accessible_name(&tree, tree.get_element_by_id(id).unwrap()),
+                expected,
+                "{id}"
+            );
+        }
     }
 }

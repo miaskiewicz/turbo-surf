@@ -9,6 +9,10 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
+Retained pages expose [geometry and computed styles](docs/MCP-INSPECT.md),
+[attribute and indexed locators](docs/MCP-LOCATORS.md), and
+[control hints](docs/SNAPSHOT-HINTS.md) for ambiguous snapshot controls.
+
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 

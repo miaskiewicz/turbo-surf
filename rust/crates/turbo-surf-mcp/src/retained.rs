@@ -57,6 +57,7 @@ pub(crate) enum LiveCommand {
 }
 
 pub(crate) enum ReadCommand {
+    Controls(bool),
     AnnotatedSnapshot,
     ShapeSnapshot(Value),
     ResolveSnapshot(u32),
@@ -704,16 +705,23 @@ impl Owner {
         Ok(result)
     }
 
+    fn controls_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        forms_only: bool,
+    ) -> Result<Value, String> {
+        parse(self.page.collect_mcp_controls(document, forms_only)?)
+    }
+
     fn shape_snapshot(
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
         options: Value,
     ) -> Result<Value, String> {
-        let shape = parse(
-            self.page
-                .read_in_document(document, &format!("return __tsNs.mcp.shape({options});"))?,
-        )?;
-        Ok(json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"shape":shape}))
+        let shape = parse(self.page.collect_mcp_shape(document, &options)?)?;
+        Ok(
+            json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"shape":shape}),
+        )
     }
 
     fn snapshot_control_state(
@@ -761,6 +769,7 @@ impl Owner {
         self.page
             .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
         let result = match command {
+            ReadCommand::Controls(forms_only) => self.controls_snapshot(&document, forms_only),
             ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),
             ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),
             ReadCommand::ResolveSnapshot(id) => self.snapshot_control_state(&document, id),

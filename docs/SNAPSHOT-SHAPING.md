@@ -1,8 +1,5 @@
 # Snapshot tree shaping
 
-> WIP for #618. Preserved for later work; not validated or released.
-
-
 The `compact`, `depth`, `selector`, and `include_urls` arguments opt `snapshot`
 into a bounded structural response. Calls without these arguments keep their
 existing legacy or `view` response. A shaped response keeps the usual snapshot

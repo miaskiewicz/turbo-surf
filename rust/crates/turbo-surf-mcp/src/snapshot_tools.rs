@@ -89,7 +89,7 @@ async fn live_capture(session: &mut Session, args: &Value) -> Result<Capture, St
     let captured = session
         .live_command(
             &scoped,
-            LiveCommand::Read(format!("return __tsNs.mcp.controls({forms_only});")),
+            LiveCommand::NativeRead(crate::retained::ReadCommand::Controls(forms_only)),
         )
         .await?;
     let controls = crate::snapshot_hints::from_live(captured["controls"].clone())?;

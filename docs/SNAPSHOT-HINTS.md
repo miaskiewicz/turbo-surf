@@ -1,8 +1,5 @@
 # Snapshot control hints
 
-> WIP for #619. Preserved for later work; not validated or released.
-
-
 Semantic `snapshot` views add optional `hint` metadata when a returned control
 has an empty accessible name, or its name equals another returned control's
 name. A unique nonempty name keeps the existing output without a hint.

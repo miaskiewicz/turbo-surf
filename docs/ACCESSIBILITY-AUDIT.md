@@ -1,8 +1,5 @@
 # Bounded accessibility audit
 
-> WIP for #624. Preserved for later work; not validated or released.
-
-
 `a11y_audit` returns structured findings over the existing Surf role/name and
 DOM accessibility model. It is an initial diagnostic rule profile, not an
 axe-core runner, a full browser accessibility tree, or a WCAG conformance

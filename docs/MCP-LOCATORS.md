@@ -1,8 +1,5 @@
 # MCP element locators
 
-> WIP for #617. Preserved for later work; not validated or released.
-
-
 `get_by` accepts exactly one locator: `role`, `text`, `label`, `placeholder`,
 `altText`, `title`, or `testId`. `testId` reads `data-testid`. A role locator may
 also supply `name`, matched against the engine's existing accessible-name helper.

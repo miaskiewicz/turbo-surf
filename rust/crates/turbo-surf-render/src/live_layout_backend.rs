@@ -11,6 +11,10 @@ use turbo_dom_layout::layout_snapshot::SnapshotInputs;
 use turbo_dom_layout::text::SystemFontPolicy;
 use turbo_dom_layout::{Diagnostics, FontRegistry, ImageCtx};
 
+#[path = "live_layout_collection.rs"]
+mod collection;
+pub(crate) use collection::Guard as McpCollection;
+
 // FontFace bytes and shaping caches are thread-safe and contain no V8 roots.
 // Loading every installed font per isolate thread multiplies native memory, so
 // live layout shares turbo-dom-layout's process-wide HTML-policy registry.
@@ -610,6 +614,14 @@ fn measure<'s>(
             turbo_dom_layout::cssom_view::metrics::empty_geometry(),
         ));
     }
+    if rect_only && visual_rect {
+        if let Some(geometry) = collection::measure(scope, receiver)? {
+            return Ok(geometry);
+        }
+    }
+    let revisions = turbo_dom_browser_env::host_internals::style_revisions();
+    #[cfg(test)]
+    collection::record_capture();
     let mut input = crate::live_layout_dom::capture(scope, receiver)?;
     if visual_rect {
         set_resource_query(&mut input, QueryKind::LocalBox);
@@ -622,31 +634,40 @@ fn measure<'s>(
             .ok_or("native layout owner realm unavailable")?;
         let viewport = viewport(scope, context)?;
         let snapshot = resolve(scope, &mut input, viewport.as_ref())?;
+        collection::remember(scope, &input, viewport.as_ref(), &snapshot, revisions);
         let id = crate::live_layout::source_id(input.tree.document_id(), input.handle);
-        let mut geometry = element_geometry(&snapshot, id)?;
-        unzoom_metrics(&mut geometry, snapshot.zoom(id));
-        if snapshot.viewport_client(id) {
-            geometry.client.width = viewport.width.floor() as i32;
-            geometry.client.height = viewport.height.floor() as i32;
-        }
-        if !geometry.rects.is_empty() {
-            let state = scroll_state(context);
-            let translation = turbo_dom_layout::cssom_view::scroll::scroll_translation(
-                &snapshot.snapshot,
-                &snapshot.styles,
-                crate::live_layout::source_id(input.tree.document_id(), input.handle),
-                &state.values.borrow(),
-            )?;
-            geometry.bounds.x -= translation[0];
-            geometry.bounds.y -= translation[1];
-            for rect in &mut geometry.rects {
-                rect.x -= translation[0];
-                rect.y -= translation[1];
-            }
-        }
-        geometry
+        measured_geometry(context, id, viewport.as_ref(), &snapshot)?
     };
     Ok(geometry_value(geometry))
+}
+fn measured_geometry(
+    context: v8::Local<v8::Context>,
+    id: turbo_dom_layout::layout_snapshot::SourceId,
+    viewport: &Viewport,
+    snapshot: &LayoutView,
+) -> Result<turbo_dom_layout::cssom_view::metrics::ElementGeometry, String> {
+    let mut geometry = element_geometry(snapshot, id)?;
+    unzoom_metrics(&mut geometry, snapshot.zoom(id));
+    if snapshot.viewport_client(id) {
+        geometry.client.width = viewport.width.floor() as i32;
+        geometry.client.height = viewport.height.floor() as i32;
+    }
+    if !geometry.rects.is_empty() {
+        let state = scroll_state(context);
+        let translation = turbo_dom_layout::cssom_view::scroll::scroll_translation(
+            &snapshot.snapshot,
+            &snapshot.styles,
+            id,
+            &state.values.borrow(),
+        )?;
+        geometry.bounds.x -= translation[0];
+        geometry.bounds.y -= translation[1];
+        for rect in &mut geometry.rects {
+            rect.x -= translation[0];
+            rect.y -= translation[1];
+        }
+    }
+    Ok(geometry)
 }
 fn geometry_value(geometry: turbo_dom_layout::cssom_view::metrics::ElementGeometry) -> Geometry {
     let rect = |r: turbo_dom_layout::layout_snapshot::Rect| [r.x, r.y, r.width, r.height];

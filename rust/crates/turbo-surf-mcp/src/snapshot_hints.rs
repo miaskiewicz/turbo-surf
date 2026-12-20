@@ -47,7 +47,8 @@ pub(super) fn candidates<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeS
     }
     counts
         .into_iter()
-        .filter_map(|(name, count)| (name.trim().is_empty() || count > 1).then(|| name.to_owned()))
+        .filter(|(name, count)| name.trim().is_empty() || *count > 1)
+        .map(|(name, _)| name.to_owned())
         .collect()
 }
 

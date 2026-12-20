@@ -1,8 +1,5 @@
 # Annotated synthetic screenshots
 
-> WIP for #621. Preserved for later work; not validated or released.
-
-
 Use `annotated_screenshot`, or `screenshot {annotate:true}`, after opening a
 retained Page with `create_page`. The response contains a PNG as `base64`, its
 physical `width` and `height`, and a `legend`. Each numbered legend entry has a

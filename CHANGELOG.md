@@ -2,6 +2,23 @@
 
 ## [0.8.11] - Unreleased
 
+- Add compact/depth/selector/URL snapshot shaping with native scoped refs and
+  bounded collection reads (#618). See [shaping](docs/SNAPSHOT-SHAPING.md).
+- Add native PNG annotations with numbered labels and actionable cached refs
+  (#621). See [annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md).
+- Add the bounded `surf-dom-audit-v1` accessibility rule profile (#624), including
+  names, labels, roles and landmarks. Contrast remains explicitly unmeasured.
+  See [the audit profile](docs/ACCESSIBILITY-AUDIT.md).
+
+- Add native element geometry and computed-style reads with scoped refs (#616).
+  See [live inspection](docs/MCP-INSPECT.md).
+- Broaden `get_by` with attribute locators, exact matching and first/last/nth
+  selection. Retain actual document-owned nodes for returned refs (#617).
+  See [MCP locators](docs/MCP-LOCATORS.md).
+- Add bounded icon/image/stable-attribute/context hints for nameless or duplicate
+  snapshot controls without changing accessible names (#619).
+  See [snapshot hints](docs/SNAPSHOT-HINTS.md).
+
 - Re-pin the four Turbo-DOM 0.8.11 lockfile checksums to the published crates.io
   archives from source `e3b04b9aa`. Keep prior build and feature receipts attributed
   to their exact producer source. See [the published pin](docs/evidence/dom-0811-published-pin.json).

@@ -29,6 +29,18 @@ class Node {
     return this.content;
   }
 }
+class NodeList {
+  #values;
+  constructor(values) {
+    this.#values = values;
+  }
+  get length() {
+    return this.#values.length;
+  }
+  item(index) {
+    return this.#values[index] ?? null;
+  }
+}
 class Element extends Node {
   constructor(tag = "BUTTON", attrs = {}) {
     super();
@@ -50,7 +62,7 @@ class Element extends Node {
     return this.queries[selector] ?? null;
   }
   querySelectorAll() {
-    return this.classChildren;
+    return new NodeList(this.classChildren);
   }
   matches() {
     return this.image === true;
@@ -58,7 +70,7 @@ class Element extends Node {
 }
 const doc = {};
 const nodes = new Map();
-const context = vm.createContext({ Node, Element });
+const context = vm.createContext({ Node, Element, NodeList });
 const factory = vm.runInContext(source, context, { filename: sourceUrl.href });
 const attach = factory(doc, (key) => nodes.get(key));
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -209,9 +221,12 @@ test("captured DOM and collection intrinsics resist guest replacement", () => {
   const container = new Element("ARTICLE");
   container.content = "Context";
   node.parent = container;
+  node.classChildren = [new Element("I", { class: "fa-heart" })];
   const fail = () => {
     throw new Error("guest override");
   };
+  Object.defineProperty(NodeList.prototype, "length", { get: fail });
+  NodeList.prototype.item = fail;
   Element.prototype.getAttribute = fail;
   Element.prototype.querySelector = fail;
   Element.prototype.querySelectorAll = fail;
@@ -233,6 +248,7 @@ test("captured DOM and collection intrinsics resist guest replacement", () => {
   const signals = collect(node);
   assert.equal(signals.data_icon, "real");
   assert.equal(signals.context, "Context");
+  assert.equal(signals.classes, " fa-heart");
 });
 
 after(async () => {

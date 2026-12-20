@@ -6,6 +6,8 @@
   const all = Element.prototype.querySelectorAll;
   const matches = Element.prototype.matches;
   const descriptor = Object.getOwnPropertyDescriptor;
+  const listLength = descriptor(NodeList.prototype, "length").get;
+  const listItem = NodeList.prototype.item;
   const tag = descriptor(Element.prototype, "tagName").get;
   const parent = descriptor(Node.prototype, "parentNode").get;
   const text = descriptor(Node.prototype, "textContent").get;
@@ -40,8 +42,8 @@
   const classes = (node) => {
     let value = field(node, "class");
     const children = apply(all, node, ["[class]"]);
-    for (let at = 0; at < children.length && at < 16; at++) {
-      value += " " + field(children[at], "class");
+    for (let at = 0; at < apply(listLength, children, []) && at < 16; at++) {
+      value += " " + field(apply(listItem, children, [at]), "class");
       if (value.length >= 1024) break;
     }
     return bounded(value);

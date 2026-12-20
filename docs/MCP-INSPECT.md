@@ -1,8 +1,5 @@
 # Live element geometry and computed styles
 
-> WIP for #616. Preserved for later work; not validated or released.
-
-
 Open a retained Page with `create_page`, then call `get_box` or `get_styles`.
 Both accept one CSS `selector` or one scoped semantic-snapshot `ref`.
 `target`, `frame`, `document_generation`, `session_name` and `timeout_ms` use

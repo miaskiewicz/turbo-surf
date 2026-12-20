@@ -1,10 +1,5 @@
 # turbo-surf
 
-> WIP preservation branch for #616, #617, #618, #619, #621 and #624.
-> These six are unvalidated and are not on the release branch.
-> Validated release: `codex/release-turbo-dom-0.8.11` at `9f038a3`.
-
-
 **Give your AI agent the web.** turbo-surf is a browserless web crawler and
 browser automation engine, with an MCP server for agents. It fetches pages,
 runs their JavaScript when needed, and lets you extract content or interact
@@ -13,6 +8,13 @@ with the live page.
 It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
+
+Retained pages expose [geometry and computed styles](docs/MCP-INSPECT.md),
+[attribute and indexed locators](docs/MCP-LOCATORS.md), and
+[control hints](docs/SNAPSHOT-HINTS.md) for ambiguous snapshot controls.
+They also support [bounded snapshot shaping](docs/SNAPSHOT-SHAPING.md),
+[annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md), and a documented
+[accessibility audit profile](docs/ACCESSIBILITY-AUDIT.md).
 
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
@@ -138,7 +140,6 @@ source-build overrides.
 
 ## MCP server (agents)
 
-Live [element geometry and CSS reads](docs/MCP-INSPECT.md) use retained native documents.
 Compact `snapshot` views, scoped action refs, semantic baselines, and synthetic PNG
 comparisons are described in [Bounded snapshots](docs/SNAPSHOTS.md).
 
@@ -153,7 +154,7 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # interaction: click, fill, submit, click_selector, fill_selector, select_option,
 #              check, uncheck, fill_many, find_text, extract_links,
 #              set_bypass_consent, set_consent_socs
-# accessors:   get_attribute, get_box, get_styles, text_content, inner_html, input_value, count,
+# accessors:   get_attribute, text_content, inner_html, input_value, count,
 #              is_visible, is_checked, is_enabled, is_editable, is_focused,
 #              is_empty, aria_role, accessible_name, accessible_description
 # bulk:        crawl, batch

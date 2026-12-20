@@ -43,6 +43,26 @@ fn execute(
         })
 }
 
+// The cache is active only while this fixed synchronous collector executes.
+fn execute_collection(
+    rt: &mut JsRuntime,
+    handle: &DocumentHandle,
+    source: &str,
+) -> Result<v8::Global<v8::Value>, String> {
+    let selected = input_documents::resolve(rt, handle)?;
+    let document = {
+        deno_core::scope!(scope, rt);
+        let context = v8::Local::new(scope, selected);
+        let document = context
+            .get_slot::<ActiveDocument>()
+            .and_then(|active| active.0.to_local(scope))
+            .ok_or("Shape document is unavailable")?;
+        turbo_dom_browser_env::host_internals::document_id_of(scope, document)
+    };
+    let _collection = crate::live_layout_backend::McpCollection::enter(document);
+    execute(rt, handle, source, true)
+}
+
 fn result(
     rt: &mut JsRuntime,
     handle: &DocumentHandle,
@@ -114,10 +134,58 @@ impl PageSession {
         handle: &DocumentHandle,
         source: &str,
     ) -> Result<String, String> {
+        self.read_document_command(handle, source, false)
+    }
+
+    /// Fixed captured-intrinsic shaping; cache ends before JSON serialization.
+    pub fn collect_mcp_shape(
+        &mut self,
+        handle: &DocumentHandle,
+        options: &serde_json::Value,
+    ) -> Result<String, String> {
+        self.read_document_command(
+            handle,
+            &format!("return __tsNs.mcp.shape({options});"),
+            true,
+        )
+    }
+
+    /// Fixed control collection shares the bounded synchronous geometry scope.
+    pub fn collect_mcp_controls(
+        &mut self,
+        handle: &DocumentHandle,
+        forms_only: bool,
+    ) -> Result<String, String> {
+        self.read_document_command(
+            handle,
+            &format!("return __tsNs.mcp.controls({forms_only});"),
+            true,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read_mcp_shape_for_test(
+        &mut self,
+        handle: &DocumentHandle,
+        source: &str,
+    ) -> Result<String, String> {
+        self.read_document_command(handle, source, true)
+    }
+
+    fn read_document_command(
+        &mut self,
+        handle: &DocumentHandle,
+        source: &str,
+        shape: bool,
+    ) -> Result<String, String> {
         let _activation = self.rt.activation_key().enter();
         let watchdog = Watchdog::start(self.rt.v8_isolate(), self.budget_ms);
-        let value = execute(&mut self.rt, handle, source, true)
-            .and_then(|value| result(&mut self.rt, handle, value));
+        let value = if shape {
+            execute_collection(&mut self.rt, handle, source)
+        } else {
+            execute(&mut self.rt, handle, source, true)
+        }
+        .and_then(|value| result(&mut self.rt, handle, value));
         let exceeded = watchdog.exceeded.load(std::sync::atomic::Ordering::Relaxed);
         drop(watchdog);
         self.rt.v8_isolate().cancel_terminate_execution();

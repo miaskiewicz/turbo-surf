@@ -611,7 +611,8 @@ fn exact_attributes_keep_case_whitespace_and_literal_pattern_contracts() {
         ids(&tree, json!({"placeholder":"work email","exact":true})),
         ["b"]
     );
-    assert_eq!(ids(&tree, json!({"placeholder":"WORK EMAIL"})), ["a", "b"]);
+    assert_eq!(ids(&tree, json!({"placeholder":"WORK"})), ["a", "b"]);
+    assert_eq!(ids(&tree, json!({"placeholder":"WORK EMAIL"})), ["b"]);
     assert_eq!(ids(&tree, json!({"testId":"item/A","exact":true})), ["a"]);
     assert!(ids(&tree, json!({"testId":"/item.*/"})).is_empty());
     assert_eq!(

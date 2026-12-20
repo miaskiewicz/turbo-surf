@@ -371,7 +371,7 @@ async fn real_live_and_static_snapshots_have_scoped_hints_without_name_changes()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_frame_hints_remain_in_the_addressed_realm_and_survive_guest_overrides() {
     let mut session = crate::Session::new();
-    let opened=call(&mut session,"create_page",json!({"url":"https://example.test/","html":"<button data-icon=main style='width:40px;height:20px'></button><iframe srcdoc=\"<button data-icon=child style='width:40px;height:20px'></button>\"></iframe>"})).await;
+    let opened=call(&mut session,"create_page",json!({"url":"https://example.test/","html":"<button style='width:40px;height:20px'><i class='fa-fw fa-heart'></i></button><iframe srcdoc=\"<button data-icon=child style='width:40px;height:20px'></button>\"></iframe>"})).await;
     let child = opened["targets"][0]["frames"]
         .as_array()
         .unwrap()
@@ -388,10 +388,10 @@ async fn real_frame_hints_remain_in_the_addressed_realm_and_survive_guest_overri
     assert_eq!(snapshot["scope"]["frame"], child);
     assert_eq!(snapshot["controls"][0]["hint"], "icon:child");
     let root = call(&mut session, "snapshot", json!({"view":"interactive"})).await;
-    assert_eq!(root["controls"][0]["hint"], "icon:main");
-    call(&mut session,"evaluate",json!({"script":"Element.prototype.getAttribute=Element.prototype.querySelector=Element.prototype.querySelectorAll=()=>{throw Error('guest override')};Object.defineProperty(Node.prototype,'parentNode',{get(){throw Error('guest parent')}});"})).await;
+    assert_eq!(root["controls"][0]["hint"], "icon:fa-heart");
+    call(&mut session,"evaluate",json!({"script":"Element.prototype.getAttribute=Element.prototype.querySelector=Element.prototype.querySelectorAll=()=>{throw Error('guest override')};Object.defineProperty(Node.prototype,'parentNode',{get(){throw Error('guest parent')}});Object.defineProperty(NodeList.prototype,'length',{configurable:true,get(){throw Error('guest list length')}});NodeList.prototype.item=()=>{throw Error('guest list item')};0;"})).await;
     let protected = call(&mut session, "snapshot", json!({"view":"interactive"})).await;
-    assert_eq!(protected["controls"][0]["hint"], "icon:main");
+    assert_eq!(protected["controls"][0]["hint"], "icon:fa-heart");
     assert_eq!(protected["controls"][0]["name"], "");
     call(&mut session, "close_session", json!({})).await;
 }

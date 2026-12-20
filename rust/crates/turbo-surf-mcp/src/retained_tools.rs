@@ -10,11 +10,16 @@ impl Session {
     ) -> Result<Value, String> {
         let address = address(args)?;
         let timeout = timeout(args)?;
-        self.live
+        let actor = self
+            .live
             .as_ref()
-            .ok_or("No retained Page; call create_page first")?
-            .command(address, command, timeout)
-            .await
+            .ok_or("No retained Page; call create_page first")?;
+        if matches!(command, LiveCommand::NetworkEvents) {
+            let rows = actor.network_events()?;
+            self.capture_live_network(&rows)?;
+            return Ok(rows);
+        }
+        actor.command(address, command, timeout).await
     }
 
     pub(crate) async fn refresh_live_state(&mut self) -> Result<(), String> {
@@ -142,6 +147,7 @@ async fn call_inner(
         }
         "close_session" => {
             session.live.take();
+            session.network_capture.clear();
             session.gesture_profile = None; // ===== mcp keyboard+gestures (#543) =====
             session.tree = None;
             session.live_paint_html = None;
@@ -290,22 +296,26 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         .browsing_storage
         .context_emulation_handle()
         .set_extra_http_headers(session.headers.clone())?;
-    let (actor, snapshot) = LiveActor::open(Open {
-        html,
-        budget_ms,
-        initial_hydration_budget_ms,
-        url: session.url.clone(),
-        cookies: session.jar.storage_state(),
-        user_agent: session.ua.clone().unwrap_or_default(),
-        client_hints: session.client_hints.clone(),
-        headers: session.response_headers.clone(),
-        storage: session.browsing_storage.clone(),
-        response: session.response_metadata.clone(),
-        viewport: [session.viewport.width, session.viewport.height],
-        initial_cursor,
-    })
+    let (actor, snapshot) = LiveActor::open_with_events(
+        Open {
+            html,
+            budget_ms,
+            initial_hydration_budget_ms,
+            url: session.url.clone(),
+            cookies: session.jar.storage_state(),
+            user_agent: session.ua.clone().unwrap_or_default(),
+            client_hints: session.client_hints.clone(),
+            headers: session.response_headers.clone(),
+            storage: session.browsing_storage.clone(),
+            response: session.response_metadata.clone(),
+            viewport: [session.viewport.width, session.viewport.height],
+            initial_cursor,
+        },
+        session.event_hub.clone(),
+    )
     .await?;
     session.accept_live_snapshot(&snapshot)?;
+    session.network_capture.clear();
     session.live = Some(actor);
     Ok(public_snapshot(snapshot))
 }

@@ -52,11 +52,13 @@ pub(crate) enum LiveCommand {
     Wait(Wait),
     Resize(u32, u32),
     NetworkEvents,
+    NetworkScope,
     DownloadEvents,
     NativeRead(ReadCommand),
 }
 
 pub(crate) enum ReadCommand {
+    DiffCapture(Value),
     Performance(usize),
     Controls(bool),
     AnnotatedSnapshot,
@@ -129,11 +131,13 @@ impl Drop for CancelOnDrop {
 
 pub(crate) struct LiveActor {
     sender: mpsc::Sender<Job>,
+    cleanup: Arc<tokio::sync::Notify>,
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     pub selected: String,
     prefix: String,
     broker: turbo_surf_render::DialogBroker,
+    network: turbo_surf_render::NetworkEventLog,
     pages: turbo_surf_render::AuxiliaryPageEventLog,
 }
 
@@ -147,7 +151,51 @@ impl LiveActor {
         )
     }
 
+    #[cfg(test)]
     pub async fn open(options: Open) -> Result<(Self, Value), String> {
+        Self::open_with_events(options, crate::event_hub::EventHub::default()).await
+    }
+
+    pub(crate) fn network_events(&self) -> Result<Value, String> {
+        let mut batch = parse_transfer(
+            self.network.drain_batch(),
+            crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
+        )?;
+        let revision = batch["revision"]
+            .as_str()
+            .and_then(|v| v.parse().ok())
+            .ok_or("Invalid native event revision")?;
+        self.network.acknowledge(revision);
+        let mut rows = batch["entries"].take();
+        if let Some(events) = rows.as_array_mut() {
+            for event in events {
+                if event["event"] == "console" {
+                    let ids: Vec<u32> = event["args"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|arg| arg["id"].as_u64().and_then(|id| u32::try_from(id).ok()))
+                        .collect();
+                    if !ids.is_empty() {
+                        self.network.discard_handles(ids);
+                        self.cleanup.notify_one();
+                    }
+                }
+                if let Some(native) = event
+                    .pointer("/context/frame/pageId")
+                    .and_then(Value::as_str)
+                {
+                    event["target"] = format!("{}{native}", self.prefix).into();
+                }
+            }
+        }
+        Ok(rows)
+    }
+
+    pub(crate) async fn open_with_events(
+        options: Open,
+        hub: crate::event_hub::EventHub,
+    ) -> Result<(Self, Value), String> {
         if options.html.len() > MAX_HTML {
             return Err("Retained Page HTML exceeds 16 MiB".into());
         }
@@ -157,6 +205,22 @@ impl LiveActor {
         let (ready, opened) = oneshot::channel();
         let network = turbo_surf_render::NetworkEventLog::default();
         let broker = network.dialogs();
+        let observer_prefix = prefix.clone();
+        network.set_observer(Some(Arc::new(move |event| {
+            if let Some((kind, mut target, mut body)) = crate::event_tools::project(event) {
+                if let Some(native) = event
+                    .pointer("/context/frame/pageId")
+                    .and_then(Value::as_str)
+                {
+                    target = Some(format!("{observer_prefix}{native}"));
+                    body["target"] = json!(target);
+                }
+                hub.record(&kind, target, Some(body));
+            }
+        })));
+        let actor_network = network.clone();
+        let cleanup = Arc::new(tokio::sync::Notify::new());
+        let actor_cleanup = Arc::clone(&cleanup);
         let pages = turbo_surf_render::AuxiliaryPageEventLog::default();
         let actor_prefix = prefix.clone();
         let actor_pages = pages.clone();
@@ -170,7 +234,7 @@ impl LiveActor {
                     receiver,
                     stop,
                     ready,
-                    network,
+                    (actor_network, actor_cleanup),
                     actor_pages,
                 )
             })
@@ -187,11 +251,13 @@ impl LiveActor {
                 Ok((
                     Self {
                         sender,
+                        cleanup,
                         shutdown: Some(shutdown),
                         thread: Some(thread),
                         selected,
                         prefix,
                         broker,
+                        network,
                         pages,
                     },
                     snapshot,
@@ -260,9 +326,10 @@ fn actor_thread(
     receiver: mpsc::Receiver<Job>,
     stop: oneshot::Receiver<()>,
     ready: oneshot::Sender<Result<Value, String>>,
-    network: turbo_surf_render::NetworkEventLog,
+    events: (turbo_surf_render::NetworkEventLog, Arc<tokio::sync::Notify>),
     pages: turbo_surf_render::AuxiliaryPageEventLog,
 ) {
+    let (network, cleanup) = events;
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -279,7 +346,7 @@ fn actor_thread(
                 let root = owner.root;
                 let initial = owner.snapshot(root);
                 if ready.send(initial).is_ok() {
-                    owner.run(receiver, stop).await;
+                    owner.run(receiver, stop, cleanup).await;
                 }
                 owner.page.close();
             }
@@ -456,11 +523,20 @@ impl Owner {
         )
     }
 
-    async fn run(&mut self, mut receiver: mpsc::Receiver<Job>, mut stop: oneshot::Receiver<()>) {
+    async fn run(
+        &mut self,
+        mut receiver: mpsc::Receiver<Job>,
+        mut stop: oneshot::Receiver<()>,
+        cleanup: Arc<tokio::sync::Notify>,
+    ) {
         loop {
             let job = tokio::select! {
                 biased;
                 _ = &mut stop => break,
+                _ = cleanup.notified() => {
+                    self.page.flush_network_disposals();
+                    continue;
+                }
                 job = tokio::time::timeout(MAX_IDLE, receiver.recv()) => match job {
                     Ok(Some(job)) => job,
                     _ => break,
@@ -474,6 +550,7 @@ impl Owner {
     }
 
     async fn run_job(&mut self, job: Job) {
+        self.page.flush_network_disposals();
         self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
         let input_document = if holds_device_input(&job.command) {
             match self.document(&job.address) {
@@ -640,6 +717,9 @@ impl Owner {
                     crate::MAX_ARTIFACT_TOTAL_BYTES as usize * 5,
                 )
             }
+            LiveCommand::NetworkScope => Ok(
+                json!({"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation(),"request_context_id":document.request_context_id(),"network":self.page.network_event_log().target_network_state(&document.page_id().to_string())}),
+            ),
             LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
             LiveCommand::NativeRead(command) => {
@@ -772,6 +852,32 @@ impl Owner {
         Ok(snapshot)
     }
 
+    fn diff_capture(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        args: &Value,
+    ) -> Result<Value, String> {
+        if !document.is_main_frame() {
+            return Err("Screenshot diff currently requires a main document".into());
+        }
+        if args.to_string().len() > 65536 {
+            return Err("Diff capture arguments exceed 64 KiB".into());
+        }
+        let mut snapshot = self.document_snapshot(document)?;
+        if let Some(selector) = args.get("selector") {
+            let selector = selector
+                .as_str()
+                .filter(|value| !value.is_empty() && value.len() <= 8192)
+                .ok_or("Diff selector must contain 1 to 8192 bytes")?;
+            let source = format!("return __tsNs.mcp.diffBox({});", json!(selector));
+            snapshot["_diff_box"] = parse(self.page.read_in_document(document, &source)?)?;
+        }
+        let png = crate::visual_diff::capture_native(&mut self.page, document, &snapshot, args)?;
+        snapshot["_diff_png"] =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png).into();
+        Ok(snapshot)
+    }
+
     async fn native_read(
         &mut self,
         document: turbo_surf_render::DocumentHandle,
@@ -786,6 +892,7 @@ impl Owner {
         self.page
             .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
         let result = match command {
+            ReadCommand::DiffCapture(args) => self.diff_capture(&document, &args),
             ReadCommand::Performance(max_resources) => {
                 self.performance_snapshot(&document, max_resources)
             }
@@ -1369,11 +1476,13 @@ mod lifecycle_tests {
         let (shutdown, _stop) = oneshot::channel();
         let actor = LiveActor {
             sender,
+            cleanup: Arc::new(tokio::sync::Notify::new()),
             shutdown: Some(shutdown),
             thread: Some(std::thread::spawn(|| {})),
             selected: "page-owned".into(),
             prefix: "page-".into(),
             broker: turbo_surf_render::DialogBroker::default(),
+            network: turbo_surf_render::NetworkEventLog::default(),
             pages: turbo_surf_render::AuxiliaryPageEventLog::default(),
         };
         let first = actor.command(Address::default(), LiveCommand::List, 1000);
@@ -1919,3 +2028,7 @@ mod transfer_tests {
             .contains("not JSON"));
     }
 }
+
+#[cfg(test)]
+#[path = "retained_event_tests.rs"]
+mod event_cleanup_tests;

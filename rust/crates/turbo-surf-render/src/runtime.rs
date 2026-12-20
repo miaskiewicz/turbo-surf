@@ -127,6 +127,8 @@ mod driver_sync;
 #[path = "initial_document_images.rs"]
 mod initial_document_images;
 pub use initial_document_images::InitialDocumentImages;
+#[path = "diff_capture.rs"]
+mod diff_capture;
 #[path = "resident_image_assets.rs"]
 pub(crate) mod resident_image_assets;
 #[path = "target_action_completion.rs"]
@@ -3389,6 +3391,13 @@ fn append_response_trace(
                 .as_str()
                 .unwrap_or("Response body failed")
                 .into();
+        }
+    } else {
+        entry["event"] = "response".into();
+        entry["id"] = log.next_id().into();
+        entry["bodyPending"] = false.into();
+        if entry["status"] == 0 {
+            entry["bodyUnavailable"] = true.into();
         }
     }
     log.push(entry);
@@ -11226,12 +11235,13 @@ const __consoleLog = type => (...args) => {
   const text=args.map(__consolePreview).join(' ');
   __print(text+'\n');
   for(const value of args) descriptors.push({id:__G.remoteHandleRetain(__consoleWindow,value),kind:value instanceof __consoleElement?'element':'value'});
-  ops.op_console_message(__consoleDocument,{event:'console',type,text,args:descriptors,location:__consoleLocation(),contextId:ops.op_csp_context(__consoleWindow)});
+  ops.op_console_message(__consoleDocument,{event:'console',type,text,args:descriptors,ownedArgs:__G.consoleEventArgs(args),location:__consoleLocation(),contextId:ops.op_csp_context(__consoleWindow)});
  }catch(error){for(const descriptor of descriptors)__G.remoteHandleDispose(descriptor.id);}
 };
 globalThis.console = {log:__consoleLog('log'),info:__consoleLog('info'),warn:__consoleLog('warning'),error:__consoleLog('error'),debug:__consoleLog('debug'),dir:__consoleLog('dir'),trace:__consoleLog('trace'),clear:__consoleLog('clear')};
 
 "##,
+    include_str!("console_event_args.js"),
     include_str!("timer_queue.js"),
     r##"
 const __timerApply = Reflect.apply;
@@ -22018,3 +22028,7 @@ pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
 #[cfg(test)]
 #[path = "host_input_registration_tests.rs"]
 mod host_input_registration_tests;
+
+#[cfg(test)]
+#[path = "fetch_failure_trace_tests.rs"]
+mod fetch_failure_trace_tests;

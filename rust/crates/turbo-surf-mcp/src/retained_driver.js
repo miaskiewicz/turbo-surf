@@ -1,5 +1,7 @@
 (() => {
   const doc = document;
+  const scrollLeft = Object.getOwnPropertyDescriptor(window, "scrollX").get;
+  const scrollTop = Object.getOwnPropertyDescriptor(window, "scrollY").get;
   const urlGetter = Object.getOwnPropertyDescriptor(Document.prototype, "URL").get;
   const string = String;
   const trim = String.prototype.trim;
@@ -251,6 +253,13 @@
       (id) => apply(lookup, retained, [id]) || locatorNode(id, owner),
     ),
     paintControls,
+    diffBox(selector) {
+      const box = __tsNs.mcp.inspect({ selector }, "get_box", null);
+      if (box === null) throw new LocalError("Diff selector did not match an element");
+      box.x += apply(scrollLeft, owner, []);
+      box.y += apply(scrollTop, owner, []);
+      return box;
+    },
     url() {
       return apply(urlGetter, doc, []);
     },

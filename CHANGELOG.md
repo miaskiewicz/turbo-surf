@@ -2,6 +2,15 @@
 
 ## [0.8.11] - Unreleased
 
+- Add bounded retained request/response details, explicit body reads, and native
+  target activity (#608). See [network inspection](docs/MCP-NETWORK.md).
+- Surface owned console, page-error, dialog and network diagnostics through the
+  shared cursor stream, including reads while a dialog waits (#610).
+  See [page events](docs/MCP-EVENTS.md).
+- Add thresholded screenshot PNG diffs and isolated URL-pair semantic/visual
+  comparisons using published raster comparison APIs (#601).
+  See [visual diffs](docs/MCP-DIFF.md).
+
 - Document and directly verify trusted double-click input through
   `mouse`/`mouse_actions` with `click_count:2` (#590).
   See [mouse input](docs/MCP-MOUSE.md).

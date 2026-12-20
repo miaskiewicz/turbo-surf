@@ -8,6 +8,14 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+mod event_access;
+mod event_hub;
+mod event_tools;
+mod network_tools;
+mod visual_diff;
+pub use event_access::EventAccess;
+pub use event_hub::EventHub;
+
 pub mod checkpoints;
 mod named_sessions;
 
@@ -381,8 +389,8 @@ pub struct Session {
     /// nextCursor}` so an agent can pull diagnostics incrementally; the full
     /// console / pageerror / network / dialog surface is deferred follow-up.
     /// Capped at [`MAX_EVENTS`] with oldest-first eviction.
-    event_log: std::collections::VecDeque<SessionEvent>,
-    event_cursor: u64,
+    event_hub: event_hub::EventHub,
+    network_capture: network_tools::Capture,
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
@@ -820,41 +828,20 @@ impl Session {
     /// a cursor value `n` can pass `after: n` to a later `events_read` to only
     /// receive events that landed after its observation.
     fn record_event(&mut self, kind: &str, target: Option<String>, body: Option<Value>) {
-        self.event_cursor = self.event_cursor.wrapping_add(1);
-        while self.event_log.len() >= MAX_EVENTS {
-            self.event_log.pop_front();
-        }
-        let at_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        self.event_log.push_back(SessionEvent {
-            cursor: self.event_cursor,
-            kind: kind.to_string(),
-            target,
-            at_secs,
-            body,
-        });
+        self.event_hub.record(kind, target, body);
     }
 
     /// Return every event strictly after `after` (or every retained event when
     /// `after` is `None`), plus the current cursor to resume from.
     pub fn events_read(&self, after: Option<u64>) -> (Vec<SessionEvent>, u64) {
-        let bound = after.unwrap_or(0);
-        let events = self
-            .event_log
-            .iter()
-            .filter(|event| event.cursor > bound)
-            .cloned()
-            .collect();
-        (events, self.event_cursor)
+        self.event_hub.read(after)
     }
 
     /// Drop every retained event without resetting the cursor. An agent that
     /// held a cursor `n` can still pass it as `after`; it will see every event
     /// recorded after the clear.
     pub fn events_clear(&mut self) {
-        self.event_log.clear();
+        self.event_hub.clear();
     }
 
     /// Pump console / pageerror / request / response events from a render
@@ -866,47 +853,30 @@ impl Session {
     /// deliberate `fetch_raw` path. `responsebody` entries are dropped — their
     /// headers already landed under the `response` event via drain_snapshot.
     pub fn capture_network_events(&mut self, snapshot: &str) {
-        let Ok(serde_json::Value::Array(entries)) = serde_json::from_str::<Value>(snapshot) else {
+        let Ok(events) = serde_json::from_str::<Value>(snapshot) else {
             return;
         };
-        for mut entry in entries {
-            let Some(kind) = entry
-                .get("event")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-            else {
-                continue;
-            };
-            if kind == "responsebody" {
-                continue;
-            }
-            // Drop request/response bodies and sensitive header values before
-            // retention. Rejection headers / cookies / auth never appear in the
-            // default diagnostic stream.
-            for header_bag in ["requestHeaders", "responseHeaders", "headers"] {
-                if let Some(bag) = entry.get_mut(header_bag).and_then(Value::as_object_mut) {
-                    for sensitive in [
-                        "cookie",
-                        "authorization",
-                        "proxy-authorization",
-                        "set-cookie",
-                    ] {
-                        if let Some(value) = bag.get_mut(sensitive) {
-                            *value = Value::String("<redacted>".into());
-                        }
-                    }
-                }
-            }
-            for body_field in ["body", "bodyBytes", "requestBody"] {
-                if let Some(bag) = entry.as_object_mut() {
-                    if bag.remove(body_field).is_some() {
-                        bag.insert(format!("{body_field}Dropped"), Value::Bool(true));
-                    }
-                }
-            }
-            let target = self.root_target.clone();
-            self.record_event(&kind, target, Some(entry));
+        let Some(rows) = events.as_array() else {
+            return;
+        };
+        for event in rows {
+            self.network_capture.observe(event);
+            self.download_captures.observe_network(event);
+            event_tools::capture_row(self, event);
         }
+    }
+
+    fn capture_live_network(&mut self, events: &Value) -> Result<(), String> {
+        let rows = events
+            .as_array()
+            .ok_or("Native network log was not an array")?;
+        self.download_captures
+            .set_budget(MAX_ARTIFACT_TOTAL_BYTES.saturating_sub(self.artifact_total_bytes));
+        for event in rows {
+            self.network_capture.observe(event);
+            self.download_captures.observe_network(event);
+        }
+        Ok(())
     }
 
     // Collect the tree-order indices (over `document.querySelectorAll('input')`) of
@@ -3745,10 +3715,9 @@ pub fn tools() -> Value {
             "Read session diagnostic events incrementally → {events: \
              [{cursor,kind,target?,atSecs,body?}], nextCursor}. Pass the \
              returned nextCursor as `after` on the next call to only receive \
-             later events. Cursors never recycle inside a session. Minimum \
-             scaffolding for #524 — today emits `target.closed`; full \
-             console / pageerror / network / dialog capture is deferred \
-             follow-up. Buffer is capped and oldest-first-evicted",
+             later events. Owned console/pageerror/dialog/network diagnostics \
+             remain readable while a dialog waits; credentials and bodies are \
+             redacted. Bounded oldest-first history reports cursor gaps",
         ),
         (
             "events_clear",
@@ -4273,6 +4242,8 @@ pub fn tools() -> Value {
     wait_tools::schemas(&mut list);
     element_inspect::schemas(&mut list);
     performance_tools::schemas(&mut list);
+    network_tools::schemas(&mut list);
+    visual_diff::schemas(&mut list);
     capture_tools::schemas(&mut list);
     annotated_screenshot::schemas(&mut list);
     locator_tools::schemas(&mut list);
@@ -4510,6 +4481,9 @@ async fn call_live_features(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        name if event_tools::handles(name) => Some(event_tools::run(session, name, args).await),
+        name if network_tools::handles(name) => Some(network_tools::run(session, name, args).await),
+        name if visual_diff::handles(name) => Some(visual_diff::run(session, name, args).await),
         name if annotated_screenshot::handles(name, args) => {
             Some(annotated_screenshot::run(session, args).await)
         }
@@ -7364,11 +7338,11 @@ mod tests {
             assert_eq!(event["target"], root_id);
         }
         // Non-array JSON short-circuits without touching the event log.
-        let before = s.event_log.len();
+        let before = s.events_read(None).0.len();
         s.capture_network_events("not-json");
         s.capture_network_events("{\"shape\":\"object\"}");
         s.capture_network_events(r#"[{"url":"https://x.test/missing-event"},{"event":42}]"#);
-        assert_eq!(s.event_log.len(), before);
+        assert_eq!(s.events_read(None).0.len(), before);
         // Pushing more than MAX_EVENTS entries evicts oldest-first.
         s.events_clear();
         let mut entries = Vec::with_capacity(MAX_EVENTS + 5);
@@ -7381,9 +7355,10 @@ mod tests {
         let big_snapshot = serde_json::Value::Array(entries).to_string();
         s.capture_network_events(&big_snapshot);
         // The log is capped at MAX_EVENTS and the earliest sequences are gone.
-        assert_eq!(s.event_log.len(), MAX_EVENTS);
+        assert_eq!(s.events_read(None).0.len(), MAX_EVENTS);
         let sequences: Vec<u64> = s
-            .event_log
+            .events_read(None)
+            .0
             .iter()
             .map(|event| event.body.as_ref().unwrap()["sequence"].as_u64().unwrap())
             .collect();

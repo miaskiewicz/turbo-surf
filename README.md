@@ -17,6 +17,8 @@ They also support [bounded snapshot shaping](docs/SNAPSHOT-SHAPING.md),
 [accessibility audit profile](docs/ACCESSIBILITY-AUDIT.md).
 Use [trusted double-click input](docs/MCP-MOUSE.md) and inspect bounded
 [navigation/resource timing](docs/MCP-PERFORMANCE.md).
+Read [network details](docs/MCP-NETWORK.md) and [page events](docs/MCP-EVENTS.md),
+or compare pages with [visual and URL diffs](docs/MCP-DIFF.md).
 
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.

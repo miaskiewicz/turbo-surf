@@ -1,0 +1,80 @@
+{
+  "issues": [608, 610, 601],
+  "base": "18727a8d38ae33c790fd8aeecb3a36f084e7c1fe",
+  "scope": "Exact three-issue source delta and named feature/shared cohorts; no full-suite/global-floor claim",
+  "tests": {
+    "rustPassed": 56,
+    "rustFailed": 0,
+    "rustCohorts": 16,
+    "consoleHelperPassed": 3,
+    "consoleHelperCoverage": "100% lines/branches/functions on exact new helper source"
+  },
+  "authoredRustCoverage": {
+    "coveredLines": 1212,
+    "mappedAuthoredLines": 1230,
+    "coveredArms": 252,
+    "emittedAuthoredArms": 286
+  },
+  "checks": {
+    "mcpRenderAllTargetsClippy": 0,
+    "finalRenderLibClippyAfterArithmeticGuard": 0,
+    "rustfmt": 0,
+    "biome": 0,
+    "oxlint": 0,
+    "authoredRustCC15": 0,
+    "authoredJsCC15": 0,
+    "versions": 0,
+    "whitespace": 0
+  },
+  "sourceSha256": {
+    "CHANGELOG.md": "d6c685c8ae2ac98658a79b3ffaa5a3e3133b9558c3ae177f77119542163ac152",
+    "README.md": "8bb8c4977b5d7d7fea31047a41a7c19fcd40941904c0d4d6f4e4fed0408a87ed",
+    "docs/MCP-DIFF.md": "52f23e662ae59bb2f28354e0c263e2da0e73713a9d6a458c101217c6201aa6f0",
+    "docs/MCP-EVENTS.md": "b3dee8a96e8fac903372662fa9b41c39fb6a1e274e3dfa7aa75646d3db7b528b",
+    "docs/MCP-NETWORK.md": "a686c11c784b0fda39e3a2dbadc435e4bb75ffda1a5f52fe33fc53f0ddc878fb",
+    "harness/detection/console-event-args-helper.test.mjs": "8cd815da6f55795792b195faf78042652490f4067f039ca37dfb9af1b781ac2b",
+    "package.json": "28ef9409c2aa1881a9264cef78df1bbe1d146816ceb7b69f7d45ac57181da250",
+    "rust/crates/turbo-surf-mcp/src/artifact_tools.rs": "2e19e3e90c54dc965514d508571fb10fe25e5fb654aec7ea4853f0b89e60beb7",
+    "rust/crates/turbo-surf-mcp/src/event_access.rs": "4fc2bc4e799077f3c9dcc1e34c17fba5859af50fc5c17d15b57372efb9437afb",
+    "rust/crates/turbo-surf-mcp/src/event_hub.rs": "373d15b26380de6598fb3b86174d9a42d5ed42764f7962c2964734c93aed3314",
+    "rust/crates/turbo-surf-mcp/src/event_hub_tests.rs": "8576684d01de806193984628487dcc6094cbaa23cc69695bef1b75149ff3a5b5",
+    "rust/crates/turbo-surf-mcp/src/event_stdio_tests.rs": "9a88f6a8e485d6949b4ae06ea1f048f0d9322420cdb1b023ae044378a353e7b6",
+    "rust/crates/turbo-surf-mcp/src/event_tools.rs": "a9bf101487f0469f178f59da3b49dec2259fbafba947b7e9c60da11ae8452d63",
+    "rust/crates/turbo-surf-mcp/src/event_tools_tests.rs": "e9a720c03e443dba43bf40f18c6b19f5d8db8cf72efac53f5192fb1d61dc6c3d",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "846d3112277dfd0feb98e6db5718895aa437ab31ebc1c9b22ca746a62b18fe12",
+    "rust/crates/turbo-surf-mcp/src/network_inventory.rs": "59d6b0363a75fb638019ff3cb5f55f6a8b6225f01d8708c7406867c952f6cffc",
+    "rust/crates/turbo-surf-mcp/src/network_tools.rs": "7b3a23b81206ad6ede142e96ffff7671d8e05482cc3021ef2ac7dac212b10281",
+    "rust/crates/turbo-surf-mcp/src/network_tools_tests.rs": "65b1b924ab58bf846871e3851e7054e10711ac04723b522f7a9b66bc4a2a283a",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "cd333d63635f4c1599dd70aa47280f32d51faf33c551636f865c3fa4d95b66ad",
+    "rust/crates/turbo-surf-mcp/src/retained_driver.js": "4b21710c63737a71b345d83258f8c281cae06eb9a7e58b0eca38768e23a01bab",
+    "rust/crates/turbo-surf-mcp/src/retained_event_tests.rs": "f6342633c5cb51facbb18ce3fa528a08bb53e21f799980e86d92b368b2cf8577",
+    "rust/crates/turbo-surf-mcp/src/retained_tools.rs": "f4514569367c68a5c028f64e53b82e3e58c3420a90d59602860a85f2cf1ae0f3",
+    "rust/crates/turbo-surf-mcp/src/stdio_server.rs": "3da169d633942439a330a7f9d5f52cb597d9bb7618f96124e2bdd9d7f400f1b4",
+    "rust/crates/turbo-surf-mcp/src/visual_diff.rs": "4a471f6d4087fe644cbf168242ad542b1543eae9dd6325bf4a8d9ca0e62547b8",
+    "rust/crates/turbo-surf-mcp/src/visual_diff_tests.rs": "963263e996d13ff2097475d25d89a96d69ad4091bae5417bec1aadfc6073c7e2",
+    "rust/crates/turbo-surf-render/src/console_event_args.js": "61baec4c9813a8d6c74e5d129554fab0d5283e1cbfd51702fee68c48ee0a1052",
+    "rust/crates/turbo-surf-render/src/diff_capture.rs": "514fde4cfecac8bffb5f3e51aabd720cccdf114524d735cbe1db4f80d22f9bd9",
+    "rust/crates/turbo-surf-render/src/diff_inline_images.rs": "9c789ac7d1272589ecbcf69781f3865d8b1f2ac0fabe9ee83348cad99b1977ac",
+    "rust/crates/turbo-surf-render/src/fetch_failure_trace_tests.rs": "466f611016d6fe9a3e593723512de8f63130a364e1bb389697333f9d2d6f3da9",
+    "rust/crates/turbo-surf-render/src/live_layout_backend.rs": "b611dde580c86f0f353f8e0559bbef69164d4cb597f723f0bb8d7316d4dfce6e",
+    "rust/crates/turbo-surf-render/src/network_events.rs": "b448179826b9f1528831ffc99890b15b347f5c82addbc1025427c43efdc898c6",
+    "rust/crates/turbo-surf-render/src/resident_image_assets.rs": "448fc326464055329c0c3802e6627a83ae39c218d35f40033a99f5dcd11d8e55",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "ef554a006029b20665a7504882d8883aaa15e6156a92194273ac3b75ed79edca"
+  },
+  "producer": "Actual published Turbo-DOM0.8.11, sourcee3b04b9aa37568f809c7b235343d30e0ee8a509c; no producer edits or repin",
+  "reviewFixes": [
+    "Use native resident CSS/fonts/images rather than refetching changed assets during a visual diff.",
+    "Reject status-zero transport bodies as unavailable; retain real200/204empty bodies.",
+    "Assign pre-header response failures an owned event identity.",
+    "Release drained console handles on the owner thread through a coalesced idle cleanup notification.",
+    "Preflight resident and inline decoded image dimensions/aggregate bytes before raster decode, including checked arithmetic.",
+    "Match published CSS-data payload unescaping without changing HTML data-URL bytes."
+  ],
+  "limits": [
+    "Remaining authored uncovered lines/arms are preserved in full scoped coverage receipt; no100%Rustbranch or global floor claim.",
+    "Visual capture uses main documents; shadow/container-scoped styles, unproven relative CSS image provenance and missing resident resources reject explicitly.",
+    "Synthetic pixel comparison claims same-engine equality, not browser parity. Trace/profiler/paint-vitals are not added.",
+    "Network tools observe bounded native records; routing/mocking/HAR remains outside608. Bodies require deliberate bounded read; credentials redacted from diagnostics.",
+    "Prior failed/interrupted build/lint/test receipts retained. Only rust-r7 executed source accepted for this batch."
+  ]
+}

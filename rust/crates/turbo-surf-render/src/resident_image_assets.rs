@@ -369,6 +369,13 @@ fn query(source: &str) -> Result<Query, String> {
     }
     Ok(query)
 }
+pub(crate) fn snapshot_in_context<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    source: &str,
+) -> Result<String, String> {
+    snapshot(scope, context, query(source)?)
+}
 fn snapshot<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,

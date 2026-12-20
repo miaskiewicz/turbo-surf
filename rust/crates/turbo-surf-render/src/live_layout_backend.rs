@@ -259,7 +259,7 @@ impl crate::live_stylesheets::Conditions for Viewport {
 
 const VIEWPORT_PENDING: &str = "native layout viewport was not captured";
 
-fn viewport<'s>(
+pub(crate) fn viewport<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
 ) -> Result<std::rc::Rc<Viewport>, String> {

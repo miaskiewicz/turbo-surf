@@ -5,6 +5,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Condvar, Mutex, Weak,
 };
+pub type NetworkEventObserver = Arc<dyn Fn(&serde_json::Value) + Send + Sync>;
+
 type CancellationOwner = (Option<String>, Weak<tokio::sync::watch::Sender<bool>>);
 #[derive(Clone, Default)]
 pub struct NetworkEventLog {
@@ -24,6 +26,7 @@ pub struct NetworkEventLog {
     pending_responses: Arc<(Mutex<HashMap<u64, String>>, Condvar)>,
     activity: crate::network_activity::NetworkActivity,
     dialogs: crate::DialogBroker,
+    observer: Arc<Mutex<Option<NetworkEventObserver>>>,
 }
 pub(crate) struct NetworkWorldGuard(NetworkEventLog);
 impl Drop for NetworkWorldGuard {
@@ -34,6 +37,14 @@ impl Drop for NetworkWorldGuard {
     }
 }
 impl NetworkEventLog {
+    /// Observe owned rows without consuming the transport queue or entering V8.
+    pub fn set_observer(&self, observer: Option<NetworkEventObserver>) {
+        *self
+            .observer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = observer;
+    }
+
     pub(crate) fn register_network_context(&self, context: u32, target: &str) {
         self.activity.register_context(context, target);
     }
@@ -116,6 +127,12 @@ impl NetworkEventLog {
         let terminal = (row["event"] == "responsebody")
             .then(|| row["id"].as_u64())
             .flatten();
+        let observer = self
+            .observer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        let observed = observer.as_ref().map(|_| row.clone());
         let mut rows = self.rows.lock().unwrap();
         if rows.len() >= 1000 {
             if let Some(previous) = rows.pop_front() {
@@ -137,6 +154,9 @@ impl NetworkEventLog {
         rows.push_back(row);
         self.revision.fetch_add(1, Ordering::Release);
         drop(rows);
+        if let (Some(observer), Some(observed)) = (observer, observed) {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observer(&observed)));
+        }
         self.complete_observed_response(terminal);
         self.changed.notify_waiters();
     }
@@ -616,5 +636,32 @@ mod tests {
             log.wait_all_response_completion_async(std::time::Duration::from_secs(1))
                 .await
         );
+    }
+}
+
+#[cfg(test)]
+mod observer_tests {
+    use super::*;
+    #[test]
+    fn observer_is_optional_non_consuming_and_outside_queue_lock() {
+        let log = NetworkEventLog::default();
+        let observations = Arc::new(Mutex::new(Vec::new()));
+        let saved = observations.clone();
+        let queue = log.rows.clone();
+        log.set_observer(Some(Arc::new(move |row| {
+            assert!(queue.try_lock().is_ok());
+            saved.lock().unwrap().push(row.clone());
+        })));
+        log.push(serde_json::json!({"event":"console","text":"ready"}));
+        assert_eq!(observations.lock().unwrap().len(), 1);
+        let drained: serde_json::Value = serde_json::from_str(&log.drain()).unwrap();
+        assert_eq!(drained[0]["text"], "ready");
+        log.set_observer(None);
+        log.push(serde_json::json!({"event":"request"}));
+        assert_eq!(observations.lock().unwrap().len(), 1);
+        log.set_observer(Some(Arc::new(|_| panic!("diagnostic observer fixture"))));
+        log.push(serde_json::json!({"event":"response"}));
+        let drained: serde_json::Value = serde_json::from_str(&log.drain()).unwrap();
+        assert_eq!(drained.as_array().unwrap().len(), 2);
     }
 }

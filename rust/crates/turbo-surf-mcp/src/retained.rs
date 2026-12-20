@@ -709,10 +709,11 @@ impl Owner {
         document: &turbo_surf_render::DocumentHandle,
         options: Value,
     ) -> Result<Value, String> {
-        parse(
+        let shape = parse(
             self.page
                 .read_in_document(document, &format!("return __tsNs.mcp.shape({options});"))?,
-        )
+        )?;
+        Ok(json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"shape":shape}))
     }
 
     fn snapshot_control_state(

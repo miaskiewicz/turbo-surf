@@ -14,7 +14,7 @@ The `surf-dom-audit-v1` profile checks these conditions:
 
 | Rule ID | Condition reported | Related criterion |
 | --- | --- | --- |
-| `button-name` | A button role has no name in Surf's model; native submit/reset defaults apply only when no explicit naming source overrides them. | WCAG 4.1.2 |
+| `button-name` | A button role has no name in Surf's model; native submit/reset defaults apply only when no explicit naming source overrides them. Image-submit inputs use their alt/title source (or value when alt is absent); button placeholder attributes and a button element's value do not name it. | WCAG 4.1.2 |
 | `link-name` | A link has no name; an anchor without `href` is not treated as a link. | WCAG 2.4.4 |
 | `image-alt` | An image lacks an alternative or explicit decorative role. Empty `alt` is accepted; a resolved empty ARIA naming source still overrides fallback alt/title. Multi-token roles are unmeasured. | WCAG 1.1.1 |
 | `label` | An input/select/textarea lacks a nonempty associated label, ARIA naming source or title. A placeholder or current value alone is not a label. | WCAG 4.1.2 |
@@ -63,6 +63,7 @@ stylesheets, active media preferences and compositor state are not reconstituted
 The report states that model. `unmeasuredRoleFallbackNodes` counts scanned nodes
 whose role-token fallback is outside this profile; no image-alt critical finding
 is manufactured by guessing the effective role for those images.
+Localized image-submit default names are not synthesized by this diagnostic model.
 Complete browser accessible-name computation,
 role-token fallback, all required ARIA attributes/relationships, keyboard and
 screen-reader behavior, shadow trees and contrast are outside this first profile.

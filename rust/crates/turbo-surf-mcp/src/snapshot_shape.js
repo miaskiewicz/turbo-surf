@@ -10,7 +10,8 @@
   const starts = String.prototype.startsWith;
   const ends = String.prototype.endsWith;
   const regexReplace = RegExp.prototype[Symbol.replace];
-  const whitespace = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+  // Rust Unicode whitespace excludes BOM and includes NEXT LINE.
+  const whitespace = /(?:[^\S\uFEFF]|\u0085)+/g;
   Object.defineProperties(whitespace, {
     exec: { value: RegExp.prototype.exec },
     global: { value: true },

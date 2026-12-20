@@ -560,3 +560,64 @@ async fn rejected_ninth_native_locator_keeps_oldest_ref_actionable() {
         .await
         .is_ok());
 }
+
+#[tokio::test]
+async fn static_refs_reject_replaced_paths_and_detached_nodes_without_retargeting() {
+    let mut session = Session::default();
+    session.load(
+        "https://locator.test/",
+        "<button id=first>Same</button><button id=second>Same</button>",
+    );
+    let captured = run(&mut session, &json!({"role":"button"})).await.unwrap();
+    let first = Handle::from_raw(captured[0]["node"].as_u64().unwrap() as u32);
+    let second = Handle::from_raw(captured[1]["node"].as_u64().unwrap() as u32);
+    let parent = session.tree().unwrap().parent(first).unwrap();
+    session.tree.as_mut().unwrap().append_child(parent, first);
+    for entry in captured.as_array().unwrap() {
+        let error = resolve_args(&mut session, &json!({"ref":entry["ref"]}))
+            .await
+            .unwrap_err();
+        assert!(error.contains("node identity changed"), "{error}");
+    }
+    let refreshed = run(&mut session, &json!({"testId":"missing"}))
+        .await
+        .unwrap();
+    assert_eq!(refreshed, json!([]));
+    let current = run(&mut session, &json!({"role":"button","first":true}))
+        .await
+        .unwrap();
+    assert_eq!(current[0]["node"], second.raw());
+    session.tree.as_mut().unwrap().remove_child(parent, second);
+    let error = resolve_args(&mut session, &json!({"ref":current[0]["ref"]}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("node identity changed"), "{error}");
+    let last = run(&mut session, &json!({"role":"button"})).await.unwrap();
+    session.tree.as_mut().unwrap().remove_child(parent, first);
+    let error = resolve_args(&mut session, &json!({"ref":last[0]["ref"]}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("node removed"), "{error}");
+}
+
+#[test]
+fn exact_attributes_keep_case_whitespace_and_literal_pattern_contracts() {
+    let tree = Tree::parse("<input id=a placeholder='  Work   Email  ' data-testid='item/A'><input id=b placeholder='work email' data-testid='item/B'><img id=c alt='Logo / Brand' title='Logo / Brand'>");
+    assert_eq!(
+        ids(&tree, json!({"placeholder":"Work Email","exact":true})),
+        ["a"]
+    );
+    assert_eq!(
+        ids(&tree, json!({"placeholder":"work email","exact":true})),
+        ["b"]
+    );
+    assert_eq!(ids(&tree, json!({"placeholder":"WORK EMAIL"})), ["a", "b"]);
+    assert_eq!(ids(&tree, json!({"testId":"item/A","exact":true})), ["a"]);
+    assert!(ids(&tree, json!({"testId":"/item.*/"})).is_empty());
+    assert_eq!(
+        ids(&tree, json!({"title":"Logo / Brand","exact":true})),
+        ["c"]
+    );
+    assert!(ids(&tree, json!({"altText":"logo / brand","exact":true})).is_empty());
+    assert_eq!(ids(&tree, json!({"altText":"LOGO / BRAND"})), ["c"]);
+}

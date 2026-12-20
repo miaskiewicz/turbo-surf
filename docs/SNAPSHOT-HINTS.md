@@ -23,7 +23,10 @@ The hint joins available parts with `; `, in this order:
 - `icon:` uses a control's nonblank `data-icon`, a descendant's `data-icon`,
   the first descendant SVG `use` fragment (`href`, then `xlink:href`), or the
   first icon class. Class prefixes are `fa-`, `bi-`, `icon-`, `lucide-`, `ti-`
-  and `mdi-`; Font Awesome style-only classes are skipped.
+  and `mdi-`; Font Awesome style-only classes are skipped, including fixed width,
+  spin/pulse, sizing (`fa-xs` through named sizes and `fa-1x`–`fa-10x`),
+  rotation/flip and pull/border utilities. A utility before `fa-heart` does not
+  hide the actual glyph class.
 - `img:` uses the first descendant image's authored `src`, or the control's own
   `src` for an image/image input. It returns a decoded filename without the
   URL's origin, query or fragment. `data:`, `blob:` and other non-file schemes

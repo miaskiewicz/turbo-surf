@@ -971,3 +971,40 @@ async fn collection_label_index_preserves_multiple_labels_and_refreshes_between_
         .await
         .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn narrow_live_shape_skips_full_html_and_unrelated_canvas_export() {
+    let mut session = open(
+        "<section id=scope><button>Scoped</button></section><canvas width=2 height=1></canvas>",
+    )
+    .await;
+    crate::call_tool(&mut session, "evaluate", &json!({"script":
+        "(()=>{const c=document.querySelector('canvas').getContext('2d');c.rect(0,0,1,1);c.clip();c.fillStyle='red';c.fillRect(0,0,2,1);document.body.appendChild(document.createComment('x'.repeat(16*1024*1024+1)));return true})()"
+    })).await.unwrap();
+    let full_error = session
+        .live_command(&json!({}), LiveCommand::Snapshot)
+        .await
+        .unwrap_err();
+    assert!(
+        full_error.contains("snapshot exceeds 16 MiB"),
+        "{full_error}"
+    );
+    let asset_error = crate::call_tool(&mut session, "capture_assets", &json!({}))
+        .await
+        .unwrap_err();
+    assert!(
+        asset_error.contains("Unsupported exact canvas asset readback"),
+        "{asset_error}"
+    );
+    let shaped = capture(&mut session, &json!({"selector":"#scope","compact":true}))
+        .await
+        .unwrap();
+    assert_eq!(shaped["matched_roots"], 1);
+    assert_eq!(shaped["returned_roots"], 1);
+    assert_eq!(shaped["source_truncated"], false);
+    assert_eq!(shaped["controls"][0]["name"], "Scoped");
+    assert_eq!(shaped["controls"].as_array().unwrap().len(), 1);
+    crate::call_tool(&mut session, "close_session", &json!({}))
+        .await
+        .unwrap();
+}

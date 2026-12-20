@@ -410,6 +410,74 @@ async fn projection_restores_when_its_pending_paint_is_canceled() {
     assert!(crate::serialize_doc(session.tree().unwrap()).contains("Root"));
 }
 
+#[tokio::test]
+async fn pending_resource_capture_cancellation_restores_projection_and_cached_refs() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/held.css", listener.local_addr().unwrap());
+    let (admitted, received) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.windows(4).any(|chunk| chunk == b"\r\n\r\n") {
+            let mut chunk = [0; 1024];
+            let size = socket.read(&mut chunk).await.unwrap();
+            assert!(size > 0);
+            request.extend_from_slice(&chunk[..size]);
+        }
+        assert!(request.starts_with(b"GET /held.css HTTP/1.1"));
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 50\r\n\r\n")
+            .await
+            .unwrap();
+        admitted.send(()).unwrap();
+        std::future::pending::<()>().await;
+    });
+    let mut session = Session::new();
+    session.load("https://root.test/", "<p>Root</p>");
+    let before = crate::serialize_doc(session.tree().unwrap());
+    let (snapshot, scene, painted) = finished_fixture();
+    let prior = finish(
+        &mut session,
+        &snapshot,
+        scene,
+        painted,
+        Options::default(),
+        Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap();
+    let prior_ref = prior["legend"][0]["ref"].as_str().unwrap().to_owned();
+    let prior_entry = session.snapshots.entry_for_ref(&prior_ref).unwrap();
+    let snapshot = json!({"url":"https://child.test/","html":format!("<link rel=stylesheet href='{url}'><button>Child</button>"),"_canvas_frames":"{}","_paint_controls":[]});
+    {
+        let args = json!({"images":false,"fonts":false});
+        let mut capture = Box::pin(async {
+            let projection = Projection::enter(&mut session, &snapshot).unwrap();
+            projection
+                .session
+                .screenshot_capture(&args, |html, css, viewport, images, opts| {
+                    paint(html, css, viewport, images, opts, &[])
+                })
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                result = received => result.unwrap(),
+                result = &mut capture => panic!("capture completed before cancellation: {:?}", result.err()),
+            }
+        }).await.expect("local stylesheet request was not admitted");
+        // Drop the actual resource-waiting future, as request cancellation does.
+    }
+    assert_eq!(session.url, "https://root.test/");
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), before);
+    assert_eq!(
+        session.snapshots.entry_for_ref(&prior_ref).unwrap(),
+        prior_entry
+    );
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
+}
+
 #[test]
 fn full_page_bounds_include_lower_controls_without_inventing_viewport_marks() {
     let html="<style>html,body{margin:0;height:200px}button{position:absolute;left:2px;top:170px;width:30px;height:20px;padding:0;border:0}</style><button>Bottom</button>";

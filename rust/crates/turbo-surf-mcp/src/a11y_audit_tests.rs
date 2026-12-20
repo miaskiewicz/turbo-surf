@@ -465,3 +465,13 @@ async fn native_audit_keeps_reviewed_label_title_and_role_cases_honest() {
     assert_eq!(result["unmeasuredRoleFallbackNodes"], 1);
     call(&mut session, "close_session", json!({})).await;
 }
+
+#[test]
+fn native_image_buttons_and_invalid_button_names_are_audited() {
+    let result = report(
+        r#"<button placeholder=NotName value=NotName></button><input type=button placeholder=NotName><input type=image><input type=image alt=''><input type=image alt='Send photo'><input type=image alt=' ' title=Send><input type=button value=Send><button title=Send></button>"#,
+        json!({"selector":"body"}),
+    );
+    assert_eq!(count(&result, "button-name"), 4, "{result}");
+    assert_eq!(count(&result, "label"), 0, "{result}");
+}

@@ -395,3 +395,68 @@ async fn real_frame_hints_remain_in_the_addressed_realm_and_survive_guest_overri
     assert_eq!(protected["controls"][0]["name"], "");
     call(&mut session, "close_session", json!({})).await;
 }
+
+#[test]
+fn icon_hints_skip_font_awesome_style_utilities_before_the_real_glyph() {
+    for utility in [
+        "fa-solid",
+        "fa-regular",
+        "fa-brands",
+        "fa-light",
+        "fa-duotone",
+        "fa-fw",
+        "fa-spin",
+        "fa-pulse",
+        "fa-border",
+        "fa-pull-left",
+        "fa-pull-right",
+        "fa-xs",
+        "fa-sm",
+        "fa-lg",
+        "fa-xl",
+        "fa-2xl",
+        "fa-rotate-90",
+        "fa-rotate-180",
+        "fa-rotate-270",
+        "fa-flip-horizontal",
+        "fa-flip-vertical",
+        "fa-flip-both",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain((1..=10).map(|size| format!("fa-{size}x")))
+    {
+        assert_eq!(
+            hint(&format!(
+                "<button><i class='{utility} fa-heart'></i></button>"
+            ))
+            .as_deref(),
+            Some("icon:fa-heart"),
+            "{utility}"
+        );
+        assert_eq!(
+            hint(&format!("<button class='{utility}'></button>")),
+            None,
+            "{utility}"
+        );
+    }
+    for glyph in [
+        "fa-heart",
+        "bi-heart",
+        "icon-cart",
+        "lucide-trash",
+        "ti-edit",
+        "mdi-close",
+        "fa-11x",
+        "fa-256x",
+        "fa-foox",
+    ] {
+        assert_eq!(
+            icon(&Signals {
+                classes: glyph.into(),
+                ..Default::default()
+            }),
+            glyph
+        );
+    }
+}

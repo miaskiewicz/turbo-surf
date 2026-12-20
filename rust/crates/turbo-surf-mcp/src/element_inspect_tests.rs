@@ -23,6 +23,8 @@ fn inspection_arguments_cover_locator_and_property_edges() {
         json!({"handle":-1}),
         json!({"handle":u32::MAX as u64+1}),
         json!({"handle":"1"}),
+        json!({"handle":1.5}),
+        json!({"handle":null}),
         json!({"selector":"x","handle":1}),
     ] {
         assert!(locator(&args).is_err(), "{args}");
@@ -33,6 +35,7 @@ fn inspection_arguments_cover_locator_and_property_edges() {
         json!(["color", "--x"]),
         json!(vec!["x"; 128]),
         json!(["x".repeat(256)]),
+        json!(["é".repeat(128)]),
     ] {
         assert_eq!(properties(&json!({"properties":list})).unwrap(), list);
     }
@@ -42,6 +45,7 @@ fn inspection_arguments_cover_locator_and_property_edges() {
         json!([3]),
         json!([""]),
         json!(["x".repeat(257)]),
+        json!(["é".repeat(129)]),
     ] {
         assert!(properties(&json!({"properties":list})).is_err());
     }
@@ -379,5 +383,70 @@ async fn inspection_read_budget_includes_ready_work_and_rejects_late_native_resu
     )
     .await["width"]
         .is_string());
+    call(&mut session, "close_session", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inspection_distinguishes_content_styles_from_border_boxes() {
+    let mut session = Session::new();
+    call(&mut session, "create_page", json!({"html":"<style>body{margin:0}button{position:absolute;left:10px;top:20px;box-sizing:content-box;width:24px;height:12px;padding:4px;border:4px solid black}</style><button id=box>Box</button>"})).await;
+    let rect = call(&mut session, "get_box", json!({"selector":"#box"})).await;
+    assert_eq!(
+        rect,
+        json!({"x":10,"y":20,"width":40,"height":28,"top":20,"right":50,"bottom":48,"left":10})
+    );
+    assert_eq!(
+        call(
+            &mut session,
+            "get_styles",
+            json!({"selector":"#box","properties":["width","height","box-sizing"]})
+        )
+        .await,
+        json!({"width":"24px","height":"12px","box-sizing":"content-box"})
+    );
+    call(&mut session, "close_session", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inspection_rejects_retired_frame_and_keeps_parent_usable() {
+    let mut session = Session::new();
+    let opened = call(&mut session, "create_page", json!({"url":"https://example.test/","html":r#"<button id=parent>Parent</button><iframe srcdoc="<button style='color:rgb(1,2,3)'>Child</button>"></iframe>"#})).await;
+    let frame = opened["targets"][0]["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|frame| frame["main"] == false)
+        .unwrap()["id"]
+        .clone();
+    assert_eq!(
+        call(
+            &mut session,
+            "get_styles",
+            json!({"selector":"button","frame":frame,"properties":["color"]})
+        )
+        .await,
+        json!({"color":"rgb(1, 2, 3)"})
+    );
+    call(
+        &mut session,
+        "evaluate",
+        json!({"script":"document.querySelector('iframe').remove();true"}),
+    )
+    .await;
+    for name in ["get_box", "get_styles"] {
+        let result = crate::call_tool(
+            &mut session,
+            name,
+            &json!({"selector":"button","frame":frame}),
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "retired frame inspection succeeded: {name}: {result:?}"
+        );
+    }
+    assert!(call(&mut session, "get_box", json!({"selector":"#parent"}))
+        .await
+        .is_object());
     call(&mut session, "close_session", json!({})).await;
 }

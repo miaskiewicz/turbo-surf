@@ -186,7 +186,6 @@ function control(tag = "BUTTON", name = "", attrs = {}) {
   };
   return node;
 }
-const plain = (value) => JSON.parse(JSON.stringify(value));
 const options = (extra = {}) => ({
   selector: null,
   include_urls: false,
@@ -316,6 +315,25 @@ test("normalization occurs before the UTF-16 budget and matches Unicode whitespa
   assert.equal(f.capture().source_truncated, false);
   section.children[0].data += "😀";
   assert.equal(f.capture().source_truncated, true);
+});
+
+test("Unicode whitespace matches Rust while BOM and zero-width text stay literal", () => {
+  const f = fixture();
+  const whitespace = [
+    0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+    0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+  ];
+  const literal = [0x1c, 0x180e, 0x200b, 0xfeff];
+  for (const code of whitespace) {
+    append(f.body, text(` A${String.fromCodePoint(code)}B `));
+  }
+  for (const code of literal) {
+    append(f.body, text(`A${String.fromCodePoint(code)}B`));
+  }
+  assert.deepEqual(texts(f.capture()), [
+    ...whitespace.map(() => "A B"),
+    ...literal.map((code) => `A${String.fromCodePoint(code)}B`),
+  ]);
 });
 
 test("comment, blank text and ancestor visits all consume the finite work budget", () => {

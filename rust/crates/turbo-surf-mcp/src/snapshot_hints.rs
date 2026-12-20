@@ -103,6 +103,39 @@ fn stable(value: &str) -> bool {
     !lower.chars().all(|ch| ch.is_ascii_digit())
 }
 
+fn font_awesome_style(class: &str) -> bool {
+    [
+        "fa-solid",
+        "fa-regular",
+        "fa-brands",
+        "fa-light",
+        "fa-duotone",
+        "fa-fw",
+        "fa-spin",
+        "fa-pulse",
+        "fa-border",
+        "fa-pull-left",
+        "fa-pull-right",
+        "fa-xs",
+        "fa-sm",
+        "fa-lg",
+        "fa-xl",
+        "fa-2xl",
+        "fa-rotate-90",
+        "fa-rotate-180",
+        "fa-rotate-270",
+        "fa-flip-horizontal",
+        "fa-flip-vertical",
+        "fa-flip-both",
+    ]
+    .contains(&class)
+        || class
+            .strip_prefix("fa-")
+            .and_then(|value| value.strip_suffix('x'))
+            .and_then(|value| value.parse::<u8>().ok())
+            .is_some_and(|size| (1..=10).contains(&size))
+}
+
 fn icon(signals: &Signals) -> String {
     let data = clean(&signals.data_icon);
     if !data.is_empty() {
@@ -121,14 +154,7 @@ fn icon(signals: &Signals) -> String {
             ["fa-", "bi-", "icon-", "lucide-", "ti-", "mdi-"]
                 .iter()
                 .any(|prefix| class.starts_with(prefix) && class.len() > prefix.len())
-                && ![
-                    "fa-solid",
-                    "fa-regular",
-                    "fa-brands",
-                    "fa-light",
-                    "fa-duotone",
-                ]
-                .contains(class)
+                && !font_awesome_style(class)
         })
         .map(clean)
         .unwrap_or_default()

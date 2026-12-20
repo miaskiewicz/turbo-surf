@@ -43,7 +43,7 @@ fn input_role(type_attr: Option<&str>) -> &'static str {
     match type_attr {
         Some("checkbox") => "checkbox",
         Some("radio") => "radio",
-        Some("button") | Some("submit") | Some("reset") => "button",
+        Some("button") | Some("submit") | Some("reset") | Some("image") => "button",
         _ => "textbox",
     }
 }
@@ -221,9 +221,52 @@ pub fn explicit_accessible_name(tree: &Tree, h: Handle) -> Option<String> {
     native_label_name(tree, h)
 }
 
+// Native button attributes do not share text-input placeholder/value fallbacks.
+fn button_name(tree: &Tree, h: Handle) -> Option<String> {
+    let tag = tree.tag_name(h).unwrap_or_default();
+    let ty = tree
+        .get_attribute(h, "type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let candidates = match (tag.as_str(), ty.as_str()) {
+        ("BUTTON", _) => [text_of(tree, h), trimmed(tree.get_attribute(h, "title"))],
+        ("INPUT", "image") => {
+            let alt = trimmed(tree.get_attribute(h, "alt"));
+            let title = trimmed(tree.get_attribute(h, "title"));
+            let value = if tree.get_attribute(h, "alt").is_none() {
+                trimmed(tree.get_attribute(h, "value"))
+            } else {
+                String::new()
+            };
+            return Some(
+                [alt, title, value]
+                    .into_iter()
+                    .find(|name| !name.is_empty())
+                    .map(|name| normalized(&name))
+                    .unwrap_or_default(),
+            );
+        }
+        ("INPUT", "button" | "submit" | "reset") => [
+            trimmed(tree.get_attribute(h, "value")),
+            trimmed(tree.get_attribute(h, "title")),
+        ],
+        _ => return None,
+    };
+    Some(
+        candidates
+            .into_iter()
+            .find(|name| !name.is_empty())
+            .map(|name| normalized(&name))
+            .unwrap_or_default(),
+    )
+}
+
 /// Accessible name from ordered ID references, ARIA labels, native labels and content.
 pub fn accessible_name(tree: &Tree, h: Handle) -> String {
     if let Some(name) = explicit_accessible_name(tree, h) {
+        return name;
+    }
+    if let Some(name) = button_name(tree, h) {
         return name;
     }
     if let Some(name) = image_name(tree, h) {
@@ -445,6 +488,38 @@ mod tests {
             assert_eq!(
                 accessible_name(&tree, tree.get_element_by_id(id).unwrap()),
                 expected,
+                "{id}"
+            );
+        }
+    }
+    #[test]
+    fn native_buttons_use_their_own_name_sources() {
+        let tree = Tree::parse(
+            r#"<span id=empty></span><input id=image type=IMAGE alt=' Send  photo ' placeholder=Wrong value=Wrong><input id=image-title type=image alt=' ' title=' Send '><input id=image-value type=image value=Submit><input id=image-ignored-value type=image alt='' value=Wrong><input id=image-none type=image placeholder=Wrong><input id=image-empty type=image alt=''><input id=explicit type=image alt=Fallback aria-labelledby=empty><button id=button placeholder=Wrong value=Wrong></button><button id=title placeholder=Wrong value=Wrong title=' Go '></button><button id=content value=Wrong> Continue </button><input id=input-button type=button value=' Send ' placeholder=Wrong><input id=input-title type=button title=Go placeholder=Wrong><input id=input-none type=button placeholder=Wrong><input id=submit type=submit value=Send><input id=reset type=reset value=Clear><input id=plain placeholder=Keep value=Value>"#,
+        );
+        for (id, name) in [
+            ("image", "Send photo"),
+            ("image-title", "Send"),
+            ("image-value", "Submit"),
+            ("image-ignored-value", ""),
+            ("image-none", ""),
+            ("image-empty", ""),
+            ("explicit", ""),
+            ("button", ""),
+            ("title", "Go"),
+            ("content", "Continue"),
+            ("input-button", "Send"),
+            ("input-title", "Go"),
+            ("input-none", ""),
+            ("submit", "Send"),
+            ("reset", "Clear"),
+            ("plain", "Keep"),
+        ] {
+            let node = tree.get_element_by_id(id).unwrap();
+            assert_eq!(accessible_name(&tree, node), name, "{id}");
+            assert_eq!(
+                role_of(&tree, node),
+                if id == "plain" { "textbox" } else { "button" },
                 "{id}"
             );
         }

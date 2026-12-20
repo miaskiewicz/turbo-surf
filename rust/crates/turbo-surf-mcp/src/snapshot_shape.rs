@@ -361,24 +361,17 @@ async fn live(
     args: &Value,
     options: &Options,
 ) -> Result<(Scope, RawCapture), String> {
-    let snapshot = session.live_command(args, LiveCommand::Snapshot).await?;
-    let scope: Scope = serde_json::from_value(snapshot)
-        .map_err(|error| format!("Invalid live snapshot scope: {error}"))?;
-    let mut pinned = args.clone();
-    pinned["target"] = json!(scope.target);
-    pinned["frame"] = json!(scope.frame);
-    if scope.frame.is_none() {
-        pinned.as_object_mut().unwrap().remove("frame");
-    }
-    pinned["document_generation"] = json!(scope.document_generation);
     let captured = session
         .live_command(
-            &pinned,
+            args,
             LiveCommand::NativeRead(ReadCommand::ShapeSnapshot(json!(options))),
         )
         .await?;
-    let controls = crate::snapshot_hints::from_live(captured["controls"].clone())?;
-    let mut raw: RawCapture = serde_json::from_value(captured)
+    let scope: Scope = serde_json::from_value(captured["scope"].clone())
+        .map_err(|error| format!("Invalid live snapshot scope: {error}"))?;
+    let shape = captured["shape"].clone();
+    let controls = crate::snapshot_hints::from_live(shape["controls"].clone())?;
+    let mut raw: RawCapture = serde_json::from_value(shape)
         .map_err(|error| format!("Invalid live shaped snapshot: {error}"))?;
     raw.controls = controls;
     for node in &mut raw.nodes {

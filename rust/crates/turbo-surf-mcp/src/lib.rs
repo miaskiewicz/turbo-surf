@@ -31,6 +31,8 @@ use turbo_surf_page::{batch as batch_urls, favicon, TurboNavigator};
 use turbo_surf_view as view;
 use view::{Field, FieldType, QueryType, TextMode};
 
+mod a11y_audit;
+mod annotated_screenshot;
 mod artifact_tools;
 mod artifacts;
 mod downloads;
@@ -89,6 +91,7 @@ mod set_of_mark_overlay;
 // ===== end set_of_mark_screenshot (#561) =====
 mod snapshot_dom;
 mod snapshot_pixels;
+mod snapshot_shape;
 mod snapshot_tools;
 mod snapshot_views;
 // ===== storage_inspect (#566) =====
@@ -4269,8 +4272,11 @@ pub fn tools() -> Value {
     wait_tools::schemas(&mut list);
     element_inspect::schemas(&mut list);
     capture_tools::schemas(&mut list);
+    annotated_screenshot::schemas(&mut list);
     locator_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
+    snapshot_shape::schemas(&mut list);
+    a11y_audit::schemas(&mut list);
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     json!({ "tools": list })
 }
@@ -4502,12 +4508,16 @@ async fn call_live_features(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        name if annotated_screenshot::handles(name, args) => {
+            Some(annotated_screenshot::run(session, args).await)
+        }
         "get_by" => Some(locator_tools::run(session, args).await),
         name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),
         name if element_inspect::handles(name) => {
             Some(element_inspect::run(session, name, args).await)
         }
         name if wait_tools::handles(name) => Some(wait_tools::run(session, name, args).await),
+        name if a11y_audit::handles(name) => Some(a11y_audit::run(session, args).await),
         _ => None,
     }
 }

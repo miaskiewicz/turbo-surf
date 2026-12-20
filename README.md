@@ -12,6 +12,9 @@ Optional challenge solvers and browser sidecars can be configured separately.
 Retained pages expose [geometry and computed styles](docs/MCP-INSPECT.md),
 [attribute and indexed locators](docs/MCP-LOCATORS.md), and
 [control hints](docs/SNAPSHOT-HINTS.md) for ambiguous snapshot controls.
+They also support [bounded snapshot shaping](docs/SNAPSHOT-SHAPING.md),
+[annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md), and a documented
+[accessibility audit profile](docs/ACCESSIBILITY-AUDIT.md).
 
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.

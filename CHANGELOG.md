@@ -2,6 +2,14 @@
 
 ## [0.8.11] - Unreleased
 
+- Add compact/depth/selector/URL snapshot shaping with native scoped refs and
+  bounded collection reads (#618). See [shaping](docs/SNAPSHOT-SHAPING.md).
+- Add native PNG annotations with numbered labels and actionable cached refs
+  (#621). See [annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md).
+- Add the bounded `surf-dom-audit-v1` accessibility rule profile (#624), including
+  names, labels, roles and landmarks. Contrast remains explicitly unmeasured.
+  See [the audit profile](docs/ACCESSIBILITY-AUDIT.md).
+
 - Add native element geometry and computed-style reads with scoped refs (#616).
   See [live inspection](docs/MCP-INSPECT.md).
 - Broaden `get_by` with attribute locators, exact matching and first/last/nth

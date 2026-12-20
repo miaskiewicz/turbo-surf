@@ -9,6 +9,9 @@ pub(super) async fn call(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        "snapshot" if crate::snapshot_shape::handles(args) => {
+            Some(crate::snapshot_shape::capture(session, args).await)
+        }
         "snapshot" if args.get("view").is_some() => Some(capture(session, args).await),
         "snapshot_diff" => Some(diff(session, args)),
         "snapshot_compare" => Some(compare(session, args)),
@@ -86,7 +89,7 @@ async fn live_capture(session: &mut Session, args: &Value) -> Result<Capture, St
     let captured = session
         .live_command(
             &scoped,
-            LiveCommand::Read(format!("return __tsNs.mcp.controls({forms_only});")),
+            LiveCommand::NativeRead(crate::retained::ReadCommand::Controls(forms_only)),
         )
         .await?;
     let controls = crate::snapshot_hints::from_live(captured["controls"].clone())?;

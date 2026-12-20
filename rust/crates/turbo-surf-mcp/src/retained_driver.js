@@ -7,6 +7,8 @@
   const MapCtor = Map;
   const add = Set.prototype.add;
   const has = Set.prototype.has;
+  const forget = Set.prototype.delete;
+  const setSize = Object.getOwnPropertyDescriptor(Set.prototype, "size").get;
   const owner = window;
   const all = Document.prototype.querySelectorAll;
   const attr = Element.prototype.getAttribute;
@@ -22,6 +24,7 @@
   const plain = Object.setPrototypeOf;
   const identities = new WeakMap();
   const retained = new Map();
+  const shapeHandles = new SetCtor();
   const nodeDocument = Object.getOwnPropertyDescriptor(Node.prototype, "ownerDocument").get;
   const retain = __tsNs.remoteHandleRetain;
   const locatorNode = __tsNs.remoteHandleGet;
@@ -129,9 +132,17 @@
     dispose(id);
     apply(drop, retained, [id]);
     apply(remove, identities, [node]);
+    apply(forget, shapeHandles, [id]);
   };
   const ownedControl = (node) =>
     apply(connected, node, []) && apply(nodeDocument, node, []) === doc;
+  const releaseDetachedControls = () => {
+    apply(each, retained, [
+      (node, id) => {
+        if (!ownedControl(node)) releaseControl(node, id);
+      },
+    ]);
+  };
   const controlByHandle = (id) => {
     const node = apply(lookup, retained, [id]);
     if (!node || !ownedControl(node) || !apply(matches, node, [controlSelector]) || !visible(node))
@@ -140,6 +151,28 @@
     const isControl =
       name === "INPUT" || name === "TEXTAREA" || name === "SELECT" || name === "BUTTON";
     return controlRecord(node, name, isControl, id, create(null));
+  };
+  const shapeControl = (node, formsOnly, admit, pass) => {
+    if (!apply(matches, node, [controlSelector]) || !visible(node)) return null;
+    const name = apply(tag, node, []);
+    const isControl =
+      name === "INPUT" || name === "TEXTAREA" || name === "SELECT" || name === "BUTTON";
+    if (formsOnly && !isControl) return null;
+    if (!admit) return true;
+    let id = apply(get, identities, [node]);
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      releaseDetachedControls();
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      throw new LocalError(
+        "Shaped snapshots retain at most 8192 controls per document; remove old controls or close the Page",
+      );
+    if (id === undefined) {
+      id = retain(owner, node);
+      apply(set, identities, [node, id]);
+      apply(put, retained, [id, node]);
+    }
+    apply(add, shapeHandles, [id]);
+    return controlRecord(node, name, isControl, id, pass);
   };
   const controls = (formsOnly = false) => {
     const nodes = apply(all, doc, [controlSelector]);
@@ -167,7 +200,8 @@
     }
     apply(each, retained, [
       (node, id) => {
-        if (ownedControl(node) && apply(has, seen, [id])) return;
+        if (ownedControl(node) && (apply(has, seen, [id]) || apply(has, shapeHandles, [id])))
+          return;
         releaseControl(node, id);
       },
     ]);
@@ -207,7 +241,11 @@
     return apply(trim, value, []).length === 0;
   };
   __tsNs.mcp = {
+    annotationControls: __tsNs.annotationCaptureFactory(doc, controls, (id) =>
+      apply(lookup, retained, [id]),
+    ),
     controlByHandle,
+    shape: __tsNs.makeSnapshotShape(doc, shapeControl, hintControls),
     inspect: __tsNs.makeMcpInspector(
       doc,
       (id) => apply(lookup, retained, [id]) || locatorNode(id, owner),

@@ -542,7 +542,13 @@
     const down = device.downTarget;
     device.downTarget = null;
     const released = down && (captured || locked || clickTarget(down, target));
-    if (!released || (backdrop !== null && !apply(openDialog, backdrop, []))) return;
+    // Keep pointer release/capture cleanup even when native activation is disabled.
+    if (
+      !released ||
+      apply(matches, released, [":disabled"]) ||
+      (backdrop !== null && !apply(openDialog, backdrop, []))
+    )
+      return;
     fire(released, "PointerEvent", plan.button === 0 ? "click" : "auxclick", {
       ...legacyPointerInit(init, mouseInit),
       isPrimary: false,

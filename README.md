@@ -15,6 +15,8 @@ Retained pages expose [geometry and computed styles](docs/MCP-INSPECT.md),
 They also support [bounded snapshot shaping](docs/SNAPSHOT-SHAPING.md),
 [annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md), and a documented
 [accessibility audit profile](docs/ACCESSIBILITY-AUDIT.md).
+Use [trusted double-click input](docs/MCP-MOUSE.md) and inspect bounded
+[navigation/resource timing](docs/MCP-PERFORMANCE.md).
 
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.

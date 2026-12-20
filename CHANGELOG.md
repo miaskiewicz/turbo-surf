@@ -2,6 +2,16 @@
 
 ## [0.8.11] - Unreleased
 
+- Document and directly verify trusted double-click input through
+  `mouse`/`mouse_actions` with `click_count:2` (#590).
+  See [mouse input](docs/MCP-MOUSE.md).
+- Verify the published Turbo-DOM root-height fix with native addon and shim
+  geometry plus actual viewport/full-page PNG pixels (#638).
+  See [footer layout](docs/FOOTER-LAYOUT.md).
+- Add bounded, document-scoped `performance` observations for navigation phases
+  and parser/declarative resources (#589). Unmeasured network phases, sizes and
+  paint vitals stay explicitly unavailable. See [timing](docs/MCP-PERFORMANCE.md).
+
 - Add compact/depth/selector/URL snapshot shaping with native scoped refs and
   bounded collection reads (#618). See [shaping](docs/SNAPSHOT-SHAPING.md).
 - Add native PNG annotations with numbered labels and actionable cached refs

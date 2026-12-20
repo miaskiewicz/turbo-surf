@@ -1,0 +1,85 @@
+{
+  "issues": [589, 590, 638],
+  "base": "5e0c42384ea0e489b59377e4f1636d34b74b1506",
+  "scope": "Exact next-three authored source plus named related regressions; no full-suite/global-floor claim",
+  "tests": {
+    "rust": {
+      "passed": 17,
+      "failed": 0,
+      "cohorts": 6
+    },
+    "footer_addon_and_shim": {
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0
+    },
+    "timing_helper": {
+      "passed": 3,
+      "failed": 0
+    },
+    "disabled_release_helper": {
+      "passed": 3,
+      "failed": 0
+    }
+  },
+  "coverage": {
+    "rust_authored": {
+      "coveredLines": 65,
+      "mappedAuthoredLines": 65,
+      "coveredArms": 6,
+      "emittedAuthoredArms": 6
+    },
+    "timing_js_helper": {
+      "coveredFunctions": 5,
+      "functions": 5,
+      "coveredV8BlockRanges": 18,
+      "v8BlockRanges": 18
+    },
+    "disabled_release": "Exact extracted function branch100%; not whole host_input.js coverage"
+  },
+  "addon": {
+    "signedSha256": "423442bda5241b21d4ca31541b80d31330a4e0c9a68f84ac1aedcae2af27c1d8",
+    "buildExit": 0,
+    "producer": "Published crates.io Turbo-DOM0.8.11 sourcee3b04b9aa37568f809c7b235343d30e0ee8a509c"
+  },
+  "checks": {
+    "mcp_render_alltargets_clippy": 0,
+    "fmt": 0,
+    "biome": 0,
+    "oxlint": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "changed_function_cc_max": 15
+  },
+  "sourceSha256": {
+    "README.md": "68c7a004de03b74c03463967ff7e06c42398f5ca7b78059f8c2cc0d43bf5c355",
+    "CHANGELOG.md": "b25edca3682e6dfd9070e819b4e09cfd051d40970e24d6730c551c7a2252d589",
+    "package.json": "f0ff1e78121ae646b212aa7d3cdaa171bdcc078edeb4b22094775febd41b66f3",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "b42ec2b2a14bdb60120803b64763322d43328a7e1ca231417802b3f141a8d257",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "901577af15d13498bcb6a28d5bd556fffd7b7e8beca3090d8015c6a34e06f80c",
+    "rust/crates/turbo-surf-mcp/src/retained_mouse.rs": "6fd6d8f92a69da9018b51ec3d161091a792da5f5de2009dc1778c9890f3f8475",
+    "rust/crates/turbo-surf-mcp/src/performance_tools.rs": "0e32c2f9e30d0e62448e55e09cdfbfa09e315e487afae49f1753366c16f346ad",
+    "rust/crates/turbo-surf-mcp/src/performance_tools_tests.rs": "d877653d30f755532b15041760d586486be8a61ce6464a41b8b94d521da73f25",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "033e027095e5aa059993c4bca6ed2600e7b111b247429b19ab20e6c281721fe1",
+    "rust/crates/turbo-surf-render/src/host_input.js": "7762bd54e30b0597abc5d470e61cea35fbfb3f1ce9b48f4b38bacd0452c2e430",
+    "rust/crates/turbo-surf-render/src/performance_snapshot.js": "8b88c8a3fd98f2ba522b1371cb7a72993595bd2e0064b3716eeb2397805b062d",
+    "rust/crates/turbo-surf-render/src/performance_snapshot.rs": "6842bb1c99a4d0d40cdf6dee60847a17c62a432f7b4e9701eccaa801cc7cdff2",
+    "rust/crates/turbo-surf-render/src/performance_snapshot_tests.rs": "5babde009909fd241f1e3733afc2e1b5c292982cb6b7fa88c1fe9adb3c6049aa",
+    "rust/crates/turbo-surf-mcp/tests/stdio_native_dblclick.rs": "f36cc5e71a0042281881eb56742d2d2c1396dbe6e0d02b408ef75e70ae0f759b",
+    "rust/playwright-shim/footer-layout.test.mjs": "a3fefdc59b643b21ff2fff24a798bf1077439c10c292e12214d1f8ccd1407fe1",
+    "harness/detection/footer-layout-fixtures.mjs": "80e4922168a00f7389bba120d4b7c589640f856d726bda778ce8b6763c1d3179",
+    "harness/detection/footer-layout.test.mjs": "6a934177e269ebe4cfac5863d3d1cbfe290b746624a1a15da5c12700dbb6bd02",
+    "harness/detection/footer-layout-chrome-control.mjs": "a6c713bbf3a3413ef6d1021f900b48fec8fbccf8a3a10782595287309468f5df",
+    "harness/detection/performance-snapshot-helper.test.mjs": "799a5f85612d09fc4d232b8b5c176c972da4a710016bf811a2c0eabfe43973c9",
+    "harness/detection/host-input-disabled-helper.test.mjs": "c1d88ed3d3b9de4e5196df43c77dc2da3725512db95f3d56854ed9665154df50",
+    "docs/MCP-MOUSE.md": "28741a8dd0cf9376ed27d1e921dcf7b1e6970ccd51881cede9094610792eb13c",
+    "docs/MCP-PERFORMANCE.md": "a1e7c87de686b4c436c853c126c23596ba8f21c74aa0aea1a37cd958ea2a10a2",
+    "docs/FOOTER-LAYOUT.md": "ae5f6603d68ba928bd8aae4e953c1e3391011373b96691c48989cbf6c72ed771"
+  },
+  "limits": [
+    "Timing only observed navigation phases and parser/declarative resource records; unavailable network phases/bytes/paint vitals explicitly reported.",
+    "Footer Chrome158 expectations attributed to issue638/published producer fix; no fresh Chrome run or Google-wide parity claim.",
+    "Four untouched host_input complexity findings match release base exactly; changed releaseClick passes15. No floors/exclusions changed.",
+    "Interrupted r1 and failed r2 native logs retained; r3 is successful corrected-source Rust receipt."
+  ]
+}

@@ -46,6 +46,7 @@ pub mod dialog_tools;
 mod element_inspect;
 mod enid;
 mod locator_tools;
+mod performance_tools;
 mod snapshot_hints;
 mod wait_tools;
 // ===== ad_refresh_watch (#579) =====
@@ -4271,6 +4272,7 @@ pub fn tools() -> Value {
     dialog_tools::schemas(&mut list);
     wait_tools::schemas(&mut list);
     element_inspect::schemas(&mut list);
+    performance_tools::schemas(&mut list);
     capture_tools::schemas(&mut list);
     annotated_screenshot::schemas(&mut list);
     locator_tools::schemas(&mut list);
@@ -4512,6 +4514,9 @@ async fn call_live_features(
             Some(annotated_screenshot::run(session, args).await)
         }
         "get_by" => Some(locator_tools::run(session, args).await),
+        name if performance_tools::handles(name) => {
+            Some(performance_tools::run(session, args).await)
+        }
         name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),
         name if element_inspect::handles(name) => {
             Some(element_inspect::run(session, name, args).await)

@@ -24,6 +24,8 @@ pub use document_navigation::DocumentNavigation;
 mod document_reads;
 #[path = "mcp_locator_nodes.rs"]
 mod mcp_locator_nodes;
+#[path = "performance_snapshot.rs"]
+mod performance_snapshot;
 // ===== scan_affordances (#560) =====
 #[path = "affordance_scan.rs"]
 mod affordance_scan;
@@ -13060,11 +13062,15 @@ let __resourceTimingBufferSize=250,__resourceBufferFullHandler=null;
   Object.defineProperty(P,'navigation',{value:navigation,configurable:true,enumerable:true});
   Object.defineProperty(P,'memory',{get(){return ops.op_heap_statistics();},configurable:true,enumerable:true});
   __G.recordResourceTiming=(name,initiatorType,startTime,endTime,encodedSize=0)=>{
+    __performanceHostResource(name,initiatorType,startTime,endTime);
     const count=__performanceTimeline.filter(entry=>entry.entryType==='resource').length;
     if(count>=__resourceTimingBufferSize){if(__resourceBufferFullHandler)__resourceBufferFullHandler.call(P,new __hostEvent('resourcetimingbufferfull'));return;}
     const entry=Object.create(PerformanceEntry.prototype);__performanceEntries.set(entry,{name:String(name),navigationId:__navigationId,entryType:'resource',startTime,duration:Math.max(0,endTime-startTime)});Object.defineProperties(entry,{initiatorType:{value:String(initiatorType),enumerable:true},encodedBodySize:{value:encodedSize,enumerable:true},decodedBodySize:{value:encodedSize,enumerable:true}});__performanceTimeline.push(entry);
   };
 }
+"##,
+    include_str!("performance_snapshot.js"),
+    r##"
 // A quirks document scrolls through its body unless that body is itself a
 // scroll container (CSSOM View), decided by the native layout. Like the Window
 // offsets, this getter never throws: a document native layout rejects keeps the

@@ -57,6 +57,7 @@ pub(crate) enum LiveCommand {
 }
 
 pub(crate) enum ReadCommand {
+    Performance(usize),
     Controls(bool),
     AnnotatedSnapshot,
     ShapeSnapshot(Value),
@@ -705,6 +706,22 @@ impl Owner {
         Ok(result)
     }
 
+    fn performance_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        max_resources: usize,
+    ) -> Result<Value, String> {
+        let mut snapshot = self.page.performance_in_document(document, max_resources)?;
+        let fields = snapshot
+            .as_object_mut()
+            .ok_or("Invalid native performance snapshot")?;
+        fields.insert(
+            "scope".into(),
+            json!({"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()}),
+        );
+        Ok(snapshot)
+    }
+
     fn controls_snapshot(
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
@@ -769,6 +786,9 @@ impl Owner {
         self.page
             .set_command_budget_ms(remaining.as_millis().max(1) as u64)?;
         let result = match command {
+            ReadCommand::Performance(max_resources) => {
+                self.performance_snapshot(&document, max_resources)
+            }
             ReadCommand::Controls(forms_only) => self.controls_snapshot(&document, forms_only),
             ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),
             ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),

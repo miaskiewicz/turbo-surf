@@ -20534,15 +20534,17 @@ impl PageSession {
             .engine_init_script = engine_init_script.to_owned();
         rt.op_state().borrow_mut().put(response_metadata);
         rt.op_state().borrow_mut().borrow_mut::<ResponseHeaders>().0 = response_headers.to_vec();
-        let (result, outcome, initial_budget_ms) = session_init::hydrate_initial_document(
-            &mut rt,
-            html,
-            base,
-            init_script,
-            &options,
-            budget_ms,
-        )
-        .await?;
+        session_init::prepare_legacy_document(&mut rt, html, base, &options)?;
+        let (result, outcome, initial_budget_ms) =
+            Box::pin(session_init::hydrate_initial_document(
+                &mut rt,
+                html,
+                base,
+                init_script,
+                &options,
+                budget_ms,
+            ))
+            .await?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
             initial_cursor: None,

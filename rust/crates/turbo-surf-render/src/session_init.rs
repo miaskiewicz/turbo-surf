@@ -113,6 +113,26 @@ pub(super) fn validate_bounds(scripts: &[InitScript]) -> Result<(), String> {
     Ok(())
 }
 
+// Preserve legacy setup timing; a nonempty registry stays inside the owned budget.
+pub(super) fn prepare_legacy_document(
+    rt: &mut OwnedRuntime,
+    html: &str,
+    base: &str,
+    options: &PageSessionOptions,
+) -> Result<(), String> {
+    if !options.init_scripts.is_empty() {
+        return Ok(());
+    }
+    let _activation = rt.activation_key().enter();
+    private_infrastructure::prepare(rt, html, base)?;
+    initial_hydration::begin(
+        rt,
+        options.initial_hydration_goal,
+        options.initial_hydration_deadline,
+        options.initial_hydration_budget_ms,
+    )
+}
+
 // Arm the owned budget before DOM setup can enter a guest frame hook.
 pub(super) async fn hydrate_initial_document(
     rt: &mut OwnedRuntime,
@@ -143,19 +163,21 @@ pub(super) async fn hydrate_initial_document(
     );
     rt.park();
     let key = rt.activation_key();
-    let mut prepared = false;
+    let mut prepared = options.init_scripts.is_empty();
     let result = execution
         .run(
             enforce_initial_deadline,
             key.during(async {
-                private_infrastructure::prepare(rt, html, base)?;
-                initial_hydration::begin(
-                    rt,
-                    goal,
-                    options.initial_hydration_deadline,
-                    options.initial_hydration_budget_ms,
-                )?;
-                prepared = true;
+                if !prepared {
+                    private_infrastructure::prepare(rt, html, base)?;
+                    initial_hydration::begin(
+                        rt,
+                        goal,
+                        options.initial_hydration_deadline,
+                        options.initial_hydration_budget_ms,
+                    )?;
+                    prepared = true;
+                }
                 hydrate_installed_document(rt, base, init_script, goal).await
             }),
         )

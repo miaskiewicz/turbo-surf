@@ -191,6 +191,10 @@ of coverage (#71); it is not the current candidate status.
 
 ## Complexity
 
+The hosted input driver (`rust/crates/turbo-surf-render/src/host_input.js`) is
+checked by the same JS limit, including its input guard, pointer routing,
+keyboard defaults and step loop.
+
 Every function's cyclomatic complexity must be <= 15: one limit for the whole repo, no
 allow-list, no baseline (turbo-html2pdf's own crates stay at cc < 6).
 

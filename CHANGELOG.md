@@ -2,6 +2,12 @@
 
 ## [0.8.11] - Unreleased
 
+- Split four host-input paths to meet CC15 and add the full input driver to the
+  configured JS complexity gate. Keep input order and Promise timing intact.
+- Restore default document setup before the execution budget when the new init
+  script registry is empty. Registered init scripts keep their guarded setup.
+  See [the scoped regression proof](docs/evidence/input-driver-cc-0811.json).
+
 - Add a bounded per-document `clipboard` get/set tool sharing the page's own
   buffer and native Permissions Policy (#587). No OS clipboard or trusted paste
   is implied. See [clipboard text](docs/MCP-CLIPBOARD.md).

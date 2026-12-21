@@ -205,38 +205,28 @@
   }
   // Optional embedder evidence retains the actual control across snapshots, never a guest global.
   let guardedInput = null;
-  function inputGuard(request) {
-    if (request === "clear") {
-      guardedInput = null;
-      return;
-    }
-    if (request && typeof request.begin === "string") {
-      guardedInput = null;
-      const target = request.selector
-        ? query(request.selector)
-        : apply(activeElement, document, []);
-      const getters = editingControl(target);
-      if (
-        !getters ||
-        apply(getters.disabled, target, []) ||
-        apply(getters.readOnly, target, []) ||
-        apply(activeElement, document, []) !== target ||
-        !apply(connected, target, [])
-      )
-        throw new Error(
-          "Typing requires the intended connected editable control to remain focused",
-        );
-      const value = apply(getters.value.get, target, []);
-      const start = apply(getters.selectionStart, target, []) ?? value.length;
-      const end = apply(getters.selectionEnd, target, []) ?? value.length;
-      guardedInput = {
-        target,
-        getters,
-        expected: apply(slice, value, [0, start]) + request.begin + apply(slice, value, [end]),
-      };
-      return;
-    }
-    if (request !== "verify") throw new TypeError("Unsupported input guard request");
+  function beginInputGuard(request) {
+    guardedInput = null;
+    const target = request.selector ? query(request.selector) : apply(activeElement, document, []);
+    const getters = editingControl(target);
+    if (
+      !getters ||
+      apply(getters.disabled, target, []) ||
+      apply(getters.readOnly, target, []) ||
+      apply(activeElement, document, []) !== target ||
+      !apply(connected, target, [])
+    )
+      throw new Error("Typing requires the intended connected editable control to remain focused");
+    const value = apply(getters.value.get, target, []);
+    const start = apply(getters.selectionStart, target, []) ?? value.length;
+    const end = apply(getters.selectionEnd, target, []) ?? value.length;
+    guardedInput = {
+      target,
+      getters,
+      expected: apply(slice, value, [0, start]) + request.begin + apply(slice, value, [end]),
+    };
+  }
+  function verifyInputGuard() {
     if (!guardedInput) throw new Error("No retained input control to verify");
     const retained = guardedInput;
     guardedInput = null;
@@ -254,6 +244,18 @@
       );
     }
     guardedInput = retained;
+  }
+  function inputGuard(request) {
+    if (request === "clear") {
+      guardedInput = null;
+      return;
+    }
+    if (request && typeof request.begin === "string") {
+      beginInputGuard(request);
+      return;
+    }
+    if (request !== "verify") throw new TypeError("Unsupported input guard request");
+    verifyInputGuard();
   }
   let activeRun = 0;
   // Human input waits use host time, independent of page timer acceleration.
@@ -947,6 +949,27 @@
     });
     checkInput();
   }
+  function routePointerAt(kind, point, command) {
+    engaged = true;
+    const hit = localHit(point);
+    const childCaptured = activeChild && activeChild("capture");
+    const capturedHere = captureHere();
+    const child = capturedHere
+      ? null
+      : childCaptured
+        ? activeChild
+        : ops.op_host_child_pointer(document, hit);
+    if (activeChild && activeChild !== child) activeChild("leave", point, command);
+    activeChild = child;
+    if (child) {
+      if (!childCaptured) activeFrame = hit;
+      boundaryAt(activeFrame, point, command);
+      child(kind, point, command);
+      return;
+    }
+    activeFrame = null;
+    pointerAction(kind, hit, null, point, command);
+  }
   function pagePointer(kind, point, command) {
     if (!ops.op_window_active(inputWindow)) return false;
     if (kind === "touch") return touchAt(point);
@@ -970,25 +993,7 @@
       wheelPointer(point, command);
       return;
     }
-    engaged = true;
-    const hit = localHit(point);
-    const childCaptured = activeChild && activeChild("capture");
-    const capturedHere = captureHere();
-    const child = capturedHere
-      ? null
-      : childCaptured
-        ? activeChild
-        : ops.op_host_child_pointer(document, hit);
-    if (activeChild && activeChild !== child) activeChild("leave", point, command);
-    activeChild = child;
-    if (child) {
-      if (!childCaptured) activeFrame = hit;
-      boundaryAt(activeFrame, point, command);
-      child(kind, point, command);
-      return;
-    }
-    activeFrame = null;
-    pointerAction(kind, hit, null, point, command);
+    routePointerAt(kind, point, command);
   }
   function sendPointer(kind, point, command = null) {
     const root = ops.op_host_page_pointer(document);
@@ -1465,6 +1470,9 @@
       return;
     }
     if (init.ctrlKey || init.metaKey || init.altKey) return;
+    keyboardEditDefault(kd, init, target, printable, enter);
+  }
+  function keyboardEditDefault(kd, init, target, printable, enter) {
     if (enter) enterDefault(target);
     else if (kd.edit === "deleteBackward") deleteDefault(target, false);
     else if (kd.edit === "deleteForward") deleteDefault(target, true);
@@ -1609,6 +1617,30 @@
     else await keyboardType(command, run);
   }
   // === #542 native keyboard: END =========================================================
+  function immediateDeviceStep(step) {
+    if (step.touch) {
+      sendPointer("touch", [step.touch.x, step.touch.y]);
+      return true;
+    }
+    if (step.drag) {
+      dragLifecycle(step.drag);
+      return true;
+    }
+    if (step.inputGuard !== null && step.inputGuard !== undefined) {
+      inputGuard(step.inputGuard);
+      return true;
+    }
+    return false;
+  }
+  // Preserve the original Promise (or synchronous press) without an extra await.
+  function editableInputStep(step, run) {
+    const target = apply(activeElement, document, []);
+    if (step.type !== null && step.type !== undefined)
+      return edit(target, hostString(step.type), run, step.keyTiming);
+    if (step.press !== null && step.press !== undefined)
+      return pressKey(target, hostString(step.press), run, step.keyDwell, step.keyInfo);
+    throw new TypeError("Unsupported input step");
+  }
   async function input(steps) {
     // Rust admits the complete request before entering this private callback.
     const run = ++activeRun;
@@ -1627,39 +1659,19 @@
         await mouseCommand(step.mouse, run);
         continue;
       }
-      if (step.touch) {
-        sendPointer("touch", [step.touch.x, step.touch.y]);
-        continue;
-      }
-      if (step.drag) {
-        dragLifecycle(step.drag);
-        continue;
-      }
-      if (step.inputGuard !== null && step.inputGuard !== undefined) {
-        inputGuard(step.inputGuard);
-        continue;
-      }
+      if (immediateDeviceStep(step)) continue;
       if (step.wait !== null && step.wait !== undefined) {
         await wait(max(0, hostNumber(step.wait)));
         continue;
       }
-      // #542 granular native keyboard commands (resolved and admitted in Rust).
+      // Keyboard commands are resolved and admitted in Rust.
       if (step.keyboard !== null && step.keyboard !== undefined) {
         await keyboardCommand(step.keyboard, run);
         continue;
       }
       if (immediateStep(step)) continue;
-      const target = apply(activeElement, document, []);
-      if (step.type !== null && step.type !== undefined) {
-        await edit(target, hostString(step.type), run, step.keyTiming);
-        continue;
-      }
-      if (step.press !== null && step.press !== undefined) {
-        const pending = pressKey(target, hostString(step.press), run, step.keyDwell, step.keyInfo);
-        if (pending) await pending;
-        continue;
-      }
-      throw new TypeError("Unsupported input step");
+      const pending = editableInputStep(step, run);
+      if (pending) await pending;
     }
   }
   // One owner-scoped maintenance pass. The host registers a fresh maintenance

@@ -886,6 +886,10 @@ PR CI (`.github/workflows/ci.yml`) runs on ubuntu:
 macOS, Windows and Linux binaries and wheels are built only by the release workflows
 (`release.yml`, `release-py.yml`). Details: [`docs/QUALITY-GATES.md`](./docs/QUALITY-GATES.md).
 
+Current release guides also cover [session init scripts](docs/MCP-INIT-SCRIPTS.md),
+[trusted single taps](docs/TRUSTED-TOUCH.md), and
+[native dialog exposure](docs/DIALOG-ACCEPTANCE.md).
+
 ## License
 
 MIT

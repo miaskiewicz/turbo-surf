@@ -1,0 +1,87 @@
+{
+  "issues": [573, 586, 603],
+  "base": "dbeee32ee26bc2a503be5e8de83e3422bae219d6",
+  "scope": "Exact authored production source delta; nine named feature/shared cohorts. No full-suite/global-floor/function/performance claim.",
+  "implementationCredit": {
+    "603": "New session init-script tools and native hook service",
+    "573": "Published-source acceptance and single-tap decision closeout of prior implementation",
+    "586": "Published-source acceptance of dialog exposure overlapping609/610"
+  },
+  "tests": {
+    "rustPassed": 77,
+    "rustFailed": 0,
+    "rustIgnored": 0,
+    "rustCohorts": 9,
+    "nodeNativePassed": 4,
+    "nodeRoutingUnitPassed": 6,
+    "nodeSkipped": 0
+  },
+  "authoredRustCoverage": {
+    "coveredLines": 336,
+    "mappedAuthoredLines": 340,
+    "coveredArms": 52,
+    "emittedAuthoredArms": 54
+  },
+  "sourceSha256": {
+    "CHANGELOG.md": "f577e5ec6b79e1df1ebec999b05b6365ddb74ed7d8c93a7e2fa9fc08f4b72201",
+    "README.md": "5bf3114a1cfe4371bf2c33236cb23a3a0f45776c786efeed1c0835547671030e",
+    "docs/DIALOG-ACCEPTANCE.md": "139de734f8ea607a553255c01f11c07e2e5836962336c42e624c1c8971292b52",
+    "docs/MCP-INIT-SCRIPTS.md": "4db1426b13a4973f4fb7c0732698b58c51f461da2e14db1f038ab30f983baf76",
+    "docs/TRUSTED-TOUCH.md": "b0dd8cb659d1f29964601ced5bf8516962445a5f7ad3628046f5a2f0fc83a02b",
+    "rust/crates/turbo-surf-mcp/src/dialog_acceptance_tests.rs": "527eb06a813253500e1b07949c283da305a7b188c7ccb4001703190003c97d20",
+    "rust/crates/turbo-surf-mcp/src/init_scripts.rs": "b3659a5dd12119a4a35d1f1d8947bf603a5854eebf9b0bf3ef15b9dc65990dad",
+    "rust/crates/turbo-surf-mcp/src/init_scripts_tests.rs": "398594b4677b8d1623134b0974b1355a09837b6e23981bc54c58c1f520b418c4",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "342634b921fcfa79f60d4c5a8eb59f2bee235e4a1a84a3db72b11f481748646c",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "8fdc6f2dd3343cb0bf0431e1769b3f6c72e68c4e0b9909bc8c4d81ececaf2809",
+    "rust/crates/turbo-surf-mcp/src/retained_event_tests.rs": "949646c24cd47ced19590e0eeabdfb1055e4ad82a5cd4e6f58c3111c63160640",
+    "rust/crates/turbo-surf-mcp/src/retained_tools.rs": "ba2469ad75c7d4c45fc4c0371c289fdc7cc4c0a07096f64f3edbdc7762709360",
+    "rust/crates/turbo-surf-napi/src/session.rs": "aef22ba24b6ab4d9d9f2d1953a0123499f213806ae6dd0a2745a5bb8b5388dca",
+    "rust/crates/turbo-surf-render/src/lib.rs": "96e94b3ec090e860ed2428fa9437d4052d7fe031989f4a4c72133fc848cba5d8",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "efb37921ce8e0b5a914da99c6e19142ac6482a55f33f4eddd7f0908c8bb98df4",
+    "rust/crates/turbo-surf-render/src/session_init.rs": "49eedcf8522421de553e30ca8620f948e7008b56198d34cd4da4fda55496147f",
+    "rust/crates/turbo-surf-render/src/session_init_tests.rs": "c715a5ac4077ee02152697e87bf2687a833b7fda19080b2d23942a7bff9a0eb9",
+    "rust/playwright-shim/trusted-touch-closeout.test.mjs": "8d7c95b8909e69f540eb348e5d59ced045be9c131763e3c4b8836c821696ed29"
+  },
+  "producer": "Published Turbo-DOM0.8.11 source e3b04b9aa37568f809c7b235343d30e0ee8a509c; immutable registry graph unchanged",
+  "checks": {
+    "mcpRenderNapiAllTargetsClippy": 0,
+    "rustfmt": 0,
+    "biome": 0,
+    "oxlint": 0,
+    "rustCC15": 0,
+    "jsCC15": 0,
+    "versions": 0,
+    "whitespace": 0
+  },
+  "nativeAddon": {
+    "command": [
+      "node",
+      "--test",
+      "rust/playwright-shim/trusted-touch-closeout.test.mjs",
+      "rust/playwright-shim/touchscreen-routing.test.mjs",
+      "rust/playwright-shim/host-touch-routing.test.mjs"
+    ],
+    "exit": 0,
+    "elapsedSeconds": 3.42625762499938,
+    "addon": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-init-touch-dialog-20261220/addon-r4/turbo-surf.node",
+    "sha256": "d76093ffa5dffa65f858b0e3799cd48d82449773d695d3cd62bec2ecdbc08fb1",
+    "sourceClosureFiles": 306,
+    "sourceClosureVerified": true,
+    "claims": "4native acceptance and6routing controls; no performance claim"
+  },
+  "reviewFixes": [
+    "Validate timeout_ms on every init-tool path before preparation or commit.",
+    "Run initial DOM preparation inside the existing armed async execution budget before guest frame hooks.",
+    "Keep initial hook errors fatal and prove fresh-process runaway cancellation plus healthy-open recovery.",
+    "Use actual classic global scripts in owned document realms; no guest function or block wrapping.",
+    "Exercise public MCP init-tool dispatch on actual frame/popup/full-navigation/removal cases."
+  ],
+  "limits": [
+    "Single taps only; no multi-touch/device emulation or new DOM producer API.",
+    "Inherited detached BODY beforeunload content-attribute publication mismatch remains documented.",
+    "Four uncovered authored mapped production lines and two emitted arms remain listed in the full scoped coverage receipt; no100% or global floor claim.",
+    "NAPI binding initializer is exercised by the fresh addon but has no Rust LLVM mapping in this scoped library test run. Existing repository exclusions/floors unchanged.",
+    "Init-tool owner timeout does not include explicit file I/O or syntax compilation.",
+    "Earlier failed build/lint/test receipts retained; only final rust-r6 and addon-r4 source accepted."
+  ]
+}

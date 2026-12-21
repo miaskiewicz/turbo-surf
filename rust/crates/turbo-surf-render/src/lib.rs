@@ -112,14 +112,14 @@ pub use runtime::{
     render_capture_cookies_with_response_headers, render_html, render_html_async, render_hydrate,
     render_hydrate_with_budget, render_page, render_page_pooled, render_page_with_budget,
     run_engine_with_dom, run_with_dom, set_fingerprint, set_measure_fn, set_raster_fn,
-    set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, AuxiliaryBootstrap,
-    AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
-    AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
-    DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics, HydrationPhase,
-    HydrationProgress, InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal,
-    InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton, MouseCommand,
-    MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
-    DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
+    set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, validate_init_script,
+    AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices,
+    AuxiliaryPageEvent, AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy,
+    BrowserStorage, DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics,
+    HydrationPhase, HydrationProgress, InitScript, InitialCursorPolicy, InitialDocumentImages,
+    InitialHydrationGoal, InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton,
+    MouseCommand, MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions,
+    WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 

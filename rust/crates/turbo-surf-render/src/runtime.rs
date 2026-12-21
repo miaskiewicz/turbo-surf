@@ -13,6 +13,9 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "session_init.rs"]
+pub(crate) mod session_init;
+pub use session_init::{validate_init_script, InitScript};
 #[path = "document_navigation.rs"]
 mod document_navigation;
 #[path = "frame_history.rs"]
@@ -5050,6 +5053,8 @@ pub enum WindowTimerMode {
 /// close to the thread stack limit).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageSessionOptions {
+    /// Classic user hooks replayed before page scripts in new document realms.
+    pub init_scripts: Vec<InitScript>,
     /// Enable browser-style top-level icon requests for this retained Page.
     pub fetch_favicons: bool,
     pub initial_hydration_goal: InitialHydrationGoal,
@@ -11241,6 +11246,7 @@ const __consoleLog = type => (...args) => {
 globalThis.console = {log:__consoleLog('log'),info:__consoleLog('info'),warn:__consoleLog('warning'),error:__consoleLog('error'),debug:__consoleLog('debug'),dir:__consoleLog('dir'),trace:__consoleLog('trace'),clear:__consoleLog('clear')};
 
 "##,
+    r##"__G.runSessionInitScripts = () => ops.op_run_session_init_scripts(__document);"##,
     include_str!("console_event_args.js"),
     include_str!("timer_queue.js"),
     r##"
@@ -16976,6 +16982,7 @@ fn make_runtime_with_storage_and_options(
             extensions.push(crate::audio_backend::extension());
             extensions.push(crate::geometry_backend::extension());
             extensions.push(crate::remote_handles::extension());
+            extensions.push(session_init::extension());
             extensions.push(extension);
             extensions
         },
@@ -20411,6 +20418,7 @@ impl PageSession {
             ..options
         };
         crate::live_layout_backend::initialize_system_fonts_async().await?;
+        session_init::validate_bounds(&options.init_scripts)?;
         let mut rt = make_runtime_with_storage_and_options(
             base,
             cookies,
@@ -20419,6 +20427,9 @@ impl PageSession {
             storage,
             options.clone(),
         );
+        rt.op_state()
+            .borrow_mut()
+            .put(session_init::Scripts(options.init_scripts.clone()));
         if let Some(event_log) = event_log {
             if event_log.is_closed() {
                 return Err("Page session closed".into());
@@ -20493,23 +20504,15 @@ impl PageSession {
             .engine_init_script = engine_init_script.to_owned();
         rt.op_state().borrow_mut().put(response_metadata);
         rt.op_state().borrow_mut().borrow_mut::<ResponseHeaders>().0 = response_headers.to_vec();
-        {
-            let _activation = rt.activation_key().enter();
-            private_infrastructure::prepare(&mut rt, html, base)?;
-        }
-        let enforce_initial_deadline = options.window_timer_mode == WindowTimerMode::RealTime
-            || options.initial_hydration_budget_ms.is_some();
-        let initial_budget_ms = options
-            .initial_hydration_budget_ms
-            .map_or(budget_ms, |limit| limit.min(budget_ms));
-        let initial_goal = options.initial_hydration_goal;
-        let caller_deadline = options.initial_hydration_deadline;
-        initial_hydration::begin(
+        let (result, outcome, initial_budget_ms) = session_init::hydrate_initial_document(
             &mut rt,
-            initial_goal,
-            options.initial_hydration_deadline,
-            options.initial_hydration_budget_ms,
-        )?;
+            html,
+            base,
+            init_script,
+            &options,
+            budget_ms,
+        )
+        .await?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
             initial_cursor: None,
@@ -20517,22 +20520,7 @@ impl PageSession {
             initial_hydration_deadline: None,
             ..options
         };
-        rt.op_state().borrow_mut().put(HydrationProgress::default());
-        let execution = AsyncEntryBudget::new(rt.v8_isolate(), initial_budget_ms, caller_deadline);
-        rt.park();
         let key = rt.activation_key();
-        let result = execution
-            .run(
-                enforce_initial_deadline,
-                key.during(hydrate_installed_document(
-                    &mut rt,
-                    base,
-                    init_script,
-                    initial_goal,
-                )),
-            )
-            .await;
-        let outcome = execution.finish();
         if let Some(inventory) = &mut script_inventory {
             let _activation = key.enter();
             inventory.stop_profile();

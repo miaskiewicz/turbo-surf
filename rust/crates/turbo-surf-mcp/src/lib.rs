@@ -11,6 +11,7 @@
 mod event_access;
 mod event_hub;
 mod event_tools;
+mod init_scripts;
 mod network_tools;
 mod visual_diff;
 pub use event_access::EventAccess;
@@ -391,6 +392,7 @@ pub struct Session {
     /// Capped at [`MAX_EVENTS`] with oldest-first eviction.
     event_hub: event_hub::EventHub,
     network_capture: network_tools::Capture,
+    init_scripts: init_scripts::Registry,
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
@@ -4243,6 +4245,7 @@ pub fn tools() -> Value {
     element_inspect::schemas(&mut list);
     performance_tools::schemas(&mut list);
     network_tools::schemas(&mut list);
+    init_scripts::schemas(&mut list);
     visual_diff::schemas(&mut list);
     capture_tools::schemas(&mut list);
     annotated_screenshot::schemas(&mut list);
@@ -4481,6 +4484,7 @@ async fn call_live_features(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        name if init_scripts::handles(name) => Some(init_scripts::run(session, name, args).await),
         name if event_tools::handles(name) => Some(event_tools::run(session, name, args).await),
         name if network_tools::handles(name) => Some(network_tools::run(session, name, args).await),
         name if visual_diff::handles(name) => Some(visual_diff::run(session, name, args).await),
@@ -11012,3 +11016,7 @@ mod session_tool_tests {
 #[cfg(test)]
 #[path = "canvas_capture_tests.rs"]
 mod canvas_capture_tests;
+
+#[cfg(test)]
+#[path = "dialog_acceptance_tests.rs"]
+mod dialog_acceptance_tests;

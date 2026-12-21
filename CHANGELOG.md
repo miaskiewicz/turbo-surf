@@ -2,6 +2,15 @@
 
 ## [0.8.11] - Unreleased
 
+- Add session-owned classic init scripts with ordered registration, explicit file
+  sources, future-document removal and optional child-frame scope (#603).
+  Hooks use the native document realm and the existing execution budget, including
+  initial parsed frames. See [init scripts](docs/MCP-INIT-SCRIPTS.md).
+- Add current published-source acceptance for trusted single taps (#573) and
+  native MCP dialog exposure (#586). These close existing capability decisions;
+  they do not add multi-touch or broader HTML beforeunload conformance.
+  See [touch](docs/TRUSTED-TOUCH.md) and [dialogs](docs/DIALOG-ACCEPTANCE.md).
+
 - Add bounded retained request/response details, explicit body reads, and native
   target activity (#608). See [network inspection](docs/MCP-NETWORK.md).
 - Surface owned console, page-error, dialog and network diagnostics through the

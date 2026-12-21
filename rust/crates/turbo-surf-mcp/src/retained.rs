@@ -16,7 +16,8 @@ const DRIVER: &str = concat!(
     "__tsNs.makeSnapshotShape = ",
     include_str!("snapshot_shape.js"),
     ";\n",
-    include_str!("retained_driver.js")
+    include_str!("retained_driver.js"),
+    ";__tsNs.runSessionInitScripts();"
 );
 
 pub(crate) const MAX_COMMAND_MS: u64 = 30_000;
@@ -26,6 +27,7 @@ pub(crate) const MAX_HTML: usize = 16 * 1024 * 1024;
 static NEXT_ACTOR: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) enum LiveCommand {
+    InitScripts(crate::init_scripts::Change),
     InitialHydration(bool),
     SetContent {
         html: String,
@@ -100,6 +102,7 @@ pub(crate) struct Address {
 }
 
 pub(crate) struct Open {
+    pub init_scripts: Vec<turbo_surf_render::InitScript>,
     pub html: String,
     pub budget_ms: u64,
     pub initial_hydration_budget_ms: Option<u64>,
@@ -396,6 +399,7 @@ impl Owner {
             options.response,
             None,
             PageSessionOptions {
+                init_scripts: options.init_scripts,
                 window_timer_mode: WindowTimerMode::RealTime,
                 initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
                 initial_hydration_budget_ms: Some(
@@ -595,6 +599,9 @@ impl Owner {
         if Instant::now() >= deadline {
             return Err("Retained command timed out in queue".into());
         }
+        if let LiveCommand::InitScripts(change) = command {
+            return self.apply_init_scripts(change);
+        }
         if matches!(command, LiveCommand::List) {
             return self.observe_targets(deadline).await;
         }
@@ -607,6 +614,11 @@ impl Owner {
         )?;
         let follow = address.frame.is_none() && address.document_generation.is_none();
         self.dispatch(document, command, deadline, follow).await
+    }
+
+    fn apply_init_scripts(&mut self, change: crate::init_scripts::Change) -> Result<Value, String> {
+        change.commit_with(|scripts| self.page.configure_session_init_scripts(scripts.to_vec()))?;
+        Ok(json!({"configured":true}))
     }
 
     async fn observe_targets(&mut self, deadline: Instant) -> Result<Value, String> {
@@ -668,6 +680,7 @@ impl Owner {
                     .await
             }
 
+            LiveCommand::InitScripts(change) => self.apply_init_scripts(change),
             LiveCommand::InitialHydration(resume) => {
                 self.initial_hydration(&document, resume).await
             }
@@ -1387,6 +1400,7 @@ mod lifecycle_tests {
 
     fn options() -> Open {
         Open {
+            init_scripts: vec![],
             html: "<p>ready</p>".into(),
             budget_ms: 5000,
             initial_hydration_budget_ms: None,
@@ -1886,6 +1900,7 @@ mod lifecycle_tests {
 
     fn mouse_options() -> Open {
         Open {
+            init_scripts: vec![],
             html: MOUSE_PAGE.into(),
             ..options()
         }

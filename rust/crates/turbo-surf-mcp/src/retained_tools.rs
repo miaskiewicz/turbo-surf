@@ -298,6 +298,7 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         .set_extra_http_headers(session.headers.clone())?;
     let (actor, snapshot) = LiveActor::open_with_events(
         Open {
+            init_scripts: session.init_scripts.scripts()?,
             html,
             budget_ms,
             initial_hydration_budget_ms,

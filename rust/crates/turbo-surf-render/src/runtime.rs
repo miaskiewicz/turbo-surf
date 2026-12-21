@@ -10893,9 +10893,39 @@ const __navData = {
   // and reads it back round-trips, with no OS clipboard.
   clipboard: (() => {
     let v = "";
-    const ErrorType = globalThis.DOMException;
+    const ErrorType = globalThis.DOMException, SavedString = String, SavedTypeError = TypeError;
+    const SavedRangeError = RangeError, apply = Reflect.apply, unit = String.prototype.charCodeAt;
+    const create = Object.create;
     const check = name => {if (!ops.op_permissions_policy(__document,name,"",2)) throw new ErrorType("Clipboard access is disabled by Permissions Policy","NotAllowedError");};
-    return {writeText:async t => {check("clipboard-write");v=String(t == null ? "" : t);},readText:async () => {check("clipboard-read");return v;}};
+    const bounded = text => {
+      if (text.length > 65536) throw new SavedRangeError("Clipboard text exceeds 65536 UTF-16 units");
+      return text;
+    };
+    const wellFormed = text => {
+      for (let at = 0; at < text.length; at++) {
+        const value = apply(unit, text, [at]);
+        if (value >= 0xD800 && value <= 0xDBFF) {
+          const next = apply(unit, text, [++at]);
+          if (!(next >= 0xDC00 && next <= 0xDFFF)) return false;
+        } else if (value >= 0xDC00 && value <= 0xDFFF) return false;
+      }
+      return true;
+    };
+    __G.clipboardAccess = (action, text) => {
+      if (action !== "get" && action !== "set") throw new SavedTypeError("Invalid clipboard action");
+      check(action === "get" ? "clipboard-read" : "clipboard-write");
+      if (action === "set") {
+        if (typeof text !== "string") throw new SavedTypeError("Clipboard text must be a string");
+        if (!wellFormed(text)) throw new SavedTypeError("Clipboard text contains unpaired UTF-16 surrogates");
+        v = bounded(text);
+      }
+      bounded(v);
+      if (!wellFormed(v)) throw new SavedTypeError("Clipboard text contains unpaired UTF-16 surrogates");
+      const result = create(null);
+      result.text = v;
+      return result;
+    };
+    return {writeText:async t => {check("clipboard-write");v=SavedString(t == null ? "" : t);},readText:async () => {check("clipboard-read");return v;}};
   })(),
   // Descriptor conversion rejects through the returned Promise, including
   // getters and enum failures, as measured in the normal Chrome control.

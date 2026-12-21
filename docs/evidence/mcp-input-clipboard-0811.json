@@ -1,0 +1,102 @@
+{
+  "issues": [587, 614],
+  "base": "6e35dfb8fe7870d6534be259d79414eaacc36417",
+  "scope": "Exact authored source and12named feature/input/bootstrap/owner cohorts; no full-suite/global-floor/function/performance claim for Rust.",
+  "tests": {
+    "rustPassed": 44,
+    "rustFailed": 0,
+    "rustIgnored": 0,
+    "rustCohorts": 12,
+    "nodeHelperPassed": 6,
+    "nodeSkipped": 0
+  },
+  "authoredRustCoverage": {
+    "coveredLines": 183,
+    "mappedAuthoredLines": 185,
+    "coveredArms": 43,
+    "emittedAuthoredArms": 46
+  },
+  "helperUnitCoverage": {
+    "clipboard": {
+      "sourceSha256": "0b44f8c5d7152998da77f67915d4feb597be620353c70d730e015e982c357fa7",
+      "coveredFunctionRoots": 8,
+      "functionRoots": 8,
+      "coveredNonRootBlockRanges": 27,
+      "nonRootBlockRanges": 27,
+      "scope": "Exact extracted runtime clipboard IIFE unit controls; not native DOM or whole runtime coverage"
+    },
+    "input": {
+      "sourceSha256": "dafee6934ac1a558973d200028ce8f330be8592fa589adb75678071ef085f4ab",
+      "coveredFunctionRoots": 2,
+      "functionRoots": 2,
+      "coveredNonRootBlockRanges": 14,
+      "nonRootBlockRanges": 14,
+      "scope": "Exact new raw capture and input decision source unit controls; not whole driver or native DOM coverage"
+    }
+  },
+  "checks": {
+    "mcpRenderAllTargetsClippy": 0,
+    "fmt": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "biome": 0,
+    "oxlint": 0,
+    "rust-cc15": 0,
+    "authoredJsCC15": 0,
+    "extendedWholeHostInputCC15": 1,
+    "unchangedBaselineCcViolations": [
+      {
+        "name": "inputGuard",
+        "complexity": 17,
+        "sourceSha256": "c183df5fa731b69b2e7cf75ca5aaf31ad6fc73d7501e9931933bba088b874b87"
+      },
+      {
+        "name": "pagePointer",
+        "complexity": 18,
+        "sourceSha256": "55eb1df130c8d5007185120e12daaec39d7ff46532299fb24a2bdea069b0a452"
+      },
+      {
+        "name": "keydownDefault",
+        "complexity": 19,
+        "sourceSha256": "791ba57076dcbfb83a4f14fdbebf9109853a2b36483fdd4ac8bd138991d7c886"
+      },
+      {
+        "name": "input",
+        "complexity": 22,
+        "sourceSha256": "a657edff0b803c867291edecee724c4b832ea0055a273dce96f0afc644c5363e"
+      }
+    ]
+  },
+  "sourceSha256": {
+    "CHANGELOG.md": "af4d18f2c8d6e86ef5b7c407e058cb4f1bf4b92844cab5bf9216e08418065470",
+    "README.md": "52bab68a507d0800b3321b9ac424c817caa6df8034feee94610b8e69cf9d3019",
+    "docs/MCP-CLIPBOARD.md": "5e573dfe910d856c1fa5624b4c20beb015cc49a2255a5b702ff477af25c6f725",
+    "docs/MCP-INPUT.md": "20b4025c3af9acf911abe7d51c469f4ebd5a1630d331d707abb5f768bb34630e",
+    "harness/detection/clipboard-host-helper.test.mjs": "33f91e2489fea3f6ee1dc74eee36bce7aab920b3575845d0d22a566016173618",
+    "harness/detection/input-tools-helper.test.mjs": "5c367b6d2814860ca20de7c7e841c8eefc7ffe1c4f35bb35d54bb9c27e1d2693",
+    "rust/crates/turbo-surf-mcp/src/clipboard_tools.rs": "c96441102834b09ebb219fb139e78083b6f0dc683b742fd6982746fd649c2ef0",
+    "rust/crates/turbo-surf-mcp/src/clipboard_tools_tests.rs": "57c767e27879881132ae193686932eedfd7ebe5649cc3640e38c1896845e3295",
+    "rust/crates/turbo-surf-mcp/src/input_tools.rs": "75a8e4662d3cb0d8f9b2687088f366e3c592931732673edb6fc0079bc84cb900",
+    "rust/crates/turbo-surf-mcp/src/input_tools_tests.rs": "d7a496308ec43910d5c428fdf1d09c3e1f2b69be101e6dd3106a2b6cdbc21b61",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "41bcc3fa8e16a182a189d32c609149842fe49eee2e6cfad6fde74f44556cc175",
+    "rust/crates/turbo-surf-render/src/host_input.js": "7d397b5133fde41690273daf19a6e5269e1b33e89dcb806629e3e4e1016d5657",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "c583c30ee6620592a706d443b512f79a215de8a50d22975bfe70fdaa437dab55"
+  },
+  "producer": "Published Turbo-DOM0.8.11 source e3b04b9aa37568f809c7b235343d30e0ee8a509c; immutable registry graph unchanged",
+  "reviewFixes": [
+    "Use actual native wheel/default/cancel routing and native scroll-into-view notifications, not public page methods.",
+    "Keep raw EventTarget dispatch untrusted, captured before page overrides; use null-prototype init dictionaries.",
+    "Sync retained state and strip private cookies/canvas/paint fields from input replies.",
+    "Validate strict per-tool argument schemas before native dispatch.",
+    "Share one per-document clipboard buffer with page APIs while preserving oversized page-write behavior and rejecting bounded host reads honestly."
+  ],
+  "limits": [
+    "No OS clipboard, native CtrlV/trusted paste, mobile/device emulation or multi-contact touch claim.",
+    "Raw DOM dispatch may run ordinary untrusted-event defaults; canceled defaults are not RPC failure. Reply is public state, not the dispatchEvent boolean.",
+    "Host clipboard limit65536UTF16units; oversized/lone-surrogate page strings reject on host get rather than truncate/replace.",
+    "Rust2mapped production lines and3emitted arms remain unhit in full scoped receipt; no100%/global floor claim.",
+    "Input helper coverage measures exact new capture/decision source. The single new integration hook is exercised by real native tests but is outside extracted helper unit maps; no whole-driver JS coverage claim.",
+    "Four extended whole-file driver CC findings are byte-identical inherited functions. All authored functions and normally gated helper files meet15. Existing package complexity gate scope, floors and exclusions unchanged; no CC reduction performed.",
+    "No addon/release/performance build was needed for MCP-only tools. Exact instrumented library/bin/integration acceptance artifacts are retained."
+  ]
+}

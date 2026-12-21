@@ -2,6 +2,13 @@
 
 ## [0.8.11] - Unreleased
 
+- Add a bounded per-document `clipboard` get/set tool sharing the page's own
+  buffer and native Permissions Policy (#587). No OS clipboard or trusted paste
+  is implied. See [clipboard text](docs/MCP-CLIPBOARD.md).
+- Add first-class raw untrusted DOM event dispatch, native wheel scrolling,
+  scroll-into-view, trusted single taps and double-click tools (#614). Keep
+  existing native drag and input cleanup. See [input tools](docs/MCP-INPUT.md).
+
 - Add session-owned classic init scripts with ordered registration, explicit file
   sources, future-document removal and optional child-frame scope (#603).
   Hooks use the native document realm and the existing execution budget, including

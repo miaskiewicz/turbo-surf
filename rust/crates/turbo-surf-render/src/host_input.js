@@ -74,6 +74,25 @@
   );
   for (const name of Object.keys(events))
     eventAccessors[name] = capturedEventAccessors(events[name]);
+  const RawTypeError = TypeError;
+  const rawDispatch = EventTarget.prototype.dispatchEvent;
+  const rawEvents = Object.create(null);
+  for (const name of [
+    "Event",
+    "CustomEvent",
+    "MouseEvent",
+    "KeyboardEvent",
+    "PointerEvent",
+    "InputEvent",
+    "FocusEvent",
+    "WheelEvent",
+    "DragEvent",
+    "TouchEvent",
+    "ProgressEvent",
+    "UIEvent",
+    "ErrorEvent",
+  ])
+    rawEvents[name] = globalThis[name];
   const checkInput = ops.op_host_input_check;
   const dispatch = (event, target) => {
     checkInput();
@@ -1161,7 +1180,39 @@
     }
     return false;
   }
+  function exposedInput(step) {
+    if (step.rawDispatch) {
+      const command = step.rawDispatch;
+      const Constructor = rawEvents[command.event_class];
+      if (typeof Constructor !== "function")
+        throw new RawTypeError("Event constructor is unavailable");
+      const target = element(command.locator);
+      checkInput();
+      apply(rawDispatch, target, [
+        new Constructor(command.type, { __proto__: null, ...command.init }),
+      ]);
+      checkInput();
+      return true;
+    }
+    if (step.surfaceScroll) {
+      const command = step.surfaceScroll;
+      if (command.locator !== null) sendPointer("move", centerPoint(element(command.locator)), {});
+      const state = pointerDevice();
+      sendPointer("wheel", [state.cursorX, state.cursorY], {
+        delta_x: command.x,
+        delta_y: command.y,
+      });
+      return true;
+    }
+    if (!step.surfaceIntoView) return false;
+    const moved = ops.op_live_scroll_into_view(element(step.surfaceIntoView), 1, 1, 0, false);
+    for (let index = 0; index < moved.elements.length; index++)
+      __G.scheduleScroll(moved.elements[index], false);
+    if (moved.viewport) __G.scheduleScroll(document, true);
+    return true;
+  }
   function immediateStep(step) {
+    if (exposedInput(step)) return true;
     if (step.blur) {
       apply(blur, apply(activeElement, document, []), []);
       return true;

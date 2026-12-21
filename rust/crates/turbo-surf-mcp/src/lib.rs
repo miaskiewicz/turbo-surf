@@ -8,10 +8,12 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+mod clipboard_tools;
 mod event_access;
 mod event_hub;
 mod event_tools;
 mod init_scripts;
+mod input_tools;
 mod network_tools;
 mod visual_diff;
 pub use event_access::EventAccess;
@@ -4246,6 +4248,8 @@ pub fn tools() -> Value {
     performance_tools::schemas(&mut list);
     network_tools::schemas(&mut list);
     init_scripts::schemas(&mut list);
+    clipboard_tools::schemas(&mut list);
+    input_tools::schemas(&mut list);
     visual_diff::schemas(&mut list);
     capture_tools::schemas(&mut list);
     annotated_screenshot::schemas(&mut list);
@@ -4484,6 +4488,8 @@ async fn call_live_features(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        name if clipboard_tools::handles(name) => Some(clipboard_tools::run(session, args).await),
+        name if input_tools::handles(name) => Some(input_tools::run(session, name, args).await),
         name if init_scripts::handles(name) => Some(init_scripts::run(session, name, args).await),
         name if event_tools::handles(name) => Some(event_tools::run(session, name, args).await),
         name if network_tools::handles(name) => Some(network_tools::run(session, name, args).await),

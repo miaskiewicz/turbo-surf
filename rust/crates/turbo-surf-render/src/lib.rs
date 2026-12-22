@@ -115,11 +115,12 @@ pub use runtime::{
     set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, validate_init_script,
     AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices,
     AuxiliaryPageEvent, AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy,
-    BrowserStorage, DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics,
-    HydrationPhase, HydrationProgress, InitScript, InitialCursorPolicy, InitialDocumentImages,
-    InitialHydrationGoal, InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton,
-    MouseCommand, MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions,
-    WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
+    BrowserStorage, DocumentHandle, DocumentNavigation, FrameLookup, HoverReconcile,
+    HydrationDiagnostics, HydrationPhase, HydrationProgress, InitScript, InitialCursorPolicy,
+    InitialDocumentImages, InitialHydrationGoal, InitialHydrationOutcome, KeyboardCommand,
+    ModifierCommand, MouseButton, MouseCommand, MouseModifier, NavigationActivationSnapshot,
+    PageSession, PageSessionOptions, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS,
+    SCRIPT_BOUNDARY,
 };
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 

@@ -14,6 +14,10 @@ mod event_hub;
 mod event_tools;
 mod init_scripts;
 mod input_tools;
+mod opening_control;
+mod target_address;
+mod target_tools;
+pub use opening_control::OpeningAccess;
 mod network_tools;
 mod visual_diff;
 pub use event_access::EventAccess;
@@ -395,6 +399,8 @@ pub struct Session {
     event_hub: event_hub::EventHub,
     network_capture: network_tools::Capture,
     init_scripts: init_scripts::Registry,
+    target_address: target_address::AddressState,
+    opening_controls: opening_control::Registry,
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
@@ -4248,6 +4254,9 @@ pub fn tools() -> Value {
     performance_tools::schemas(&mut list);
     network_tools::schemas(&mut list);
     init_scripts::schemas(&mut list);
+    target_address::schemas(&mut list);
+    target_tools::schemas(&mut list);
+    opening_control::schemas(&mut list);
     clipboard_tools::schemas(&mut list);
     input_tools::schemas(&mut list);
     visual_diff::schemas(&mut list);
@@ -4439,17 +4448,14 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     if dialog_tools::handles(name) {
         return session.dialog_access().call(name, args);
     }
-    let session = if let Some(selected) = args.get("session_name") {
-        let selected = selected.as_str().ok_or("session_name must be a string")?;
-        session
-            .named_sessions
-            .get_mut(selected)
-            .ok_or("unknown session")?
-    } else {
-        session
-    };
+    if opening_control::handles(name) {
+        return session.opening_access().call(name, args).await;
+    }
+    let session = selected_tool_session(session, args)?;
     session.reap_favicon().await;
     session.prepare_file_state(name).await?;
+    let normalized = target_address::normalize(session, name, args)?;
+    let args = &normalized;
     if let Some(result) = snapshot_tools::call(session, name, args).await {
         return result;
     }
@@ -4475,6 +4481,19 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     boxed_tool_call(session, name, args).await
 }
 
+fn selected_tool_session<'a>(
+    session: &'a mut Session,
+    args: &Value,
+) -> Result<&'a mut Session, String> {
+    match args.get("session_name") {
+        Some(selected) => session
+            .named_sessions
+            .get_mut(selected.as_str().ok_or("session_name must be a string")?)
+            .ok_or_else(|| "unknown session".into()),
+        None => Ok(session),
+    }
+}
+
 async fn resolve_tool_reference(session: &mut Session, args: &Value) -> Result<Value, String> {
     match locator_tools::resolve_args(session, args).await? {
         Some(resolved) => Ok(resolved),
@@ -4488,6 +4507,10 @@ async fn call_live_features(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        name if target_address::handles(name) => {
+            Some(target_address::run(session, name, args).await)
+        }
+        name if target_tools::handles(name) => Some(target_tools::run(session, name, args).await),
         name if clipboard_tools::handles(name) => Some(clipboard_tools::run(session, args).await),
         name if input_tools::handles(name) => Some(input_tools::run(session, name, args).await),
         name if init_scripts::handles(name) => Some(init_scripts::run(session, name, args).await),

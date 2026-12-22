@@ -320,6 +320,22 @@
     url: activeEntry().url,
     get: activeEntry().reloadGet === true,
   });
+  // Host metadata omits state payloads and rejects before allocating entry copies.
+  __G.historyMetadata = () => {
+    if (nativeHistory) throw new ErrorType("Local frame history requires a child document");
+    if (entries.length > 256) throw new LocalRangeError("Frame local history exceeds 256 entries");
+    let units = 0;
+    for (let at = 0; at < entries.length; at++) {
+      const url = entries[at].url;
+      units += url.length;
+      if (url.length > 16384 || units > 131072)
+        throw new LocalRangeError("Frame local history URL metadata exceeds its limit");
+    }
+    const saved = privateArray();
+    for (let at = 0; at < entries.length; at++)
+      saved[at] = { __proto__: null, local: entries[at].hostId, url: entries[at].url };
+    return { __proto__: null, entries: saved, index };
+  };
   __G.historyExportLocal = (truncateForward = false) => {
     if (nativeHistory) throw new ErrorType("Local frame history requires a child document");
     const saved = privateArray();
@@ -372,6 +388,7 @@
     restoreHistoryState: __G.restoreHistoryState,
     historyTraverse: __G.traverseHistoryEntry,
     historyTraverseDelta: __G.historyTraverseDelta,
+    historyMetadata: __G.historyMetadata,
     historyExportLocal: __G.historyExportLocal,
     historyReloadRequest: __G.historyReloadRequest,
     historyImportLocal: __G.historyImportLocal,

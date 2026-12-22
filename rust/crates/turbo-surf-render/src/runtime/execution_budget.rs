@@ -20,9 +20,17 @@ struct Supervisor {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 impl Supervisor {
-    fn start(budget: Duration, mut terminate: impl FnMut() + Send + 'static) -> Self {
+    #[cfg(test)]
+    fn start(budget: Duration, terminate: impl FnMut() + Send + 'static) -> Self {
+        Self::start_with_cancel(budget, None, terminate)
+    }
+    fn start_with_cancel(
+        budget: Duration,
+        cancellation: Option<Arc<AtomicBool>>,
+        mut terminate: impl FnMut() + Send + 'static,
+    ) -> Self {
         let state = Arc::new((Mutex::new(State::default()), Condvar::new()));
-        let exceeded = Arc::new(AtomicBool::new(false));
+        let exceeded = Arc::new(AtomicBool::new(host_cancel::canceled(&cancellation)));
         let worker_state = state.clone();
         let worker_exceeded = exceeded.clone();
         let thread = std::thread::spawn(move || {
@@ -34,7 +42,7 @@ impl Supervisor {
                     continue;
                 };
                 let generation = state.generation;
-                let wait = if worker_exceeded.load(Ordering::Relaxed) {
+                let wait = if worker_exceeded.load(Ordering::Relaxed) || cancellation.is_some() {
                     Duration::from_millis(2)
                 } else {
                     budget.saturating_sub(started.elapsed())
@@ -42,7 +50,9 @@ impl Supervisor {
                 state = changed.wait_timeout(state, wait).unwrap().0;
                 if !state.done
                     && state.generation == generation
-                    && state.started.is_some_and(|start| start.elapsed() >= budget)
+                    && state.started.is_some_and(|start| {
+                        start.elapsed() >= budget || host_cancel::canceled(&cancellation)
+                    })
                 {
                     worker_exceeded.store(true, Ordering::Relaxed);
                     // Holding the lock orders this request before disarm returns.
@@ -153,9 +163,14 @@ impl PollExecutionBudget {
             isolate.set_slot(ActiveWatchdogs::default());
         }
         let handle = isolate.thread_safe_handle();
-        let supervisor = Supervisor::start(Duration::from_millis(budget_ms), move || {
-            handle.terminate_execution();
-        });
+        let cancellation = host_cancel::signal(isolate);
+        let supervisor = Supervisor::start_with_cancel(
+            Duration::from_millis(budget_ms),
+            cancellation,
+            move || {
+                handle.terminate_execution();
+            },
+        );
         isolate
             .get_slot_mut::<ActiveWatchdogs>()
             .unwrap()
@@ -212,6 +227,27 @@ impl PollExecutionBudget {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn atomic_cancel_interrupts_only_armed_polls_and_drop_joins() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let (sent, received) = mpsc::channel();
+        let supervisor =
+            Supervisor::start_with_cancel(Duration::from_secs(30), Some(flag.clone()), move || {
+                let _ = sent.send(());
+            });
+        flag.store(true, Ordering::Release);
+        assert!(received.recv_timeout(Duration::from_millis(10)).is_err());
+        let execution = supervisor.arm();
+        received.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(supervisor.exceeded.load(Ordering::Acquire));
+        drop(execution);
+        drop(supervisor);
+        let flag = Arc::new(AtomicBool::new(true));
+        let supervisor = Supervisor::start_with_cancel(Duration::from_secs(30), Some(flag), || {});
+        assert!(supervisor.exceeded.load(Ordering::Acquire));
+        drop(supervisor);
+    }
 
     #[test]
     fn disarm_waits_for_an_in_flight_termination_request() {

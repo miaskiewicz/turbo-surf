@@ -1638,6 +1638,34 @@ impl PageSession {
             })
     }
 
+    async fn await_navigation_goal(
+        &mut self,
+        target: u64,
+        generation: u64,
+        owner: Option<u64>,
+        goal: navigation_deadline::ExecutionGoal,
+        receipt: serde_json::Value,
+    ) -> Result<String, NavigationWaitError> {
+        if !receipt_needs_lifecycle_goal(&receipt, goal) {
+            return Ok(receipt.to_string());
+        }
+        loop {
+            if navigation_deadline::driver_goal_reached(&mut self.rt, target, generation, goal)
+                .map_err(NavigationWaitError::Driver)?
+            {
+                return Ok(receipt.to_string());
+            }
+            if !self.has_pending_auxiliary_work_for(Some(target)) {
+                return Err(NavigationWaitError::Driver(
+                    "Navigation ended before its requested lifecycle goal".into(),
+                ));
+            }
+            self.service_auxiliary_navigation_scoped(owner, Some(generation))
+                .await
+                .map_err(NavigationWaitError::Driver)?;
+        }
+    }
+
     async fn wait_target_navigation_classified(
         &mut self,
         target: u64,
@@ -1703,7 +1731,7 @@ impl PageSession {
                             self::state(&mut shared).results.remove(&generation)
                         };
                         if let Some(result) = result {
-                            return result.map(|receipt| receipt.to_string()).map_err(|error| {
+                            let receipt=result.map_err(|error| {
                                 let navigation_failure = owner.zip(admission).is_some_and(|(target, serial)| {
                                     let shared = self.rt.op_state();
                                     let shared = shared.borrow();
@@ -1712,7 +1740,8 @@ impl PageSession {
                                 });
                                 if navigation_failure { NavigationWaitError::Navigation(error) }
                                 else { NavigationWaitError::Driver(error) }
-                            });
+                            })?;
+                            return self.await_navigation_goal(target,generation,owner,goal,receipt).await;
                         }
                         self.service_auxiliary_navigation_scoped(owner, Some(generation)).await.map_err(NavigationWaitError::Driver)?;
                     }
@@ -1745,6 +1774,15 @@ impl PageSession {
         waiter.completed = result.is_ok();
         result
     }
+}
+
+fn receipt_needs_lifecycle_goal(
+    receipt: &serde_json::Value,
+    goal: navigation_deadline::ExecutionGoal,
+) -> bool {
+    goal != navigation_deadline::ExecutionGoal::Commit
+        && receipt["attachment"] != true
+        && !matches!(receipt["status"].as_u64(), Some(204 | 205))
 }
 
 struct NavigationWaiter {
@@ -1893,6 +1931,9 @@ fn run_navigation_init<'s>(
             .unwrap_or_else(|| "Auxiliary document init script failed".into());
         report_scope_error(scope, context, &error);
         scope.reset();
+        if auxiliary_pages::has_configured_guest_init(scope, context) {
+            return Err(format!("Configured guest init failed: {error}"));
+        }
     }
     Ok(())
 }
@@ -2425,6 +2466,24 @@ mod tests {
             ),
             Err(NavigationWaitError::Navigation("HTTP failed".into()))
         );
+    }
+
+    #[test]
+    fn receipt_goals_keep_commit_attachments_and_no_document_statuses_immediate() {
+        use navigation_deadline::ExecutionGoal::{Commit, Complete, Interactive};
+        for goal in [Commit, Interactive, Complete] {
+            assert_eq!(
+                receipt_needs_lifecycle_goal(&serde_json::json!({"status":200}), goal),
+                goal != Commit
+            );
+            for receipt in [
+                serde_json::json!({"attachment":true}),
+                serde_json::json!({"status":204}),
+                serde_json::json!({"status":205}),
+            ] {
+                assert!(!receipt_needs_lifecycle_goal(&receipt, goal));
+            }
+        }
     }
 
     #[test]

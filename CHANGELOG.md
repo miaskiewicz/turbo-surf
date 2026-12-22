@@ -2,6 +2,14 @@
 
 ## [0.8.11] - Unreleased
 
+- Add bounded popup/lifecycle observation, adoption, target/frame history and
+  guest bootstrap configuration through the retained MCP owner (#612). Opening
+  cancellation and actor closure wait for native teardown and thread join.
+  See [target tools](docs/MCP-TARGETS.md).
+- Add native frame selection by selector, name, URL, ID or scoped ref, main-frame
+  recovery and caller Page labels (#622). Keep root caches separate from child
+  navigation. See [frames and labels](docs/MCP-FRAMES-LABELS.md).
+
 - Split four host-input paths to meet CC15 and add the full input driver to the
   configured JS complexity gate. Keep input order and Promise timing intact.
 - Restore default document setup before the execution budget when the new init

@@ -26,7 +26,14 @@ const MAX_IDLE: Duration = Duration::from_secs(300);
 pub(crate) const MAX_HTML: usize = 16 * 1024 * 1024;
 static NEXT_ACTOR: AtomicU64 = AtomicU64::new(1);
 
+#[path = "frame_address.rs"]
+pub(crate) mod frame_address;
+#[path = "target_lifecycle.rs"]
+mod target_lifecycle;
+
 pub(crate) enum LiveCommand {
+    ResolveFrame(frame_address::Query),
+    Targets(crate::target_tools::Command),
     InitScripts(crate::init_scripts::Change),
     InitialHydration(bool),
     SetContent {
@@ -137,6 +144,7 @@ pub(crate) struct LiveActor {
     cleanup: Arc<tokio::sync::Notify>,
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
+    control: Option<crate::opening_control::Control>,
     pub selected: String,
     prefix: String,
     broker: turbo_surf_render::DialogBroker,
@@ -145,6 +153,12 @@ pub(crate) struct LiveActor {
 }
 
 impl LiveActor {
+    pub(crate) fn is_closed(&self) -> bool {
+        self.control
+            .as_ref()
+            .is_some_and(|control| control.is_closed())
+    }
+
     pub(crate) fn dialog_control(&self) -> crate::dialog_tools::DialogControl {
         crate::dialog_tools::DialogControl::new(
             self.broker.clone(),
@@ -195,9 +209,18 @@ impl LiveActor {
         Ok(rows)
     }
 
+    #[cfg(test)]
     pub(crate) async fn open_with_events(
         options: Open,
         hub: crate::event_hub::EventHub,
+    ) -> Result<(Self, Value), String> {
+        Self::open_with_controls(options, hub, &crate::opening_control::Registry::default()).await
+    }
+
+    pub(crate) async fn open_with_controls(
+        options: Open,
+        hub: crate::event_hub::EventHub,
+        controls: &crate::opening_control::Registry,
     ) -> Result<(Self, Value), String> {
         if options.html.len() > MAX_HTML {
             return Err("Retained Page HTML exceeds 16 MiB".into());
@@ -227,21 +250,33 @@ impl LiveActor {
         let pages = turbo_surf_render::AuxiliaryPageEventLog::default();
         let actor_prefix = prefix.clone();
         let actor_pages = pages.clone();
+        let (control, worker) = controls.register(None, network.clone())?;
+        let admission = control.admission();
+        let actor_control = control.clone();
         let thread = std::thread::Builder::new()
             .name("turbo-surf-mcp-page".into())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                actor_thread(
+                let _worker = worker;
+                controlled_actor_thread(
                     options,
                     actor_prefix,
                     receiver,
                     stop,
                     ready,
-                    (actor_network, actor_cleanup),
-                    actor_pages,
+                    ActorServices {
+                        network: actor_network,
+                        cleanup: actor_cleanup,
+                        pages: actor_pages,
+                        control: Some(actor_control),
+                    },
                 )
             })
-            .map_err(|error| format!("Cannot start retained Page owner: {error}"))?;
+            .map_err(|error| {
+                control.spawn_failed();
+                format!("Cannot start retained Page owner: {error}")
+            })?;
+        control.set_thread(thread)?;
         let result = opened
             .await
             .map_err(|_| "Retained Page owner failed to start".to_owned())?;
@@ -251,12 +286,15 @@ impl LiveActor {
                     .as_str()
                     .ok_or("Missing native root identity")?
                     .to_owned();
+                control.mark_ready()?;
+                admission.disarm();
                 Ok((
                     Self {
                         sender,
                         cleanup,
                         shutdown: Some(shutdown),
-                        thread: Some(thread),
+                        thread: None,
+                        control: Some(control),
                         selected,
                         prefix,
                         broker,
@@ -266,10 +304,7 @@ impl LiveActor {
                     snapshot,
                 ))
             }
-            Err(error) => {
-                let _ = thread.join();
-                Err(error)
-            }
+            Err(error) => Err(error),
         }
     }
 
@@ -318,11 +353,16 @@ impl Drop for LiveActor {
             .take()
             .expect("live owner has a shutdown sender");
         let _ = shutdown.send(());
-        let thread = self.thread.take().expect("live owner has a thread");
-        let _ = thread.join();
+        if let Some(control) = self.control.take() {
+            control.cancel();
+            let _ = control.join();
+        } else if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
+#[cfg(test)]
 fn actor_thread(
     options: Open,
     prefix: String,
@@ -332,7 +372,42 @@ fn actor_thread(
     events: (turbo_surf_render::NetworkEventLog, Arc<tokio::sync::Notify>),
     pages: turbo_surf_render::AuxiliaryPageEventLog,
 ) {
-    let (network, cleanup) = events;
+    controlled_actor_thread(
+        options,
+        prefix,
+        receiver,
+        stop,
+        ready,
+        ActorServices {
+            network: events.0,
+            cleanup: events.1,
+            pages,
+            control: None,
+        },
+    );
+}
+
+struct ActorServices {
+    network: turbo_surf_render::NetworkEventLog,
+    cleanup: Arc<tokio::sync::Notify>,
+    pages: turbo_surf_render::AuxiliaryPageEventLog,
+    control: Option<crate::opening_control::Control>,
+}
+
+fn controlled_actor_thread(
+    options: Open,
+    prefix: String,
+    receiver: mpsc::Receiver<Job>,
+    stop: oneshot::Receiver<()>,
+    ready: oneshot::Sender<Result<Value, String>>,
+    services: ActorServices,
+) {
+    let ActorServices {
+        network,
+        cleanup,
+        pages,
+        control,
+    } = services;
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -344,8 +419,18 @@ fn actor_thread(
         }
     };
     runtime.block_on(async move {
-        match Owner::open(options, prefix, network, pages).await {
+        let owner = tokio::select! {
+            biased;
+            _ = control_canceled(control.as_ref()) => Err("Retained actor opening cancelled".into()),
+            owner = Owner::open_controlled(options, prefix, network, pages, control.clone()) => owner,
+        };
+        match owner {
             Ok(mut owner) => {
+                if control.as_ref().is_some_and(|control| control.cancel_flag().load(Ordering::Acquire)) {
+                    let _ = ready.send(Err("Retained actor opening cancelled".into()));
+                    owner.page.close();
+                    return;
+                }
                 let root = owner.root;
                 let initial = owner.snapshot(root);
                 if ready.send(initial).is_ok() {
@@ -364,17 +449,45 @@ struct Owner {
     page: PageSession,
     prefix: String,
     root: u64,
+    control: Option<crate::opening_control::Control>,
+}
+
+async fn control_canceled(control: Option<&crate::opening_control::Control>) {
+    let Some(control) = control else {
+        return std::future::pending().await;
+    };
+    let mut canceled = control.cancellation();
+    loop {
+        if *canceled.borrow_and_update() {
+            return;
+        }
+        if canceled.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 impl Owner {
+    #[cfg(test)]
     async fn open(
         options: Open,
         prefix: String,
         network: turbo_surf_render::NetworkEventLog,
         pages: turbo_surf_render::AuxiliaryPageEventLog,
     ) -> Result<Self, String> {
+        Self::open_controlled(options, prefix, network, pages, None).await
+    }
+
+    async fn open_controlled(
+        options: Open,
+        prefix: String,
+        network: turbo_surf_render::NetworkEventLog,
+        pages: turbo_surf_render::AuxiliaryPageEventLog,
+        control: Option<crate::opening_control::Control>,
+    ) -> Result<Self, String> {
         let driver = crate::annotated_screenshot::driver(DRIVER);
         let services = turbo_surf_render::AuxiliaryHostServices {
+            initial_cancel: control.as_ref().map(|control| control.cancel_flag()),
             events: pages,
             bootstrap: turbo_surf_render::AuxiliaryBootstrap {
                 engine_init_script: driver.clone(),
@@ -417,7 +530,12 @@ impl Owner {
         )
         .await?;
         let root = page.auxiliary_root_id()?;
-        Ok(Self { page, prefix, root })
+        Ok(Self {
+            page,
+            prefix,
+            root,
+            control,
+        })
     }
 
     fn id(&self, target: u64) -> String {
@@ -521,7 +639,7 @@ impl Owner {
                 .read_in_document(document, "return __tsNs.mcp.url();")?,
         )?;
         Ok(
-            json!({"target":self.id(target),"frame":self.frame_id(document.token()),
+            json!({"target":self.id(target),"frame":self.frame_id(document.token()),"main":document.is_main_frame(),
             "document_generation":document.generation(),"request_context_id":document.request_context_id(),"url":url,"html":html,
             "_canvas_frames":canvases,"_paint_controls":controls,"cookies":self.page.cookies(),"network":self.page.network_event_log().target_network_state(&target.to_string()),"targets":self.targets()?["targets"]}),
         )
@@ -533,9 +651,11 @@ impl Owner {
         mut stop: oneshot::Receiver<()>,
         cleanup: Arc<tokio::sync::Notify>,
     ) {
+        let control = self.control.clone();
         loop {
             let job = tokio::select! {
                 biased;
+                _ = control_canceled(control.as_ref()) => break,
                 _ = &mut stop => break,
                 _ = cleanup.notified() => {
                     self.page.flush_network_disposals();
@@ -554,6 +674,18 @@ impl Owner {
     }
 
     async fn run_job(&mut self, job: Job) {
+        let control = self.control.clone();
+        let _lease = match control
+            .as_ref()
+            .map(|control| control.job(job.canceled.clone()))
+            .transpose()
+        {
+            Ok(lease) => lease,
+            Err(error) => {
+                let _ = job.reply.send(Err(error));
+                return;
+            }
+        };
         self.page.flush_network_disposals();
         self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
         let input_document = if holds_device_input(&job.command) {
@@ -571,6 +703,7 @@ impl Owner {
         let result = tokio::select! {
             biased;
             _ = reply.closed() => None,
+            _ = control_canceled(control.as_ref()) => None,
             result = self.execute(job.address, job.command, job.deadline) => Some(result),
         };
         match result {
@@ -604,6 +737,13 @@ impl Owner {
         }
         if matches!(command, LiveCommand::List) {
             return self.observe_targets(deadline).await;
+        }
+        if let LiveCommand::Targets(command) = command {
+            let result = self.target_command(address, command, deadline).await;
+            return completed_in_time(result, deadline);
+        }
+        if let LiveCommand::ResolveFrame(query) = command {
+            return completed_in_time(self.resolve_frame(address, query, deadline), deadline);
         }
         let document = self.document(&address)?;
         self.page.set_command_budget_ms(
@@ -735,6 +875,13 @@ impl Owner {
             ),
             LiveCommand::NetworkEvents => self.network_events(),
             LiveCommand::List => self.targets(),
+            LiveCommand::Targets(command) => {
+                self.target_command(Address::default(), command, deadline)
+                    .await
+            }
+            LiveCommand::ResolveFrame(query) => {
+                self.resolve_frame(Address::default(), query, deadline)
+            }
             LiveCommand::NativeRead(command) => {
                 self.native_read(document, command, deadline, follow).await
             }
@@ -1275,6 +1422,14 @@ fn parse(value: String) -> Result<Value, String> {
     serde_json::from_str(&value).map_err(|error| format!("Native result is not JSON: {error}"))
 }
 
+fn completed_in_time(result: Result<Value, String>, deadline: Instant) -> Result<Value, String> {
+    let value = result?;
+    if Instant::now() >= deadline {
+        return Err("Retained command completed after its deadline".into());
+    }
+    Ok(value)
+}
+
 fn validate_page_scope(
     document: &turbo_surf_render::DocumentHandle,
     command: &LiveCommand,
@@ -1337,6 +1492,22 @@ fn validate_command(command: &LiveCommand) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_native_success_never_becomes_a_successful_command_reply() {
+        let value = json!({"target":"page-owned","frame":"frame-owned"});
+        assert_eq!(
+            completed_in_time(Ok(value.clone()), Instant::now() + Duration::from_secs(1)).unwrap(),
+            value
+        );
+        assert!(completed_in_time(Ok(value), Instant::now())
+            .unwrap_err()
+            .contains("deadline"));
+        assert_eq!(
+            completed_in_time(Err("native unavailable".into()), Instant::now()).unwrap_err(),
+            "native unavailable"
+        );
+    }
 
     #[test]
     fn command_limits_reject_oversized_work_before_enqueue() {
@@ -1493,6 +1664,7 @@ mod lifecycle_tests {
             cleanup: Arc::new(tokio::sync::Notify::new()),
             shutdown: Some(shutdown),
             thread: Some(std::thread::spawn(|| {})),
+            control: None,
             selected: "page-owned".into(),
             prefix: "page-".into(),
             broker: turbo_surf_render::DialogBroker::default(),

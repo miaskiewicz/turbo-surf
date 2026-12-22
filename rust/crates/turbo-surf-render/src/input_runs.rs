@@ -14,6 +14,14 @@ pub(super) fn command_cancel_flag(
         .unwrap_or_default()
 }
 
+pub(super) fn install_cancel_flag(
+    rt: &mut JsRuntime,
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    rt.v8_isolate().set_slot(host_cancel::Signal(flag.clone()));
+    rt.op_state().borrow_mut().put(CommandCancelFlag(flag));
+}
+
 struct Pending {
     context: v8::Global<v8::Context>,
     cancel: v8::Global<v8::Function>,
@@ -128,7 +136,7 @@ impl PageSession {
     /// Install this command's thread-safe cancellation signal. Each command must use
     /// a fresh flag; the signal carries no isolate or document handle across threads.
     pub fn set_command_cancel_flag(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
-        self.rt.op_state().borrow_mut().put(CommandCancelFlag(flag));
+        install_cancel_flag(&mut self.rt, flag);
     }
 
     /// Cancel a retained input run after dropping its future. The original document

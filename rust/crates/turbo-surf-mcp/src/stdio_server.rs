@@ -116,6 +116,7 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
         .filter(|_| request["method"] == "tools/call");
     let dialogs = session.dialog_access();
     let events = session.event_access();
+    let opening = session.opening_access();
     let response = {
         let operation = handle(session, &request);
         tokio::pin!(operation);
@@ -136,6 +137,12 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                     if let Some(response) = cancel.as_ref().and_then(|request| events.rpc(request)) {
                         write(output, &response).await?;
                         continue;
+                    }
+                    if let Some(request) = cancel.as_ref() {
+                        if let Some(response) = opening.rpc(request).await {
+                            write(output, &response).await?;
+                            continue;
+                        }
                     }
                     receive(&line, pending, output).await?;
                 }
@@ -415,3 +422,7 @@ mod dialog_tests;
 #[cfg(test)]
 #[path = "event_stdio_tests.rs"]
 mod event_tests;
+
+#[cfg(test)]
+#[path = "opening_stdio_tests.rs"]
+mod opening_stdio_tests;

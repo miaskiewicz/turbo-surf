@@ -13,6 +13,8 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "host_cancel.rs"]
+mod host_cancel;
 #[path = "session_init.rs"]
 pub(crate) mod session_init;
 pub use session_init::{validate_init_script, InitScript};
@@ -33,10 +35,13 @@ mod performance_snapshot;
 #[path = "affordance_scan.rs"]
 mod affordance_scan;
 // ===== end scan_affordances (#560) =====
+#[path = "runtime/frame_resolution.rs"]
+mod frame_resolution;
 #[path = "hyperlink_download.rs"]
 mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
+pub use frame_resolution::FrameLookup;
 #[path = "input_runs.rs"]
 mod input_runs;
 #[path = "module_preloads.rs"]
@@ -6041,6 +6046,9 @@ fn run_frame_init_script_active(scope: &mut v8::PinScope) -> Result<(), JsErrorB
     let source = bootstrap.init_script;
     if source.is_empty() {
         return Ok(());
+    }
+    if auxiliary_pages::has_configured_guest_init(scope, context) {
+        return auxiliary_pages::run_configured_guest_init(scope, &source, "<frame-init>");
     }
     let code = v8::String::new(scope, &source)
         .ok_or_else(|| JsErrorBox::generic("frame init source unavailable"))?;
@@ -19559,6 +19567,7 @@ impl Watchdog {
         absolute: Option<std::time::Instant>,
     ) -> Self {
         let handle = isolate.thread_safe_handle();
+        let cancellation = host_cancel::signal(isolate);
         use std::sync::atomic::Ordering;
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let watch = done.clone();
@@ -19576,10 +19585,12 @@ impl Watchdog {
         let thread = std::thread::spawn(move || {
             let start = std::time::Instant::now();
             while !watch.load(Ordering::Relaxed) {
-                if absolute.map_or_else(
-                    || start.elapsed() >= std::time::Duration::from_millis(budget_ms),
-                    |deadline| std::time::Instant::now() >= deadline,
-                ) {
+                if host_cancel::canceled(&cancellation)
+                    || absolute.map_or_else(
+                        || start.elapsed() >= std::time::Duration::from_millis(budget_ms),
+                        |deadline| std::time::Instant::now() >= deadline,
+                    )
+                {
                     timed_out.store(true, Ordering::Relaxed);
                     // Nested native callbacks can clear V8's termination state.
                     // Keep the deadline enforced until the owner joins this guard.
@@ -20457,6 +20468,7 @@ impl PageSession {
             storage,
             options.clone(),
         );
+        host_cancel::install_initial(&mut rt, auxiliary.initial_cancel.clone());
         rt.op_state()
             .borrow_mut()
             .put(session_init::Scripts(options.init_scripts.clone()));

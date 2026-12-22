@@ -892,12 +892,14 @@ impl PageSession {
                 .clone();
             let network = self.network_event_log();
             network.push(serde_json::json!({"kind":"navigation","initiator":"form","sourceTarget":pending.initiator,"url":pending.plan.url,"final_url":response.final_url,"status":response.status,"method":pending.plan.method,"response_received":true}));
+            let initial_cancel = host_cancel::signal(self.rt.v8_isolate());
             let (auxiliary, legacy_frame_bootstrap) = {
                 let state = self.rt.op_state();
                 let state = state.borrow();
                 let pages = state.borrow::<auxiliary_pages::Pages>();
                 (
                     AuxiliaryHostServices {
+                        initial_cancel,
                         initial_images: Default::default(),
                         bootstrap: pages.bootstrap.clone(),
                         root_bootstrap: pages.root_bootstrap.clone(),

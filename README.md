@@ -169,6 +169,9 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
 # targets:     list_targets, close_target, create_page, select_target, close_session
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
+# targets:     auxiliary_state, auxiliary_wait, wait_for_popup, adopt_target
+#              target_history, configure_targets, opening_state, close_opening_target, close_actor
+# frames:      frame_select, frame_main
 # dialogs:     dialog_configure, dialog_pending, dialog_respond, dialog_cancel (retained)
 # input:       mouse, mouse_actions, drag, keyboard, gestures, input_profile  # trusted native device (retained)
 # perception:  scan_affordances, element_handlers, set_of_mark_screenshot, list_scripts,
@@ -189,6 +192,10 @@ acceptance and coverage. See [dialog controls](docs/DIALOGS.md),
 [predicate waits and initial-load continuation](docs/RETAINED-WAITS.md).
 
 ### Retained targets, event diagnostics, and artifacts
+
+Popup discovery, lifecycle controls and history use the existing native owner:
+see [target tools](docs/MCP-TARGETS.md). Stateful frame selection and caller Page
+labels are described in [frames and labels](docs/MCP-FRAMES-LABELS.md).
 
 - `list_targets` returns retained pages and their live frame IDs. Use
   `select_target` to switch pages, and `close_target` to close one. Frame IDs

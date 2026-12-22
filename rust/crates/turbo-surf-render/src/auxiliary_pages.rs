@@ -1,6 +1,10 @@
 //! Host-owned Pages inside one isolate. The binding owns every WindowProxy;
 //! these strong handles last only as long as the corresponding driver Page.
 use super::*;
+
+#[path = "target_guest_bootstrap.rs"]
+mod guest_bootstrap;
+pub(super) use guest_bootstrap::{has_configured_guest_init, run_configured_guest_init};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -295,6 +299,8 @@ pub struct AuxiliaryDriverHistory {
 
 #[derive(Clone, Default)]
 pub struct AuxiliaryHostServices {
+    /// Host cancellation installed before the first authored document entry.
+    pub initial_cancel: Option<Arc<AtomicBool>>,
     /// Completed assets of this same initial document; never inherited by navigation.
     pub initial_images: InitialDocumentImages,
     pub bootstrap: AuxiliaryBootstrap,

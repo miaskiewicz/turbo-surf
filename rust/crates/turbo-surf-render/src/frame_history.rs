@@ -1,6 +1,9 @@
 //! Native request provenance belongs to the committed child document.
 use super::*;
 
+#[path = "frame_history_metadata.rs"]
+mod metadata;
+
 #[derive(Clone)]
 pub(super) struct Request {
     pub url: String,

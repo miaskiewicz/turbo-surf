@@ -1543,6 +1543,7 @@ impl Task for LiveOpenTask {
                     &engine_init_script,
                     Some(worker_network.clone()),
                     AuxiliaryHostServices {
+                        initial_cancel: None,
                         initial_images,
                         bootstrap: auxiliary_bootstrap,
                         root_bootstrap,

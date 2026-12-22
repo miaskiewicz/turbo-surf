@@ -10,6 +10,7 @@ pub struct DialogControl {
     pages: AuxiliaryPageEventLog,
     prefix: String,
     selected: String,
+    addresses: crate::target_address::AddressState,
 }
 
 impl DialogControl {
@@ -24,7 +25,13 @@ impl DialogControl {
             pages,
             prefix,
             selected,
+            addresses: Default::default(),
         }
+    }
+
+    fn with_addresses(mut self, addresses: crate::target_address::AddressState) -> Self {
+        self.addresses = addresses;
+        self
     }
 
     fn owner(&self, args: &Value) -> Result<String, String> {
@@ -32,6 +39,7 @@ impl DialogControl {
             return Err("Dialog controls address a Page, not a document or child frame".into());
         }
         let target = optional_string(args, "target")?.unwrap_or(&self.selected);
+        let target = self.addresses.resolve_id(target)?;
         let native = target
             .strip_prefix(&self.prefix)
             .ok_or("Unknown retained Page ID")?;
@@ -154,14 +162,20 @@ pub struct DialogAccess {
 impl Session {
     pub fn dialog_access(&self) -> DialogAccess {
         DialogAccess {
-            root: self.live.as_ref().map(|live| live.dialog_control()),
+            root: self.live.as_ref().map(|live| {
+                live.dialog_control()
+                    .with_addresses(self.target_address.clone())
+            }),
             named: self
                 .named_sessions
                 .iter()
                 .map(|(name, session)| {
                     (
                         name.clone(),
-                        session.live.as_ref().map(|live| live.dialog_control()),
+                        session.live.as_ref().map(|live| {
+                            live.dialog_control()
+                                .with_addresses(session.target_address.clone())
+                        }),
                     )
                 })
                 .collect(),

@@ -20,9 +20,9 @@ Logical CSS controls check the original four rectangles, actual52px image and22p
 SVG pixel boundaries, declaration order, importance, specificity, inline versus
 stylesheet declarations, min/max sizes, RTL, supported vertical writing and warm
 style/direction/writing-mode mutation. Both static addon screenshot entry points
-and shim screenshots are tested. These reductions pass; #636 remains open until
-the original small Google doodle is independently verified on an available real
-capture. A synthetic red image is not proof of the original doodle.
+and shim screenshots are tested. These repeatable controls establish the logical
+CSS fix tracked by #636. The original small Google doodle capture is unavailable;
+the red-image control proves CSS sizing, not a replay of that historical asset.
 
 The independent local Chrome control uses the same fixture HTML, viewport400×220,
 DPR1 and pinned browser156.0.8078.4 through `scripts/agent/oracle.sh`. Historical
@@ -53,7 +53,9 @@ without the former fixed-containing-block error in both engines; screenshots wer
 saved. This is a bounded server-HTML retest, not a claim about every hydrated or
 personalized Google variant or screenshot parity. The old December11 capture was
 not found. The fresh variant contains no `.Y2pIgc` doodle or `svg.Df6e2` gear nodes;
-its existence cannot close the remaining original-doodle proof in #636.
+it cannot supply historical doodle pixels. At the user's direction, the lost
+historical replay is recorded as an evidence limit rather than a functional
+blocker for the reproducible logical CSS fix.
 
 ## Reproduce
 

@@ -1,7 +1,5 @@
 {
   "base": "cf7e7855d56668c6d21fc5ac93fae807f57a7cfc",
-  "completedIssue": 635,
-  "openPartialIssue": 636,
   "deferred": {
     "surf": 639,
     "producer": 693,
@@ -21,8 +19,8 @@
     "harness/detection/layout-0811-chrome-control.mjs": "2443be5bc73e36cf518633e9cf2e7ee37e9408533b4cdfc736dbd4a157e7def1",
     "rust/playwright-shim/fixed-containing-0811.test.mjs": "d5752f080a67d478e7db840dd120ee3516ace6ade058b3db5b11f06b413ef0f3",
     "rust/playwright-shim/logical-layout-0811.test.mjs": "8d58e5432b86a454d39bbf6a62d555a6bfb8e2e6714e918656a0959545201e53",
-    "docs/LAYOUT-0811-INTEGRATION.md": "e67bf0b9dbffd2ed091daf6a5382c6f94ecfeb6834c6e73d92a6686a6f6f034b",
-    "CHANGELOG.md": "5b07b7498f960e8f27592a9ee4e799acd55060d22a34aa56cca8e64ed4fa110f"
+    "docs/LAYOUT-0811-INTEGRATION.md": "10c78313651241e8ac8334c18fc108544344ea39ac64c74dc350a8d5c9636ef7",
+    "CHANGELOG.md": "31283fa40df0160c95e18d046ff3cf26874ab1fcd7c26cc81333ffe77443d882"
   },
   "addon": {
     "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/next-635-636-20261222/addon-r1/turbo_surf_napi.node",
@@ -56,7 +54,9 @@
     "No general font/layout/paint parity claim; unpinned normal text18.5 Surf versus18 Chrome.",
     "Static fixed-owner paint fails; exact failure is deferred to DOM693/Surf639; initial10failedtests preserved.",
     "Google retest is fresh anonymous server HTML under equal offline CSP, viewport400x220/DPR1/dark theme.23geometryreads complete on both; no screenshot parity claim.",
-    "Original December11 hydrated Google capture not found; fresh variant has no original small doodle/gear.636staysopen.",
+    "Original December11 hydrated Google capture not found; fresh variant has no original small doodle/gear.Historical doodle replay is unavailable; the repeatable CSS fix is complete.",
     "No full-suite/global-floor/performance assertion. Floors and exclusions unchanged."
-  ]
+  ],
+  "completedIssues": [635, 636],
+  "acceptanceClarification": "User confirmed the old Google doodle changed and was not saved. Close the reproducible logical CSS fix with exact native/shim/Chrome controls; retain unavailable historical replay as an explicit evidence limit."
 }

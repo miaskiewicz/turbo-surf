@@ -4,8 +4,8 @@
 
 - Verify published transformed fixed-owner live geometry through the native addon
   and shim (#635). Preserve unsupported profiles and defer static fixed-owner
-  paint to #639 / Turbo-DOM #693. Add logical CSS geometry and pixel regression
-  controls; original Google doodle acceptance for #636 remains pending.
+  paint to #639 / Turbo-DOM #693. Verify logical CSS geometry, image/SVG pixels,
+  cascade and warm mutations (#636). The old Google doodle capture is unavailable.
   See [layout integration](docs/LAYOUT-0811-INTEGRATION.md).
 
 - Add bounded popup/lifecycle observation, adoption, target/frame history and

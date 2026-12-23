@@ -12,6 +12,25 @@
     create = Object.create,
     keysOf = Object.keys,
     isArray = Array.isArray;
+  const floor = Math.floor,
+    min = Math.min,
+    stringSplit = String.prototype.split;
+  const setProto = Object.setPrototypeOf,
+    iteratorSymbol = Symbol.iterator;
+  const arrayIterator = Array.prototype[iteratorSymbol];
+  const iteratorNext = Object.getPrototypeOf(apply(arrayIterator, [], [])).next;
+  const safeValues = (array) => {
+    const iterator = apply(arrayIterator, array, []);
+    return {
+      __proto__: null,
+      [iteratorSymbol]() {
+        return this;
+      },
+      next() {
+        return apply(iteratorNext, iterator, []);
+      },
+    };
+  };
   const ErrorType = __exceptionTypeError,
     Exception = DOMException,
     HostEvent = __hostEvent,
@@ -84,7 +103,7 @@
     const number = +value;
     if (!(number === number) || number === Infinity || number === -Infinity)
       throw typeFail(iface, method, `Value is outside the '${type}' value range.`);
-    const truncated = number < 0 ? -Math.floor(-number) : Math.floor(number);
+    const truncated = number < 0 ? -floor(-number) : floor(number);
     if (truncated < 0 || truncated > max)
       throw typeFail(iface, method, `Value is outside the '${type}' value range.`);
     return truncated;
@@ -119,11 +138,11 @@
     }
   };
   const arrayKey = (value, seen) => {
-    seen = seen || [];
+    seen = seen || liveArray([]);
     for (let at = 0; at < seen.length; at++) if (seen[at] === value) return null;
     seen[seen.length] = value;
     const length = value.length,
-      items = [];
+      items = liveArray([]);
     for (let at = 0; at < length; at++) {
       if (!hasOwn(value, at)) return null;
       const item = toKey(value[at], seen);
@@ -131,20 +150,21 @@
       items[at] = item;
     }
     seen.length--;
-    return { t: ARRAY, v: items };
+    return { __proto__: null, t: ARRAY, v: items };
   };
   const toKey = (value, seen) => {
-    if (typeof value === "number") return value === value ? { t: NUMBER, v: value } : null;
-    if (typeof value === "string") return { t: STRING, v: value };
+    if (typeof value === "number")
+      return value === value ? { __proto__: null, t: NUMBER, v: value } : null;
+    if (typeof value === "string") return { __proto__: null, t: STRING, v: value };
     if (value === null || typeof value !== "object") return null;
     const time = dateValue(value);
-    if (time !== undefined) return time === time ? { t: DATE, v: time } : null;
+    if (time !== undefined) return time === time ? { __proto__: null, t: DATE, v: time } : null;
     if (isArray(value)) return arrayKey(value, seen);
     const bytes = bufferBytes(value);
     if (bytes) {
-      const copy = [];
+      const copy = liveArray([]);
       for (let at = 0; at < bytes.length; at++) copy[at] = bytes[at];
-      return { t: BINARY, v: copy };
+      return { __proto__: null, t: BINARY, v: copy };
     }
     return null;
   };
@@ -174,7 +194,14 @@
       }
       case ARRAY: {
         const items = [];
-        for (let at = 0; at < key.v.length; at++) items[at] = fromKey(key.v[at]);
+        for (let at = 0; at < key.v.length; at++)
+          define(items, at, {
+            __proto__: null,
+            value: fromKey(key.v[at]),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
         return items;
       }
       default:
@@ -191,7 +218,7 @@
   const identifier = /^[$A-Z_a-zª-￿][$0-9A-Z_a-zª-￿]*$/;
   const validPathString = (path) => {
     if (path === "") return true;
-    const parts = path.split(".");
+    const parts = apply(stringSplit, path, ["."]);
     for (let at = 0; at < parts.length; at++) if (!identifier.test(parts[at])) return false;
     return true;
   };
@@ -209,11 +236,11 @@
     const path = string(value);
     return validPathString(path) ? path : false;
   };
-  const copyPath = (path) => (isArray(path) ? path.slice() : path);
+  const copyPath = (path) => (isArray(path) ? apply(arraySlice, path, []) : path);
   const NONE = {};
   const evaluateString = (value, path) => {
     if (path === "") return value;
-    const parts = path.split(".");
+    const parts = apply(stringSplit, path, ["."]);
     for (let at = 0; at < parts.length; at++) {
       const part = parts[at];
       if (typeof value === "string" && part === "length") value = value.length;
@@ -229,7 +256,7 @@
   // The key a value yields under a key path: NONE (no value), null (invalid) or a key.
   const extractKey = (value, path, multiEntry) => {
     if (isArray(path)) {
-      const items = [];
+      const items = liveArray([]);
       for (let at = 0; at < path.length; at++) {
         const item = evaluateString(value, path[at]);
         if (item === NONE) return NONE;
@@ -237,12 +264,12 @@
         if (!key) return null;
         items[at] = key;
       }
-      return { t: ARRAY, v: items };
+      return { __proto__: null, t: ARRAY, v: items };
     }
     const found = evaluateString(value, path);
     if (found === NONE) return NONE;
     if (multiEntry && isArray(found)) {
-      const keys = [];
+      const keys = liveArray([]);
       for (let at = 0; at < found.length; at++) {
         const key = toKey(found[at]);
         if (!key) continue;
@@ -251,12 +278,12 @@
           if (!compare(keys[other], key)) duplicate = true;
         if (!duplicate) keys[keys.length] = key;
       }
-      return { t: -1, v: keys };
+      return { __proto__: null, t: -1, v: keys };
     }
     return toKey(found);
   };
   const canInject = (value, path) => {
-    const parts = path.split(".");
+    const parts = apply(stringSplit, path, ["."]);
     for (let at = 0; at < parts.length - 1; at++) {
       if (value === null || typeof value !== "object") return false;
       if (!hasOwn(value, parts[at])) return true;
@@ -265,7 +292,7 @@
     return value !== null && typeof value === "object";
   };
   const inject = (value, path, key) => {
-    const parts = path.split(".");
+    const parts = apply(stringSplit, path, ["."]);
     for (let at = 0; at < parts.length - 1; at++) {
       if (!hasOwn(value, parts[at]))
         define(value, parts[at], {
@@ -305,13 +332,13 @@
   };
   const indexKeys = (index, value) => {
     const key = extractKey(value, index.keyPath, index.multiEntry);
-    if (key === NONE || key === null) return [];
-    return key.t === -1 ? key.v : [key];
+    if (key === NONE || key === null) return liveArray([]);
+    return key.t === -1 ? key.v : liveArray([key]);
   };
   const removeRecordAt = (store, at) => {
     const row = store.records[at];
     store.records.splice(at, 1);
-    for (const name of keysOf(store.indexes)) {
+    for (const name of safeValues(keysOf(store.indexes))) {
       const index = store.indexes[name];
       index.entries = index.entries.filter((entry) => compare(entry.p, row.k));
     }
@@ -349,12 +376,19 @@
       query !== null && typeof query === "object" ? apply(stateGet, states, [query]) : undefined;
     if (existing && existing.kind === "range") return existing;
     const key = validKey(iface, method, query);
-    return { kind: "range", lower: key, upper: key, lowerOpen: false, upperOpen: false };
+    return {
+      __proto__: null,
+      kind: "range",
+      lower: key,
+      upper: key,
+      lowerOpen: false,
+      upperOpen: false,
+    };
   };
   const recordsInRange = (store, range) => {
     let at =
       range && range.lower ? seek(store.records, (row) => compare(row.k, range.lower) < 0) : 0;
-    const rows = [];
+    const rows = liveArray([]);
     for (; at < store.records.length; at++) {
       const row = store.records[at];
       if (range && range.upper && compare(row.k, range.upper) > 0) break;
@@ -363,7 +397,7 @@
     return rows;
   };
   const entriesInRange = (index, range) => {
-    const rows = [];
+    const rows = liveArray([]);
     for (let at = 0; at < index.entries.length; at++)
       if (inRange(range, index.entries[at].k)) rows[rows.length] = index.entries[at];
     return rows;
@@ -383,8 +417,13 @@
   // listener threw]: the binding reports each listener's exception and flags it
   // (turbo-dom#301); listeners of events dispatched from inside the listeners do not count.
   const fire = (target, type, options) => {
-    const Ctor = options.Ctor || HostEvent,
-      init = { bubbles: !!options.bubbles, cancelable: !!options.cancelable, ...options.init };
+    const Ctor = hasOwn(options, "Ctor") ? options.Ctor : HostEvent,
+      init = {
+        __proto__: null,
+        bubbles: hasOwn(options, "bubbles") && !!options.bubbles,
+        cancelable: hasOwn(options, "cancelable") && !!options.cancelable,
+        ...(hasOwn(options, "init") ? options.init : null),
+      };
     const event = makeEvent(Ctor, type, init);
     const exception = ops.op_idb_dispatch(event, target);
     return [apply(prevented, event, []), exception];
@@ -441,7 +480,7 @@
       value: make(
         {
           [name](...args) {
-            return apply(body, this, [record(this, kind), args]);
+            return apply(body, this, [record(this, kind), liveArray(args)]);
           },
         }[name],
         name,
@@ -457,7 +496,7 @@
   };
   const newTarget = (prototype, state) => {
     const target = new Target();
-    Object.setPrototypeOf(target, prototype);
+    setProto(target, prototype);
     return bind(target, state);
   };
   const stringList = (names) => {
@@ -489,14 +528,18 @@
         );
       super(type, init);
       const options = init == null ? {} : init;
-      versionStates.set(this, {
-        oldVersion: options.oldVersion === undefined ? 0 : +options.oldVersion,
-        newVersion:
-          options.newVersion === undefined || options.newVersion === null
-            ? null
-            : +options.newVersion,
-        dataLoss: options.dataLoss === undefined ? "none" : string(options.dataLoss),
-      });
+      apply(stateSet, versionStates, [
+        this,
+        {
+          __proto__: null,
+          oldVersion: options.oldVersion === undefined ? 0 : +options.oldVersion,
+          newVersion:
+            options.newVersion === undefined || options.newVersion === null
+              ? null
+              : +options.newVersion,
+          dataLoss: options.dataLoss === undefined ? "none" : string(options.dataLoss),
+        },
+      ]);
     }
   }
   const IDBVersionChangeEvent = make(VersionChangeEvent, "IDBVersionChangeEvent", 1, true, true);
@@ -519,7 +562,7 @@
       __proto__: null,
       get: make(
         function () {
-          const value = versionStates.get(this);
+          const value = apply(stateGet, versionStates, [this]);
           if (!value) throw new ErrorType("Illegal invocation");
           return value[name];
         },
@@ -537,8 +580,9 @@
     enumerable: false,
   });
   const versionEvent = (oldVersion, newVersion) => ({
+    __proto__: null,
     Ctor: IDBVersionChangeEvent,
-    init: { oldVersion, newVersion },
+    init: { __proto__: null, oldVersion, newVersion, dataLoss: "none" },
   });
 
   // ---- requests ------------------------------------------------------------------------------
@@ -564,6 +608,7 @@
   handlers(IDBOpenDBRequest.prototype, "open", ["onblocked", "onupgradeneeded"]);
   const newRequest = (prototype, source, transaction, open) => {
     const state = {
+      __proto__: null,
       kind: "request",
       kind2: open ? "open" : undefined,
       readyState: "pending",
@@ -591,44 +636,70 @@
     return value;
   };
   const release = (value) => apply(setDelete, localRoots, [value]);
-  const arrayFilter = Array.prototype.filter,
-    arraySlice = Array.prototype.slice;
-  const arraySome = Array.prototype.some,
-    arrayFind = Array.prototype.find;
-  const arrayValues = Array.prototype[Symbol.iterator];
-  const setPrototype = Object.setPrototypeOf;
-  const liveArray = (array) => {
-    setPrototype(array, null);
-    const methods = [
-      [
-        "filter",
-        function (predicate) {
-          return liveArray(apply(arrayFilter, this, [predicate]));
-        },
-      ],
-      [
-        "slice",
-        function (...args) {
-          return liveArray(apply(arraySlice, this, args));
-        },
-      ],
-      [
-        "some",
-        function (predicate) {
-          return apply(arraySome, this, [predicate]);
-        },
-      ],
-      [
-        "find",
-        function (predicate) {
-          return apply(arrayFind, this, [predicate]);
-        },
-      ],
-      [Symbol.iterator, arrayValues],
-    ];
-    for (let i = 0; i < methods.length; i++)
-      define(array, methods[i][0], { __proto__: null, value: methods[i][1] });
-    return array;
+  const arraySlice = Array.prototype.slice;
+  const privateArrayPrototype = create(null);
+  const arrayMethods = [
+    "filter",
+    "slice",
+    "map",
+    "some",
+    "find",
+    "indexOf",
+    "splice",
+    "shift",
+    "reverse",
+  ];
+  for (let i = 0; i < arrayMethods.length; i++) {
+    const name = arrayMethods[i],
+      method = Array.prototype[name];
+    define(privateArrayPrototype, name, {
+      __proto__: null,
+      value: function (...args) {
+        const result = apply(method, this, args);
+        return isArray(result) ? liveArray(result) : result;
+      },
+    });
+  }
+  define(privateArrayPrototype, iteratorSymbol, {
+    __proto__: null,
+    value: function () {
+      return safeValues(this);
+    },
+  });
+  const liveArray = (array) => setProto(array, privateArrayPrototype);
+  const privateKey = (key) => {
+    setProto(key, null);
+    if (key.t === ARRAY || key.t === BINARY) {
+      liveArray(key.v);
+      if (key.t === ARRAY) for (let i = 0; i < key.v.length; i++) privateKey(key.v[i]);
+    }
+    return key;
+  };
+  const privateStore = (store) => {
+    if (!store) return store;
+    setProto(store, null);
+    setProto(store.indexes, null);
+    liveArray(store.records);
+    if (isArray(store.keyPath)) liveArray(store.keyPath);
+    for (let i = 0; i < store.records.length; i++) {
+      const row = store.records[i];
+      setProto(row, null);
+      privateKey(row.k);
+    }
+    const names = keysOf(store.indexes);
+    for (let i = 0; i < names.length; i++) {
+      const index = store.indexes[names[i]];
+      setProto(index, null);
+      liveArray(index.entries);
+      if (isArray(index.keyPath)) liveArray(index.keyPath);
+      for (let at = 0; at < index.entries.length; at++) {
+        const entry = index.entries[at];
+        setProto(entry, null);
+        privateKey(entry.k);
+        privateKey(entry.p);
+      }
+    }
+    return store;
   };
   const live = (registry, name, kind, action, value) =>
     ops.op_idb_live(realm, registry.unpartitioned, name, kind, action, value);
@@ -645,16 +716,23 @@
     }
     return db;
   };
-  const loadStore = (db, name) => ops.op_idb_load(realm, db.registry.unpartitioned, db.name, name);
+  const loadStore = (db, name) =>
+    privateStore(ops.op_idb_load(realm, db.registry.unpartitioned, db.name, name));
   const loadDatabase = (registry, name, force = false) => {
     const saved = ops.op_idb_load(realm, registry.unpartitioned, name);
     let db = registry.dbs[name];
     if (!db)
-      db = registry.dbs[name] = connectLists({ name, version: 0, stores: create(null), registry });
+      db = registry.dbs[name] = connectLists({
+        __proto__: null,
+        name,
+        version: 0,
+        stores: create(null),
+        registry,
+      });
     if (force || db.version !== (saved?.version || 0) || !db.loaded) {
       db.version = saved?.version || 0;
       db.stores = create(null);
-      for (const name of saved?.names || []) db.stores[name] = loadStore(db, name);
+      for (const name of safeValues(saved?.names || [])) db.stores[name] = loadStore(db, name);
       db.loaded = true;
     }
     return db;
@@ -662,15 +740,21 @@
   const deleteBacking = (registry, name) => ops.op_idb_delete(realm, registry.unpartitioned, name);
   const refreshTransaction = (transaction) => {
     if (transaction.mode === "versionchange") return;
-    for (const name of transaction.scope) {
+    for (const name of safeValues(transaction.scope)) {
       const saved = loadStore(transaction.db, name);
       if (!saved) continue;
       const store = transaction.db.stores[name];
       store.records = saved.records;
       store.current = saved.current;
-      for (const name of keysOf(store.indexes))
+      for (const name of safeValues(keysOf(store.indexes)))
         store.indexes[name].entries = saved.indexes[name].entries;
     }
+  };
+  __G.tagStorageBridgeTransaction = (transaction, token) => {
+    define(record(transaction, "transaction"), "hostStorageToken", {
+      __proto__: null,
+      value: token,
+    });
   };
   const persistTransaction = (transaction) => {
     if (transaction.mode === "readonly") return;
@@ -678,8 +762,17 @@
     const replace = transaction.mode === "versionchange";
     const names = replace ? keysOf(db.stores) : transaction.scope;
     const data = create(null);
-    for (const name of names) data[name] = db.stores[name];
-    ops.op_idb_save(realm, db.registry.unpartitioned, db.name, db.version, names, data, replace);
+    for (const name of safeValues(names)) data[name] = db.stores[name];
+    ops.op_idb_save(
+      realm,
+      db.registry.unpartitioned,
+      db.name,
+      db.version,
+      names,
+      data,
+      replace,
+      transaction.hostStorageToken || "",
+    );
   };
 
   // ---- factory -------------------------------------------------------------------------------
@@ -688,7 +781,7 @@
       let registry;
       try {
         ops.op_idb_registry(realm, factory.unpartitioned);
-        registry = { unpartitioned: factory.unpartitioned, dbs: create(null) };
+        registry = { __proto__: null, unpartitioned: factory.unpartitioned, dbs: create(null) };
       } catch {
         throw new Exception("The user denied permission to access the database.", "SecurityError");
       }
@@ -699,7 +792,7 @@
   define(__G, "idbFactory", {
     __proto__: null,
     value: (unpartitioned) => {
-      const state = { kind: "factory", unpartitioned, registry: null };
+      const state = { __proto__: null, kind: "factory", unpartitioned, registry: null };
       return bind(create(IDBFactory.prototype), state);
     },
     writable: true,
@@ -778,7 +871,7 @@
         db.version = version;
         connection.version = version;
         const transaction = newTransaction(connection, keysOf(db.stores), "versionchange");
-        transaction.upgrade = { snapshot, created, request };
+        transaction.upgrade = { __proto__: null, snapshot, created, request };
         request.transaction = transaction;
         request.result = connection.public;
         request.readyState = "done";
@@ -817,11 +910,11 @@
           }
         };
         transaction.state = "active";
-        const [, exception] = fire(
+        const exception = fire(
           request.public,
           "upgradeneeded",
           versionEvent(oldVersion, version),
-        );
+        )[1];
         if (transaction.state === "active") transaction.state = "inactive";
         if (exception && transaction.state !== "finished")
           abortTransaction(
@@ -831,7 +924,7 @@
         pump(transaction);
       });
     };
-    queueOperation(registry, name, { run });
+    queueOperation(registry, name, { __proto__: null, run });
   };
   const deleteDatabase = (factory, request, name) => {
     const registry = registryOf(factory);
@@ -862,14 +955,14 @@
       number === Infinity ||
       number === -Infinity ||
       number < 0 ||
-      Math.floor(number) > 9007199254740991
+      floor(number) > 9007199254740991
     )
       throw typeFail(
         "IDBFactory",
         "open",
         "Value is outside the 'unsigned long long' value range.",
       );
-    const version = Math.floor(number);
+    const version = floor(number);
     if (version === 0) throw typeFail("IDBFactory", "open", "The version provided must not be 0.");
     return version;
   };
@@ -915,14 +1008,20 @@
   // ---- database / connection -----------------------------------------------------------------
   const snapshotStore = (store) => {
     const indexes = create(null);
-    for (const name of keysOf(store.indexes)) {
+    for (const name of safeValues(keysOf(store.indexes))) {
       const index = store.indexes[name];
-      indexes[name] = { index, name: index.name, entries: index.entries.slice() };
+      indexes[name] = {
+        __proto__: null,
+        index,
+        name: index.name,
+        entries: liveArray(apply(arraySlice, index.entries, [])),
+      };
     }
     return {
+      __proto__: null,
       store,
       name: store.name,
-      records: store.records.slice(),
+      records: liveArray(apply(arraySlice, store.records, [])),
       current: store.current,
       indexes,
     };
@@ -933,7 +1032,7 @@
     store.records = snapshot.records;
     store.current = snapshot.current;
     store.indexes = create(null);
-    for (const name of keysOf(snapshot.indexes)) {
+    for (const name of safeValues(keysOf(snapshot.indexes))) {
       const saved = snapshot.indexes[name];
       saved.index.name = saved.name;
       saved.index.entries = saved.entries;
@@ -944,20 +1043,26 @@
   };
   const snapshotDatabase = (db) => {
     const stores = create(null);
-    for (const name of keysOf(db.stores)) stores[name] = snapshotStore(db.stores[name]);
-    return { version: db.version, stores, all: db.allStores ? db.allStores.slice() : [] };
+    for (const name of safeValues(keysOf(db.stores))) stores[name] = snapshotStore(db.stores[name]);
+    return {
+      __proto__: null,
+      version: db.version,
+      stores,
+      all: db.allStores ? db.allStores.slice() : [],
+    };
   };
   const restoreDatabase = (db, snapshot) => {
     db.version = snapshot.version;
-    for (const name of keysOf(db.stores)) db.stores[name].deleted = true;
+    for (const name of safeValues(keysOf(db.stores))) db.stores[name].deleted = true;
     db.stores = create(null);
-    for (const name of keysOf(snapshot.stores)) {
+    for (const name of safeValues(keysOf(snapshot.stores))) {
       restoreStore(snapshot.stores[name]);
       db.stores[name] = snapshot.stores[name].store;
     }
   };
   const newConnection = (db) => {
     const connection = {
+      __proto__: null,
       kind: "database",
       db,
       version: db.version,
@@ -982,7 +1087,7 @@
       release(connection);
       const waiters = db.waiters;
       db.waiters = [];
-      for (const waiter of waiters) if (!waiter()) dbLive(db, 3, 2, waiter);
+      for (const waiter of safeValues(waiters)) if (!waiter()) dbLive(db, 3, 2, waiter);
     };
     connection.onIdle = finish;
     finish();
@@ -1044,11 +1149,12 @@
         "InvalidAccessError",
       );
     const store = {
+      __proto__: null,
       name,
       keyPath,
       autoIncrement,
       current: 1,
-      records: [],
+      records: liveArray([]),
       indexes: create(null),
       deleted: false,
     };
@@ -1079,7 +1185,7 @@
       args[0] !== null &&
       typeof args[0][Symbol.iterator] === "function"
         ? Array.from(args[0], string)
-        : [string(args[0])];
+        : liveArray([string(args[0])]);
     const mode = args[1] === undefined ? "readonly" : string(args[1]);
     if (mode !== "readonly" && mode !== "readwrite" && mode !== "versionchange")
       throw typeFail(
@@ -1126,7 +1232,7 @@
         "transaction",
         "The mode provided ('versionchange') is not one of 'readonly' or 'readwrite'.",
       );
-    names = names.filter((name, at) => names.indexOf(name) === at);
+    names = liveArray(names).filter((name, at) => names.indexOf(name) === at);
     const transaction = newTransaction(state, names, mode);
     task(() => {
       if (transaction.state === "active") transaction.state = "inactive";
@@ -1138,18 +1244,19 @@
   // ---- transactions --------------------------------------------------------------------------
   const newTransaction = (connection, scope, mode) => {
     const transaction = {
+      __proto__: null,
       kind: "transaction",
       connection,
       db: connection.db,
-      scope: scope.slice(),
+      scope: liveArray(apply(arraySlice, scope, [])),
       mode,
       state: "active",
       started: false,
       scheduled: false,
-      requests: [],
+      requests: liveArray([]),
       error: null,
       handles: create(null),
-      snapshots: [],
+      snapshots: liveArray([]),
       upgrade: null,
       onFinish: null,
       public: null,
@@ -1237,7 +1344,7 @@
       request.result = outcome[1];
       request.error = null;
       if (!committing) transaction.state = "active";
-      const [, exception] = fire(request.public, "success", {});
+      const exception = fire(request.public, "success", {})[1];
       if (!committing && transaction.state === "active") transaction.state = "inactive";
       if (exception && transaction.state !== "finished")
         abortTransaction(
@@ -1248,10 +1355,12 @@
       request.result = undefined;
       request.error = outcome[1];
       if (!committing) transaction.state = "active";
-      const [cancelled, exception] = fire(request.public, "error", {
+      const dispatched = fire(request.public, "error", {
         bubbles: true,
         cancelable: true,
       });
+      const cancelled = dispatched[0],
+        exception = dispatched[1];
       if (!committing && transaction.state === "active") transaction.state = "inactive";
       if (transaction.state !== "finished") {
         if (exception)
@@ -1269,15 +1378,15 @@
     transaction.error = error;
     for (let at = transaction.snapshots.length - 1; at >= 0; at--)
       restoreStore(transaction.snapshots[at]);
-    transaction.snapshots = [];
+    transaction.snapshots = liveArray([]);
     if (transaction.upgrade) {
       restoreDatabase(transaction.db, transaction.upgrade.snapshot);
       transaction.connection.version = transaction.upgrade.snapshot.version;
     }
     const pending = transaction.requests;
-    transaction.requests = [];
+    transaction.requests = liveArray([]);
     task(() => {
-      for (const entry of pending) {
+      for (const entry of safeValues(pending)) {
         const request = entry.request;
         request.readyState = "done";
         request.result = undefined;
@@ -1293,7 +1402,7 @@
   };
   const ensureSnapshot = (transaction, store) => {
     if (transaction.upgrade) return;
-    for (const snapshot of transaction.snapshots) if (snapshot.store === store) return;
+    for (const snapshot of safeValues(transaction.snapshots)) if (snapshot.store === store) return;
     transaction.snapshots[transaction.snapshots.length] = snapshotStore(store);
   };
   const TX = IDBTransaction.prototype;
@@ -1340,9 +1449,9 @@
 
   // ---- object stores and indexes ----------------------------------------------------------
   const storeHandle = (transaction, store) => {
-    for (const handle of transaction.handles[store.name] ? [transaction.handles[store.name]] : [])
-      if (record(handle).store === store) return handle;
-    const state = { kind: "store", transaction, store, indexes: create(null) };
+    const existing = transaction.handles[store.name];
+    if (existing && record(existing).store === store) return existing;
+    const state = { __proto__: null, kind: "store", transaction, store, indexes: create(null) };
     const handle = bind(create(IDBObjectStore.prototype), state);
     transaction.handles[store.name] = handle;
     return handle;
@@ -1350,7 +1459,13 @@
   const indexHandle = (storeState, index) => {
     const existing = storeState.indexes[index.name];
     if (existing && record(existing).index === index) return existing;
-    const state = { kind: "index", store: storeState, index, transaction: storeState.transaction };
+    const state = {
+      __proto__: null,
+      kind: "index",
+      store: storeState,
+      index,
+      transaction: storeState.transaction,
+    };
     const handle = bind(create(IDBIndex.prototype), state);
     storeState.indexes[index.name] = handle;
     return handle;
@@ -1375,7 +1490,7 @@
   };
   const place = (transaction, source, operation, existing) => {
     const request = existing || newRequest(IDBRequest.prototype, source, transaction);
-    transaction.requests[transaction.requests.length] = { request, operation };
+    transaction.requests[transaction.requests.length] = { __proto__: null, request, operation };
     pump(transaction);
     return request;
   };
@@ -1387,15 +1502,15 @@
     if (!key) {
       if (store.current > 9007199254740992)
         throw new Exception("Key generator has reached its maximum value.", "ConstraintError");
-      key = { t: NUMBER, v: store.current++ };
+      key = { __proto__: null, t: NUMBER, v: store.current++ };
       if (store.keyPath !== null) inject(value, store.keyPath, key.v);
     } else if (store.autoIncrement && key.t === NUMBER && key.v >= store.current)
-      store.current = Math.floor(Math.min(key.v, 9007199254740992)) + 1;
+      store.current = floor(min(key.v, 9007199254740992)) + 1;
     const at = findRecord(store, key);
     if (at >= 0 && noOverwrite)
       throw new Exception("Key already exists in the object store.", "ConstraintError");
-    const indexed = [];
-    for (const name of keysOf(store.indexes)) {
+    const indexed = liveArray([]);
+    for (const name of safeValues(keysOf(store.indexes))) {
       const index = store.indexes[name];
       const keys = indexKeys(index, value);
       if (uniqueClash(index, keys, key))
@@ -1410,10 +1525,14 @@
     store.records.splice(
       seek(store.records, (row) => compare(row.k, key) < 0),
       0,
-      { k: key, v: value },
+      { __proto__: null, k: key, v: value },
     );
-    for (const [index, keys] of indexed)
-      for (const indexKey of keys) insertEntry(index, { k: indexKey, p: key });
+    for (let i = 0; i < indexed.length; i++) {
+      const index = indexed[i][0],
+        keys = indexed[i][1];
+      for (let at = 0; at < keys.length; at++)
+        insertEntry(index, { __proto__: null, k: keys[at], p: key });
+    }
     return fromKey(key);
   };
   const write = (storeState, method, args, noOverwrite) => {
@@ -1642,8 +1761,9 @@
     const { store, transaction } = state;
     return place(transaction, this, () => {
       ensureSnapshot(transaction, store);
-      store.records = [];
-      for (const name of keysOf(store.indexes)) store.indexes[name].entries = [];
+      store.records = liveArray([]);
+      for (const name of safeValues(keysOf(store.indexes)))
+        store.indexes[name].entries = liveArray([]);
       return undefined;
     }).public;
   });

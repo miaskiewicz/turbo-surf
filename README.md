@@ -23,6 +23,8 @@ or compare pages with [visual and URL diffs](docs/MCP-DIFF.md).
 Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
+Retained [storage tools](docs/MCP-STORAGE.md) and opt-in [content boundaries](docs/MCP-OUTPUT-POLICY.md) expose bounded storage and output controls.
+
 Crawl policy and forced-colors: [crawl controls](docs/MCP-CRAWL-POLICY.md),
 [effective media](docs/FORCED-COLORS-0811.md).
 

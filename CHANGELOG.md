@@ -2,6 +2,14 @@
 
 ## [0.8.11] - Unreleased
 
+- Add addressed Web Storage get/set/clear/export/import and existing IndexedDB
+  get/set/clear tools (#607), with native atomic imports, real transaction commits,
+  UTF-16 preservation and bounded cancellation cleanup. Missing keys, JSON null
+  and unsupported stored values stay distinct. See [storage tools](docs/MCP-STORAGE.md).
+- Add opt-in process nonce content boundaries and a global encoded MCP output cap
+  covering ordinary, error and busy-control replies (#596). Oversize errors state
+  that the operation may already have taken effect. See [output policy](docs/MCP-OUTPUT-POLICY.md).
+
 - Add crawl concurrency, navigation-attempt spacing, bounded retry/Retry-After,
   opt-in robots enforcement and a shared page/robots user agent (#625).
   Redirect hops remain inside the navigator. See [crawl policy](docs/MCP-CRAWL-POLICY.md).

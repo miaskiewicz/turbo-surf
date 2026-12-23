@@ -43,6 +43,7 @@ pub(crate) enum LiveCommand {
     CaptureAssets(crate::capture_tools::AssetRequest),
     Eval(String),
     Read(String),
+    Storage(Value),
     Input(Value),
     // ===== mcp native mouse (#539) =====
     /// Typed native mouse primitives routed through `mouse_input_in_document`.
@@ -125,6 +126,7 @@ pub(crate) struct Open {
 }
 
 struct Job {
+    source_epoch: Option<u64>,
     address: Address,
     command: LiveCommand,
     deadline: Instant,
@@ -140,6 +142,7 @@ impl Drop for CancelOnDrop {
 }
 
 pub(crate) struct LiveActor {
+    pub(crate) sources: crate::output_sources::Sources,
     sender: mpsc::Sender<Job>,
     cleanup: Arc<tokio::sync::Notify>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -225,6 +228,8 @@ impl LiveActor {
         if options.html.len() > MAX_HTML {
             return Err("Retained Page HTML exceeds 16 MiB".into());
         }
+        let sources = crate::output_sources::Sources::default();
+        let actor_sources = sources.clone();
         let prefix = format!("page-{}-", NEXT_ACTOR.fetch_add(1, Ordering::Relaxed));
         let (sender, receiver) = mpsc::channel(MAX_QUEUE);
         let (shutdown, stop) = oneshot::channel();
@@ -265,6 +270,7 @@ impl LiveActor {
                     stop,
                     ready,
                     ActorServices {
+                        sources: actor_sources,
                         network: actor_network,
                         cleanup: actor_cleanup,
                         pages: actor_pages,
@@ -290,6 +296,7 @@ impl LiveActor {
                 admission.disarm();
                 Ok((
                     Self {
+                        sources,
                         sender,
                         cleanup,
                         shutdown: Some(shutdown),
@@ -324,6 +331,7 @@ impl LiveActor {
         let _cancel_on_drop = CancelOnDrop(Arc::clone(&canceled));
         self.sender
             .try_send(Job {
+                source_epoch: self.sources.epoch(),
                 address,
                 command,
                 deadline: Instant::now() + Duration::from_millis(timeout_ms),
@@ -379,6 +387,7 @@ fn actor_thread(
         stop,
         ready,
         ActorServices {
+            sources: Default::default(),
             network: events.0,
             cleanup: events.1,
             pages,
@@ -388,6 +397,7 @@ fn actor_thread(
 }
 
 struct ActorServices {
+    sources: crate::output_sources::Sources,
     network: turbo_surf_render::NetworkEventLog,
     cleanup: Arc<tokio::sync::Notify>,
     pages: turbo_surf_render::AuxiliaryPageEventLog,
@@ -403,6 +413,7 @@ fn controlled_actor_thread(
     services: ActorServices,
 ) {
     let ActorServices {
+        sources,
         network,
         cleanup,
         pages,
@@ -426,6 +437,8 @@ fn controlled_actor_thread(
         };
         match owner {
             Ok(mut owner) => {
+                owner.source_epoch = sources.epoch();
+                owner.sources = sources;
                 if control.as_ref().is_some_and(|control| control.cancel_flag().load(Ordering::Acquire)) {
                     let _ = ready.send(Err("Retained actor opening cancelled".into()));
                     owner.page.close();
@@ -446,6 +459,8 @@ fn controlled_actor_thread(
 }
 
 struct Owner {
+    source_epoch: Option<u64>,
+    sources: crate::output_sources::Sources,
     page: PageSession,
     prefix: String,
     root: u64,
@@ -531,6 +546,8 @@ impl Owner {
         .await?;
         let root = page.auxiliary_root_id()?;
         Ok(Self {
+            source_epoch: None,
+            sources: Default::default(),
             page,
             prefix,
             root,
@@ -625,6 +642,7 @@ impl Owner {
         document: &turbo_surf_render::DocumentHandle,
         canvases: &str,
     ) -> Result<Value, String> {
+        self.sources.note(self.source_epoch, document.origin());
         let html = self.page.serialize_in_document(document)?;
         if html.len() > MAX_HTML {
             return Err("Retained Page snapshot exceeds 16 MiB".into());
@@ -674,6 +692,7 @@ impl Owner {
     }
 
     async fn run_job(&mut self, job: Job) {
+        self.source_epoch = job.source_epoch;
         let control = self.control.clone();
         let _lease = match control
             .as_ref()
@@ -688,7 +707,8 @@ impl Owner {
         };
         self.page.flush_network_disposals();
         self.page.set_command_cancel_flag(Arc::clone(&job.canceled));
-        let input_document = if holds_device_input(&job.command) {
+        let storage_command = matches!(&job.command, LiveCommand::Storage(_));
+        let input_document = if storage_command || holds_device_input(&job.command) {
             match self.document(&job.address) {
                 Ok(document) => Some(document),
                 Err(error) => {
@@ -714,10 +734,13 @@ impl Owner {
                 if let Some(document) = input_document {
                     // The execution future is gone before native held-input cleanup.
                     // If cleanup fails, retire only this Page instead of reusing unsafe input state.
-                    let _ = self
-                        .page
-                        .cancel_document_input(&document)
-                        .or_else(|_| self.page.close_target(document.page_id()));
+                    let cleanup = if storage_command {
+                        self.page.cancel_storage_in_document(&document)
+                    } else {
+                        self.page.cancel_document_input(&document).map(|_| ())
+                    };
+                    let _ =
+                        cleanup.or_else(|_| self.page.close_target(document.page_id()).map(|_| ()));
                 }
             }
         }
@@ -795,6 +818,7 @@ impl Owner {
         deadline: Instant,
         follow: bool,
     ) -> Result<Value, String> {
+        self.sources.note(self.source_epoch, document.origin());
         let target = document.page_id();
         validate_page_scope(&document, &command)?;
         match command {
@@ -830,6 +854,13 @@ impl Owner {
             LiveCommand::Read(source) => {
                 self.read_document(document, source, follow, deadline).await
             }
+            LiveCommand::Storage(command) => {
+                let result = self
+                    .page
+                    .storage_in_document(&document, &command.to_string())
+                    .await;
+                completed_in_time(result.and_then(parse), deadline)
+            }
             LiveCommand::Input(steps) => {
                 self.page.input_in_document(&document, &steps).await?;
                 self.snapshot(target)
@@ -848,6 +879,7 @@ impl Owner {
             // ===== end mcp native mouse (#539) =====
             LiveCommand::Snapshot => {
                 let document = self.progress(document, follow, deadline).await?;
+                self.sources.note(self.source_epoch, document.origin());
                 self.document_snapshot(&document)
             }
             LiveCommand::Navigate { url, history } => {
@@ -896,6 +928,7 @@ impl Owner {
         deadline: Instant,
     ) -> Result<Value, String> {
         let document = self.progress(document, follow, deadline).await?;
+        self.sources.note(self.source_epoch, document.origin());
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or("Asset capture timed out")?;
@@ -934,6 +967,7 @@ impl Owner {
         deadline: Instant,
     ) -> Result<Value, String> {
         let document = self.progress(document, follow, deadline).await?;
+        self.sources.note(self.source_epoch, document.origin());
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or("Native read timed out")?;
@@ -1046,6 +1080,7 @@ impl Owner {
         follow: bool,
     ) -> Result<Value, String> {
         let document = self.progress(document, follow, deadline).await?;
+        self.sources.note(self.source_epoch, document.origin());
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or("Native read timed out")?;
@@ -1238,6 +1273,7 @@ impl Owner {
                     .max(1) as u64,
             )?;
             document = self.progress(document, follow, deadline).await?;
+            self.sources.note(self.source_epoch, document.origin());
             let remaining = deadline
                 .checked_duration_since(Instant::now())
                 .ok_or("Retained wait timed out")?;
@@ -1599,6 +1635,7 @@ mod lifecycle_tests {
         actor
             .sender
             .try_send(Job {
+                source_epoch: None,
                 address: address.clone(),
                 command: LiveCommand::Eval("globalThis.shouldNotRun=1".into()),
                 deadline: Instant::now() + Duration::from_secs(5),
@@ -1610,6 +1647,7 @@ mod lifecycle_tests {
         actor
             .sender
             .try_send(Job {
+                source_epoch: None,
                 address,
                 command: LiveCommand::Eval("globalThis.shouldNotRun=2".into()),
                 deadline: Instant::now() - Duration::from_millis(1),
@@ -1660,6 +1698,7 @@ mod lifecycle_tests {
         let (sender, mut receiver) = mpsc::channel(1);
         let (shutdown, _stop) = oneshot::channel();
         let actor = LiveActor {
+            sources: Default::default(),
             sender,
             cleanup: Arc::new(tokio::sync::Notify::new()),
             shutdown: Some(shutdown),
@@ -2160,6 +2199,7 @@ mod lifecycle_tests {
         drop(receiver);
         owner
             .run_job(Job {
+                source_epoch: None,
                 address: Address {
                     target: Some(owner.id(owner.root)),
                     ..Default::default()

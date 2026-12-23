@@ -218,6 +218,8 @@ mod blob_urls;
 mod form_navigation;
 #[path = "privacy_sandbox.rs"]
 mod privacy_sandbox;
+#[path = "storage_bridge.rs"]
+mod storage_bridge;
 #[path = "storage_state.rs"]
 mod storage_state;
 #[path = "sync_xhr.rs"]
@@ -8048,6 +8050,7 @@ fn retire_frame_tree_impl<'s>(
                 web_transport_native::retire_context(scope, context);
                 crate::message_ports::retire_context(scope, context);
                 blob_urls::retire_context(scope, context);
+                storage_bridge::retire(scope, context);
                 storage_events::retire(context);
                 retire_frame_identity(scope, context, preserved);
                 turbo_dom_browser_env::host_internals::retire_context(context);
@@ -8201,6 +8204,7 @@ fn initialize_new_frame<'s>(
     window_proxy::install_document(scope);
 
     let namespace = crate::browser_env::engine_namespace(scope).ok_or_else(|| {
+        storage_bridge::retire(scope, context);
         storage_events::retire(context);
         indexeddb_store::retire_context(scope, context);
         resident_image_assets::retire(context);
@@ -10275,6 +10279,11 @@ deno_core::extension!(
         op_storage_access_handle,
         op_storage_access_state,
         op_storage_call,
+        storage_bridge::op_storage_host,
+        storage_bridge::op_storage_origin,
+        storage_bridge::op_storage_output,
+        storage_bridge::op_storage_data_object,
+        storage_bridge::op_storage_bridge_ready,
         storage_events::op_storage_events_factory,
         storage_events::op_storage_events,
         storage_events::op_storage_event_create,
@@ -13543,6 +13552,7 @@ __BodyParamsString=URLSearchParams.prototype.toString;
 "##,
     include_str!("window_location.js"),
     include_str!("indexeddb.js"),
+    include_str!("storage_bridge.js"),
     r##"
 
 // Document metadata is live and owned by Document.prototype; native body/head
@@ -21536,6 +21546,10 @@ impl PageSession {
 
     /// Tear down: reset the binding while the isolate is still alive, then drop it.
     pub fn close(mut self) {
+        self.close_in_place();
+    }
+
+    fn close_in_place(&mut self) {
         let _activation = self.rt.activation_key().enter();
         self.script_inventory.take();
         {

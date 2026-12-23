@@ -25,6 +25,7 @@ struct Factory {
     registration: u64,
     membership: Arc<Membership>,
 }
+#[derive(Clone)]
 pub(super) struct Target {
     context: v8::Weak<v8::Context>,
     session: bool,
@@ -235,6 +236,50 @@ pub(super) fn commit(
     Ok(wake)
 }
 
+/// One staged host import publishes all real mutations after every queue admits them.
+pub(super) fn commit_batch(
+    state: &mut OpState,
+    recipients: Vec<Target>,
+    subscribers: &[std::sync::Weak<std::sync::Mutex<Inbox>>],
+    area: u32,
+    mutations: Vec<Mutation>,
+    apply: impl FnOnce() -> Result<(), JsErrorBox>,
+) -> Result<Vec<std::task::Waker>, JsErrorBox> {
+    let mutations = mutations.into_iter().map(Arc::new).collect::<Vec<_>>();
+    let bytes = mutations
+        .iter()
+        .map(|mutation| payload_bytes(mutation))
+        .sum::<usize>();
+    if !recipients.is_empty() {
+        let queue = state.borrow::<Queue>();
+        if queue.bytes.saturating_add(bytes) > 64 * 1024 * 1024
+            || queue
+                .tasks
+                .len()
+                .saturating_add(recipients.len().saturating_mul(mutations.len()))
+                > 8192
+        {
+            return Err(JsErrorBox::range_error(
+                "Pending storage event budget exceeded",
+            ));
+        }
+    }
+    let own = state
+        .has::<Queue>()
+        .then(|| state.borrow::<Queue>().inbox.clone());
+    let wake = crate::storage_inbox::broadcast_batch_commit(
+        subscribers,
+        own.as_ref(),
+        area,
+        &mutations,
+        apply,
+    )?;
+    for mutation in mutations {
+        publish_shared(state, recipients.clone(), mutation);
+    }
+    Ok(wake)
+}
+
 fn optional_string<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     value: &Option<Vec<u16>>,
@@ -406,3 +451,7 @@ pub(super) fn op_storage_event_create<'s>(
         .call(scope, receiver, &[])
         .ok_or_else(|| JsErrorBox::generic("Event creation interrupted"))
 }
+
+#[cfg(test)]
+#[path = "storage_events_batch_tests.rs"]
+mod batch_tests;

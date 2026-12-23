@@ -223,7 +223,7 @@ fn document_tool(name: &str) -> bool {
         "set_content",
         "continue_hydration",
     ];
-    TOOLS.contains(&name)
+    TOOLS.contains(&name) || crate::storage_tools::handles(name)
 }
 fn alias_field(state: &AddressState, args: &mut Value, key: &str) -> Result<(), String> {
     if let Some(value) = args.get(key) {

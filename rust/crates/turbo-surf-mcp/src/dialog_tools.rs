@@ -215,9 +215,15 @@ impl DialogAccess {
                 )
             }
         };
-        let result = match self.call(name, args) {
-            Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),
-            Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
+        let result = crate::output_policy::tool_result(
+            self.call(name, args),
+            crate::output_policy::Origin::Unavailable(
+                "Busy control output may include multiple or historical origins".into(),
+            ),
+        );
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => return Some(crate::err(id.clone(), -32603, &error)),
         };
         Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
     }

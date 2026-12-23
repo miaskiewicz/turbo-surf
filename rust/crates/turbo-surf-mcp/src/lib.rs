@@ -26,6 +26,8 @@ pub use event_hub::EventHub;
 
 pub mod checkpoints;
 mod named_sessions;
+mod output_policy;
+mod output_sources;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
@@ -112,7 +114,9 @@ mod snapshot_shape;
 mod snapshot_tools;
 mod snapshot_views;
 // ===== storage_inspect (#566) =====
+mod storage_dispatch;
 mod storage_inspect;
+mod storage_tools;
 // ===== end storage_inspect (#566) =====
 // ===== workflows (#549) =====
 mod workflows;
@@ -4268,6 +4272,7 @@ pub fn tools() -> Value {
     capture_tools::schemas(&mut list);
     annotated_screenshot::schemas(&mut list);
     locator_tools::schemas(&mut list);
+    storage_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
     snapshot_shape::schemas(&mut list);
     a11y_audit::schemas(&mut list);
@@ -4471,7 +4476,7 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     } else {
         args
     };
-    if let Some(result) = artifact_tools::call(session, name, args).await {
+    if let Some(result) = storage_dispatch::before_live(session, name, args).await {
         return result;
     }
     if let Some(result) = call_live_features(session, name, args).await {
@@ -5023,13 +5028,16 @@ async fn tools_call(session: &mut Session, params: &Value) -> Result<Value, Stri
     if !is_listed_tool(name) {
         return Err(format!("unknown tool: {name}"));
     }
-    // MCP content envelope: a single text block carrying the serialized result.
-    Ok(match call_tool(session, name, &args).await {
-        Ok(Value::String(s)) => json!({ "content": [{ "type": "text", "text": s }] }),
-        Ok(other) => json!({ "content": [{ "type": "text",
-            "text": serde_json::to_string(&other).unwrap_or_default() }] }),
-        Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
-    })
+    output_policy::process_policy()?;
+    output_sources::begin(session, &args);
+    let result = call_tool(session, name, &args).await;
+    let origin = output_sources::finish(session, name, &args);
+    output_policy::tool_result(result, origin)
+}
+
+/// Validate process-wide output settings before accepting server requests.
+pub fn validate_output_policy() -> Result<(), String> {
+    output_policy::process_policy().map(|_| ())
 }
 
 /// Handle one JSON-RPC message, returning the response object (or `None` for a
@@ -11038,3 +11046,12 @@ mod dialog_acceptance_tests;
 #[cfg(test)]
 #[path = "media_capture_tests.rs"]
 mod media_capture_tests;
+
+#[cfg(test)]
+mod storage_acceptance_tests;
+
+#[cfg(test)]
+mod output_sources_native_tests;
+
+#[cfg(test)]
+mod output_policy_workflow_tests;

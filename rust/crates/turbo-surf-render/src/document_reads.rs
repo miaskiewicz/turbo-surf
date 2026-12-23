@@ -202,6 +202,23 @@ impl PageSession {
         handle: &DocumentHandle,
         source: &str,
     ) -> Result<String, String> {
+        self.eval_document_command(handle, source, false).await
+    }
+
+    pub(super) async fn eval_engine_in_document(
+        &mut self,
+        handle: &DocumentHandle,
+        source: &str,
+    ) -> Result<String, String> {
+        self.eval_document_command(handle, source, true).await
+    }
+
+    async fn eval_document_command(
+        &mut self,
+        handle: &DocumentHandle,
+        source: &str,
+        engine: bool,
+    ) -> Result<String, String> {
         let key = self.rt.activation_key();
         key.during(async {
             auxiliary_navigation::reconcile_expired_source_modules(&mut self.rt, handle.page_id())?;
@@ -211,7 +228,7 @@ impl PageSession {
                 std::time::Duration::from_millis(budget),
                 execution.run(async {
                     let selected = input_documents::resolve(&mut self.rt, handle)?;
-                    let value = execute(&mut self.rt, handle, source, false)?;
+                    let value = execute(&mut self.rt, handle, source, engine)?;
                     let completion = {
                         deno_core::scope!(scope, self.rt);
                         let context = v8::Local::new(scope, selected);

@@ -169,6 +169,7 @@ async fn serve_with_limit<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     mut output: W,
     limit: usize,
 ) -> std::io::Result<()> {
+    turbo_surf_mcp::validate_output_policy().map_err(std::io::Error::other)?;
     let mut session = Session::new();
     let mut lines = BoundedLines::new(input, limit);
     let mut pending = VecDeque::new();

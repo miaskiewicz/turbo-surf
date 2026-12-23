@@ -1,0 +1,62 @@
+{
+  "base": "cf7e7855d56668c6d21fc5ac93fae807f57a7cfc",
+  "completedIssue": 635,
+  "openPartialIssue": 636,
+  "deferred": {
+    "surf": 639,
+    "producer": 693,
+    "milestone": "v0.9.0"
+  },
+  "producer": {
+    "version": "0.8.11",
+    "releaseSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "sourceUnchanged": true
+  },
+  "sourceSha256": {
+    "harness/detection/layout-0811-fixtures.mjs": "58dd15dbb4b42830282ccbf79a4532e8ad6702add49f2ef71265447c0b65e110",
+    "harness/detection/layout-0811-fixtures.test.mjs": "03af59b5ccf97c0e58d5c333a1ee41ab1e94d662b60bbaa3b5b8106f8747e910",
+    "harness/detection/fixed-containing-0811.test.mjs": "82b3564255d92babb3ca535a4ce12bb1b2c7500875743a6956d983e07bef8e37",
+    "harness/detection/logical-layout-0811-fixtures.mjs": "b017244bb3d848f91e179c4a079d90baf39b160c5149c762e04c5c8ee8b288a9",
+    "harness/detection/logical-layout-0811.test.mjs": "a99218d2f41f3ca8326c76979d8713bc8dfacbf463ba30f9abe1cdb671ace2d1",
+    "harness/detection/layout-0811-chrome-control.mjs": "2443be5bc73e36cf518633e9cf2e7ee37e9408533b4cdfc736dbd4a157e7def1",
+    "rust/playwright-shim/fixed-containing-0811.test.mjs": "d5752f080a67d478e7db840dd120ee3516ace6ade058b3db5b11f06b413ef0f3",
+    "rust/playwright-shim/logical-layout-0811.test.mjs": "8d58e5432b86a454d39bbf6a62d555a6bfb8e2e6714e918656a0959545201e53",
+    "docs/LAYOUT-0811-INTEGRATION.md": "e67bf0b9dbffd2ed091daf6a5382c6f94ecfeb6834c6e73d92a6686a6f6f034b",
+    "CHANGELOG.md": "5b07b7498f960e8f27592a9ee4e799acd55060d22a34aa56cca8e64ed4fa110f"
+  },
+  "addon": {
+    "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/next-635-636-20261222/addon-r1/turbo_surf_napi.node",
+    "sha256": "fb4cd9b1b95e1a5edb33ecfa5221e4a052b64752d27cc4f792acc0ee0424a8eb",
+    "buildExit": 0,
+    "buildSecondsReportedByCargo": 103,
+    "version": "0.8.11"
+  },
+  "tests": {
+    "nativeAndShim": {
+      "passed": 46,
+      "failed": 0,
+      "skipped": 0,
+      "log": "native-r3.log"
+    },
+    "independentChrome": {
+      "browser": "156.0.8078.4",
+      "states": 23,
+      "passed": 23,
+      "log": "chrome-r1.json"
+    },
+    "authoredFixtureHelpers": {
+      "unitTests": 4,
+      "linePercent": 100,
+      "branchPercent": 100,
+      "functionPercent": 100,
+      "scope": ["layout-0811-fixtures.mjs", "logical-layout-0811-fixtures.mjs"]
+    }
+  },
+  "limitations": [
+    "No general font/layout/paint parity claim; unpinned normal text18.5 Surf versus18 Chrome.",
+    "Static fixed-owner paint fails; exact failure is deferred to DOM693/Surf639; initial10failedtests preserved.",
+    "Google retest is fresh anonymous server HTML under equal offline CSP, viewport400x220/DPR1/dark theme.23geometryreads complete on both; no screenshot parity claim.",
+    "Original December11 hydrated Google capture not found; fresh variant has no original small doodle/gear.636staysopen.",
+    "No full-suite/global-floor/performance assertion. Floors and exclusions unchanged."
+  ]
+}

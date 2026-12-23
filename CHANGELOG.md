@@ -2,6 +2,12 @@
 
 ## [0.8.11] - Unreleased
 
+- Verify published transformed fixed-owner live geometry through the native addon
+  and shim (#635). Preserve unsupported profiles and defer static fixed-owner
+  paint to #639 / Turbo-DOM #693. Add logical CSS geometry and pixel regression
+  controls; original Google doodle acceptance for #636 remains pending.
+  See [layout integration](docs/LAYOUT-0811-INTEGRATION.md).
+
 - Add bounded popup/lifecycle observation, adoption, target/frame history and
   guest bootstrap configuration through the retained MCP owner (#612). Opening
   cancellation and actor closure wait for native teardown and thread join.

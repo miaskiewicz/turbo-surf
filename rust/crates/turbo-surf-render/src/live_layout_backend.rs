@@ -264,7 +264,7 @@ pub(crate) fn viewport<'s>(
     context: v8::Local<'s, v8::Context>,
 ) -> Result<std::rc::Rc<Viewport>, String> {
     let value = viewport_at_depth(scope, context, 0)?;
-    Ok(emulated_viewport(scope, value))
+    emulated_viewport(scope, context, value)
 }
 
 /// Capture the same native dimensions exposed by CSSOM, never guest getters.
@@ -276,19 +276,56 @@ pub(crate) fn request_viewport<'s>(
     Ok([viewport.width.ceil() as u32, viewport.height.ceil() as u32])
 }
 
-fn emulated_viewport(
-    scope: &mut v8::PinScope,
+fn emulated_viewport<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
     value: std::rc::Rc<Viewport>,
-) -> std::rc::Rc<Viewport> {
+) -> Result<std::rc::Rc<Viewport>, String> {
     let state = deno_core::JsRuntime::op_state_from(scope);
     let host = state
         .borrow()
         .borrow::<crate::runtime::BrowserStorage>()
         .with_emulation(|options| value.host.emulated(options));
+    synchronize_media(scope, context, host)?;
     if host == value.host {
-        return value;
+        return Ok(value);
     }
-    std::rc::Rc::new(Viewport { host, ..*value })
+    Ok(std::rc::Rc::new(Viewport { host, ..*value }))
+}
+
+struct ObservedMedia(HostMedia);
+fn synchronize_media<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    host: HostMedia,
+) -> Result<(), String> {
+    if context
+        .get_slot::<ObservedMedia>()
+        .is_some_and(|observed| observed.0 == host)
+    {
+        return Ok(());
+    }
+    let scope = &mut v8::ContextScope::new(scope, context);
+    crate::browser_env::run_engine_script(scope, "__tsNs.invalidateComputedStyles();")
+        .ok_or("Native media cache invalidation failed")?;
+    context.set_slot(std::rc::Rc::new(ObservedMedia(host)));
+    Ok(())
+}
+fn synchronize_element_media<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> Result<(), String> {
+    let _owner = turbo_dom_browser_env::host_internals::enter_document_of(scope, receiver);
+    let context = turbo_dom_browser_env::host_internals::current_document_context(scope)
+        .ok_or("Native media owner unavailable")?;
+    let Some(value) = context.get_slot::<Viewport>() else {
+        return Ok(());
+    };
+    let host = deno_core::JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<crate::runtime::BrowserStorage>()
+        .with_emulation(|options| value.host.emulated(options));
+    synchronize_media(scope, context, host)
 }
 
 fn viewport_at_depth<'s>(
@@ -331,7 +368,7 @@ fn frame_content_size<'s>(
         .owner_context
         .ok_or("frame layout owner unavailable")?;
     let viewport = viewport_at_depth(scope, context, depth)?;
-    let viewport = emulated_viewport(scope, viewport);
+    let viewport = emulated_viewport(scope, context, viewport)?;
     let view = resolve(scope, &mut input, viewport.as_ref())?;
     let id = crate::live_layout::source_id(input.tree.document_id(), input.handle);
     let source = view
@@ -600,6 +637,16 @@ fn set_resource_query(input: &mut crate::live_layout_dom::NativeLayoutInput<'_>,
 }
 
 fn measure<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+    visual_rect: bool,
+    rect_only: bool,
+) -> Result<Geometry, String> {
+    synchronize_element_media(scope, receiver)?;
+    measure_current(scope, receiver, visual_rect, rect_only)
+}
+
+fn measure_current<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Object>,
     visual_rect: bool,
@@ -2554,6 +2601,78 @@ pub(crate) fn op_live_media_match<'s>(
     let viewport = viewport(scope, context).map_err(JsErrorBox::generic)?;
     crate::live_stylesheets::Conditions::media(viewport.as_ref(), source)
         .map_err(JsErrorBox::generic)
+}
+
+fn producer_media_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callback: v8::Local<'s, v8::Function>,
+    namespace: v8::Local<'s, v8::Object>,
+    window: v8::Local<'s, v8::Object>,
+    source: &str,
+) -> Result<bool, String> {
+    let source = v8::String::new(scope, source).ok_or("Media query allocation failed")?;
+    let value = callback
+        .call(scope, namespace.into(), &[source.into(), window.into()])
+        .ok_or("Producer media evaluation failed")?;
+    v8::Local::<v8::Boolean>::try_from(value)
+        .map(|value| value.value())
+        .map_err(|_| "Producer media provider returned a non-boolean result".into())
+}
+#[op2(nofast, reentrant)]
+pub(crate) fn op_capture_media_defaults<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    window: v8::Local<'s, v8::Object>,
+    callback: v8::Local<'s, v8::Function>,
+    namespace: v8::Local<'s, v8::Object>,
+) -> Result<bool, JsErrorBox> {
+    let context = window
+        .get_creation_context(scope)
+        .filter(|context| window.strict_equals(context.global(scope).into()))
+        .ok_or_else(|| JsErrorBox::type_error("Illegal media owner"))?;
+    if context
+        .get_slot::<crate::media_defaults::CapturedMedia>()
+        .is_some()
+    {
+        return Ok(false);
+    }
+    // Bootstrap calls this before guest execution, once per actual document realm.
+    v8::tc_scope!(let scope,scope);
+    let defaults = crate::media_defaults::CapturedMedia::capture(|source| {
+        producer_media_value(scope, callback, namespace, window, source)
+    })
+    .map_err(JsErrorBox::generic)?;
+    context.set_slot(std::rc::Rc::new(defaults));
+    Ok(true)
+}
+#[op2(nofast, reentrant)]
+pub(crate) fn op_live_media_provider<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    window: v8::Local<'s, v8::Object>,
+    #[string] source: &str,
+) -> Result<bool, JsErrorBox> {
+    if source.len() > 65536 {
+        return Err(JsErrorBox::range_error("Media query exceeds 64 KiB"));
+    }
+    let context = window
+        .get_creation_context(scope)
+        .filter(|context| window.strict_equals(context.global(scope).into()))
+        .ok_or_else(|| JsErrorBox::type_error("Illegal media owner"))?;
+    let view = viewport(scope, context).map_err(JsErrorBox::generic)?;
+    let media = ViewportMedia {
+        width: view.width,
+        height: view.height,
+        initial_font_size: 16.0,
+        device_scale: view.device_scale as f32,
+        host: view.host,
+    };
+    let defaults = context
+        .get_slot::<crate::media_defaults::CapturedMedia>()
+        .ok_or_else(|| JsErrorBox::generic("Native media defaults unavailable"))?;
+    let result = media.matches_with(source, &mut |feature| match media.host_feature(feature) {
+        Some(value) => value,
+        None => Ok(defaults.feature(feature)),
+    });
+    result.map_err(JsErrorBox::generic)
 }
 
 /// The admitted child viewport's affine map into its parent's viewport.

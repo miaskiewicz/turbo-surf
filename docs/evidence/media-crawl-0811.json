@@ -1,0 +1,666 @@
+{
+  "schema": "surf-media-crawl-0811-v1",
+  "date": "2026-12-23",
+  "base": "fff140a49e00474c1e9418a432ffb1d2ee07a3a8",
+  "issues": [625, 637],
+  "producer": {
+    "version": "0.8.11",
+    "releaseSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "sourceUnchanged": true,
+    "cargoLockSha256": "ea4d5128f0ce711d95fad90225ef67beb3b5bbaa18e04da6846b166d5d55982b"
+  },
+  "sourceSha256": {
+    "rust/crates/turbo-surf-core/src/crawl.rs": "b9c6accb07009b7d8a8d397661cde279adbcf01ffe4c6add2d249bb9a3fdd9d0",
+    "rust/crates/turbo-surf-core/src/crawl_policy_tests.rs": "811a13a8bd63dd2f3e6ca8d4fbc23647ecf57390c9420c9b77b5a1d58abc2821",
+    "rust/crates/turbo-surf-core/src/robots.rs": "45d7d709ed8abcfe6e0128b2cef2dadf99a4765268c36df6d7251dec7e64dd69",
+    "rust/crates/turbo-surf-core/src/robots_failure_policy_tests.rs": "f4cb60e3d9eef232bd0e6d93ef8534823870006d74ad3fdc02fc4a7ea6f28fc2",
+    "rust/crates/turbo-surf-mcp/src/crawl_tools.rs": "6a84cc81981fc46335b090b592662d894966f6edb1f336ba087ccff47df95ee5",
+    "rust/crates/turbo-surf-mcp/src/crawl_tools_tests.rs": "7c6cde2bbc6d4b294209d60ccd63a4f4294ba3fba7b01c84cd7b0c1c21e3977d",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "d28c753cf57eaf2390ba2f52cdd36e2d9441b184615970be5bc32d2defab9a9d",
+    "rust/crates/turbo-surf-mcp/src/media_capture_tests.rs": "fbdaedba668f8fbeaa2662aef9df12189fc89bd2f51642b8111227e130aeee0e",
+    "rust/crates/turbo-surf-napi/src/lib.rs": "0e0d4357ffb10e9d34e5f2f0cf16ab5eaad03377921f1085a6228bfbdb383260",
+    "rust/crates/turbo-surf-napi/src/screenshot_media_tests.rs": "d4a5dec47cf39fe9bca185ce984816501f770fabb6e60b13cdf41e64c3d33e4a",
+    "rust/crates/turbo-surf-napi/src/screenshot_options.rs": "82f07c6e561913187bc88cee2d3da808bd88e3c8c51218f36e43bb57e217cebb",
+    "rust/crates/turbo-surf-napi/src/screenshot_resources.rs": "38c4075856a0c3e2f0521c2622dc30e57a5a66a395d5faeff1322e52212a8553",
+    "rust/crates/turbo-surf-page/src/crawl_policy_tests.rs": "3c0709a3df115d01525a3e8970fcc271b597b855e6e3103440fa4e32aa9c86e3",
+    "rust/crates/turbo-surf-page/src/lib.rs": "8e4acd80e3273208dd8c766cca04532fc3055be7d33f4ef3176a11db9f04047e",
+    "rust/crates/turbo-surf-render/src/browser_emulation.rs": "a0ae2324201f59d4c6bb15737f5ca75859b5bbfcd48dd8fea05c328cd7cc6445",
+    "rust/crates/turbo-surf-render/src/geometry_backend.rs": "49c850af310d436fa5223cace4c19d9787f38a896731ffc4f88b314a7e1e7f3d",
+    "rust/crates/turbo-surf-render/src/lib.rs": "85ff9fc3d5feae300f5d120269cab32d95b020db7fc3ea77a2378cef114b5399",
+    "rust/crates/turbo-surf-render/src/live_layout_backend.rs": "c11667e875286203cbd27a0894b016cb5bfbab0b6a94222f11d6316cf05eb20b",
+    "rust/crates/turbo-surf-render/src/live_layout_media.rs": "fd6d6ac6a911c287d0ee03ff5d9c08daf80ab656493383405f8876e35c0e1dcc",
+    "rust/crates/turbo-surf-render/src/media_defaults.rs": "c832f7d17542889dc92cf3344a3f3817668a4b911fc420217bb360ae9db1076e",
+    "rust/crates/turbo-surf-render/src/media_defaults_tests.rs": "b15d6e95726841014dc0a51020afcd24bd2714169e04235ff6a445bec83178d7",
+    "rust/crates/turbo-surf-render/src/media_environment.rs": "15f03fc64721f0c801f09fefe1a6a796337a8379722a305d44a77d143b3ea320",
+    "rust/crates/turbo-surf-render/src/media_provider.js": "c1c3622f6c493da5cd3b2283a62e4c491b3065d94cde21d77a3b2e8b65fd187f",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "3bdd2192053acd994cc6e6dabe7e9aa6c079f2f1fba88f758e8545dbe173baf4",
+    "rust/crates/turbo-surf-render/tests/forced_colors.rs": "78f1bf6a21badeebb36841d879c408e1af7a499f04caabfe39269861a8fbff4d",
+    "rust/playwright-shim/index.mjs": "d0a575eca644250808a9847caa4414d5a660538bbae7292d9aeb9718b490ff2b",
+    "rust/playwright-shim/screenshot-media.mjs": "b24ccc655199bb2f1ab8fbccf394c213c46b1518893749ae021b2256324a5160",
+    "rust/playwright-shim/screenshot-media.test.mjs": "fdc6c81abca6ac91b079946586acea2f61432306e6d9c5b14b76a31771ab91ba",
+    "rust/playwright-shim/forced-colors-0811.test.mjs": "122107c6afa58e4155b5e5b04db8de867e89114010927942efaf8ac306c0b9cc",
+    "harness/detection/forced-colors-0811.test.mjs": "b0625380cea498d3604fd9fd48b966cbaa8c5848358b13f68b701d2645abd280",
+    "harness/detection/forced-colors-0811-fixtures.mjs": "3ca92039b687f21f0a253f1369257cf0f433a41fd5dc9a972f2dae380606e375",
+    "harness/detection/forced-colors-0811-chrome-control.mjs": "daeb1236ed1f45e382b915f4159496b9fcd881fba3d91dc3934b928d0684d7da",
+    "harness/detection/media-provider-helper.test.mjs": "18bd6ead2c934c2c529f1a52f053769c8c2be2d3369e640c80990de1610d0bad",
+    "rust/playwright-shim/legacy-cc-0811.test.mjs": "edfd17124f0c1e3323b69be16abfa62033935fd0c5bb982aae4cce79403ccdbb",
+    "docs/MCP-CRAWL-POLICY.md": "f0444740aea9bc57b89ed906eaacc8183358ff53998e89e6bbaa3879d37c7410",
+    "docs/FORCED-COLORS-0811.md": "8dd39a57edba7d8a2591646bcc91170146fc6d31df1c9f2781c8d433e507b64d",
+    "CHANGELOG.md": "2ed4255aee4afc5b4b352100c17dd12e0375fa71400f6797f7c5be822390ac26",
+    "README.md": "f7d4128bf11ee01b4d94f6839621b027bfba8f5f4e50012a8f6300e05bae3c71"
+  },
+  "addon": {
+    "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/media-crawl-637-625-20261223/rust-r16/addon/turbo_surf_napi.node",
+    "sha256": "6599490f688449a1c86f8a7f152c8a1263d9caaaf62568fa51d2bb583e8dd6f2",
+    "version": "0.8.11"
+  },
+  "tests": {
+    "rust": 99,
+    "featureNode": 15,
+    "relatedNativeAndShimNode": 68,
+    "additionalUniqueCcUnitTests": 6,
+    "uniqueNodeTotal": 89,
+    "repeatedMediaUnitTests": 3,
+    "failed": 0,
+    "skipped": 0,
+    "rustCohorts": [
+      {
+        "id": "mcp-crawl",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-e261ac7835934934",
+          "crawl_tools::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "crawl_tools::tests::actual_robots_server_failure_blocks_enforced_crawl_but_missing_policy_does_not",
+          "crawl_tools::tests::batch_dispatch_rejects_crawl_only_policy_before_urls_or_network",
+          "crawl_tools::tests::batch_does_not_silently_accept_unimplemented_crawl_policy",
+          "crawl_tools::tests::defaults_and_all_advertised_options_are_typed_and_bounded",
+          "crawl_tools::tests::discovery_exposes_the_actual_crawl_policy",
+          "crawl_tools::tests::input_robots_and_user_agent_validation_precede_network_work",
+          "crawl_tools::tests::localhost_crawl_enforces_robots_real_ua_delay_and_retries",
+          "crawl_tools::tests::localhost_robots_override_and_retry_after_budget_are_explicit",
+          "crawl_tools::tests::numeric_admission_covers_each_bound_and_invalid_type"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "mcp-media",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-e261ac7835934934",
+          "media_capture_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "media_capture_tests::actual_mcp_pixels_follow_active_inactive_warm_changes_and_owner_isolation",
+          "media_capture_tests::original_inactive_google_button_reduction_has_no_host_border",
+          "media_capture_tests::unknown_and_negated_unknown_media_do_not_create_a_border"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "render-emulation",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-98a99c43f0270007",
+          "browser_emulation::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "browser_emulation::tests::context_hints_follow_live_preferences_and_keep_owner_isolation",
+          "browser_emulation::tests::extra_headers_reach_transport_with_case_insensitive_request_overrides",
+          "browser_emulation::tests::forced_colors_are_typed_atomic_and_context_isolated",
+          "browser_emulation::tests::locale_defaults_are_per_context_and_authored_language_still_wins",
+          "browser_emulation::tests::preferences_validate_before_replacing_live_state",
+          "browser_emulation::tests::tab_preferences_are_isolated_and_session_clones_share_updates"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "render-media-env",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-98a99c43f0270007",
+          "media_environment::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "media_environment::tests::invalid_outer_media_and_non_screen_resources_do_not_require_host_capability",
+          "media_environment::tests::nested_rule_groups_keep_forced_color_dependencies_and_empty_styles_inert",
+          "media_environment::tests::public_storage_environment_uses_actual_emulation_and_reset",
+          "media_environment::tests::supports_conditions_preserve_sensitive_and_inactive_ancestor_admission",
+          "media_environment::tests::unknown_source_admission_parses_rules_not_text_and_respects_inactive_ancestors",
+          "media_environment::tests::unknown_stays_unknown_and_only_sensitive_queries_require_capability"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "render-media-defaults",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-98a99c43f0270007",
+          "media_defaults::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "media_defaults::tests::bounded_capture_keeps_missing_or_out_of_probe_values_unknown",
+          "media_defaults::tests::capture_failures_are_atomic_and_keep_the_exact_cause",
+          "media_defaults::tests::captured_keywords_preserve_actual_values_boolean_and_unknown_logic",
+          "media_defaults::tests::captured_numeric_values_cover_plain_boolean_ranges_intervals_and_invalid_types"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "render-media-matcher",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-98a99c43f0270007",
+          "live_layout_media::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "live_layout_media::tests::appearance_refreshes_on_existing_media_and_explicit_preferences_win",
+          "live_layout_media::tests::boolean_ratio_orientation_and_unknown_conditions_match_chrome",
+          "live_layout_media::tests::captured_host_modes_use_real_keyword_and_boolean_semantics",
+          "live_layout_media::tests::emulation_overrides_native_media_preferences_without_changing_defaults",
+          "live_layout_media::tests::invalid_preference_values_stay_unknown_under_negation_without_host_reads",
+          "live_layout_media::tests::logically_decisive_viewport_conditions_do_not_require_unrelated_host_features",
+          "live_layout_media::tests::media_queries_reject_trailing_tokens_and_unmodeled_features_are_no_match",
+          "live_layout_media::tests::missing_known_host_features_and_invalid_viewports_are_explicit",
+          "live_layout_media::tests::resolution_and_device_pixel_ratio_resolve_against_the_device_scale",
+          "live_layout_media::tests::resolution_dppx_converts_every_unit",
+          "live_layout_media::tests::unmodeled_media_feature_logs_once_then_evaluates_no_match",
+          "live_layout_media::tests::viewport_features_use_actual_dimensions_ranges_negation_and_initial_font_units",
+          "live_layout_media::tests::zero_sized_viewport_media_matches_independent_chrome_ratio_controls"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "core-crawl",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_core-07fc26c1c000691e",
+          "crawl::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "crawl::policy_tests::a_second_origin_can_raise_the_host_delay_without_reusing_the_old_slot",
+          "crawl::policy_tests::cancelling_during_retry_wait_never_sends_a_late_request",
+          "crawl::policy_tests::concurrency_caps_apply_before_yielding_robots_admission",
+          "crawl::policy_tests::default_robots_prepare_has_no_network_admission_and_cache_refresh_is_real",
+          "crawl::policy_tests::different_nondefault_ports_keep_independent_host_authority_slots",
+          "crawl::policy_tests::dropping_crawl_aborts_the_owned_inflight_navigator_future",
+          "crawl::policy_tests::invalid_options_reject_before_spawning_or_fetching",
+          "crawl::policy_tests::invalid_robots_delay_and_invalid_options_never_reach_navigator",
+          "crawl::policy_tests::nonzero_robots_delay_is_strict_and_ignore_override_is_real",
+          "crawl::policy_tests::oversized_retry_after_returns_real_failure_without_early_retry",
+          "crawl::policy_tests::panicking_owned_worker_reports_error_and_retires_the_other_workers",
+          "crawl::policy_tests::real_robots_fetch_and_first_page_share_spacing_across_origins_and_cache_hits",
+          "crawl::policy_tests::real_robots_prepare_rejects_unbounded_delay_and_cancels_owned_fetch",
+          "crawl::policy_tests::retry_after_and_transport_backoff_hold_for_actual_attempts",
+          "crawl::policy_tests::retry_after_uses_delta_seconds_and_real_http_dates_without_overflow",
+          "crawl::policy_tests::retry_backoff_is_bounded_and_never_shortens_the_server_delay",
+          "crawl::policy_tests::strict_start_spacing_covers_parallel_first_attempts_and_retries",
+          "crawl::policy_tests::terminal_errors_count_toward_page_budget_and_zero_pages_do_no_work",
+          "crawl::tests::accept_link_same_host_and_scheme",
+          "crawl::tests::allow_predicate_blocks",
+          "crawl::tests::cap_hit_during_publish_stops_worker",
+          "crawl::tests::claim_defers_at_cap_and_reports_politeness_wait",
+          "crawl::tests::crawls_and_follows_links_same_host",
+          "crawl::tests::error_pages_recorded",
+          "crawl::tests::gives_up_when_retry_budget_zero",
+          "crawl::tests::host_blocked_true_when_host_unparseable",
+          "crawl::tests::record_of_falls_back_to_item_url_when_nav_url_empty",
+          "crawl::tests::respects_max_depth",
+          "crawl::tests::respects_max_pages",
+          "crawl::tests::retries_retryable_status_then_succeeds",
+          "crawl::tests::retryable_statuses",
+          "crawl::tests::robots_crawl_delay_folds_into_politeness",
+          "crawl::tests::robots_gate_skips_disallowed",
+          "crawl::tests::shared_robots_cache_integration",
+          "crawl::tests::shared_robots_gate_delegates_allowed_and_crawl_delay"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "core-robots",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_core-07fc26c1c000691e",
+          "robots::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "robots::failure_policy_tests::legacy_probe_stays_permissive_and_opt_in_clears_its_cached_failure",
+          "robots::failure_policy_tests::strict_cached_failure_expires_and_successful_rules_replace_it",
+          "robots::failure_policy_tests::strict_unreachable_policy_denies_server_and_network_errors_but_not_404",
+          "robots::tests::cache_allows_and_crawl_delay",
+          "robots::tests::empty_disallow_and_unknown_field",
+          "robots::tests::glob_wildcards_and_anchor",
+          "robots::tests::grouped_agents_share_rules_until_a_rule_appears",
+          "robots::tests::longest_match_wins",
+          "robots::tests::non_2xx_allows_all",
+          "robots::tests::non_numeric_crawl_delay_ignored_and_no_group_match",
+          "robots::tests::rules_before_any_user_agent_are_ignored",
+          "robots::tests::specific_agent_beats_star",
+          "robots::tests::ttl_caches_then_refetches",
+          "robots::tests::unreachable_fetch_allows_all"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "page-crawl",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_page-e1f92e71b38a4665",
+          "crawl",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "crawl_policy_tests::navigator_preserves_real_retry_after_and_sends_the_selected_crawl_agent",
+          "tests::crawl_follows_real_parsed_links"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "napi-media",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_napi-441b03abb5106185",
+          "screenshot_options::media_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "screenshot_options::media_tests::actual_host_unknown_is_rejected_only_when_source_cascade_depends_on_it",
+          "screenshot_options::media_tests::explicit_media_controls_actual_border_pixels_without_os_palette_emulation",
+          "screenshot_options::media_tests::media_options_validate_typed_overrides_and_explicit_host_resets",
+          "screenshot_options::media_tests::source_options_reject_invalid_internal_media_before_raster_preparation"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "napi-planner",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_napi-441b03abb5106185",
+          "screenshot_resources::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "screenshot_resources::tests::resource_plan_uses_the_same_forced_color_branch_as_capture"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "native-media",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/forced_colors-5a375575c461a388",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "forced_colors_child_view_and_captured_primordials_keep_actual_context_authority",
+          "forced_colors_none_active_none_refresh_private_styles_and_warm_geometry"
+        ],
+        "exit": 0
+      }
+    ],
+    "nodeCommands": [
+      [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "harness/detection/forced-colors-0811.test.mjs",
+        "rust/playwright-shim/forced-colors-0811.test.mjs",
+        "rust/playwright-shim/screenshot-media.test.mjs",
+        "harness/detection/media-provider-helper.test.mjs"
+      ],
+      [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "harness/detection/footer-layout.test.mjs",
+        "harness/detection/logical-layout-0811.test.mjs",
+        "rust/playwright-shim/footer-layout.test.mjs",
+        "rust/playwright-shim/logical-layout-0811.test.mjs",
+        "rust/playwright-shim/screenshot-options.test.mjs",
+        "rust/playwright-shim/screenshot-scene.test.mjs",
+        "rust/playwright-shim/fragment-hyperlink.test.mjs",
+        "rust/playwright-shim/route-network-events.test.mjs",
+        "rust/playwright-shim/intercepted-owner.test.mjs"
+      ],
+      [
+        "node",
+        "--test",
+        "--experimental-test-coverage",
+        "--test-coverage-include=**/screenshot-media.mjs",
+        "rust/playwright-shim/screenshot-media.test.mjs",
+        "rust/playwright-shim/legacy-cc-0811.test.mjs"
+      ]
+    ]
+  },
+  "authoredCoverage": {
+    "scope": "Changed production source against base, mapped by actual LLVM lines and emitted branch ranges. Unit and native/related tests combined; not full-repository or per-crate floor proof.",
+    "counts": {
+      "coveredLines": 969,
+      "mappedAuthoredLines": 975,
+      "coveredArms": 136,
+      "emittedAuthoredArms": 140
+    },
+    "linePercent": 99.38461538461539,
+    "branchArmPercent": 97.14285714285714,
+    "allSixTestObjectsAndSignedAddonRetained": true,
+    "testCodeExcludedFromProductionCounts": true,
+    "remainingGaps": [
+      {
+        "path": "rust/crates/turbo-surf-page/src/lib.rs",
+        "lines": [162],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+        "lines": [322, 2636],
+        "arms": [
+          {
+            "range": [321, 9, 321, 20],
+            "arm": "false"
+          },
+          {
+            "range": [2632, 8, 2634, 19],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/live_layout_media.rs",
+        "lines": [423],
+        "arms": [
+          {
+            "range": [422, 13, 422, 66],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/media_defaults.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [148, 20, 148, 46],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/media_environment.rs",
+        "lines": [178, 184],
+        "arms": []
+      }
+    ],
+    "tools": {
+      "merger": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.98.0-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata",
+        "sha256": "8219cc21b846b087e2f7d2dd6ded6b8aec62f9390209d50eebb4fa3e00370ecf",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.8-rust-1.98.0-stable\n  Optimized build."
+      },
+      "reader": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-cov",
+        "sha256": "8d9a94c64410b5337b4cb1edb3bf4278ea41b7d479cd3adf7ba8c1d7653ac136",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.1-rust-1.99.1-stable\n  Optimized build."
+      }
+    },
+    "limits": [
+      "Mapped changed production lines/arms only; no full-repo floor claim.",
+      "LLVM23 reader works around historical LLVM22 exporter crash; merger matches actual rustcLLVM22.",
+      "All six test objects plus actual signed addon included; no object or mapped source is removed to improve a percentage."
+    ],
+    "objects": [
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-98a99c43f0270007",
+        "sha256": "24fbb73e9ea2fa475236fcfc749e844741ff507237b24802c07c690d64caf978"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_napi-441b03abb5106185",
+        "sha256": "28ae536a5bef68f9481bcb0724bd51f97bf691c994015623e8e54d849d784280"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/forced_colors-5a375575c461a388",
+        "sha256": "68e04eeb6deb39aceec6938024c0965bb6b40fa028e2b5a95fe7f4d9a81a79db"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_page-e1f92e71b38a4665",
+        "sha256": "541017a5329564447455255a244ce1c3110b89c508c02e6fa410420ec61878c3"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_core-07fc26c1c000691e",
+        "sha256": "d553757f5a97fb6402ece396e3db7dc1dd5aee20e366010f8d709a1cfa2d73af"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-e261ac7835934934",
+        "sha256": "1136379650222776e6166a5224f67ede45e0fb4645acdbd477ec07c388f18f02"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/media-crawl-637-625-20261223/rust-r16/addon/turbo_surf_napi.node",
+        "sha256": "6599490f688449a1c86f8a7f152c8a1263d9caaaf62568fa51d2bb583e8dd6f2"
+      }
+    ],
+    "artifactSha256": {
+      "llvmExport": "e8c9ca1b4b983401331c94558c34d1029762048e99e0fbf470e7954c41828a93",
+      "lcov": "e3967ac0a33329ae2c1dc164e602ce225e44bd893931b7eaecbfeb76f65ce6d9",
+      "tests": "fd550927a8c6f0aa0282596565d0c4b2acb03d811c7da703a66d8cbcfe7b6797"
+    }
+  },
+  "javascriptUnitCoverage": {
+    "screenshotMedia": {
+      "linePercent": 100,
+      "branchPercent": 100,
+      "functionPercent": 100
+    },
+    "nativeMediaDispatchFactory": {
+      "coveredV8Ranges": 15,
+      "emittedV8Ranges": 15
+    },
+    "ccHelpers": {
+      "method": "Actual helper text extracted from current index.mjs; named sourceURLs identify emitted V8 ranges. No helper copies and no native addon imported.",
+      "pure_test_result": "6/6PASS",
+      "files": {
+        "rust/playwright-shim/index.mjs": "d0a575eca644250808a9847caa4414d5a660538bbae7292d9aeb9718b490ff2b",
+        "rust/playwright-shim/legacy-cc-0811.test.mjs": "edfd17124f0c1e3323b69be16abfa62033935fd0c5bb982aae4cce79403ccdbb"
+      },
+      "helpers": [
+        {
+          "helper": "followStaticClickIntent",
+          "source_url": "shim-cc-extracted-followStaticClickIntent",
+          "function_calls": 8,
+          "emitted_block_ranges": 6,
+          "covered_block_ranges": 6,
+          "uncovered_ranges": []
+        },
+        {
+          "helper": "hostRouteBody",
+          "source_url": "shim-cc-extracted-hostRouteBody",
+          "function_calls": 8,
+          "emitted_block_ranges": 5,
+          "covered_block_ranges": 5,
+          "uncovered_ranges": []
+        },
+        {
+          "helper": "ownedNavigationResponse",
+          "source_url": "shim-cc-extracted-ownedNavigationResponse",
+          "function_calls": 5,
+          "emitted_block_ranges": 6,
+          "covered_block_ranges": 6,
+          "uncovered_ranges": []
+        }
+      ],
+      "scope": "Emitted V8 block ranges for three extracted functions; not full index or repository coverage."
+    }
+  },
+  "chromeControl": {
+    "version": "156.0.8078.4",
+    "states": ["none", "active", "none"],
+    "dpr": 1,
+    "viewport": {
+      "width": 120,
+      "height": 60
+    },
+    "fixtureSha256": "de9fbd8838322251c89278617abde6f1a20b13a406069732cd999d0759fcec00",
+    "receiptSha256": "bbeb102d1db94d10ce9876131ec656335cf2a03ec675fa7f15f146520f05f689",
+    "command": ["node", "harness/detection/forced-colors-0811-chrome-control.mjs"],
+    "launcher": "scripts/agent/oracle.sh",
+    "network": "offline localhost-only oracle launcher"
+  },
+  "checks": {
+    "fast": [
+      {
+        "id": "js-lint",
+        "command": [
+          "node_modules/.bin/oxlint",
+          "rust/crates/turbo-surf-render/src/media_provider.js",
+          "rust/playwright-shim/index.mjs",
+          "rust/playwright-shim/screenshot-media.mjs",
+          "rust/playwright-shim/screenshot-media.test.mjs",
+          "rust/playwright-shim/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811-fixtures.mjs",
+          "harness/detection/forced-colors-0811-chrome-control.mjs",
+          "harness/detection/media-provider-helper.test.mjs",
+          "rust/playwright-shim/legacy-cc-0811.test.mjs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "js-cc",
+        "command": [
+          "/Users/grzegorz/.npm/_npx/7c17a7f9f130f6db/node_modules/.bin/oxlint",
+          "-c",
+          ".oxlintrc.complexity.json",
+          "rust/crates/turbo-surf-render/src/media_provider.js",
+          "rust/playwright-shim/index.mjs",
+          "rust/playwright-shim/screenshot-media.mjs",
+          "rust/playwright-shim/screenshot-media.test.mjs",
+          "rust/playwright-shim/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811-fixtures.mjs",
+          "harness/detection/forced-colors-0811-chrome-control.mjs",
+          "harness/detection/media-provider-helper.test.mjs",
+          "rust/playwright-shim/legacy-cc-0811.test.mjs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "biome",
+        "command": [
+          "node_modules/.bin/biome",
+          "format",
+          "rust/crates/turbo-surf-render/src/media_provider.js",
+          "rust/playwright-shim/index.mjs",
+          "rust/playwright-shim/screenshot-media.mjs",
+          "rust/playwright-shim/screenshot-media.test.mjs",
+          "rust/playwright-shim/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811.test.mjs",
+          "harness/detection/forced-colors-0811-fixtures.mjs",
+          "harness/detection/forced-colors-0811-chrome-control.mjs",
+          "harness/detection/media-provider-helper.test.mjs",
+          "rust/playwright-shim/legacy-cc-0811.test.mjs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "rust-cc",
+        "command": [
+          "/Users/grzegorz/.cargo/bin/cc-check",
+          "--max",
+          "15",
+          "rust/crates/turbo-surf-core/src/crawl.rs",
+          "rust/crates/turbo-surf-core/src/crawl_policy_tests.rs",
+          "rust/crates/turbo-surf-core/src/robots.rs",
+          "rust/crates/turbo-surf-core/src/robots_failure_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/crawl_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/crawl_tools_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/media_capture_tests.rs",
+          "rust/crates/turbo-surf-napi/src/lib.rs",
+          "rust/crates/turbo-surf-napi/src/screenshot_media_tests.rs",
+          "rust/crates/turbo-surf-napi/src/screenshot_options.rs",
+          "rust/crates/turbo-surf-napi/src/screenshot_resources.rs",
+          "rust/crates/turbo-surf-page/src/crawl_policy_tests.rs",
+          "rust/crates/turbo-surf-page/src/lib.rs",
+          "rust/crates/turbo-surf-render/src/browser_emulation.rs",
+          "rust/crates/turbo-surf-render/src/geometry_backend.rs",
+          "rust/crates/turbo-surf-render/src/lib.rs",
+          "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+          "rust/crates/turbo-surf-render/src/live_layout_media.rs",
+          "rust/crates/turbo-surf-render/src/media_defaults.rs",
+          "rust/crates/turbo-surf-render/src/media_defaults_tests.rs",
+          "rust/crates/turbo-surf-render/src/media_environment.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/tests/forced_colors.rs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "versions",
+        "command": ["python3", "scripts/check-versions.py"],
+        "exit": 0
+      },
+      {
+        "id": "whitespace",
+        "command": ["git", "diff", "--check"],
+        "exit": 0
+      }
+    ],
+    "clippy": {
+      "exit": 0,
+      "command": [
+        "cargo",
+        "+1.98.0",
+        "clippy",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--jobs",
+        "2",
+        "--keep-going",
+        "-p",
+        "turbo-surf-core",
+        "-p",
+        "turbo-surf-page",
+        "-p",
+        "turbo-surf-render",
+        "-p",
+        "turbo-surf-mcp",
+        "-p",
+        "turbo-surf-napi",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ]
+    },
+    "fmt": {
+      "exit": 0,
+      "command": [
+        "cargo",
+        "+1.98.0",
+        "fmt",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--all",
+        "--check"
+      ]
+    },
+    "singleV8": {
+      "exit": 0,
+      "command": ["scripts/check-single-v8.sh"]
+    }
+  },
+  "limits": [
+    "Crawl spacing governs navigation attempts and actual robots fetches, not each redirect or internal transport hop; sameHost filters discovered links, not redirect destinations.",
+    "Crawl policy is per call, not a process-wide or distributed rate limiter. batch keeps its old ordering/duplicates contract and rejects crawl-only policy arguments.",
+    "Existing robots matching is reused; strict unreachable handling is enabled only for enforced crawl. No complete REP rewrite claimed.",
+    "Forced-colors selects authored CSS, without OS high-contrast palette substitution. Unavailable host capability stays explicit when it can affect the result.",
+    "Source-aware media admission does not add static painting support for every escaped raw HTML media attribute.",
+    "Hostile global String CSSOM export/geometry remains Surf#640 / DOM#694, independently reproduced on the pre-feature published-graph addon and Chrome; the failed combined R10 control is retained.",
+    "Related scene tests emit an existing Invalid URL console diagnostic but all68 tests pass with zero skips; no suppression added.",
+    "No full suite, full-repository coverage gate, new producer source, PR, tag or publication."
+  ],
+  "deferred": {
+    "surf": 640,
+    "producer": 694,
+    "milestone": "v0.9.0"
+  },
+  "evidenceDirectory": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/media-crawl-637-625-20261223",
+  "recoveryDirectory": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/media-crawl-625-637-20261223"
+}

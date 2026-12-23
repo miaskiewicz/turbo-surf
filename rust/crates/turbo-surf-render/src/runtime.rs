@@ -12217,8 +12217,14 @@ globalThis.fetch = async (input, init = undefined) => {
 //
 // Supported viewport and host-preference queries use the same private native
 // owner-window evaluator as CSS @media; guest dimension shadows cannot change
-// these results. Other legacy media features retain the bounded evaluator below.
+// these results. Other supported features use pre-guest native capability snapshots.
 {
+  const __makeHostMediaProvider =
+"##,
+    include_str!("media_provider.js"),
+    r##"
+  const __privateMediaProvider = __makeHostMediaProvider(__G,ops,globalThis);
+  const __mediaString=__G.hostMediaPrimordials.string;
   const __mediaWindow = globalThis, __mediaTypeError=TypeError, __mediaDOMException=DOMException;
   const apply = Reflect.apply, slice = Array.prototype.slice, __mediaLists = [], __MediaEvent = Event;
   // The rendering update's resize steps, then media query evaluation (HTML "update the
@@ -12250,53 +12256,12 @@ globalThis.fetch = async (input, init = undefined) => {
       for (let i = 0; i < listeners.length; i++) { try { apply(listeners[i], list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
     }
   });
-  const __mqLen = (tok, basis) => {
-    // A CSS length in a media feature → px. Supports px and em/rem (16px root).
-    const m = String(tok).match(/([\d.]+)\s*(px|r?em)?/);
-    if (!m) return NaN;
-    const n = parseFloat(m[1]);
-    return m[2] === "em" || m[2] === "rem" ? n * 16 : n;
-  };
-  const __mqClause = (clause) => {
-    if (clause.indexOf("print") >= 0) return false;
-    const w = typeof globalThis.innerWidth === "number" ? globalThis.innerWidth : 1280;
-    const h = typeof globalThis.innerHeight === "number" ? globalThis.innerHeight : 800;
-    let ok = true;
-    for (const feat of clause.split(/\band\b/)) {
-      let m;
-      if ((m = feat.match(/min-width\s*:\s*([^)]+)/)) && w < __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/max-width\s*:\s*([^)]+)/)) && w > __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/min-height\s*:\s*([^)]+)/)) && h < __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/max-height\s*:\s*([^)]+)/)) && h > __mqLen(m[1])) ok = false;
-      // Desktop defaults: light scheme, landscape, fine pointer + hover available.
-      if (/prefers-color-scheme\s*:\s*dark/.test(feat)) ok = false;
-      if (/orientation\s*:\s*portrait/.test(feat) && w >= h) ok = false;
-      if (/orientation\s*:\s*landscape/.test(feat) && w < h) ok = false;
-      if (/hover\s*:\s*none/.test(feat)) ok = false;
-      if (/pointer\s*:\s*coarse/.test(feat)) ok = false;
-      if (/any-pointer\s*:\s*coarse/.test(feat)) ok = false;
-      // Accessibility features all default OFF in a stock Chrome, so their "active"
-      // queries must NOT match (a true here reads as a non-default a11y env — a tell).
-      if (/prefers-reduced-motion\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-reduced-transparency\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-reduced-data\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-contrast\s*:\s*(more|less|custom)/.test(feat)) ok = false;
-      if (/forced-colors\s*:\s*active/.test(feat)) ok = false;
-      if (/inverted-colors\s*:\s*inverted/.test(feat)) ok = false;
-    }
-    return ok;
-  };
-  const __evalMedia = (q, owner) => {
-    if (/(?:forced-colors|prefers-contrast|prefers-color-scheme|prefers-reduced-motion|prefers-reduced-transparency|(?:any-)?pointer|(?:any-)?hover|\b(?:min-|max-)?(?:width|height)\b|aspect-ratio|orientation)/i.test(String(q || ""))) return ops.op_live_media_match(owner, String(q || ""));
-    const query = String(q || "").toLowerCase().trim();
-    if (!query || query === "all") return true;
-    return query.split(",").some((c) => __mqClause(c.trim()));
-  };
+  const __evalMedia = (query,owner) => __privateMediaProvider(query,owner);
   globalThis.matchMedia = ({ matchMedia(q) {
     const owner=this==null?__mediaWindow:this;
     if(!ops.op_surf_is_window(owner))throw new __mediaTypeError("Illegal invocation");
     if(!ops.op_windows_same_origin(owner))throw new __mediaDOMException("Cross-origin Window access","SecurityError");
-    const media = String(q == null ? "" : q);
+    const media = __mediaString(q == null ? "" : q);
     if(ops.op_window_media_state(owner)===0)return null;
     const listeners = [];
     let handler = null, slot = null, watched = false, last = false;
@@ -12321,8 +12286,8 @@ globalThis.fetch = async (input, init = undefined) => {
       },
       addListener(fn) { add(fn); },
       removeListener(fn) { remove(fn); },
-      addEventListener(type, fn) { if (String(type) === "change") add(fn); },
-      removeEventListener(type, fn) { if (String(type) === "change") remove(fn); },
+      addEventListener(type, fn) { if (__mediaString(type) === "change") add(fn); },
+      removeEventListener(type, fn) { if (__mediaString(type) === "change") remove(fn); },
       dispatchEvent() { return false; },
     };
     Object.defineProperty(mql, "matches", { get: matches, enumerable: true });

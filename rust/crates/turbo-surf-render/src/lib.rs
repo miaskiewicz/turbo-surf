@@ -56,6 +56,9 @@ mod live_layout_budget_tests;
 mod live_layout_composed;
 mod live_layout_dom;
 mod live_layout_media;
+mod media_defaults;
+mod media_environment;
+pub use media_environment::EffectiveMediaEnvironment;
 
 /// Match an icon's media query against the native page viewport and host preferences.
 pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<bool, String> {

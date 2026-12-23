@@ -46,6 +46,7 @@ pub fn parse_nav_with_items(
         links: links_of(&tree, final_url),
         error: None,
         items,
+        retry_after: None,
     }
 }
 
@@ -83,6 +84,7 @@ pub struct TurboNavigator {
     /// Optional challenge solver (Hyper/Scrapfly). `None` leaves the solve path
     /// inert; set via [`TurboNavigator::with_solver_from_env`].
     solver: Option<Box<dyn ChallengeSolver>>,
+    user_agent: Option<String>,
     client: turbo_surf_core::http_backend::Client,
 }
 
@@ -93,12 +95,26 @@ impl Default for TurboNavigator {
             allow_non_html: false,
             item_selector: None,
             solver: None,
+            user_agent: None,
             client: turbo_surf_core::net::build_client(),
         }
     }
 }
 
 impl TurboNavigator {
+    /// Keep crawl requests, robots matching and optional solver identity coherent.
+    pub fn with_user_agent(mut self, user_agent: Option<String>) -> Self {
+        self.user_agent = user_agent;
+        self
+    }
+
+    fn headers(&self) -> BTreeMap<String, String> {
+        self.user_agent
+            .iter()
+            .map(|value| ("user-agent".into(), value.clone()))
+            .collect()
+    }
+
     /// Set the per-page item selector (builder style; `client` stays private).
     pub fn with_item_selector(mut self, selector: Option<String>) -> Self {
         self.item_selector = selector;
@@ -129,6 +145,7 @@ impl Navigator for TurboNavigator {
             allow_non_html: self.allow_non_html,
             client: Some(&self.client),
             profile: Some(&profile),
+            headers: self.headers(),
             ..Default::default()
         };
         let res = fetch_html(url, opts).await.map_err(|e| e.to_string())?;
@@ -139,7 +156,10 @@ impl Navigator for TurboNavigator {
         if let Some(solver) = &self.solver {
             if let Some(ch) = challenge::detect(&res.final_url, res.status, &[], &res.html) {
                 let ctx = SolveContext {
-                    user_agent: profile.user_agent.clone(),
+                    user_agent: self
+                        .user_agent
+                        .clone()
+                        .unwrap_or_else(|| profile.user_agent.clone()),
                     proxy: std::env::var("TURBO_SURF_PROXY")
                         .ok()
                         .filter(|s| !s.is_empty()),
@@ -158,6 +178,7 @@ impl Navigator for TurboNavigator {
                     for (k, v) in &token.headers {
                         headers.insert(k.to_ascii_lowercase(), v.clone());
                     }
+                    headers.extend(self.headers());
                     let retry = FetchOptions {
                         max_bytes: self.max_bytes,
                         allow_non_html: self.allow_non_html,
@@ -167,23 +188,28 @@ impl Navigator for TurboNavigator {
                         ..Default::default()
                     };
                     if let Ok(solved) = fetch_html(url, retry).await {
-                        return Ok(parse_nav_with_items(
-                            &solved.html,
-                            &solved.final_url,
-                            solved.status,
-                            self.item_selector.as_deref(),
-                        ));
+                        return Ok(nav_response(&solved, self.item_selector.as_deref()));
                     }
                 }
             }
         }
-        Ok(parse_nav_with_items(
-            &res.html,
-            &res.final_url,
-            res.status,
-            self.item_selector.as_deref(),
-        ))
+        Ok(nav_response(&res, self.item_selector.as_deref()))
     }
+}
+
+fn nav_response(response: &turbo_surf_core::net::FetchResult, selector: Option<&str>) -> Nav {
+    let mut nav = parse_nav_with_items(
+        &response.html,
+        &response.final_url,
+        response.status,
+        selector,
+    );
+    nav.retry_after = response
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+        .map(|(_, value)| value.clone());
+    nav
 }
 
 /// Batch fetch+parse a list of URLs with bounded concurrency (port of the intent
@@ -357,3 +383,7 @@ mod tests {
         assert!(!err.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "crawl_policy_tests.rs"]
+mod crawl_policy_tests;

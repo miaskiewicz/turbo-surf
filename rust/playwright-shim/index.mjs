@@ -32,6 +32,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { closeScreenshotScene, paintScreenshotScene } from "./screenshot-scene.mjs";
+import {
+  configurePageMedia,
+  screenshotMediaOptions,
+  validateMediaOptions,
+} from "./screenshot-media.mjs";
 import { captureCanvasSnapshot } from "./screenshot-canvas.mjs";
 import { historyUrl, syncHistory, traverseLive } from "./history-navigation.mjs";
 import {
@@ -769,6 +774,17 @@ const clickOrFillReadySource = `function(element, options) {
 class InteractionTargetMissing extends Error {
   constructor() {
     super("turbo-surf: locator matched no elements");
+  }
+}
+
+function followStaticClickIntent(locator) {
+  const n = locator._node();
+  if (n != null) {
+    const baseURL = locator._needsQuery()
+      ? (locator._queryBaseURL ?? locator._page._url)
+      : locator._page._url;
+    const intent = JSON.parse(native.clickNode(locator._html, n, baseURL));
+    if (intent.action === "navigate") return locator._page._followIntent(intent);
   }
 }
 
@@ -1579,14 +1595,7 @@ class Locator {
       // events, validation and cancellation. For a JS button (Inert
       // intent) or a handled click (PREVENTED) the dispatch already did the work.
       if (this._page._url === urlBefore && r !== "PREVENTED" && r !== "NATIVE_DEFAULT") {
-        const n = this._node();
-        if (n != null) {
-          const baseURL = this._needsQuery()
-            ? (this._queryBaseURL ?? this._page._url)
-            : this._page._url;
-          const intent = JSON.parse(native.clickNode(this._html, n, baseURL));
-          if (intent.action === "navigate") return this._page._followIntent(intent);
-        }
+        return followStaticClickIntent(this);
       }
       return;
     }
@@ -2712,6 +2721,21 @@ const NETWORK_EVENTS = [
 ];
 const supersededInitialHydrationErrors = new WeakSet();
 
+function hostRouteBody(value, aborted, status) {
+  return aborted || [204, 205, 304].includes(status)
+    ? Buffer.alloc(0)
+    : Buffer.from(value.bodyBytes ?? []);
+}
+
+function ownedNavigationResponse(receipt, responseOwner) {
+  if (receipt.sameDocument === true) return null;
+  if (receipt.requestId == null && /^about:/i.test(receipt.finalUrl)) return null;
+  const response = responseOwner.responses.get(String(receipt.requestId));
+  if (!response)
+    throw new Error("Native navigation completed without an owned navigation response");
+  return response;
+}
+
 class Page {
   constructor(context) {
     this._html = "";
@@ -2933,10 +2957,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     ) {
       const value = decision.fulfilled;
       const status = aborted ? 0 : (value.status ?? 200);
-      const body =
-        aborted || [204, 205, 304].includes(status)
-          ? Buffer.alloc(0)
-          : Buffer.from(value.bodyBytes ?? []);
+      const body = hostRouteBody(value, aborted, status);
       native.liveNetworkLogPublishIntercepted(
         session,
         JSON.stringify({
@@ -4274,12 +4295,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
           new Error(`Target navigation timeout after ${this._navigationTimeoutFor(opts)}ms`),
           { name: "TimeoutError" },
         );
-      if (receipt.sameDocument === true) return null;
-      if (receipt.requestId == null && /^about:/i.test(receipt.finalUrl)) return null;
-      const response = responseOwner.responses.get(String(receipt.requestId));
-      if (!response)
-        throw new Error("Native navigation completed without an owned navigation response");
-      return response;
+      return ownedNavigationResponse(receipt, responseOwner);
     } catch (error) {
       if (error.message === "Native history acknowledgement wait timed out")
         throw Object.assign(
@@ -5396,7 +5412,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     native.requestStateConfigure(
       this._requestState,
       JSON.stringify({
-        colorScheme: this._media?.colorScheme ?? this._context._colorScheme,
+        ...screenshotMediaOptions(this._context, this._media),
         animations: this._context._animations,
         reducedMotion: this._media?.reducedMotion ?? this._context._reducedMotion,
         locale: this._context._locale,
@@ -5408,8 +5424,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     );
   }
   async emulateMedia(options = {}) {
-    this._media = { ...this._media, ...options };
-    this._configureNative();
+    configurePageMedia(this, options);
     if (this._live) await this._redrain();
   }
   async bringToFront() {}
@@ -5548,6 +5563,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     const type = screenshotEncoding(opts);
     const asSvg = type === "svg";
     const optionsJson = JSON.stringify({
+      ...screenshotMediaOptions(this._context, this._media),
       fullPage: opts.fullPage === true,
       canvasOps,
       deviceScale,
@@ -6116,6 +6132,7 @@ function hasContextPreferences(context) {
   return (
     context._animations === "disabled" ||
     context._colorScheme ||
+    context._forcedColors ||
     context._reducedMotion ||
     context._locale ||
     Object.keys(context._headers).length ||
@@ -6126,6 +6143,7 @@ function hasContextPreferences(context) {
 }
 
 function initializeContextRendering(context, merged) {
+  validateMediaOptions(merged);
   validateArtifactOptions(merged);
   context._animations = animationPolicy(merged.animations);
   context._deviceScaleFactor = merged.deviceScaleFactor ?? 1;
@@ -6178,6 +6196,7 @@ function initializeContextPreferences(context, merged, permissionGrant, geolocat
   context._httpCredentials = merged.httpCredentials ?? null;
   context._ignoreHTTPSErrors = merged.ignoreHTTPSErrors ?? false;
   context._colorScheme = merged.colorScheme ?? null;
+  context._forcedColors = merged.forcedColors ?? null;
   context._reducedMotion = merged.reducedMotion ?? null;
   context._permissions = merged.permissions ?? [];
   context._geolocation = geolocation;
@@ -6274,6 +6293,7 @@ class BrowserContext {
       this._requestState,
       JSON.stringify({
         colorScheme: this._colorScheme,
+        forcedColors: this._forcedColors,
         animations: this._animations,
         reducedMotion: this._reducedMotion,
         locale: this._locale,

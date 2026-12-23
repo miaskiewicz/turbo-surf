@@ -9,6 +9,7 @@
 //! with the tier-2 `Page` wiring.
 
 mod clipboard_tools;
+mod crawl_tools;
 mod event_access;
 mod event_hub;
 mod event_tools;
@@ -1953,6 +1954,9 @@ impl Session {
         options.fonts = fonts.as_ref();
         options.idl_states = idl_states.as_ref();
         options.canvases = (!canvases.is_empty()).then_some(canvases.as_ref());
+        options.media = self
+            .browsing_storage
+            .screenshot_media_for_sources(&html, &css, vp.width, vp.height)?;
         capture(&html, &css, vp, &images, &options)
     }
 
@@ -4258,6 +4262,7 @@ pub fn tools() -> Value {
     target_tools::schemas(&mut list);
     opening_control::schemas(&mut list);
     clipboard_tools::schemas(&mut list);
+    crawl_tools::schemas(&mut list);
     input_tools::schemas(&mut list);
     visual_diff::schemas(&mut list);
     capture_tools::schemas(&mut list);
@@ -4916,34 +4921,13 @@ async fn tool_robots_check(session: &Session, args: &Value) -> Result<Value, Str
     Ok(json!({ "url": url, "allowed": allowed }))
 }
 
-fn crawl_options(args: &Value) -> CrawlOptions {
-    let start = match args.get("start") {
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect(),
-        _ => arg_str(args, "url")
-            .map(|u| vec![u.to_string()])
-            .unwrap_or_default(),
-    };
-    let u = |k: &str, d: u64| args.get(k).and_then(Value::as_u64).unwrap_or(d);
-    CrawlOptions {
-        start,
-        max_pages: u("maxPages", 50) as usize,
-        max_depth: u("maxDepth", 3) as usize,
-        concurrency: u("concurrency", 4) as usize,
-        same_host_only: args
-            .get("sameHost")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        ..Default::default()
-    }
-}
-
 async fn tool_crawl(args: &Value) -> Result<Value, String> {
     let item_selector = arg_str(args, "itemSelector").map(str::to_string);
-    let nav = TurboNavigator::default().with_item_selector(item_selector);
-    let recs = run_crawl(crawl_options(args), std::sync::Arc::new(nav)).await;
+    let options = crawl_tools::options(args)?;
+    let nav = TurboNavigator::default()
+        .with_item_selector(item_selector)
+        .with_user_agent(Some(options.user_agent.clone()));
+    let recs = run_crawl(options, std::sync::Arc::new(nav)).await;
     let out: Vec<Value> = recs
         .iter()
         .map(|r| json!({ "url": r.url, "status": r.status, "title": r.title, "items": r.items, "error": r.error }))
@@ -4952,6 +4936,7 @@ async fn tool_crawl(args: &Value) -> Result<Value, String> {
 }
 
 async fn tool_batch(args: &Value) -> Result<Value, String> {
+    crawl_tools::reject_batch_policy(args)?;
     let urls: Vec<String> = args
         .get("urls")
         .and_then(Value::as_array)
@@ -11049,3 +11034,7 @@ mod canvas_capture_tests;
 #[cfg(test)]
 #[path = "dialog_acceptance_tests.rs"]
 mod dialog_acceptance_tests;
+
+#[cfg(test)]
+#[path = "media_capture_tests.rs"]
+mod media_capture_tests;

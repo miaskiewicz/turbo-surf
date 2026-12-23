@@ -2,6 +2,16 @@
 
 ## [0.8.11] - Unreleased
 
+- Add crawl concurrency, navigation-attempt spacing, bounded retry/Retry-After,
+  opt-in robots enforcement and a shared page/robots user agent (#625).
+  Redirect hops remain inside the navigator. See [crawl policy](docs/MCP-CRAWL-POLICY.md).
+- Share host/emulated forced-colors state across native media queries, live layout,
+  capture and resource planning (#637). Unknown host capabilities stay explicit.
+  This selects authored CSS; it does not add an OS palette. The separate hostile
+  global-String CSSOM/export gap remains #640 / Turbo-DOM #694.
+  See [forced-colors media](docs/FORCED-COLORS-0811.md).
+- Split three existing shim functions to meet CC15 without changing call order.
+
 - Verify published transformed fixed-owner live geometry through the native addon
   and shim (#635). Preserve unsupported profiles and defer static fixed-owner
   paint to #639 / Turbo-DOM #693. Verify logical CSS geometry, image/SVG pixels,

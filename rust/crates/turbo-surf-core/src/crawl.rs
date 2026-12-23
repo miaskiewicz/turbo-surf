@@ -26,6 +26,8 @@ pub struct Nav {
     /// selector is configured). Lets the crawler report extraction counts without a
     /// second pass — used by the crawler-vs-crawler benchmark for correctness parity.
     pub items: u32,
+    /// Retry-After from the actual final response headers, not page markup.
+    pub retry_after: Option<String>,
 }
 
 /// The fetch+parse seam. `goto` resolves a URL to a `Nav`, or `Err` for a
@@ -35,10 +37,26 @@ pub trait Navigator: Send + Sync {
     async fn goto(&self, url: &str) -> Result<Nav, String>;
 }
 
+/// Host scheduler admission used only for a real robots network lookup.
+#[async_trait]
+pub trait RobotsAdmission: Send + Sync {
+    async fn before_request(&self);
+    fn completed(&self, delay_ms: u64);
+}
+
 /// robots.txt gate for the crawl driver (object-safe so `CrawlOptions` stays
 /// non-generic). [`SharedRobots`] adapts a [`RobotsCache`].
 #[async_trait]
 pub trait RobotsGate: Send + Sync {
+    async fn prepare(
+        &self,
+        _url: &str,
+        _ua: &str,
+        _now: u64,
+        _admission: &dyn RobotsAdmission,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     async fn allowed(&self, url: &str, ua: &str, now: u64) -> bool;
     async fn crawl_delay(&self, origin: &str, ua: &str, now: u64) -> Option<f64>;
 }
@@ -55,6 +73,30 @@ impl<F: RobotsFetcher> SharedRobots<F> {
 
 #[async_trait]
 impl<F: RobotsFetcher + Send + Sync> RobotsGate for SharedRobots<F> {
+    async fn prepare(
+        &self,
+        url: &str,
+        ua: &str,
+        now: u64,
+        admission: &dyn RobotsAdmission,
+    ) -> Result<(), String> {
+        let origin = origin_of(url).ok_or("Invalid robots origin")?;
+        let mut cache = self.0.lock().await;
+        if cache
+            .prepare_with(&origin, now, admission.before_request())
+            .await
+        {
+            let delay = cache
+                .crawl_delay(&origin, ua, now)
+                .await
+                .map(robots_delay_ms)
+                .transpose();
+            admission.completed(delay.as_ref().ok().and_then(|value| *value).unwrap_or(0));
+            delay?;
+        }
+        Ok(())
+    }
+
     async fn allowed(&self, url: &str, ua: &str, now: u64) -> bool {
         self.0.lock().await.allowed(url, ua, now).await
     }
@@ -83,11 +125,13 @@ pub struct CrawlOptions {
     pub max_pages: usize,
     pub max_depth: usize,
     pub concurrency: usize,
+    /// Scheduling key is hostname plus any nondefault port (`url::host_of`).
     pub per_host_concurrency: usize,
     pub politeness_ms: u64,
     pub same_host_only: bool,
     pub retry_budget: u32,
     pub backoff_ms: u64,
+    pub max_retry_delay_ms: u64,
     pub allow: Option<AllowFn>,
     pub user_agent: String,
     /// robots.txt gate (allow + crawl-delay). `None` = no robots checks.
@@ -106,10 +150,38 @@ impl Default for CrawlOptions {
             same_host_only: true,
             retry_budget: 2,
             backoff_ms: 200,
+            max_retry_delay_ms: 60_000,
             allow: None,
             user_agent: "turbo-surf".to_string(),
             robots: None,
         }
+    }
+}
+
+impl CrawlOptions {
+    /// Reject resource-unbounded scheduling before any task or request starts.
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value) in [
+            ("concurrency", self.concurrency),
+            ("per_host_concurrency", self.per_host_concurrency),
+        ] {
+            if !(1..=256).contains(&value) {
+                return Err(format!("{name} must be between 1 and 256"));
+            }
+        }
+        if self.retry_budget > 16 {
+            return Err("retry_budget must be between 0 and 16".into());
+        }
+        for (name, value, limit) in [
+            ("politeness_ms", self.politeness_ms, 86_400_000),
+            ("backoff_ms", self.backoff_ms, 60_000),
+            ("max_retry_delay_ms", self.max_retry_delay_ms, 86_400_000),
+        ] {
+            if value > limit {
+                return Err(format!("{name} must not exceed {limit}"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -150,7 +222,10 @@ fn accept_link(o: &CrawlOptions, start_hosts: &HashMap<String, ()>, url: &str) -
 struct HostState {
     in_flight: usize,
     next_at: u64,
+    last_started: Option<u64>,
+    policy_completed: Option<u64>,
     politeness_ms: Option<u64>,
+    origins: std::collections::HashSet<String>,
 }
 
 struct Shared {
@@ -171,15 +246,7 @@ impl Shared {
     }
 }
 
-// Whether an item's host is under its concurrency cap and past its politeness
-// gate; tracks the minimum wait across deferred items in `min_wait`.
-//
-// Politeness is a per-host token bucket of rate 1 / `politeness_ms` with burst =
-// `per_host_concurrency` — i.e. `cap` requests may overlap, then dispatches space
-// out at the politeness interval (this is what crawlee's
-// `maxRequestsPerMinute` + `maxConcurrency` does). `next_at` accumulates the
-// interval per dispatch; a request is ready while `next_at` is no more than
-// `(cap-1)` intervals ahead of now. (`cap == 1` → the strict serial gap.)
+// The claim reserves capacity before any asynchronous robots lookup.
 fn item_ready(
     sh: &mut Shared,
     o: &CrawlOptions,
@@ -187,15 +254,13 @@ fn item_ready(
     now: u64,
     min_wait: &mut u64,
 ) -> bool {
-    let cap = o.per_host_concurrency;
     let host = host_of(&item.url).unwrap_or_default();
-    let burst = o.politeness_ms.saturating_mul(cap.saturating_sub(1) as u64);
     let st = sh.host_mut(&host);
-    if st.in_flight >= cap {
+    if st.in_flight >= o.per_host_concurrency {
         return false;
     }
-    if st.next_at > now + burst {
-        *min_wait = (*min_wait).min(st.next_at - burst - now);
+    if st.next_at > now {
+        *min_wait = (*min_wait).min(st.next_at - now);
         return false;
     }
     true
@@ -214,6 +279,9 @@ fn claim(sh: &mut Shared, o: &CrawlOptions, now: u64) -> Claim {
     let mut ready = None;
     while let Some(item) = sh.frontier.next() {
         if item_ready(sh, o, &item, now, &mut min_wait) {
+            let host = host_of(&item.url).unwrap_or_default();
+            sh.host_mut(&host).in_flight += 1;
+            sh.active += 1;
             ready = Some(item);
             break;
         }
@@ -261,29 +329,92 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-// Resolve a host's effective politeness once (cached), then stamp next_at.
-fn record_politeness(sh: &mut Shared, o: &CrawlOptions, host: &str) {
-    let now = now_ms();
-    let st = sh.host_mut(host);
-    let ms = st.politeness_ms.get_or_insert(o.politeness_ms).to_owned();
-    // Accumulate the interval (token bucket) so `burst` overlapping dispatches are
-    // allowed, then subsequent ones space out — instead of resetting to `now`,
-    // which would hard-serialize every fetch one interval apart.
-    st.next_at = st.next_at.max(now) + ms;
-}
-
 struct Ctx {
     shared: Arc<Mutex<Shared>>,
     opts: Arc<CrawlOptions>,
     nav: Arc<dyn Navigator>,
     tx: mpsc::UnboundedSender<Record>,
+    started: tokio::time::Instant,
+}
+impl Ctx {
+    // Nanosecond ticks keep millisecond policy from rounding a dispatch early.
+    fn now(&self) -> u64 {
+        self.started
+            .elapsed()
+            .as_nanos()
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
 }
 
-async fn backoff(o: &CrawlOptions, attempt: u32) -> u32 {
-    let next = attempt + 1;
-    let ms = o.backoff_ms.saturating_mul(1u64 << (next - 1));
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-    next
+/// Delta seconds or an HTTP date. Oversized numeric values must not retry early.
+pub fn retry_after_ms(value: &str, now: std::time::SystemTime) -> Option<u64> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Some(
+            value
+                .parse::<u64>()
+                .unwrap_or(u64::MAX)
+                .saturating_mul(1000),
+        );
+    }
+    let until = httpdate::parse_http_date(value).ok()?;
+    Some(
+        until
+            .duration_since(now)
+            .unwrap_or_default()
+            .as_nanos()
+            .div_ceil(1_000_000)
+            .try_into()
+            .unwrap_or(u64::MAX),
+    )
+}
+
+fn retry_delay(
+    o: &CrawlOptions,
+    attempt: u32,
+    header: Option<&str>,
+    wall: std::time::SystemTime,
+) -> Result<u64, String> {
+    let backoff = o
+        .backoff_ms
+        .saturating_mul(1u64.checked_shl(attempt).unwrap_or(u64::MAX));
+    let delay = backoff.max(
+        header
+            .and_then(|value| retry_after_ms(value, wall))
+            .unwrap_or(0),
+    );
+    if delay > o.max_retry_delay_ms {
+        return Err("Retry delay exceeds max_retry_delay_ms; no early retry was sent".into());
+    }
+    Ok(delay)
+}
+
+// Admission and start-time update are one lock operation; every retry re-enters.
+async fn admit_attempt(ctx: &Ctx, host: &str, earliest: u64) {
+    loop {
+        let wait = {
+            let mut sh = ctx.shared.lock().unwrap();
+            let now = ctx.now();
+            let state = sh.host_mut(host);
+            let eligible = state.next_at.max(earliest);
+            if eligible <= now {
+                state.last_started = Some(now);
+                state.next_at = now.saturating_add(
+                    state
+                        .politeness_ms
+                        .unwrap_or(ctx.opts.politeness_ms)
+                        .saturating_mul(1_000_000),
+                );
+                return;
+            }
+            eligible - now
+        };
+        tokio::time::sleep(std::time::Duration::from_nanos(wait)).await;
+    }
 }
 
 fn error_record(item: &Item, err: String) -> Record {
@@ -298,22 +429,39 @@ fn error_record(item: &Item, err: String) -> Record {
     }
 }
 
-// Navigate once with retry/backoff on retryable statuses or thrown errors.
+// Keep the reserved slot throughout backoff; no detached retry can outlive a crawl.
 async fn goto_with_retry(ctx: &Ctx, item: &Item, host: &str) -> Result<Nav, Record> {
     let mut attempt = 0;
+    let mut earliest = 0;
     loop {
-        let result = ctx.nav.goto(&item.url).await;
-        record_politeness(&mut ctx.shared.lock().unwrap(), &ctx.opts, host);
-        match result {
-            Ok(nav) if should_retry_status(&ctx.opts, nav.status, attempt) => {
-                attempt = backoff(&ctx.opts, attempt).await;
-            }
-            Ok(nav) => return Ok(nav),
-            Err(_) if attempt < ctx.opts.retry_budget => {
-                attempt = backoff(&ctx.opts, attempt).await;
-            }
-            Err(e) => return Err(error_record(item, e)),
+        admit_attempt(ctx, host, earliest).await;
+        let mut result = ctx.nav.goto(&item.url).await;
+        let retry = match &result {
+            Ok(nav) => should_retry_status(&ctx.opts, nav.status, attempt),
+            Err(_) => attempt < ctx.opts.retry_budget,
+        };
+        if !retry {
+            return result.map_err(|error| error_record(item, error));
         }
+        let header = result
+            .as_ref()
+            .ok()
+            .and_then(|nav| nav.retry_after.as_deref());
+        match retry_delay(&ctx.opts, attempt, header, std::time::SystemTime::now()) {
+            Ok(delay) => earliest = ctx.now().saturating_add(delay.saturating_mul(1_000_000)),
+            Err(error) => {
+                if let Ok(nav) = &mut result {
+                    nav.error = Some(error);
+                }
+                return result.map_err(|_| {
+                    error_record(
+                        item,
+                        "Retry delay exceeds max_retry_delay_ms; no early retry was sent".into(),
+                    )
+                });
+            }
+        }
+        attempt += 1;
     }
 }
 
@@ -347,58 +495,124 @@ fn publish(ctx: &Ctx, item: &Item, nav: &Nav) -> bool {
     false
 }
 
-// robots.txt allow gate (true when no robots configured).
-async fn robots_allows(ctx: &Ctx, url: &str) -> bool {
-    match &ctx.opts.robots {
-        Some(r) => r.allowed(url, &ctx.opts.user_agent, now_ms()).await,
-        None => true,
+fn robots_delay_ms(seconds: f64) -> Result<u64, String> {
+    if !(0.0..=86_400.0).contains(&seconds) {
+        return Err("Robots Crawl-delay is outside the bounded 0..86400 second range".into());
+    }
+    Ok((seconds * 1000.0).ceil() as u64)
+}
+
+struct PolicyAdmission<'a> {
+    ctx: &'a Ctx,
+    host: String,
+    origin: String,
+}
+#[async_trait]
+impl RobotsAdmission for PolicyAdmission<'_> {
+    async fn before_request(&self) {
+        admit_attempt(self.ctx, &self.host, 0).await;
+    }
+    fn completed(&self, delay_ms: u64) {
+        let mut sh = self.ctx.shared.lock().unwrap();
+        let state = sh.host_mut(&self.host);
+        let delay = state
+            .politeness_ms
+            .unwrap_or(self.ctx.opts.politeness_ms)
+            .max(delay_ms);
+        let now = self.ctx.now();
+        state.policy_completed = Some(now);
+        state.politeness_ms = Some(delay);
+        state.next_at = state
+            .next_at
+            .max(now.saturating_add(delay.saturating_mul(1_000_000)));
+        state.origins.remove(&self.origin);
     }
 }
 
-// Resolve a host's politeness once: max of the configured delay and any robots
-// Crawl-delay (seconds → ms). Cached on the host state (robots consulted once).
-async fn resolve_politeness(ctx: &Ctx, host: &str, url: &str) {
-    let already = ctx
+async fn robots_allows(ctx: &Ctx, url: &str, host: &str, checked_at: u64) -> Result<bool, String> {
+    let Some(gate) = &ctx.opts.robots else {
+        return Ok(true);
+    };
+    let admission = PolicyAdmission {
+        ctx,
+        host: host.into(),
+        origin: origin_of(url).unwrap_or_default(),
+    };
+    gate.prepare(url, &ctx.opts.user_agent, checked_at, &admission)
+        .await?;
+    Ok(gate.allowed(url, &ctx.opts.user_agent, checked_at).await)
+}
+
+// Resolve each origin once and keep the strictest delay for its hostname.
+async fn resolve_politeness(
+    ctx: &Ctx,
+    host: &str,
+    url: &str,
+    checked_at: u64,
+) -> Result<(), String> {
+    let origin = origin_of(url).unwrap_or_default();
+    if ctx
         .shared
         .lock()
         .unwrap()
-        .host_state
-        .get(host)
-        .is_some_and(|s| s.politeness_ms.is_some());
-    if already {
-        return;
+        .host_mut(host)
+        .origins
+        .contains(&origin)
+    {
+        return Ok(());
     }
     let mut ms = ctx.opts.politeness_ms;
-    if let (Some(r), Some(origin)) = (&ctx.opts.robots, origin_of(url)) {
-        if let Some(cd) = r.crawl_delay(&origin, &ctx.opts.user_agent, now_ms()).await {
-            ms = ms.max((cd * 1000.0) as u64);
+    if let Some(r) = &ctx.opts.robots {
+        if let Some(cd) = r
+            .crawl_delay(&origin, &ctx.opts.user_agent, checked_at)
+            .await
+        {
+            ms = ms.max(robots_delay_ms(cd)?);
         }
     }
-    ctx.shared
-        .lock()
-        .unwrap()
-        .host_mut(host)
-        .politeness_ms
-        .get_or_insert(ms);
+    let mut sh = ctx.shared.lock().unwrap();
+    let state = sh.host_mut(host);
+    state.politeness_ms = Some(state.politeness_ms.unwrap_or(0).max(ms));
+    if let Some(last) = state.last_started {
+        state.next_at = state
+            .next_at
+            .max(last.saturating_add(ms.saturating_mul(1_000_000)));
+    }
+    if let Some(completed) = state.policy_completed {
+        state.next_at = state
+            .next_at
+            .max(completed.saturating_add(ms.saturating_mul(1_000_000)));
+    }
+    state.origins.insert(origin);
+    Ok(())
+}
+
+fn publish_error(ctx: &Ctx, item: &Item, error: String) -> bool {
+    publish(
+        ctx,
+        item,
+        &Nav {
+            url: item.url.clone(),
+            error: Some(error),
+            ..Default::default()
+        },
+    )
 }
 
 async fn process_item(ctx: &Ctx, item: &Item) -> bool {
     let host = host_of(&item.url).unwrap_or_default();
-    if !robots_allows(ctx, &item.url).await {
-        return false; // disallowed by robots → skip, no record
-    }
-    {
-        let mut sh = ctx.shared.lock().unwrap();
-        sh.host_mut(&host).in_flight += 1;
-        sh.active += 1;
-    }
-    resolve_politeness(ctx, &host, &item.url).await;
-    let stop = match goto_with_retry(ctx, item, &host).await {
-        Ok(nav) => publish(ctx, item, &nav),
-        Err(rec) => {
-            let _ = ctx.tx.send(rec);
-            false
-        }
+    let checked_at = now_ms();
+    let allowed = robots_allows(ctx, &item.url, &host, checked_at).await;
+    let stop = match allowed {
+        Err(error) => publish_error(ctx, item, error),
+        Ok(allowed) => match resolve_politeness(ctx, &host, &item.url, checked_at).await {
+            Err(error) => publish_error(ctx, item, error),
+            Ok(()) if !allowed => false,
+            Ok(()) => match goto_with_retry(ctx, item, &host).await {
+                Ok(nav) => publish(ctx, item, &nav),
+                Err(rec) => publish_error(ctx, item, rec.error.unwrap_or_default()),
+            },
+        },
     };
     let mut sh = ctx.shared.lock().unwrap();
     sh.host_mut(&host).in_flight -= 1;
@@ -408,7 +622,7 @@ async fn process_item(ctx: &Ctx, item: &Item) -> bool {
 
 fn try_claim(ctx: &Ctx) -> Claim {
     let mut sh = ctx.shared.lock().unwrap();
-    claim(&mut sh, &ctx.opts, now_ms())
+    claim(&mut sh, &ctx.opts, ctx.now())
 }
 
 fn reached_cap(ctx: &Ctx) -> bool {
@@ -433,8 +647,12 @@ async fn worker(ctx: Arc<Ctx>) {
                 if drained(&ctx) {
                     return;
                 }
-                let ms = if wait > 0 { wait } else { 5 };
-                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                let delay = if wait > 0 {
+                    std::time::Duration::from_nanos(wait)
+                } else {
+                    std::time::Duration::from_millis(5)
+                };
+                tokio::time::sleep(delay).await;
             }
         }
     }
@@ -443,6 +661,17 @@ async fn worker(ctx: Arc<Ctx>) {
 /// Run a crawl to completion, returning all records. Concurrency, per-host caps,
 /// politeness, retry/backoff, and depth/page limits all honored.
 pub async fn crawl(opts: CrawlOptions, nav: Arc<dyn Navigator>) -> Vec<Record> {
+    if let Err(error) = opts.validate() {
+        return vec![Record {
+            url: String::new(),
+            status: 0,
+            depth: 0,
+            title: String::new(),
+            links: vec![],
+            error: Some(error),
+            items: 0,
+        }];
+    }
     let mut shared = Shared {
         frontier: Frontier::new(),
         host_state: HashMap::new(),
@@ -452,24 +681,35 @@ pub async fn crawl(opts: CrawlOptions, nav: Arc<dyn Navigator>) -> Vec<Record> {
     };
     seed(&mut shared, &opts);
 
-    let n = opts.concurrency.max(1);
+    let n = opts.concurrency;
     let (tx, mut rx) = mpsc::unbounded_channel();
     let ctx = Arc::new(Ctx {
         shared: Arc::new(Mutex::new(shared)),
         opts: Arc::new(opts),
         nav,
         tx,
+        started: tokio::time::Instant::now(),
     });
 
-    let workers: Vec<_> = (0..n).map(|_| tokio::spawn(worker(ctx.clone()))).collect();
-    drop(ctx); // drop our tx clone so rx closes when workers finish
-
-    let mut out = Vec::new();
-    while let Some(rec) = rx.recv().await {
-        out.push(rec);
+    let mut workers = tokio::task::JoinSet::new();
+    for _ in 0..n {
+        workers.spawn(worker(ctx.clone()));
     }
-    for w in workers {
-        let _ = w.await;
+    drop(ctx);
+    let mut out = Vec::new();
+    while !workers.is_empty() {
+        tokio::select! {
+            Some(rec) = rx.recv() => out.push(rec),
+            result = workers.join_next() => {
+                if let Some(Err(error)) = result {
+                    workers.abort_all();
+                    if !error.is_cancelled() { out.push(Record { url:String::new(), status:0, depth:0, title:String::new(), links:vec![], error:Some(format!("Crawl worker failed: {error}")), items:0 }); }
+                }
+            }
+        }
+    }
+    while let Ok(rec) = rx.try_recv() {
+        out.push(rec);
     }
     out
 }
@@ -536,6 +776,7 @@ mod tests {
             links: links.iter().map(|s| s.to_string()).collect(),
             error: None,
             items: 0,
+            retry_after: None,
         }
     }
 
@@ -877,3 +1118,7 @@ mod tests {
         let _ = gate.crawl_delay("https://x.test", "ua", 0).await;
     }
 }
+
+#[cfg(test)]
+#[path = "crawl_policy_tests.rs"]
+mod policy_tests;

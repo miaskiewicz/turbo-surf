@@ -188,6 +188,7 @@ pub struct RobotsCache<F: RobotsFetcher> {
     cache: HashMap<String, Cached>,
     fetcher: F,
     ttl: u64,
+    unreachable_disallow: bool,
 }
 
 impl<F: RobotsFetcher> RobotsCache<F> {
@@ -200,13 +201,22 @@ impl<F: RobotsFetcher> RobotsCache<F> {
             cache: HashMap::new(),
             fetcher,
             ttl: ttl_ms,
+            unreachable_disallow: false,
         }
+    }
+
+    /// Strict crawl enforcement: unreachable robots policy denies all paths.
+    /// Existing probe callers retain the legacy permissive default.
+    pub fn with_unreachable_disallow(mut self) -> Self {
+        self.unreachable_disallow = true;
+        self.cache.clear();
+        self
     }
 
     fn is_fresh(&self, origin: &str, now: u64) -> bool {
         self.cache
             .get(origin)
-            .is_some_and(|h| now - h.fetched_at < self.ttl)
+            .is_some_and(|h| now.saturating_sub(h.fetched_at) < self.ttl)
     }
 
     async fn fetch_groups(&self, origin: &str) -> Vec<Group> {
@@ -215,8 +225,11 @@ impl<F: RobotsFetcher> RobotsCache<F> {
             .fetch_text(&format!("{origin}/robots.txt"))
             .await
         {
-            // 4xx → allow all; 5xx/unreachable → conservative allow all.
             Ok((status, text)) if is_ok(status) => parse_robots(&text),
+            // RFC9309 2.3.1.4; keep unavailable 4xx distinct from unreachable.
+            Ok((500..=599, _)) | Err(()) if self.unreachable_disallow => {
+                parse_robots("User-agent: *\nDisallow: /\n")
+            }
             _ => Vec::new(),
         }
     }
@@ -234,6 +247,21 @@ impl<F: RobotsFetcher> RobotsCache<F> {
         }
         // invariant: the entry for `origin` was inserted above when missing or stale.
         &self.cache.get(origin).unwrap().groups
+    }
+
+    /// Admit only a real cache miss/refresh, never a cached policy lookup.
+    pub async fn prepare_with(
+        &mut self,
+        origin: &str,
+        now: u64,
+        before_request: impl std::future::Future<Output = ()> + Send,
+    ) -> bool {
+        if self.is_fresh(origin, now) {
+            return false;
+        }
+        before_request.await;
+        self.groups_for(origin, now).await;
+        true
     }
 
     /// Whether `ua` may fetch `url` at time `now` (epoch ms).
@@ -403,3 +431,7 @@ mod tests {
         assert!(c.allowed("not a url", "ua", 0).await);
     }
 }
+
+#[cfg(test)]
+#[path = "robots_failure_policy_tests.rs"]
+mod failure_policy_tests;

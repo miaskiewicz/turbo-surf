@@ -137,15 +137,29 @@ fn viewport(width: Option<u32>, height: Option<u32>) -> raster::Viewport {
 /// PNG screenshot of `html` at the given (or default) viewport → `Buffer`.
 #[napi]
 pub fn screenshot(html: String, width: Option<u32>, height: Option<u32>) -> Result<Buffer> {
-    raster::screenshot_png(&html, viewport(width, height))
-        .map(Buffer::from)
-        .map_err(Error::from_reason)
+    screenshot_capture(
+        html,
+        String::new(),
+        Default::default(),
+        width,
+        height,
+        None,
+        None,
+    )
 }
 
 /// SVG screenshot of `html` at the given (or default) viewport → document string.
 #[napi]
 pub fn screenshot_svg(html: String, width: Option<u32>, height: Option<u32>) -> Result<String> {
-    raster::screenshot_svg(&html, viewport(width, height)).map_err(Error::from_reason)
+    screenshot_capture_svg(
+        html,
+        String::new(),
+        Default::default(),
+        width,
+        height,
+        None,
+        None,
+    )
 }
 
 /// The `href`s of `html`'s `<link rel="stylesheet">` elements (verbatim). The
@@ -164,9 +178,15 @@ pub fn screenshot_with_css(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<Buffer> {
-    raster::screenshot_png_with_css(&html, &external_css, viewport(width, height))
-        .map(Buffer::from)
-        .map_err(Error::from_reason)
+    screenshot_capture(
+        html,
+        external_css,
+        Default::default(),
+        width,
+        height,
+        None,
+        None,
+    )
 }
 
 /// SVG screenshot of `html` with caller-fetched `external_css` → document string.
@@ -177,8 +197,15 @@ pub fn screenshot_svg_with_css(
     width: Option<u32>,
     height: Option<u32>,
 ) -> Result<String> {
-    raster::screenshot_svg_with_css(&html, &external_css, viewport(width, height))
-        .map_err(Error::from_reason)
+    screenshot_capture_svg(
+        html,
+        external_css,
+        Default::default(),
+        width,
+        height,
+        None,
+        None,
+    )
 }
 
 /// Every image reference in `html` (`<img src>` + `background-image: url(...)`),
@@ -227,16 +254,19 @@ pub fn screenshot_with_assets(
     full_page: Option<bool>,
     system_fonts: Option<bool>,
 ) -> Result<Buffer> {
-    raster::screenshot_png_with_opts(
-        &html,
-        &external_css,
-        viewport(width, height),
-        &to_assets(images),
-        full_page.unwrap_or(false),
-        system_fonts.unwrap_or(false),
+    screenshot_capture(
+        html,
+        external_css,
+        images,
+        width,
+        height,
+        Some(
+            serde_json::json!({"fullPage": full_page.unwrap_or(false),
+            "systemFonts": system_fonts.unwrap_or(false)})
+            .to_string(),
+        ),
+        None,
     )
-    .map(Buffer::from)
-    .map_err(Error::from_reason)
 }
 
 /// SVG screenshot of `html` with caller-fetched `external_css` and `images`;
@@ -253,15 +283,19 @@ pub fn screenshot_svg_with_assets(
     full_page: Option<bool>,
     system_fonts: Option<bool>,
 ) -> Result<String> {
-    raster::screenshot_svg_with_opts(
-        &html,
-        &external_css,
-        viewport(width, height),
-        &to_assets(images),
-        full_page.unwrap_or(false),
-        system_fonts.unwrap_or(false),
+    screenshot_capture_svg(
+        html,
+        external_css,
+        images,
+        width,
+        height,
+        Some(
+            serde_json::json!({"fullPage": full_page.unwrap_or(false),
+            "systemFonts": system_fonts.unwrap_or(false)})
+            .to_string(),
+        ),
+        None,
     )
-    .map_err(Error::from_reason)
 }
 
 #[napi]

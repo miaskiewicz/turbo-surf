@@ -205,6 +205,7 @@ fn document_tool(name: &str) -> bool {
         "set_of_mark_screenshot",
         "storage_inspect",
         "get_box",
+        "layer_stack",
         "get_styles",
         "element_inspect",
         "performance",

@@ -15,6 +15,7 @@ mod event_hub;
 mod event_tools;
 mod init_scripts;
 mod input_tools;
+mod layer_stack_tools;
 mod opening_control;
 mod target_address;
 mod target_tools;
@@ -4431,6 +4432,7 @@ pub fn tools() -> Value {
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     network_config::schemas(&mut list);
     list.push(timezone_tools::schema());
+    list.push(layer_stack_tools::schema());
     json!({ "tools": list })
 }
 

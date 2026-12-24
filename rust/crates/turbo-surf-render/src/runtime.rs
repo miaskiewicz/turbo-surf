@@ -30,6 +30,9 @@ mod document_reads;
 #[path = "frame_snapshots.rs"]
 mod frame_snapshots;
 pub use frame_snapshots::{McpFrameShapeCapture, McpFrameShapeDocument};
+#[path = "layer_capture.rs"]
+pub(crate) mod layer_capture;
+pub use layer_capture::{LayerCaptureOptions, LayerCoordinateSpace, LayerDetail, LayerPoint};
 #[path = "mcp_locator_nodes.rs"]
 mod mcp_locator_nodes;
 #[path = "performance_snapshot.rs"]
@@ -52,6 +55,7 @@ mod module_preloads;
 #[path = "trusted_touch.rs"]
 mod trusted_touch;
 pub use input_documents::DocumentHandle;
+pub(crate) use trusted_touch::layer_hit_target_from_candidates;
 #[path = "blob_clone.rs"]
 pub(crate) mod blob_clone;
 #[path = "dedicated_workers.rs"]

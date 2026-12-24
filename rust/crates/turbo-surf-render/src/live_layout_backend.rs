@@ -14,6 +14,8 @@ use turbo_dom_layout::{Diagnostics, FontRegistry, ImageCtx};
 #[path = "live_layout_collection.rs"]
 mod collection;
 pub(crate) use collection::Guard as McpCollection;
+#[path = "live_layout_layer_capture.rs"]
+pub(crate) mod layer_capture;
 
 // FontFace bytes and shaping caches are thread-safe and contain no V8 roots.
 // Loading every installed font per isolate thread multiplies native memory, so

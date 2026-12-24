@@ -60,6 +60,15 @@ impl Policy {
         check(scope)?;
         let candidates = crate::live_layout_backend::touch_hit_candidates(scope, document, client)
             .map_err(|_| TouchError::Unavailable)?;
+        self.choose(scope, document, candidates)
+    }
+
+    fn choose<'s>(
+        &self,
+        scope: &mut v8::PinScope<'s, '_>,
+        document: v8::Local<'s, v8::Object>,
+        candidates: v8::Local<'s, v8::Array>,
+    ) -> Result<Option<v8::Local<'s, v8::Object>>, TouchError> {
         let _document = host::enter_document_of(scope, document);
         let membership =
             host::top_layer_membership(scope, document, 1024).ok_or(TouchError::Unavailable)?;
@@ -323,3 +332,41 @@ pub(super) fn op_host_touch<'s>(
         ))
     })
 }
+
+/// Apply the same native target policy without starting or dispatching input.
+pub(crate) fn layer_hit_target_from_candidates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    candidates: v8::Local<'s, v8::Array>,
+) -> Result<Option<v8::Local<'s, v8::Object>>, String> {
+    let context = document_context(scope, document).map_err(|error| error.to_string())?;
+    let scope = &mut v8::ContextScope::new(scope, context);
+    let membership = host::top_layer_membership(scope, document, 1024)
+        .ok_or("Native top-layer membership is unavailable")?;
+    layer_membership_hit_policy(&membership)?;
+    let policy = Policy {
+        backdrop: Cell::new(false),
+        initial_backdrop: Cell::new(None),
+    };
+    policy
+        .choose(scope, document, candidates)
+        .map_err(|error| format!("Native trusted read-only hit unavailable: {error:?}"))
+}
+
+fn layer_membership_hit_policy(membership: &host::NativeTopLayerMembership) -> Result<(), String> {
+    if membership.truncated {
+        return Err("Native top-layer membership exceeds its bound".into());
+    }
+    if !membership.paint_order_available
+        && (!membership.popovers.is_empty() || !membership.fullscreen.is_empty())
+    {
+        return Err(
+            "Native popover/fullscreen paint order is unavailable; point target is not certified"
+                .into(),
+        );
+    }
+    Ok(())
+}
+#[cfg(test)]
+#[path = "layer_touch_policy_tests.rs"]
+mod layer_policy_tests;

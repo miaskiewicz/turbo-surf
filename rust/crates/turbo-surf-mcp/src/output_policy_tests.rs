@@ -309,3 +309,26 @@ fn injected_environment_errors_and_impossible_tiny_budget_fail_closed() {
         .tool_result(Ok(serde_json::json!("x")), absent())
         .is_err());
 }
+
+#[test]
+fn oversized_layer_graph_is_rejected_whole_instead_of_leaving_partial_links() {
+    let p = policy(false, 1024);
+    let graph = json!({
+        "schema_version":1,"selected_frame_id":"1",
+        "frames":[{"frame_id":"1","layers":{"items":[
+            {"fragment_id":"1","paint_parent":"2","source_id":"4294967297"},
+            {"fragment_id":"2","paint_parent":null,"source_id":"4294967298"}
+        ]},"sources":{"4294967297":{"raw_text":"\\\"é".repeat(2048)}}}],
+        "complete":true
+    });
+    assert!(serde_json::to_vec(&graph).unwrap().len() > 1024);
+    let result = p.tool_result(Ok(graph), absent()).unwrap();
+    assert_eq!(result["isError"], true);
+    assert_eq!(result["_output"]["oversized"], true);
+    assert!(bytes(&result) <= 1024);
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Tool output exceeds configured byte limit"));
+    assert!(serde_json::from_str::<Value>(text).is_err());
+    assert!(result.get("frames").is_none());
+    assert!(result.get("schema_version").is_none());
+}

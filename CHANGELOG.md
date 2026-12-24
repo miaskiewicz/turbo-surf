@@ -2,6 +2,13 @@
 
 ## [0.8.11] - Unreleased
 
+- Add bounded native `layer_stack` inspection with frame/root coordinates,
+  source/ref joins and read-only target evidence (#631). See
+  [layer inspection](docs/MCP-LAYER-STACK.md). Certified popover/fullscreen
+  point and paint integration is deferred to
+  [#641](https://github.com/miaskiewicz/turbo-surf/issues/641), linked to
+  [turbo-dom #670](https://github.com/miaskiewicz/turbo-dom/issues/670).
+
 - Add native per-isolate timezone control and MCP `set_timezone` (#615). See
   [timezone control](docs/MCP-TIMEZONE.md).
 - Inline bounded frame trees with frame-scoped semantic snapshot refs (#620).

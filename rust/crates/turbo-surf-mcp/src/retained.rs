@@ -75,6 +75,7 @@ pub(crate) enum ReadCommand {
     Controls(bool),
     AnnotatedSnapshot,
     ShapeSnapshot(Value),
+    LayerStack(turbo_surf_render::LayerCaptureOptions, Option<u32>),
     ResolveSnapshot(u32),
     Affordances(turbo_surf_view::ScanOptions),
     ElementHandlers(String),
@@ -1070,6 +1071,23 @@ impl Owner {
         )
     }
 
+    fn layer_stack(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        options: &turbo_surf_render::LayerCaptureOptions,
+        target_handle: Option<u32>,
+    ) -> Result<Value, String> {
+        let mut capture =
+            self.page
+                .capture_layer_stack_for_handle(document, options, target_handle)?;
+        crate::layer_stack_tools::decorate_scope(
+            &mut capture,
+            &self.id(document.page_id()),
+            &self.prefix,
+        )?;
+        Ok(capture)
+    }
+
     fn snapshot_control_state(
         &mut self,
         document: &turbo_surf_render::DocumentHandle,
@@ -1149,6 +1167,9 @@ impl Owner {
             ReadCommand::Controls(forms_only) => self.controls_snapshot(&document, forms_only),
             ReadCommand::AnnotatedSnapshot => self.annotated_snapshot(&document),
             ReadCommand::ShapeSnapshot(options) => self.shape_snapshot(&document, options),
+            ReadCommand::LayerStack(options, target_handle) => {
+                self.layer_stack(&document, &options, target_handle)
+            }
             ReadCommand::ResolveSnapshot(id) => self.snapshot_control_state(&document, id),
             ReadCommand::Affordances(options) => {
                 let base = self.document_url(&document)?;

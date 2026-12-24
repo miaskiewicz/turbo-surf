@@ -9,6 +9,7 @@ pub(super) async fn call(
     args: &Value,
 ) -> Option<Result<Value, String>> {
     match name {
+        "layer_stack" => Some(crate::layer_stack_tools::run(session, args).await),
         "snapshot" if crate::snapshot_shape::handles(args) => {
             Some(crate::snapshot_shape::capture(session, args).await)
         }

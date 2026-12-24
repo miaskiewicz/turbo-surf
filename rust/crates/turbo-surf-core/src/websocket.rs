@@ -114,7 +114,12 @@ enum Outbound {
 /// Starts connecting on the current tokio runtime; events arrive on the receiver,
 /// which reports `None` once the connection task is gone.
 pub fn open(request: WsRequest) -> (WsHandle, UnboundedReceiver<WsEvent>) {
-    open_with_network_conditions(request, Default::default())
+    let network = crate::network_conditions::NetworkConditions::default();
+    let network = match crate::network_policy::current_access() {
+        Some(access) => network.with_access(access),
+        None => network,
+    };
+    open_with_network_conditions(request, network)
 }
 
 /// Browser-owned connectivity affects new handshakes and pauses established
@@ -139,7 +144,9 @@ async fn run(
     events: UnboundedSender<WsEvent>,
     network: crate::network_conditions::NetworkConditions,
 ) {
-    if crate::network_policy::check(&request.url).is_err() || network.check().is_err() {
+    if crate::network_policy::check(&request.url).is_err()
+        || network.check_url(&request.url).is_err()
+    {
         let _ = events.send(WsEvent::Failed);
         return;
     }

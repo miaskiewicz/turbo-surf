@@ -2,6 +2,11 @@
 
 ## [0.8.11] - Unreleased
 
+- Add immutable session host allowlists with native redirect/resource/worker/socket
+  admission and guarded external sidecars (#594). Add independent, default-off
+  `blockTrackers`, bounded custom host lists, exceptions and denied counts (#604).
+  See [session network policy](docs/MCP-NETWORK-POLICY.md).
+
 - Add addressed Web Storage get/set/clear/export/import and existing IndexedDB
   get/set/clear tools (#607), with native atomic imports, real transaction commits,
   UTF-16 preservation and bounded cancellation cleanup. Missing keys, JSON null

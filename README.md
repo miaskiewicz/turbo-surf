@@ -24,6 +24,7 @@ Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
 
 Retained [storage tools](docs/MCP-STORAGE.md) and opt-in [content boundaries](docs/MCP-OUTPUT-POLICY.md) expose bounded storage and output controls.
+[Session network policy](docs/MCP-NETWORK-POLICY.md) adds immutable host allowlists and a separate, default-off `blockTrackers` flag.
 
 Crawl policy and forced-colors: [crawl controls](docs/MCP-CRAWL-POLICY.md),
 [effective media](docs/FORCED-COLORS-0811.md).

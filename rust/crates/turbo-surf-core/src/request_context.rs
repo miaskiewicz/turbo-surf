@@ -433,7 +433,7 @@ impl ClientHints {
     /// A browser context owns connectivity; API contexts share transport identity
     /// and cookies while keeping an independent online state.
     pub fn with_independent_network_conditions(&self) -> Self {
-        Self(self.0.clone(), Default::default(), self.2.clone())
+        Self(self.0.clone(), self.1.independent(), self.2.clone())
     }
     /// Read this owner's effective media override without sharing it with other
     /// owners of the origin opt-in store. True means dark, false means light,
@@ -443,6 +443,11 @@ impl ClientHints {
         read: impl Fn() -> Option<bool> + Send + Sync + 'static,
     ) -> Self {
         self.2 = Some(Arc::new(read));
+        self
+    }
+    /// Replace this context's owned network authority before any page is opened.
+    pub fn with_network_access(mut self, access: crate::network_access::NetworkAccess) -> Self {
+        self.1 = self.1.with_access(access);
         self
     }
     pub fn network_conditions(&self) -> crate::network_conditions::NetworkConditions {

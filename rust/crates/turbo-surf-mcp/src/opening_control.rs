@@ -137,6 +137,7 @@ impl crate::Session {
 }
 impl OpeningAccess {
     pub async fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        crate::network_config::validate_tool(name, args)?;
         let mut args = args
             .as_object()
             .ok_or("Opening control arguments must be an object")?

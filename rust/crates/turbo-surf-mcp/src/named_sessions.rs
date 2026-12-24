@@ -53,7 +53,11 @@ fn create(root: &mut Session, args: &Value) -> Result<Value, String> {
     if name.len() > 128 || root.named_sessions.contains_key(name) {
         return Err("session name invalid or already exists".into());
     }
-    root.named_sessions.insert(name.into(), Session::new());
+    let mut fresh = Session::new();
+    let inherited = root.client_hints.network_conditions().access().fork();
+    fresh.client_hints = fresh.client_hints.with_network_access(inherited);
+    crate::network_config::apply(&mut fresh, args)?;
+    root.named_sessions.insert(name.into(), fresh);
     Ok(json!({"name":name}))
 }
 fn delete(root: &mut Session, args: &Value) -> Result<Value, String> {
@@ -109,7 +113,13 @@ fn restore(root: &mut Session, args: &Value) -> Result<Value, String> {
     if name.len() > 128 {
         return Err("session name too long".into());
     }
-    let replacement = prepare(&state)?;
+    let mut replacement = prepare(&state)?;
+    let access = match root.named_sessions.get(name) {
+        Some(previous) => previous.client_hints.network_conditions().access(),
+        None => root.client_hints.network_conditions().access().fork(),
+    };
+    replacement.client_hints = replacement.client_hints.with_network_access(access);
+    super::network_config::apply(&mut replacement, args)?;
     root.named_sessions.insert(name.into(), replacement);
     Ok(json!({"name":name}))
 }
@@ -162,6 +172,75 @@ mod tests {
         assert!(delete(&mut root, &json!({"name":"one"})).is_err());
         assert!(root.named_sessions.contains_key("two"));
         assert!(command(&mut root, "unknown", &json!({})).is_none());
+    }
+    #[test]
+    fn create_inherits_domain_authority_and_rejects_invalid_policy_before_insertion() {
+        let mut root = Session::default();
+        crate::network_config::apply(&mut root, &json!({"allowedHosts":["*.allowed.test"]}))
+            .unwrap();
+        create(&mut root, &json!({"name":"child","allowedHosts":["specific.allowed.test"],"blockTrackers":true,"trackerHosts":["tracker.allowed.test"]})).unwrap();
+        let child = root.named_sessions["child"]
+            .client_hints
+            .network_conditions()
+            .access();
+        assert!(child.domain_restricted());
+        assert!(child.check("https://specific.allowed.test/").is_ok());
+        assert!(child.check("https://outside.test/").is_err());
+        assert!(child.check("https://peer.allowed.test/").is_err());
+        assert!(root
+            .client_hints
+            .network_conditions()
+            .access()
+            .check("https://peer.allowed.test/")
+            .is_ok());
+        for (name, invalid) in [
+            ("bad-empty", json!({"allowedHosts":[]})),
+            ("bad-type", json!({"blockTrackers":"yes"})),
+            ("bad-host", json!({"trackerHosts":["https://invalid.test"]})),
+        ] {
+            let mut args = invalid;
+            args["name"] = json!(name);
+            assert!(create(&mut root, &args).is_err());
+            assert!(!root.named_sessions.contains_key(name));
+        }
+        create(&mut root, &json!({"name":"inherited"})).unwrap();
+        let inherited = root.named_sessions["inherited"]
+            .client_hints
+            .network_conditions()
+            .access();
+        assert!(inherited.check("https://outside.test/").is_err());
+        assert!(inherited.check("https://peer.allowed.test/").is_ok());
+    }
+    #[test]
+    fn named_tracker_switch_is_copied_once_and_can_be_disabled_independently() {
+        let mut root = Session::default();
+        crate::network_config::apply(&mut root, &json!({"blockTrackers":true,"trackerHosts":["tracker.test"],"extraTrackerHosts":["extra.test"],"trackerAllowHosts":["safe.test"]})).unwrap();
+        create(&mut root, &json!({"name":"copied"})).unwrap();
+        let child = root.named_sessions["copied"]
+            .client_hints
+            .network_conditions()
+            .access();
+        let copied = child.tracker_config();
+        assert!(copied.enabled);
+        assert_eq!(copied.replace_hosts, Some(vec!["tracker.test".to_string()]));
+        assert_eq!(copied.extra_hosts, ["extra.test"]);
+        assert_eq!(copied.allow_hosts, ["safe.test"]);
+        crate::network_config::apply(&mut root, &json!({"blockTrackers":false})).unwrap();
+        assert!(child.check("https://tracker.test/").is_err());
+        crate::network_config::apply(
+            root.named_sessions.get_mut("copied").unwrap(),
+            &json!({"blockTrackers":false}),
+        )
+        .unwrap();
+        assert!(child.check("https://tracker.test/").is_ok());
+        assert!(
+            !root
+                .client_hints
+                .network_conditions()
+                .access()
+                .tracker_config()
+                .enabled
+        );
     }
     #[test]
     fn fresh_restore_preserves_utf16_and_never_mutates_existing_state() {
@@ -279,7 +358,48 @@ mod tests {
         let mut too_long = args.clone();
         too_long["name"] = "x".repeat(129).into();
         assert!(restore(&mut root, &too_long).is_err());
+        root.client_hints
+            .network_conditions()
+            .access()
+            .set_allowed_hosts(&["one.test".into()])
+            .unwrap();
         restore(&mut root, &args).unwrap();
+        let authority = root.named_sessions["restored"]
+            .client_hints
+            .network_conditions()
+            .access();
+        authority.set_allowed_hosts(&["one.test".into()]).unwrap();
+        assert!(authority.check("https://one.test/").is_ok());
+        assert!(authority.check("https://other.test/").is_err());
+        authority
+            .set_trackers(turbo_surf_core::tracker_policy::TrackerConfig {
+                enabled: true,
+                replace_hosts: Some(vec!["one.test".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(authority.check("https://one.test/").is_err());
+        let mut widening = args.clone();
+        widening["allowedHosts"] = json!(["other.test"]);
+        widening["blockTrackers"] = json!(false);
+        assert!(restore(&mut root, &widening).is_err());
+        assert!(
+            root.named_sessions["restored"]
+                .client_hints
+                .network_conditions()
+                .access()
+                .tracker_config()
+                .enabled
+        );
+        restore(&mut root, &args).unwrap();
+        let restored_access = root.named_sessions["restored"]
+            .client_hints
+            .network_conditions()
+            .access();
+        assert!(restored_access.check("https://other.test/").is_err());
+        assert_eq!(restored_access.blocked_tracker_count(), 1);
+        assert!(restored_access.check("https://one.test/").is_err());
+        assert_eq!(authority.blocked_tracker_count(), 2);
         assert_eq!(root.named_sessions["restored"].jar.all().len(), 1);
         assert_eq!(root.named_sessions["restored"].jar.all()[0].value, "owned");
         let actual = root.named_sessions["restored"]

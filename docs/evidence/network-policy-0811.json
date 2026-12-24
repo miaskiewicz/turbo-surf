@@ -1,0 +1,668 @@
+{
+  "schema": "surf-network-policy-0811-v1",
+  "base": "b012031be37882ab9ecbd5cc1fecad8cfa7ee982",
+  "issues": [594, 604],
+  "producer": {
+    "version": "0.8.11",
+    "releaseSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "unchanged": true,
+    "cargoLockSha256": "ea4d5128f0ce711d95fad90225ef67beb3b5bbaa18e04da6846b166d5d55982b"
+  },
+  "sourceSha256": {
+    "CHANGELOG.md": "74c28da5b227978f4700fdbd7d441adb100ad7618a3105254a93bc7ae7e90a01",
+    "README.md": "22e2fa66bc18377da764a423fbc0960f859ab7d81c914cd2caf8aa2cb65ea5eb",
+    "docs/MCP-NETWORK-POLICY.md": "305fc4ce1988300180a97f305ea7fe493fa2a2e513f22c7822d5eed7fc7d7b83",
+    "harness/mcp/network-policy-0811.py": "7daac2ce7fb12ba6be2f9deb8a0e6db3ee054fa5979211fd71999e5bf6154daa",
+    "rust/crates/turbo-surf-core/src/crawl.rs": "b7a251d2cbb734740c0db9000dffaa2da6bfd44f32471dcf31e4fd4c240d5b36",
+    "rust/crates/turbo-surf-core/src/host_patterns.rs": "c417c45a9d0ab541949d9750c2e762b6ff4b885eacd557214e2f7a8509fd34c2",
+    "rust/crates/turbo-surf-core/src/host_patterns_tests.rs": "7f4cc290b31df4fc55d5d33c87967cb23a150e3e5193901ada829368c0ca00b5",
+    "rust/crates/turbo-surf-core/src/lib.rs": "57e6a616ef4b1cfc9208304528414a193159212d58c96bca60fc022cc9c59d87",
+    "rust/crates/turbo-surf-core/src/net.rs": "11bbe83f4ce5e9f3ea04ce3a71c66525b10981b8d06de8a3f011e44f79cc6c20",
+    "rust/crates/turbo-surf-core/src/network_access.rs": "80027b135553829ddc6ca0a3964148a41226eb3b13a5a5b95295db66daed2c39",
+    "rust/crates/turbo-surf-core/src/network_access_transport_tests.rs": "765430e528305a90e29bb8d9c2ccf5a7f911c6e91e02431ea2ebe3042ff44358",
+    "rust/crates/turbo-surf-core/src/network_conditions.rs": "85484c2fc19d13557063ebcfb74f2bd803fbde8bc522b91436d65bea21b06d84",
+    "rust/crates/turbo-surf-core/src/network_policy.rs": "c2825554d952ef9e377365ea746008380dffefb7316792a13a203dec2a4c5fbc",
+    "rust/crates/turbo-surf-core/src/request_context.rs": "d4a5a51723b8a4129e3c2c75f936e478276e338d628ea182e08fdbaf04418028",
+    "rust/crates/turbo-surf-core/src/tracker_policy.rs": "c7cc89f9bb5dce5ac6ec07201d2205655fbf7b417c55ca66a8f4799bc9105c95",
+    "rust/crates/turbo-surf-core/src/websocket.rs": "63b91fc00a698fbd3fd5c2f3089f3f45ed45cb463591663d83e7db0c30816bd1",
+    "rust/crates/turbo-surf-core/tests/fixtures/egress-report-cert.der": "3895c0225ce2cca9dbad8619efbc629c02264c71ef57690ccf12302b88e611f6",
+    "rust/crates/turbo-surf-mcp/src/dialog_tools.rs": "9f132afecc55bff055c38f4e5208ca41d37820726154003e4d6df13a8fcee6be",
+    "rust/crates/turbo-surf-mcp/src/enid.rs": "33c45f36463dac3f02f6ff3d9dec1127e55bad3214a18606c2529322127765b8",
+    "rust/crates/turbo-surf-mcp/src/event_access.rs": "67e10187e28a4c5368a462cdd53fee114fcd06f616ddfc0b264d86d523dd4eef",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "acccfecfbb8fc2235bbe7f4d7bf2027e152f1730294faa83a54fe85a74e96d6f",
+    "rust/crates/turbo-surf-mcp/src/named_sessions.rs": "393d987bc19f8f7910c70b20d262129530f18ebcd73e6dc605eb6b8a8708db63",
+    "rust/crates/turbo-surf-mcp/src/network_adapter_policy_tests.rs": "da9289489a148e30501c393d4643a0e378c652a6b6c76e58d2e6ab3e454cdcc5",
+    "rust/crates/turbo-surf-mcp/src/network_config.rs": "f27a6c7a57b7e22eb93fdd4829c84ddac0b5e575071aa66e0486b612951ccb54",
+    "rust/crates/turbo-surf-mcp/src/network_control_policy_tests.rs": "ff50c6ecf50a0670b37140f51fc1cdb60ea6ba729aa4e756d210d9042dfb30c8",
+    "rust/crates/turbo-surf-mcp/src/network_policy_acceptance_tests.rs": "335eb7f2cc6e82f3c7d1762acc0db5642c1c1689af4005878e03f56736b2dd0f",
+    "rust/crates/turbo-surf-mcp/src/opening_control.rs": "3bc16c2e53b9ac817dc410907c0513765e6f75fa39f9318ed8b849b4915dff3a",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "a82b2fef385584753e59bb2a0e4b0def866e904d8f60bee6feea4128f6c6aa7d",
+    "rust/crates/turbo-surf-render/src/web_transport_native.rs": "70a6ad79a32a7962d85f1b5ee0811cf4566ebad6d9388294c88ef17fae349395",
+    "rust/crates/turbo-surf-render/src/web_transport_native_tests.rs": "802a54d66a7a65c2551fbd99c7308170ea053d7cfa0f78798dd6891af332bae4"
+  },
+  "tests": {
+    "selectedUniqueRustTests": 88,
+    "failed": 0,
+    "ignored": 0,
+    "cohorts": [
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "host_patterns::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "host_patterns::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "host_patterns::tests::exact_hosts_use_url_authority_and_canonical_case_root_dot_and_idna",
+          "host_patterns::tests::exact_ip_rules_use_url_canonical_ipv4_and_ipv6_without_wildcard_ips",
+          "host_patterns::tests::pattern_list_and_canonical_domain_limits_are_bounded_before_allocation",
+          "host_patterns::tests::pattern_syntax_rejects_urls_credential_ports_paths_and_hidden_characters",
+          "host_patterns::tests::url_normalization_does_not_treat_path_userinfo_or_hostless_urls_as_authority",
+          "host_patterns::tests::wildcard_includes_bare_domain_and_only_dot_boundary_descendants"
+        ],
+        "summary": [
+          "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 360 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.6557502499999828,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-0.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "tracker_policy::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "tracker_policy::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "tracker_policy::tests::clones_share_saturating_denial_counts_and_errors_do_not_reveal_secrets",
+          "tracker_policy::tests::default_and_disabled_policy_do_not_block_count_or_validate_request_urls",
+          "tracker_policy::tests::explicit_allow_overrides_tracker_deny_without_broadening_other_hosts",
+          "tracker_policy::tests::explicit_flag_enables_only_the_curated_versioned_sample",
+          "tracker_policy::tests::malformed_config_is_rejected_even_when_disabled_and_lists_are_bounded",
+          "tracker_policy::tests::matching_respects_host_boundaries_not_url_substrings",
+          "tracker_policy::tests::replacement_and_extension_are_independent_and_empty_replacement_removes_defaults"
+        ],
+        "summary": [
+          "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 359 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.008020874998692307,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-1.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "network_access::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_access::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_access::tests::absent_is_neutral_but_first_network_use_freezes_the_authority",
+          "network_access::tests::children_can_only_intersect_parent_rules_and_keep_the_parent_lifetime",
+          "network_access::tests::configured_hosts_are_fixed_across_clones_and_repeats_do_not_widen",
+          "network_access::tests::inherited_denial_still_freezes_child_and_tracker_switches_are_local",
+          "network_access::tests::tracker_allow_override_never_overrides_domain_rules_or_installs_bad_config",
+          "network_access::tests::tracker_switch_is_independent_and_counts_survive_toggle_and_saturate",
+          "network_access::tests::whole_updates_are_atomic_and_snapshot_copies_cannot_change_authority"
+        ],
+        "summary": [
+          "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 359 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.007168166999690584,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-2.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "network_conditions::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_conditions::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_conditions::tests::clones_share_transitions_without_losing_reconnect_notifications",
+          "network_conditions::tests::independent_connectivity_keeps_the_same_immutable_network_authority"
+        ],
+        "summary": [
+          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 364 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.006751541999619803,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-3.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "network_policy::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_policy::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_policy::tests::absent_policy_is_neutral_and_exact_origins_are_canonical",
+          "network_policy::tests::invalid_or_empty_configuration_never_falls_back_to_unrestricted",
+          "network_policy::tests::scoped_authorities_are_nested_isolated_and_tracker_only_is_not_domain_restriction"
+        ],
+        "summary": [
+          "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 363 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.005819083000460523,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-4.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "network_access_transport_tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_access_transport_tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_access_transport_tests::admitted_stream_bytes_and_options_use_owned_authority_without_client_hints",
+          "network_access_transport_tests::each_transport_denies_redirect_host_before_any_forbidden_hop",
+          "network_access_transport_tests::explicit_owned_authority_survives_fresh_tasks_and_legacy_await_captures_scope",
+          "network_access_transport_tests::html_streaming_upload_rejects_insecure_target_before_any_connection",
+          "network_access_transport_tests::independent_api_hints_keep_domain_floor_and_fork_only_connectivity",
+          "network_access_transport_tests::initial_domain_denial_prevents_html_stream_bytes_and_hintsless_preflight_connections",
+          "network_access_transport_tests::report_builders_keep_creating_authority_after_scope_and_task_exit",
+          "network_access_transport_tests::tracker_enabled_during_real_reset_blocks_stale_read_replay",
+          "network_access_transport_tests::tracker_enabled_while_response_is_held_blocks_next_hop_for_every_transport",
+          "network_access_transport_tests::tracker_toggle_replacement_extension_and_allow_exception_preserve_domain_rules",
+          "network_access_transport_tests::unrestricted_html_default_and_zero_redirect_budget_keep_normal_transport",
+          "network_access_transport_tests::unrestricted_websocket_starter_reaches_real_non_upgrade_fixture",
+          "network_access_transport_tests::websocket_starter_captures_scope_before_its_fresh_connection_task"
+        ],
+        "summary": [
+          "test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 353 filtered out; finished in 0.01s"
+        ],
+        "seconds": 0.019429500000114786,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-5.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "net::tests::cors_preflights_carry_no_client_hints",
+          "--test-threads=1"
+        ],
+        "filter": "net::tests::cors_preflights_carry_no_client_hints",
+        "exit": 0,
+        "selectedTests": ["net::tests::cors_preflights_carry_no_client_hints"],
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.005790166000224417,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-6.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "net::tests::stale_read_recovery",
+          "--test-threads=1"
+        ],
+        "filter": "net::tests::stale_read_recovery",
+        "exit": 0,
+        "selectedTests": [
+          "net::tests::stale_read_recovery_never_clones_mutating_requests_or_uploads"
+        ],
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 365 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.007949832999656792,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-7.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+          "crawl::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "crawl::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "crawl::tests::accept_link_same_host_and_scheme",
+          "crawl::tests::allow_predicate_blocks",
+          "crawl::tests::cap_hit_during_publish_stops_worker",
+          "crawl::tests::claim_defers_at_cap_and_reports_politeness_wait",
+          "crawl::tests::crawls_and_follows_links_same_host",
+          "crawl::tests::error_pages_recorded",
+          "crawl::tests::gives_up_when_retry_budget_zero",
+          "crawl::tests::host_blocked_true_when_host_unparseable",
+          "crawl::tests::record_of_falls_back_to_item_url_when_nav_url_empty",
+          "crawl::tests::respects_max_depth",
+          "crawl::tests::respects_max_pages",
+          "crawl::tests::retries_retryable_status_then_succeeds",
+          "crawl::tests::retryable_statuses",
+          "crawl::tests::robots_crawl_delay_folds_into_politeness",
+          "crawl::tests::robots_gate_skips_disallowed",
+          "crawl::tests::shared_robots_cache_integration",
+          "crawl::tests::shared_robots_gate_delegates_allowed_and_crawl_delay"
+        ],
+        "summary": [
+          "test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 349 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.007166749999669264,
+        "binary": "target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "binarySha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-8.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_render-8702d09b5e876652",
+          "native_resource_boundaries",
+          "--test-threads=1"
+        ],
+        "filter": "native_resource_boundaries",
+        "exit": 0,
+        "selectedTests": ["runtime::web_transport_native::tests::native_resource_boundaries"],
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 677 filtered out; finished in 1.67s"
+        ],
+        "seconds": 3.199521000000459,
+        "binary": "target/debug/deps/turbo_surf_render-8702d09b5e876652",
+        "binarySha256": "afcb12cebee18b3b1fe7f66f7952d73366315da18d0e5a7294246ad1ef096fa7",
+        "log": ".evidence/egress-trackers-594-604-20261223/core-render-r9-9.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+          "network_config::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_config::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_config::tests::all_known_field_types_and_list_byte_bounds_reject_before_mutation",
+          "network_config::tests::default_and_partial_updates_preserve_browser_state_and_tracker_overrides",
+          "network_config::tests::empty_tracker_lists_are_explicit_and_omitted_fields_stay_unchanged",
+          "network_config::tests::invalid_hosts_and_frozen_domain_updates_cannot_partially_toggle_trackers",
+          "network_config::tests::schema_matches_public_names_and_independent_flag_default"
+        ],
+        "summary": [
+          "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 730 filtered out; finished in 0.01s"
+        ],
+        "seconds": 1.8874299170001905,
+        "binary": "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "binarySha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987",
+        "log": ".evidence/egress-trackers-594-604-20261223/mcp-r9-0.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+          "named_sessions::tests::",
+          "--test-threads=1"
+        ],
+        "filter": "named_sessions::tests::",
+        "exit": 0,
+        "selectedTests": [
+          "named_sessions::tests::commands_checkpoint_restore_and_delete_real_state",
+          "named_sessions::tests::create_inherits_domain_authority_and_rejects_invalid_policy_before_insertion",
+          "named_sessions::tests::dispatch_selects_only_explicit_named_session",
+          "named_sessions::tests::fresh_restore_preserves_utf16_and_never_mutates_existing_state",
+          "named_sessions::tests::named_sessions_are_independent_and_deleted_explicitly",
+          "named_sessions::tests::named_tracker_switch_is_copied_once_and_can_be_disabled_independently",
+          "named_sessions::tests::snapshot_refs_follow_named_owners_and_never_revive"
+        ],
+        "summary": [
+          "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 728 filtered out; finished in 1.09s"
+        ],
+        "seconds": 1.109242708000238,
+        "binary": "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "binarySha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987",
+        "log": ".evidence/egress-trackers-594-604-20261223/mcp-r9-1.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+          "network_control_policy_tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_control_policy_tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_control_policy_tests::normal_and_three_busy_routes_reject_policy_before_control_side_effects",
+          "network_control_policy_tests::policy_key_validation_is_typed_presence_based_and_keeps_other_arguments",
+          "network_control_policy_tests::schema_fields_only_appear_on_supported_network_entries"
+        ],
+        "summary": [
+          "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 732 filtered out; finished in 0.00s"
+        ],
+        "seconds": 0.013522457998988102,
+        "binary": "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "binarySha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987",
+        "log": ".evidence/egress-trackers-594-604-20261223/mcp-r9-2.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+          "network_adapter_policy_tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_adapter_policy_tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_adapter_policy_tests::failed_restore_policy_arguments_never_configure_root",
+          "network_adapter_policy_tests::restricted_browser_fetch_and_mint_do_not_start_real_marker_script",
+          "network_adapter_policy_tests::tracker_only_helpers_reach_their_normal_empty_command_error",
+          "network_adapter_policy_tests::tracker_only_mcp_setup_runs_local_script_and_reports_real_failure"
+        ],
+        "summary": [
+          "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 731 filtered out; finished in 0.01s"
+        ],
+        "seconds": 0.014334792000227026,
+        "binary": "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "binarySha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987",
+        "log": ".evidence/egress-trackers-594-604-20261223/mcp-r9-3.log"
+      },
+      {
+        "command": [
+          "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+          "network_policy_acceptance_tests::",
+          "--test-threads=1"
+        ],
+        "filter": "network_policy_acceptance_tests::",
+        "exit": 0,
+        "selectedTests": [
+          "network_policy_acceptance_tests::actual_mcp_direct_redirect_bulk_and_named_requests_keep_domain_authority",
+          "network_policy_acceptance_tests::actual_retained_fetch_xhr_beacon_worker_and_frame_cannot_escape_domain_floor",
+          "network_policy_acceptance_tests::actual_tracker_toggle_allow_override_and_sidecar_guard_are_independent",
+          "network_policy_acceptance_tests::native_popup_retains_its_openers_domain_floor_after_adoption",
+          "network_policy_acceptance_tests::native_websocket_and_quic_fail_before_forbidden_connections",
+          "network_policy_acceptance_tests::retained_dynamic_import_obeys_domain_authority_and_keeps_page_usable"
+        ],
+        "summary": [
+          "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 729 filtered out; finished in 1.85s"
+        ],
+        "seconds": 1.8613765830014017,
+        "binary": "target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "binarySha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987",
+        "log": ".evidence/egress-trackers-594-604-20261223/mcp-r9-4.log"
+      },
+      {
+        "filter": "webtransport_ready_uses_a_real_quic_handshake",
+        "exit": 0,
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.60s"
+        ],
+        "seconds": 2.197849000000133,
+        "binary": "target/debug/deps/web_transport-724631c60d55ce2d",
+        "binarySha256": "52f6f8ad7c3dd9666542226dc9bc4a892237ee403743bb3089f9f331240fb2de",
+        "log": ".evidence/egress-trackers-594-604-20261223/positive-r7-0.log"
+      },
+      {
+        "filter": "webtransport_exchanges_all_stream_types_datagrams_and_close_capsule",
+        "exit": 0,
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.56s"
+        ],
+        "seconds": 0.580106290999538,
+        "binary": "target/debug/deps/web_transport-724631c60d55ce2d",
+        "binarySha256": "52f6f8ad7c3dd9666542226dc9bc4a892237ee403743bb3089f9f331240fb2de",
+        "log": ".evidence/egress-trackers-594-604-20261223/positive-r7-1.log"
+      },
+      {
+        "filter": "fetch_and_wss_",
+        "exit": 0,
+        "summary": [
+          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s"
+        ],
+        "seconds": 2.3419809580009314,
+        "binary": "target/debug/deps/wss_trust_anchor-b0d1eaa80b2e9e52",
+        "binarySha256": "9826c4d0325f3c27c32da3423a219b16a3bad589b008c33826f188407714b6bd",
+        "log": ".evidence/egress-trackers-594-604-20261223/positive-r7-2.log"
+      },
+      {
+        "filter": "worker_webtransport_reads_use_own_realm_and_no_dom",
+        "exit": 0,
+        "summary": [
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.66s"
+        ],
+        "seconds": 2.152412000001277,
+        "binary": "target/debug/deps/coverage_worker_webtransport-fbe370451cb153eb",
+        "binarySha256": "99ddf06e371324bb7ffa5a96f6ceabb1ff4337d911550ea21662c6be40bb32fb",
+        "log": ".evidence/egress-trackers-594-604-20261223/positive-r7-3.log"
+      }
+    ],
+    "stdio": {
+      "pass": true,
+      "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/turbo-surf-mcp",
+      "binarySha256": "abf9d9def2b480a04840d92fe8c3b20134506a4f379b268ba3b4baa751059a67",
+      "requests": 14,
+      "actualHttpHits": [
+        {
+          "host": "localhost:55773",
+          "path": "/permitted"
+        },
+        {
+          "host": "127.0.0.1:55773",
+          "path": "/contained"
+        }
+      ],
+      "exit": 0
+    }
+  },
+  "coverage": {
+    "scope": "Distinct emitted LLVM source branch ranges intersecting authored lines, two arms per range. Monomorphizations unified by source coordinates; no unsupported/unemitted branch invented.",
+    "production": {
+      "coveredLines": 576,
+      "mappedAuthoredLines": 577,
+      "coveredArms": 141,
+      "emittedAuthoredArms": 144
+    },
+    "gaps": [
+      {
+        "path": "rust/crates/turbo-surf-core/src/net.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [1380, 20, 1383, 91],
+            "arm": "false"
+          },
+          {
+            "range": [3090, 12, 3090, 47],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/websocket.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [147, 8, 147, 59],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/lib.rs",
+        "lines": [4467],
+        "arms": []
+      }
+    ],
+    "artifactSha256": {
+      "llvmExport": "8491952aabc0551ad3bd47b33ce1a534b5b1d5f4e9b66c5225004cf2b4c8dd8e",
+      "lcov": "c5c8e58d3b8799c4959d034db8614f7ab3d81e2bed7fbf27f75c82776515bcbc",
+      "tests": "7bc4f3277c7381d86888902497cd67cc916c4ec51802b09e064a9736f54dec5c"
+    },
+    "exportInputsSha256": "92fedc751118ae86f57e65e31aa23ab1e295d4ee182332136b885e07f17cfe7f",
+    "objects": [
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/coverage_worker_webtransport-fbe370451cb153eb",
+        "sha256": "99ddf06e371324bb7ffa5a96f6ceabb1ff4337d911550ea21662c6be40bb32fb"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_core-489e6ab99bc49467",
+        "sha256": "bcb713a433dc99d5259d557d6ced441f9d87fb0e44e240471245bd0b5efbf4ff"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-d29ec1453c624e2b",
+        "sha256": "2da91925c6cae764cb71fa6b3140b8eceecbd1b7839cbc5df8c7149c31402987"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-8702d09b5e876652",
+        "sha256": "afcb12cebee18b3b1fe7f66f7952d73366315da18d0e5a7294246ad1ef096fa7"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/web_transport-724631c60d55ce2d",
+        "sha256": "52f6f8ad7c3dd9666542226dc9bc4a892237ee403743bb3089f9f331240fb2de"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/wss_trust_anchor-b0d1eaa80b2e9e52",
+        "sha256": "9826c4d0325f3c27c32da3423a219b16a3bad589b008c33826f188407714b6bd"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/turbo-surf-mcp",
+        "sha256": "abf9d9def2b480a04840d92fe8c3b20134506a4f379b268ba3b4baa751059a67"
+      }
+    ],
+    "allObjectsRetained": true,
+    "tools": {
+      "merger": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.98.0-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata",
+        "sha256": "8219cc21b846b087e2f7d2dd6ded6b8aec62f9390209d50eebb4fa3e00370ecf",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.8-rust-1.98.0-stable\n  Optimized build.\n"
+      },
+      "reader": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-cov",
+        "sha256": "8d9a94c64410b5337b4cb1edb3bf4278ea41b7d479cd3adf7ba8c1d7653ac136",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.1-rust-1.99.1-stable\n  Optimized build.\n"
+      }
+    }
+  },
+  "checks": {
+    "clippy": {
+      "exit": 0,
+      "logSha256": "ad845158e0af15544e065b3b2b8d54076275d310f6adbbfa43a112723beb6e37",
+      "command": "cargo +1.98.0 clippy --manifest-path rust/Cargo.toml --locked --offline --jobs 2 --keep-going -p turbo-surf-core -p turbo-surf-render -p turbo-surf-mcp --all-targets -- -D warnings"
+    },
+    "fast": [
+      {
+        "id": "rustfmt",
+        "command": [
+          "/opt/homebrew/bin/rustup",
+          "run",
+          "1.98.0",
+          "rustfmt",
+          "--edition",
+          "2021",
+          "--check",
+          "rust/crates/turbo-surf-core/src/crawl.rs",
+          "rust/crates/turbo-surf-core/src/host_patterns.rs",
+          "rust/crates/turbo-surf-core/src/host_patterns_tests.rs",
+          "rust/crates/turbo-surf-core/src/lib.rs",
+          "rust/crates/turbo-surf-core/src/net.rs",
+          "rust/crates/turbo-surf-core/src/network_access.rs",
+          "rust/crates/turbo-surf-core/src/network_access_transport_tests.rs",
+          "rust/crates/turbo-surf-core/src/network_conditions.rs",
+          "rust/crates/turbo-surf-core/src/network_policy.rs",
+          "rust/crates/turbo-surf-core/src/request_context.rs",
+          "rust/crates/turbo-surf-core/src/tracker_policy.rs",
+          "rust/crates/turbo-surf-core/src/websocket.rs",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/enid.rs",
+          "rust/crates/turbo-surf-mcp/src/event_access.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/named_sessions.rs",
+          "rust/crates/turbo-surf-mcp/src/network_adapter_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/network_config.rs",
+          "rust/crates/turbo-surf-mcp/src/network_control_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/network_policy_acceptance_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/opening_control.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/src/web_transport_native.rs",
+          "rust/crates/turbo-surf-render/src/web_transport_native_tests.rs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "complexity",
+        "command": [
+          "/Users/grzegorz/.cargo/bin/cc-check",
+          "--max",
+          "15",
+          "rust/crates/turbo-surf-core/src/crawl.rs",
+          "rust/crates/turbo-surf-core/src/host_patterns.rs",
+          "rust/crates/turbo-surf-core/src/host_patterns_tests.rs",
+          "rust/crates/turbo-surf-core/src/lib.rs",
+          "rust/crates/turbo-surf-core/src/net.rs",
+          "rust/crates/turbo-surf-core/src/network_access.rs",
+          "rust/crates/turbo-surf-core/src/network_access_transport_tests.rs",
+          "rust/crates/turbo-surf-core/src/network_conditions.rs",
+          "rust/crates/turbo-surf-core/src/network_policy.rs",
+          "rust/crates/turbo-surf-core/src/request_context.rs",
+          "rust/crates/turbo-surf-core/src/tracker_policy.rs",
+          "rust/crates/turbo-surf-core/src/websocket.rs",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/enid.rs",
+          "rust/crates/turbo-surf-mcp/src/event_access.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/named_sessions.rs",
+          "rust/crates/turbo-surf-mcp/src/network_adapter_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/network_config.rs",
+          "rust/crates/turbo-surf-mcp/src/network_control_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/network_policy_acceptance_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/opening_control.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/src/web_transport_native.rs",
+          "rust/crates/turbo-surf-render/src/web_transport_native_tests.rs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "versions",
+        "command": ["python3", "scripts/check-versions.py"],
+        "exit": 0
+      },
+      {
+        "id": "whitespace",
+        "command": ["git", "diff", "--check"],
+        "exit": 0
+      }
+    ],
+    "singleV8": {
+      "exit": 0,
+      "logSha256": "88456f7c9b441865646651b60370f0f6df7970671fb3a58d29b8fcb732d98152"
+    },
+    "reviews": [
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/egress-trackers-594-604-20261223/core-adversarial-review.md",
+        "sha256": "80034a2b41bc28a60700172158928645f6222a3160c62e7c8f3d2d54b8d76d4d"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/egress-trackers-594-604-20261223/mcp-render-integration-review.md",
+        "sha256": "83c21b7fa4ea6bce94b0b4b5c74a606000bb59d2fb7e04f1542a80793de89a4f"
+      }
+    ],
+    "finalReviewDelta": "Only focused tests, certificate fixture, harness and docs added after the reviewed production fixes."
+  },
+  "limits": [
+    "Application-level host admission, not an OS firewall or IP policy; allowed hosts admit all supported network ports.",
+    "Allowed-host rules are immutable after configuration or network admission; restore preserves existing authority and counters.",
+    "blockTrackers is independent and OFF by default; curated native-endpoint sample, not a full ad blocker or an external-browser policy.",
+    "Opaque external sidecars/solvers/setup are rejected under host-domain restrictions.",
+    "Changing a policy does not undo already-sent requests or close established sockets.",
+    "One mapped authored line and three emitted branch arms remain uncovered; no claim of100% or of workspace/per-crate coverage floors.",
+    "No full-suite run, floor/exclusion weakening, new DOM/V8 requirement, remote CI dispatch, PR, tag or publication.",
+    "Coverage-only debug linker reports compact-unwind __eh_frame>16MiB; scoped Clippy is warning-free.",
+    "LLVM22 merger matches instrumenting Rust1.98; LLVM23 reader avoids the known earlier exporter crash."
+  ],
+  "evidenceDirectory": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/egress-trackers-594-604-20261223",
+  "recoveryRoot": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811"
+}

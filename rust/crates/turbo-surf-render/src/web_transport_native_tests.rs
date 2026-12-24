@@ -62,6 +62,7 @@ fn resource(
     Rc::new(Transport {
         owner,
         options,
+        network: Default::default(),
         origin: "https://page.test".into(),
         connection: RefCell::new(connection),
         local_close: RefCell::new(None),
@@ -114,12 +115,75 @@ async fn check_resources() {
         .borrow::<Transports>()
         .entries
         .contains_key(&1));
+    check_ready_policy_change(&mut runtime).await;
     check_live_streams(&mut runtime).await;
     drop(runtime);
     legacy_runtime_awaits_unref_transport_work().await;
     legacy_runtime_awaits_socket_and_fetch().await;
     legacy_runtime_waits_for_delayed_datagram().await;
     legacy_runtime_waits_for_delayed_event().await;
+}
+
+async fn check_ready_policy_change(runtime: &mut JsRuntime) {
+    let oracle = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    oracle.set_nonblocking(true).unwrap();
+    for (id, offline, expected) in [
+        (3, false, "DOMAIN_NOT_ALLOWED"),
+        (4, true, "Network is offline"),
+    ] {
+        let transport = resource(
+            runtime,
+            client::ConnectOptions {
+                url: format!("https://{}/", oracle.local_addr().unwrap()),
+                hashes: None,
+                protocols: vec![],
+            },
+            None,
+        );
+        assert!(!transport.network.is_offline());
+        assert!(!transport.network.access().needs_hop_admission());
+        if offline {
+            assert!(transport.network.set_offline(true));
+        } else {
+            transport
+                .network
+                .access()
+                .set_allowed_hosts(&["localhost".into()])
+                .unwrap();
+        }
+        table(&mut runtime.op_state().borrow_mut())
+            .entries
+            .insert(id, transport.clone());
+        let result = eval(
+            runtime,
+            &format!("return await Deno.core.ops.op_wt_ready({id});"),
+        )
+        .await;
+        let error = result["error"].as_str().unwrap();
+        assert!(error.contains(expected), "{id}: {error}");
+        assert!(!runtime
+            .op_state()
+            .borrow()
+            .borrow::<Transports>()
+            .entries
+            .contains_key(&id));
+        assert!(transport.connection.borrow().is_none());
+        let repeated = eval(
+            runtime,
+            &format!("return await Deno.core.ops.op_wt_ready({id});"),
+        )
+        .await;
+        assert!(repeated["error"]
+            .as_str()
+            .unwrap()
+            .contains("WebTransport session is closed"));
+        let mut packet = [0; 1500];
+        assert_eq!(
+            oracle.recv_from(&mut packet).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "denied ready must not send a QUIC packet"
+        );
+    }
 }
 
 async fn check_live_streams(runtime: &mut JsRuntime) {

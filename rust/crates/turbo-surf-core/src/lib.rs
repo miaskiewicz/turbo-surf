@@ -26,11 +26,13 @@ pub mod fingerprint;
 pub mod frontier;
 #[cfg(any(feature = "impersonate", test))]
 mod header_order;
+pub mod host_patterns;
 pub mod host_preferences;
 pub mod http_auth;
 mod http_trace;
 pub mod measure;
 pub mod net;
+pub mod network_access;
 pub mod network_conditions;
 pub mod network_policy;
 pub mod recaptcha;
@@ -38,6 +40,7 @@ pub mod referrer_policy;
 pub mod request_context;
 pub mod robots;
 pub mod sorry;
+pub mod tracker_policy;
 pub mod upload;
 pub mod url;
 pub mod websocket;
@@ -68,3 +71,6 @@ mod http_transport;
 
 #[cfg(feature = "impersonate")]
 mod transport_priority;
+
+#[cfg(test)]
+mod network_access_transport_tests;

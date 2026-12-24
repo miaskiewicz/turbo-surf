@@ -185,6 +185,7 @@ impl Session {
 
 impl DialogAccess {
     pub fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        crate::network_config::validate_tool(name, args)?;
         let selected = match optional_string(args, "session_name")? {
             Some(name) => self.named.get(name).ok_or("unknown session")?,
             None => &self.root,

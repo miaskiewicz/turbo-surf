@@ -2115,8 +2115,11 @@ impl ModuleLoader for NetModuleLoader {
         let resolved =
             resolve_import(specifier, referrer).map_err(|e| JsErrorBox::generic(e.to_string()))?;
         if matches!(resolved.scheme(), "http" | "https") {
-            turbo_surf_core::network_policy::check(resolved.as_str())
-                .map_err(JsErrorBox::generic)?;
+            turbo_surf_core::network_policy::check_with_access(
+                resolved.as_str(),
+                Some(&self.client_hints.network_conditions().access()),
+            )
+            .map_err(JsErrorBox::generic)?;
         }
         Ok(resolved)
     }

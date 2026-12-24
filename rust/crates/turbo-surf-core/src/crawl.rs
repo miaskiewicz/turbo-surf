@@ -692,8 +692,16 @@ pub async fn crawl(opts: CrawlOptions, nav: Arc<dyn Navigator>) -> Vec<Record> {
     });
 
     let mut workers = tokio::task::JoinSet::new();
+    let access = crate::network_policy::current_access();
     for _ in 0..n {
-        workers.spawn(worker(ctx.clone()));
+        let ctx = ctx.clone();
+        let access = access.clone();
+        workers.spawn(async move {
+            match access {
+                Some(access) => crate::network_policy::scope(access, worker(ctx)).await,
+                None => worker(ctx).await,
+            }
+        });
     }
     drop(ctx);
     let mut out = Vec::new();

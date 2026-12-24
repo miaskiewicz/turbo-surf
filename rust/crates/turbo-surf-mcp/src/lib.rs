@@ -26,6 +26,7 @@ pub use event_hub::EventHub;
 
 pub mod checkpoints;
 mod named_sessions;
+mod network_config;
 mod output_policy;
 mod output_sources;
 
@@ -3536,6 +3537,9 @@ async fn browser_fetch_serp_cmd(
     headless: Option<bool>,
 ) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
+    if turbo_surf_core::network_policy::configured() {
+        return Err("External browser sidecars are disabled by host network policy".into());
+    }
     let mut parts = cmd.split_whitespace();
     let prog = parts
         .next()
@@ -3680,6 +3684,9 @@ fn tool_search_reset_strategy(session: &mut Session, args: &Value) -> Result<Val
 // setup script; `dir` overrides its location (default `scripts/browser-sidecar`,
 // relative to the process cwd). Returns the script output + the env var to export.
 async fn tool_setup_browser(args: &Value) -> Result<Value, String> {
+    if turbo_surf_core::network_policy::configured() {
+        return Err("External browser sidecars are disabled by host network policy".into());
+    }
     let dir = arg_str(args, "dir").unwrap_or("scripts/browser-sidecar");
     let script = format!("{dir}/setup.sh");
     if !std::path::Path::new(&script).exists() {
@@ -4055,6 +4062,7 @@ pub fn tools() -> Value {
              same as other frame reads; indexedDB_summary is the static-render \
              surface, null on the live read)",
         ),
+        ("network_policy", "Configure immutable session host rules and independent default-off tracker blocking"),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
         ("session_list", "List named sessions"),
@@ -4277,6 +4285,7 @@ pub fn tools() -> Value {
     snapshot_shape::schemas(&mut list);
     a11y_audit::schemas(&mut list);
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
+    network_config::schemas(&mut list);
     json!({ "tools": list })
 }
 
@@ -4447,7 +4456,29 @@ pub fn call_tool<'a>(
     args: &'a Value,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
     // Keep every tool's future state out of callers that also enter V8 directly.
-    Box::pin(call_tool_inner(session, name, args))
+    Box::pin(async move {
+        network_config::validate_tool(name, args)?;
+        if !matches!(name, "session_create" | "session_restore") {
+            network_config::apply(selected_tool_session(session, args)?, args)?;
+        }
+        if name == "network_policy" {
+            return Ok(network_config::status(selected_tool_session(
+                session, args,
+            )?));
+        }
+        let access = match args.get("session_name") {
+            Some(selected) => session
+                .named_sessions
+                .get(selected.as_str().ok_or("session_name must be a string")?)
+                .ok_or("unknown session")?
+                .client_hints
+                .network_conditions()
+                .access(),
+            None => session.client_hints.network_conditions().access(),
+        };
+        let operation = Box::pin(call_tool_inner(session, name, args));
+        turbo_surf_core::network_policy::scope(access, operation).await
+    })
 }
 
 async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
@@ -11055,3 +11086,12 @@ mod output_sources_native_tests;
 
 #[cfg(test)]
 mod output_policy_workflow_tests;
+
+#[cfg(test)]
+mod network_policy_acceptance_tests;
+
+#[cfg(test)]
+mod network_control_policy_tests;
+
+#[cfg(test)]
+mod network_adapter_policy_tests;

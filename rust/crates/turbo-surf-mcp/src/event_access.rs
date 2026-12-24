@@ -12,6 +12,7 @@ impl EventAccess {
         Self { root, named }
     }
     fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        crate::network_config::validate_tool(name, args)?;
         for field in ["target", "frame", "document_generation"] {
             if args.get(field).is_some() {
                 return Err("Event reads are session-wide; do not pass a document address".into());

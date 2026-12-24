@@ -44,7 +44,7 @@ fn execute(
 }
 
 // The cache is active only while this fixed synchronous collector executes.
-fn execute_collection(
+pub(super) fn execute_collection(
     rt: &mut JsRuntime,
     handle: &DocumentHandle,
     source: &str,
@@ -63,7 +63,7 @@ fn execute_collection(
     execute(rt, handle, source, true)
 }
 
-fn result(
+pub(super) fn result(
     rt: &mut JsRuntime,
     handle: &DocumentHandle,
     value: v8::Global<v8::Value>,

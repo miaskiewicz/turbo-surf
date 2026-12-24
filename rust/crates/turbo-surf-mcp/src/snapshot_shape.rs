@@ -1,6 +1,8 @@
 //! Bounded structural snapshots retain the existing document-scoped action refs.
 use crate::retained::{LiveCommand, ReadCommand};
-use crate::snapshot_views::{Control, Options as ViewOptions, Scope, Snapshot};
+use crate::snapshot_views::{
+    Control, Options as ViewOptions, Scope, ScopedControl, Snapshot, SnapshotStore,
+};
 use crate::{snapshot_dom, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,6 +19,8 @@ struct Options {
     selector: Option<String>,
     include_urls: bool,
     forms_only: bool,
+    inline_frames: bool,
+    frame_depth: usize,
     #[serde(skip)]
     max_controls: usize,
     #[serde(skip)]
@@ -24,9 +28,18 @@ struct Options {
 }
 
 pub(super) fn handles(args: &Value) -> bool {
-    ["compact", "depth", "selector", "include_urls"]
-        .iter()
-        .any(|key| args.get(key).is_some())
+    [
+        "compact",
+        "depth",
+        "selector",
+        "include_urls",
+        "frame_depth",
+    ]
+    .iter()
+    .any(|key| args.get(key).is_some())
+        || args
+            .get("inline_frames")
+            .is_some_and(|value| value != &Value::Bool(false))
 }
 
 fn boolean(args: &Value, key: &str) -> Result<bool, String> {
@@ -46,36 +59,52 @@ fn integer(args: &Value, key: &str, default: usize) -> Result<usize, String> {
     })
 }
 
-fn options(args: &Value) -> Result<Options, String> {
-    let forms_only = match args.get("view") {
-        None => false,
+fn forms_only(args: &Value) -> Result<bool, String> {
+    match args.get("view") {
+        None => Ok(false),
         Some(value) => match value.as_str() {
-            Some("interactive") => false,
-            Some("forms") => true,
-            _ => return Err("snapshot view must be 'interactive' or 'forms'".into()),
+            Some("interactive") => Ok(false),
+            Some("forms") => Ok(true),
+            _ => Err("snapshot view must be 'interactive' or 'forms'".into()),
         },
-    };
-    let selector = match args.get("selector") {
-        None => None,
+    }
+}
+
+fn selector(args: &Value) -> Result<Option<String>, String> {
+    match args.get("selector") {
+        None => Ok(None),
         Some(value) => {
             let selector = value.as_str().ok_or("selector must be a string")?;
             if selector.is_empty() || selector.len() > 4096 {
                 return Err("selector must contain 1 to 4096 bytes".into());
             }
-            Some(selector.into())
+            Ok(Some(selector.into()))
         }
-    };
+    }
+}
+
+fn options(args: &Value) -> Result<Options, String> {
+    let forms_only = forms_only(args)?;
+    let selector = selector(args)?;
     let result = Options {
         compact: boolean(args, "compact")?,
         depth: integer(args, "depth", 64)?,
         selector,
         include_urls: boolean(args, "include_urls")?,
         forms_only,
+        inline_frames: match args.get("inline_frames") {
+            None => true,
+            Some(value) => value.as_bool().ok_or("inline_frames must be a boolean")?,
+        },
+        frame_depth: integer(args, "frame_depth", 4)?,
         max_controls: integer(args, "max_controls", 100)?,
         max_bytes: integer(args, "max_bytes", 32768)?,
     };
     if result.depth > 64 {
         return Err("depth must be between 0 and 64".into());
+    }
+    if result.frame_depth > 4 {
+        return Err("frame_depth must be between 0 and 4".into());
     }
     result.view(None).validate()?;
     Ok(result)
@@ -95,6 +124,10 @@ impl Options {
 #[derive(Clone, Debug, Deserialize)]
 struct RawNode {
     parent: Option<usize>,
+    #[serde(default)]
+    source_node: Option<String>,
+    #[serde(skip)]
+    scope: Option<Scope>,
     tag: Option<String>,
     text: Option<String>,
     key: Option<String>,
@@ -104,12 +137,14 @@ struct RawNode {
     url_error: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct RawCapture {
     controls: Vec<Control>,
     nodes: Vec<RawNode>,
     #[serde(skip)]
     source_nodes: Vec<Handle>,
+    #[serde(skip)]
+    scoped_controls: Option<Vec<ScopedControl>>,
     url: String,
     title: String,
     matched_roots: usize,
@@ -194,11 +229,29 @@ fn kept_nodes(raw: &RawCapture, options: &Options, depths: &[usize]) -> Vec<usiz
         .collect()
 }
 
-fn control_keys(raw: &RawCapture, selected: &[usize]) -> BTreeSet<String> {
+fn node_key(node: &RawNode, root: &Scope) -> Option<(Scope, String)> {
+    node.key
+        .as_ref()
+        .map(|key| (node.scope.as_ref().unwrap_or(root).clone(), key.clone()))
+}
+
+fn control_keys(raw: &RawCapture, selected: &[usize], root: &Scope) -> BTreeSet<(Scope, String)> {
     selected
         .iter()
-        .filter_map(|&index| raw.nodes[index].key.clone())
+        .filter_map(|&index| node_key(&raw.nodes[index], root))
         .collect()
+}
+
+fn capture_controls(raw: &RawCapture, root: &Scope) -> Vec<ScopedControl> {
+    raw.scoped_controls.clone().unwrap_or_else(|| {
+        raw.controls
+            .iter()
+            .map(|control| ScopedControl {
+                scope: root.clone(),
+                control: control.clone(),
+            })
+            .collect()
+    })
 }
 
 fn make_shape(
@@ -210,15 +263,26 @@ fn make_shape(
     selector_scoped: bool,
 ) -> Shaped {
     let selected = &selected[..limit];
-    let keys = control_keys(raw, selected);
+    let keys = control_keys(raw, selected, &snapshot.scope);
     let mut snapshot = snapshot;
-    snapshot
-        .controls
-        .retain(|entry| keys.contains(&entry.control.key));
+    snapshot.controls.retain(|entry| {
+        keys.contains(&(
+            entry.scope.as_ref().unwrap_or(&snapshot.scope).clone(),
+            entry.control.key.clone(),
+        ))
+    });
     let references: BTreeMap<_, _> = snapshot
         .controls
         .iter()
-        .map(|entry| (entry.control.key.clone(), entry.reference.clone()))
+        .map(|entry| {
+            (
+                (
+                    entry.scope.as_ref().unwrap_or(&snapshot.scope).clone(),
+                    entry.control.key.clone(),
+                ),
+                entry.reference.clone(),
+            )
+        })
         .collect();
     let mut children = vec![Vec::<usize>::new(); raw.nodes.len()];
     let mut roots = Vec::new();
@@ -237,10 +301,8 @@ fn make_shape(
             text: source.text.clone(),
             role: source.role.clone(),
             status: source.status,
-            reference: source
-                .key
-                .as_ref()
-                .and_then(|key| references.get(key).cloned()),
+            reference: node_key(source, &snapshot.scope)
+                .and_then(|key| references.get(&key).cloned()),
             url: source.url.clone(),
             url_error: source.url_error,
             children: children[index]
@@ -271,11 +333,12 @@ fn make_shape(
 }
 
 fn bounded(
-    snapshot: Snapshot,
+    mut snapshot: Snapshot,
     raw: &RawCapture,
     options: &Options,
     depths: &[usize],
 ) -> Result<Shaped, String> {
+    snapshot.truncated |= !options.inline_frames && snapshot.scope.frame.is_some();
     let selected = kept_nodes(raw, options, depths);
     let depth_limited = depths.iter().any(|&depth| depth > options.depth);
     let build = |limit| {
@@ -327,25 +390,32 @@ pub(super) async fn capture(session: &mut Session, args: &Value) -> Result<Value
     } else {
         static_capture(session, args, &options)?
     };
+    commit_capture(&mut session.snapshots, scope, raw, &options)
+}
+
+fn commit_capture(
+    store: &mut SnapshotStore,
+    scope: Scope,
+    raw: RawCapture,
+    options: &Options,
+) -> Result<Value, String> {
     let depth = depths(&raw.nodes)?;
     let all: Vec<_> = (0..raw.nodes.len()).collect();
-    let all_keys = control_keys(&raw, &all);
-    let eligible = control_keys(&raw, &kept_nodes(&raw, &options, &depth));
-    let controls: Vec<_> = raw
-        .controls
-        .iter()
-        .filter(|control| eligible.contains(&control.key))
-        .cloned()
+    let all_keys = control_keys(&raw, &all, &scope);
+    let eligible = control_keys(&raw, &kept_nodes(&raw, options, &depth), &scope);
+    let controls: Vec<_> = capture_controls(&raw, &scope)
+        .into_iter()
+        .filter(|row| eligible.contains(&(row.scope.clone(), row.control.key.clone())))
         .collect();
     let mut shaped = None;
-    session.snapshots.capture_transform(
+    store.capture_scoped_transform(
         scope,
         &raw.url,
         &raw.title,
         &controls,
         options.view(Some(all_keys.len())),
         |snapshot| {
-            let result = bounded(snapshot, &raw, &options, &depth)?;
+            let result = bounded(snapshot, &raw, options, &depth)?;
             let snapshot = result.snapshot.clone();
             shaped = Some(result);
             Ok(snapshot)
@@ -369,17 +439,300 @@ async fn live(
         .await?;
     let scope: Scope = serde_json::from_value(captured["scope"].clone())
         .map_err(|error| format!("Invalid live snapshot scope: {error}"))?;
-    let shape = captured["shape"].clone();
+    let raw = if captured.get("documents").is_some() {
+        merge_frames(&scope, &captured, options)?
+    } else {
+        parse_raw(captured["shape"].clone())?
+    };
+    Ok((scope, raw))
+}
+
+fn parse_raw(shape: Value) -> Result<RawCapture, String> {
     let controls = crate::snapshot_hints::from_live(shape["controls"].clone())?;
     let mut raw: RawCapture = serde_json::from_value(shape)
         .map_err(|error| format!("Invalid live shaped snapshot: {error}"))?;
     raw.controls = controls;
+    depths(&raw.nodes)?;
+    if raw.visited_nodes > MAX_NODES {
+        return Err("Snapshot source exceeds 4096 visited nodes".into());
+    }
     for node in &mut raw.nodes {
         if let Some(text) = &mut node.text {
             *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         }
     }
-    Ok((scope, raw))
+    Ok(raw)
+}
+
+struct FrameRaw {
+    scope: Scope,
+    parent: Option<usize>,
+    embedding: Option<String>,
+    raw: RawCapture,
+}
+
+fn frame_documents(root: &Scope, captured: &Value) -> Result<Vec<FrameRaw>, String> {
+    let rows = captured["documents"]
+        .as_array()
+        .ok_or("Invalid snapshot frame documents")?;
+    if rows.is_empty() || rows.len() > 64 {
+        return Err("Snapshot frame capture requires 1 to 64 documents".into());
+    }
+    let mut documents: Vec<FrameRaw> = Vec::new();
+    let mut scopes = BTreeMap::new();
+    for row in rows {
+        let scope: Scope = serde_json::from_value(row["scope"].clone())
+            .map_err(|_| "Invalid snapshot frame scope")?;
+        if scope.target != root.target || scopes.contains_key(&scope) {
+            return Err("Invalid or duplicate snapshot frame owner".into());
+        }
+        let parent_scope: Option<Scope> = serde_json::from_value(row["parent_scope"].clone())
+            .map_err(|_| "Invalid snapshot parent scope")?;
+        let parent = parent_scope
+            .as_ref()
+            .map(|scope| {
+                scopes
+                    .get(scope)
+                    .copied()
+                    .ok_or("Snapshot frames must follow their physical parent")
+            })
+            .transpose()?;
+        let embedding: Option<String> = serde_json::from_value(row["embedding_node"].clone())
+            .map_err(|_| "Invalid snapshot embedding node")?;
+        validate_frame_join(
+            root,
+            &scope,
+            parent,
+            embedding.as_deref(),
+            documents.is_empty(),
+        )?;
+        scopes.insert(scope.clone(), documents.len());
+        documents.push(FrameRaw {
+            scope,
+            parent,
+            embedding,
+            raw: parse_raw(row["shape"].clone())?,
+        });
+    }
+    Ok(documents)
+}
+
+fn validate_frame_join(
+    root: &Scope,
+    scope: &Scope,
+    parent: Option<usize>,
+    embedding: Option<&str>,
+    first: bool,
+) -> Result<(), String> {
+    if first {
+        if scope != root || parent.is_some() || embedding.is_some() {
+            return Err("Invalid snapshot root document".into());
+        }
+    } else if parent.is_none()
+        || embedding
+            .and_then(|value| value.parse::<u64>().ok())
+            .is_none()
+    {
+        return Err("Snapshot child requires its physical embedding node".into());
+    }
+    Ok(())
+}
+
+fn content_frames(documents: &[FrameRaw], depths: &[usize], max_depth: usize) -> Vec<bool> {
+    let mut content: Vec<_> = documents
+        .iter()
+        .enumerate()
+        .map(|(index, document)| {
+            depths[index] <= max_depth
+                && document.raw.nodes.iter().any(|node| {
+                    node.text.as_ref().is_some_and(|text| !text.is_empty())
+                        || node.key.is_some()
+                        || node.status
+                        || node.role.as_ref().is_some_and(|role| !role.is_empty())
+                        || node.url.is_some()
+                })
+        })
+        .collect();
+    for index in (1..documents.len()).rev() {
+        let document = &documents[index];
+        let parent = document.parent.expect("validated child parent");
+        let embedded = documents[parent]
+            .raw
+            .nodes
+            .iter()
+            .any(|node| node.source_node == document.embedding);
+        content[parent] |= content[index] && embedded;
+    }
+    content
+}
+
+fn frame_joins(
+    documents: &[FrameRaw],
+    max_depth: usize,
+) -> Result<BTreeMap<(usize, String), usize>, String> {
+    let mut joins = BTreeMap::new();
+    let mut depths = vec![0; documents.len()];
+    for (index, document) in documents.iter().enumerate().skip(1) {
+        depths[index] = depths[document.parent.expect("validated child parent")] + 1;
+    }
+    let content = content_frames(documents, &depths, max_depth);
+    for (index, document) in documents.iter().enumerate().skip(1) {
+        let parent = document.parent.expect("validated child parent");
+        if !content[index] || depths[index] > max_depth {
+            continue;
+        }
+        let embedding = document
+            .embedding
+            .clone()
+            .expect("validated child embedding");
+        if !documents[parent]
+            .raw
+            .nodes
+            .iter()
+            .any(|node| node.source_node.as_ref() == Some(&embedding))
+        {
+            continue;
+        }
+        if joins.insert((parent, embedding), index).is_some() {
+            return Err("Snapshot frames share an embedding node".into());
+        }
+    }
+    Ok(joins)
+}
+
+fn local_children(raw: &RawCapture) -> (Vec<usize>, Vec<Vec<usize>>) {
+    let mut roots = Vec::new();
+    let mut children = vec![Vec::new(); raw.nodes.len()];
+    for (index, node) in raw.nodes.iter().enumerate() {
+        if let Some(parent) = node.parent {
+            children[parent].push(index);
+        } else {
+            roots.push(index);
+        }
+    }
+    (roots, children)
+}
+
+fn source_units(node: &RawNode) -> usize {
+    [
+        &node.source_node,
+        &node.tag,
+        &node.text,
+        &node.key,
+        &node.role,
+        &node.url,
+    ]
+    .iter()
+    .filter_map(|field| field.as_ref())
+    .map(|value| value.encode_utf16().count())
+    .sum()
+}
+
+fn frame_controls(documents: &[FrameRaw]) -> Result<BTreeMap<(Scope, String), Control>, String> {
+    let mut result = BTreeMap::new();
+    for document in documents {
+        for control in &document.raw.controls {
+            if result
+                .insert(
+                    (document.scope.clone(), control.key.clone()),
+                    control.clone(),
+                )
+                .is_some()
+            {
+                return Err("Snapshot document controls have duplicate identity keys".into());
+            }
+        }
+    }
+    if result.len() > 1024 {
+        return Err("Snapshot source exceeds 1024 controls".into());
+    }
+    Ok(result)
+}
+
+fn merge_frames(root: &Scope, captured: &Value, options: &Options) -> Result<RawCapture, String> {
+    let documents = frame_documents(root, captured)?;
+    let joins = frame_joins(&documents, options.frame_depth)?;
+    let available = frame_controls(&documents)?;
+    let visited_nodes: usize = documents
+        .iter()
+        .map(|document| document.raw.visited_nodes)
+        .sum();
+    if visited_nodes > MAX_NODES {
+        return Err("Snapshot source exceeds 4096 visited nodes".into());
+    }
+    let edges: Vec<_> = documents
+        .iter()
+        .map(|document| local_children(&document.raw))
+        .collect();
+    let mut stack: Vec<_> = edges[0]
+        .0
+        .iter()
+        .rev()
+        .map(|&node| (0, node, None))
+        .collect();
+    let mut nodes = Vec::new();
+    let mut units = 0;
+    let mut truncated = captured["source_truncated"]
+        .as_bool()
+        .ok_or("Invalid snapshot truncation state")?;
+    while let Some((document, local, parent)) = stack.pop() {
+        let mut node = documents[document].raw.nodes[local].clone();
+        let cost = source_units(&node);
+        if nodes.len() == MAX_NODES || cost > MAX_UNITS - units {
+            truncated = true;
+            break;
+        }
+        units += cost;
+        node.parent = parent;
+        node.scope = Some(documents[document].scope.clone());
+        let current = nodes.len();
+        let child = node
+            .source_node
+            .as_ref()
+            .and_then(|source| joins.get(&(document, source.clone())));
+        nodes.push(node);
+        if let Some(&child) = child {
+            stack.extend(
+                edges[child]
+                    .0
+                    .iter()
+                    .rev()
+                    .map(|&node| (child, node, Some(current))),
+            );
+        }
+        stack.extend(
+            edges[document].1[local]
+                .iter()
+                .rev()
+                .map(|&node| (document, node, Some(current))),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    let controls = nodes
+        .iter()
+        .filter_map(|node| node_key(node, root))
+        .filter(|key| seen.insert(key.clone()))
+        .filter_map(|identity| {
+            available.get(&identity).map(|control| ScopedControl {
+                scope: identity.0,
+                control: control.clone(),
+            })
+        })
+        .collect();
+    Ok(RawCapture {
+        controls: Vec::new(),
+        nodes,
+        source_nodes: Vec::new(),
+        scoped_controls: Some(controls),
+        url: documents[0].raw.url.clone(),
+        title: documents[0].raw.title.clone(),
+        matched_roots: documents[0].raw.matched_roots,
+        source_truncated: truncated
+            || documents
+                .iter()
+                .any(|document| document.raw.source_truncated),
+        visited_nodes,
+    })
 }
 
 fn static_capture(
@@ -423,6 +776,7 @@ fn static_raw(tree: &Tree, url: &str, options: &Options) -> Result<RawCapture, S
         controls: Vec::new(),
         nodes: Vec::new(),
         source_nodes: Vec::new(),
+        scoped_controls: None,
         url: url.into(),
         title: crate::title_of(tree),
         matched_roots: roots.len(),
@@ -579,6 +933,8 @@ fn hidden_root(tree: &Tree, mut node: Handle, budget: &mut SourceBudget) -> Resu
 fn empty_node(parent: Option<usize>) -> RawNode {
     RawNode {
         parent,
+        source_node: None,
+        scope: None,
         tag: None,
         text: None,
         key: None,
@@ -670,7 +1026,8 @@ pub(super) fn schemas(list: &mut [Value]) {
     for tool in list.iter_mut().filter(|tool| tool["name"] == "snapshot") {
         tool["inputSchema"]["properties"].as_object_mut().expect("snapshot properties").extend(json!({
             "compact":{"type":"boolean","default":false},"depth":{"type":"integer","minimum":0,"maximum":64,"default":64},
-            "selector":{"type":"string","minLength":1,"maxLength":4096},"include_urls":{"type":"boolean","default":false}
+            "selector":{"type":"string","minLength":1,"maxLength":4096},"include_urls":{"type":"boolean","default":false},
+            "inline_frames":{"type":"boolean","default":true},"frame_depth":{"type":"integer","minimum":0,"maximum":4,"default":4}
         }).as_object().unwrap().clone());
         tool["description"]=json!(format!("{} Shaping flags return a bounded structural tree with scoped control refs; compact keeps text/status/controls and their ancestors, depth counts each selected root as zero, selector includes every match, and include_urls adds resolved link URLs.",tool["description"].as_str().unwrap()));
     }

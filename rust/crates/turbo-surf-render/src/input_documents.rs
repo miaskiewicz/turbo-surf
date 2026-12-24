@@ -16,6 +16,7 @@ pub struct DocumentHandle {
     url: Option<String>,
     origin: Option<String>,
     host_box: Option<[f64; 4]>,
+    embedding_source: Option<String>,
 }
 impl DocumentHandle {
     pub fn token(&self) -> u64 {
@@ -33,6 +34,10 @@ impl DocumentHandle {
     /// px; `None` for the main frame or a host element with no admitted layout box.
     pub fn host_box(&self) -> Option<[f64; 4]> {
         self.host_box
+    }
+    /// Native source ID of the actual embedding node in its parent document.
+    pub fn embedding_source_id(&self) -> Option<&str> {
+        self.embedding_source.as_deref()
     }
     pub fn page_id(&self) -> u64 {
         self.page
@@ -87,6 +92,11 @@ pub(super) fn describe<'s>(
         origin if origin == "null" => None,
         origin => Some(origin),
     };
+    let embedding_source = context
+        .get_slot::<FrameHost>()
+        .and_then(|host| host.0.to_local(scope))
+        .map(|host| crate::remote_handles::native_source_id(scope, host))
+        .transpose()?;
     let host_box = context
         .get_slot::<FrameHost>()
         .and_then(|host| host.0.to_local(scope))
@@ -104,6 +114,7 @@ pub(super) fn describe<'s>(
         url,
         origin,
         host_box,
+        embedding_source,
     })
 }
 
@@ -148,31 +159,93 @@ pub(super) fn resolve(
     Err("Document handle is stale, detached, or belongs to another session".into())
 }
 
-impl PageSession {
-    /// List actual live document owners, without URL matching or copied frame content.
-    pub fn documents(&mut self, target: u64) -> Result<Vec<DocumentHandle>, String> {
-        let _activation = self.rt.activation_key().enter();
-        deno_core::scope!(scope, self.rt);
+pub(super) fn list(rt: &mut JsRuntime, target: u64) -> Result<Vec<DocumentHandle>, String> {
+    deno_core::scope!(scope, rt);
+    let owner = auxiliary_pages::context(
+        scope,
+        turbo_dom_browser_env::host_internals::AuxiliaryContextId(target),
+    )?;
+    let mut result = vec![describe(scope, owner, target)?];
+    let contexts = JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<FrameContexts>()
+        .contexts
+        .clone();
+    for stored in contexts {
+        let context = v8::Local::new(scope, stored);
+        if context.get_slot::<FrameRetired>().is_some() {
+            continue;
+        }
+        if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target) {
+            result.push(describe(scope, context, target)?);
+        }
+    }
+    Ok(result)
+}
+
+/// Snapshot metadata never clones an unbounded frame registry.
+pub(super) fn snapshot_capacity(contexts: usize) -> Result<(), String> {
+    if contexts >= 1024 {
+        return Err("Frame snapshot metadata exceeds its frame budget".into());
+    }
+    Ok(())
+}
+pub(super) fn snapshot_context_count(rt: &JsRuntime) -> Result<usize, String> {
+    let count = rt
+        .op_state()
+        .borrow()
+        .borrow::<FrameContexts>()
+        .contexts
+        .len();
+    snapshot_capacity(count)?;
+    Ok(count)
+}
+pub(super) fn snapshot_documents(
+    rt: &mut JsRuntime,
+    target: u64,
+    check: &mut impl FnMut(&mut JsRuntime) -> Result<(), String>,
+) -> Result<Vec<DocumentHandle>, String> {
+    check(rt)?;
+    let count = snapshot_context_count(rt)?;
+    let root = {
+        deno_core::scope!(scope, rt);
         let owner = auxiliary_pages::context(
             scope,
             turbo_dom_browser_env::host_internals::AuxiliaryContextId(target),
         )?;
-        let mut result = vec![describe(scope, owner, target)?];
-        let contexts = JsRuntime::op_state_from(scope)
+        describe(scope, owner, target)?
+    };
+    let mut result = vec![root];
+    for index in 0..count {
+        check(rt)?;
+        let stored = rt
+            .op_state()
             .borrow()
             .borrow::<FrameContexts>()
             .contexts
-            .clone();
-        for stored in contexts {
-            let context = v8::Local::new(scope, stored);
-            if context.get_slot::<FrameRetired>().is_some() {
-                continue;
-            }
-            if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target) {
-                result.push(describe(scope, context, target)?);
-            }
+            .get(index)
+            .cloned()
+            .ok_or("Frame registry changed during snapshot metadata")?;
+        deno_core::scope!(scope, rt);
+        let context = v8::Local::new(scope, stored);
+        if context.get_slot::<FrameRetired>().is_none()
+            && auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target)
+        {
+            result.push(describe(scope, context, target)?);
         }
-        Ok(result)
+    }
+    check(rt)?;
+    if snapshot_context_count(rt)? != count {
+        return Err("Frame registry changed during snapshot metadata".into());
+    }
+    Ok(result)
+}
+
+impl PageSession {
+    /// List actual live document owners, without URL matching or copied frame content.
+    pub fn documents(&mut self, target: u64) -> Result<Vec<DocumentHandle>, String> {
+        let _activation = self.rt.activation_key().enter();
+        list(&mut self.rt, target)
     }
 
     /// Deliver input only to the physical document named by a host-issued reference,

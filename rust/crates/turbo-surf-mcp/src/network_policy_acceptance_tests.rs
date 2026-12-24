@@ -550,3 +550,52 @@ async fn retained_dynamic_import_obeys_domain_authority_and_keeps_page_usable() 
     drop(session);
     site.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn static_eval_keeps_session_authority_before_synchronous_xhr() {
+    let site = site().await;
+    let mut session = Session::new();
+    tool(
+        &mut session,
+        "network_policy",
+        json!({"allowedHosts":["127.0.0.1"]}),
+    )
+    .await;
+    tool(&mut session, "set_mode", json!({"mode":"no-js"})).await;
+    tool(
+        &mut session,
+        "goto",
+        json!({"url":site.allowed("/static-page")}),
+    )
+    .await;
+    let script = |url: String| {
+        format!(
+        "(()=>{{try{{const x=new XMLHttpRequest();x.open('GET',{},false);x.send();return JSON.stringify({{status:x.status,body:x.responseText}});}}catch(e){{return JSON.stringify({{name:e.name,message:e.message}});}}}})()",
+        json!(url)
+    )
+    };
+    let allowed = tool(
+        &mut session,
+        "eval_js",
+        json!({"script":script(site.allowed("/static-allowed"))}),
+    )
+    .await;
+    let allowed: Value = serde_json::from_str(allowed.as_str().unwrap()).unwrap();
+    assert_eq!(allowed["status"], 200, "{allowed}");
+    assert!(site
+        .hits
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(_, path)| path == "/static-allowed"));
+    let denied = tool(
+        &mut session,
+        "eval_js",
+        json!({"script":script(site.foreign("/static-denied"))}),
+    )
+    .await;
+    let denied: Value = serde_json::from_str(denied.as_str().unwrap()).unwrap();
+    assert_eq!(denied["name"], "NetworkError", "{denied}");
+    assert_eq!(site.foreign_hits(), 0);
+    site.finish().await;
+}

@@ -1008,3 +1008,396 @@ async fn narrow_live_shape_skips_full_html_and_unrelated_canvas_export() {
         .await
         .unwrap();
 }
+
+fn frame_scope(id: &str, generation: u64) -> Scope {
+    Scope {
+        target: "page-inline".into(),
+        frame: Some(id.into()),
+        document_generation: generation,
+    }
+}
+fn frame_node(
+    parent: Option<usize>,
+    tag: Option<&str>,
+    text: Option<&str>,
+    key: Option<&str>,
+    source: Option<&str>,
+) -> Value {
+    json!({"parent":parent,"tag":tag,"text":text,"key":key,"source_node":source,
+        "role":null,"status":false,"url":null,"url_error":false})
+}
+fn frame_document(
+    scope: &Scope,
+    parent: Option<&Scope>,
+    embedding: Option<&str>,
+    nodes: Vec<Value>,
+    controls: Vec<Value>,
+) -> Value {
+    json!({"scope":scope,"parent_scope":parent,"embedding_node":embedding,"shape":{
+        "url":"https://same.test/","title":"Frame","controls":controls,"visited_nodes":nodes.len(),
+        "matched_roots":1,"source_truncated":false,"nodes":nodes}})
+}
+fn frame_control(key: &str, name: &str) -> Value {
+    json!({"key":key,"role":"button","name":name,"hint":null,"value":null,"checked":null,"disabled":false,"form":""})
+}
+fn sibling_capture() -> Value {
+    let root = frame_scope("main", 1);
+    let a = frame_scope("a", 7);
+    let b = frame_scope("b", 7);
+    json!({"scope":root,"source_truncated":false,"documents":[
+        frame_document(&root,None,None,vec![
+            frame_node(None,Some("BODY"),None,None,Some("1")),
+            frame_node(Some(0),Some("IFRAME"),None,None,Some("2")),
+            frame_node(Some(0),Some("BUTTON"),None,Some("1"),Some("3")),
+            frame_node(Some(2),None,Some("Root"),None,None),
+            frame_node(Some(0),Some("IFRAME"),None,None,Some("4")),
+        ],vec![frame_control("1","Root")]),
+        frame_document(&b,Some(&root),Some("4"),vec![
+            frame_node(None,Some("BODY"),None,None,Some("20")),
+            frame_node(Some(0),Some("BUTTON"),None,Some("1"),Some("21")),
+            frame_node(Some(1),None,Some("B"),None,None),
+        ],vec![frame_control("1","B")]),
+        frame_document(&a,Some(&root),Some("2"),vec![
+            frame_node(None,Some("BODY"),None,None,Some("10")),
+            frame_node(Some(0),Some("BUTTON"),None,Some("1"),Some("11")),
+            frame_node(Some(1),None,Some("A"),None,None),
+        ],vec![frame_control("1","A")]),
+    ]})
+}
+
+#[test]
+fn frame_flags_are_typed_bounded_and_preserve_legacy_routing() {
+    let defaults = options(&json!({})).unwrap();
+    assert!(defaults.inline_frames);
+    assert_eq!(defaults.frame_depth, 4);
+    assert!(!handles(&json!({})));
+    assert!(!handles(&json!({"inline_frames":false})));
+    assert!(handles(&json!({"inline_frames":true})));
+    assert!(handles(&json!({"inline_frames":false,"compact":true})));
+    assert!(
+        !options(&json!({"inline_frames":false,"frame_depth":0}))
+            .unwrap()
+            .inline_frames
+    );
+    for args in [
+        json!({"inline_frames":0}),
+        json!({"frame_depth":5}),
+        json!({"frame_depth":-1}),
+        json!({"frame_depth":"4"}),
+    ] {
+        assert!(options(&args).is_err(), "{args}");
+    }
+}
+
+#[test]
+fn native_embedding_identity_not_document_order_or_url_joins_children() {
+    let captured = sibling_capture();
+    let root = frame_scope("main", 1);
+    let opts = options(&json!({"compact":true,"max_bytes":65536})).unwrap();
+    let raw = merge_frames(&root, &captured, &opts).unwrap();
+    let mut store = SnapshotStore::default();
+    let result = commit_capture(&mut store, root.clone(), raw, &opts).unwrap();
+    assert_eq!(text(&json!({"children":result["tree"]})), "ARootB");
+    assert_eq!(result["controls"][0]["name"], "A");
+    assert_eq!(result["controls"][1]["name"], "Root");
+    assert_eq!(result["controls"][2]["name"], "B");
+    assert_eq!(result["controls"][0]["scope"]["frame"], "a");
+    assert!(result["controls"][1].get("scope").is_none());
+    assert_eq!(result["controls"][2]["scope"]["frame"], "b");
+    let controls = result["controls"].as_array().unwrap();
+    let refs: BTreeSet<_> = controls
+        .iter()
+        .map(|row| row["ref"].as_str().unwrap())
+        .collect();
+    assert_eq!(refs.len(), 3);
+    assert_eq!(
+        store
+            .scope_for_ref(controls[0]["ref"].as_str().unwrap())
+            .unwrap(),
+        frame_scope("a", 7)
+    );
+    assert!(store
+        .resolve(
+            controls[0]["ref"].as_str().unwrap(),
+            &root,
+            &[serde_json::from_value(frame_control("1", "Root")).unwrap()]
+        )
+        .is_err());
+    assert_eq!(
+        store.native_keys_in_scope(&frame_scope("a", 7)).unwrap(),
+        [1].into()
+    );
+    assert!(!result["source_truncated"].as_bool().unwrap());
+}
+
+#[test]
+fn composite_projection_commits_only_tree_and_budget_returned_scoped_refs() {
+    let root = frame_scope("main", 1);
+    let captured = sibling_capture();
+    let opts = options(&json!({"compact":true,"max_controls":1,"max_bytes":65536})).unwrap();
+    let raw = merge_frames(&root, &captured, &opts).unwrap();
+    let mut store = SnapshotStore::default();
+    let result = commit_capture(&mut store, root, raw, &opts).unwrap();
+    assert_eq!(result["controls"].as_array().unwrap().len(), 1);
+    assert_eq!(result["controls"][0]["scope"]["frame"], "a");
+    assert_eq!(result["total"], 3);
+    assert_eq!(result["truncated"], true);
+    assert!(store
+        .native_keys_in_scope(&frame_scope("b", 7))
+        .unwrap()
+        .is_empty());
+    let opts = options(&json!({"compact":true,"depth":0})).unwrap();
+    let raw = merge_frames(&frame_scope("main", 1), &captured, &opts).unwrap();
+    let result = commit_capture(&mut store, frame_scope("main", 1), raw, &opts).unwrap();
+    assert!(result["controls"].as_array().unwrap().is_empty());
+    assert_eq!(result["depth_limited"], true);
+}
+
+#[test]
+fn empty_and_unselected_embeddings_are_omitted_without_scope_aliases() {
+    let mut captured = sibling_capture();
+    captured["documents"][1]["shape"]["controls"] = json!([]);
+    captured["documents"][1]["shape"]["nodes"] =
+        json!([frame_node(None, Some("BODY"), None, None, Some("20"))]);
+    captured["documents"][2]["embedding_node"] = json!("999");
+    let root = frame_scope("main", 1);
+    let raw = merge_frames(&root, &captured, &options(&json!({})).unwrap()).unwrap();
+    assert_eq!(capture_controls(&raw, &root).len(), 1);
+    assert!(raw
+        .nodes
+        .iter()
+        .all(|node| node.scope.as_ref() == Some(&root)));
+    assert!(!raw.source_truncated);
+    let raw = merge_frames(
+        &root,
+        &sibling_capture(),
+        &options(&json!({"frame_depth":0})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(capture_controls(&raw, &root).len(), 1);
+}
+
+#[test]
+fn nested_content_survives_empty_wrappers_only_inside_frame_depth() {
+    let root = frame_scope("main", 1);
+    let child = frame_scope("child", 1);
+    let grandchild = frame_scope("grandchild", 1);
+    let captured = json!({"source_truncated":false,"documents":[
+        frame_document(&root,None,None,vec![frame_node(None,Some("IFRAME"),None,None,Some("1"))],vec![]),
+        frame_document(&child,Some(&root),Some("1"),vec![frame_node(None,Some("IFRAME"),None,None,Some("2"))],vec![]),
+        frame_document(&grandchild,Some(&child),Some("2"),vec![frame_node(None,None,Some("nested"),None,None)],vec![]),
+    ]});
+    let raw = merge_frames(
+        &root,
+        &captured,
+        &options(&json!({"frame_depth":2})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(raw.nodes.len(), 3);
+    assert_eq!(raw.nodes[2].parent, Some(1));
+    let raw = merge_frames(
+        &root,
+        &captured,
+        &options(&json!({"frame_depth":1})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(raw.nodes.len(), 1);
+}
+
+#[test]
+fn malformed_composite_sources_fail_instead_of_making_foreign_or_stale_refs() {
+    let root = frame_scope("main", 1);
+    let opts = options(&json!({})).unwrap();
+    let variants = [
+        ("empty", json!({"documents":[],"source_truncated":false})),
+        (
+            "not array",
+            json!({"documents":{},"source_truncated":false}),
+        ),
+    ];
+    for (name, capture) in variants {
+        assert!(merge_frames(&root, &capture, &opts).is_err(), "{name}");
+    }
+    let mut captured = sibling_capture();
+    captured["documents"][1]["scope"]["target"] = json!("foreign");
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("owner"));
+    captured = sibling_capture();
+    captured["documents"][1]["scope"] = captured["documents"][0]["scope"].clone();
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("owner"));
+    captured = sibling_capture();
+    captured["documents"][1]["parent_scope"] = json!(frame_scope("missing", 1));
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("parent"));
+    captured = sibling_capture();
+    captured["documents"][1]["embedding_node"] = json!("url-not-node");
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("embedding"));
+    captured = sibling_capture();
+    captured["documents"][0]["parent_scope"] = json!(root);
+    assert!(merge_frames(&root, &captured, &opts).is_err());
+    captured = sibling_capture();
+    captured["documents"][1]["shape"]["nodes"][1]["parent"] = json!(99);
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("parent order"));
+    captured = sibling_capture();
+    captured["documents"][2]["embedding_node"] = json!("4");
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("share an embedding"));
+}
+
+#[tokio::test]
+async fn native_unit_caps_drop_optional_hint_payloads_and_never_overspend() {
+    let html = format!(
+        "<div role='{}'>Text</div><button data-testid='{}'>Go</button><button data-testid='{}'>Go</button>",
+        "r".repeat(256),
+        "h".repeat(512),
+        "j".repeat(512)
+    );
+    let mut session = open(&html).await;
+    let mut dropped_hints = false;
+    let mut complete_hints = false;
+    for cap in [0, 1, 16, 64, 128, 256, 512, 1024, 2048] {
+        let source = format!("return __tsNs.mcp.shape({{selector:null,source_max_units:{cap}}});");
+        let raw = session
+            .live_command(&json!({}), crate::retained::LiveCommand::Read(source))
+            .await
+            .unwrap();
+        assert!(raw["source_units"].as_u64().unwrap() <= cap);
+        let controls = raw["controls"].as_array().unwrap();
+        complete_hints |= controls.len() == 2
+            && controls
+                .iter()
+                .all(|control| control.get("_hint_signals").is_some());
+    }
+    // Select the small control so its optional metadata, rather than a prior node,
+    // consumes the last units.
+    for cap in [128, 192, 256, 384, 512] {
+        let source =
+            format!("return __tsNs.mcp.shape({{selector:'button',source_max_units:{cap}}});");
+        let raw = session
+            .live_command(&json!({}), crate::retained::LiveCommand::Read(source))
+            .await
+            .unwrap();
+        assert!(raw["source_units"].as_u64().unwrap() <= cap);
+        dropped_hints |= raw["source_truncated"] == true
+            && raw["controls"].as_array().unwrap().len() == 2
+            && raw["controls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|control| control.get("_hint_signals").is_none());
+    }
+    assert!(
+        complete_hints,
+        "the uncapped source must contain both collision hints"
+    );
+    assert!(
+        dropped_hints,
+        "a retained control must shed optional hints when its source budget is exhausted"
+    );
+}
+
+#[tokio::test]
+async fn legacy_single_document_shape_still_parses_real_native_controls() {
+    let mut session =
+        open("<button>Legacy root</button><iframe srcdoc='<button>Child</button>'></iframe>").await;
+    let opts = options(&json!({"inline_frames":false})).unwrap();
+    let (scope, raw) = live(&mut session, &json!({}), &opts).await.unwrap();
+    assert!(scope.frame.is_some());
+    assert!(raw.scoped_controls.is_none());
+    assert_eq!(raw.controls.len(), 1);
+    assert_eq!(raw.controls[0].name, "Legacy root");
+    assert!(!raw
+        .nodes
+        .iter()
+        .any(|node| node.text.as_deref() == Some("Child")));
+}
+
+#[test]
+fn composite_root_identity_and_shared_control_visit_bounds_fail_closed() {
+    let root = frame_scope("main", 1);
+    let opts = options(&json!({})).unwrap();
+    for (scope, parent, embedding) in [
+        (frame_scope("other", 1), None, None),
+        (root.clone(), Some(0), None),
+        (root.clone(), None, Some("2")),
+    ] {
+        assert!(validate_frame_join(&root, &scope, parent, embedding, true)
+            .unwrap_err()
+            .contains("root document"));
+    }
+    let mut captured = sibling_capture();
+    captured["documents"][0]["shape"]["visited_nodes"] = json!(MAX_NODES + 1);
+    assert!(parse_raw(captured["documents"][0]["shape"].clone())
+        .unwrap_err()
+        .contains("visited nodes"));
+    captured = sibling_capture();
+    captured["documents"][0]["shape"]["visited_nodes"] = json!(2400);
+    captured["documents"][1]["shape"]["visited_nodes"] = json!(1700);
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("visited nodes"));
+    captured = sibling_capture();
+    captured["documents"][0]["shape"]["controls"] =
+        json!([frame_control("1", "Root"), frame_control("1", "Duplicate")]);
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("duplicate identity"));
+    captured = sibling_capture();
+    captured["documents"][0]["shape"]["controls"] = json!((0..512)
+        .map(|i| frame_control(&i.to_string(), "Root"))
+        .collect::<Vec<_>>());
+    captured["documents"][1]["shape"]["controls"] = json!((0..511)
+        .map(|i| frame_control(&i.to_string(), "Child"))
+        .collect::<Vec<_>>());
+    let complete = merge_frames(&root, &captured, &opts).unwrap();
+    assert_eq!(complete.scoped_controls.unwrap().len(), 3);
+    captured["documents"][1]["shape"]["controls"]
+        .as_array_mut()
+        .unwrap()
+        .push(frame_control("extra", "Overflow"));
+    assert!(merge_frames(&root, &captured, &opts)
+        .unwrap_err()
+        .contains("1024 controls"));
+}
+
+#[test]
+fn merging_frames_enforces_global_utf16_and_node_caps_before_partial_records() {
+    let root = frame_scope("main", 1);
+    let opts = options(&json!({})).unwrap();
+    let mut captured = sibling_capture();
+    captured["documents"][0]["shape"]["nodes"][3]["text"] = json!("🦀".repeat(MAX_UNITS / 2));
+    let raw = merge_frames(&root, &captured, &opts).unwrap();
+    assert!(raw.source_truncated);
+    assert!(raw.nodes.iter().all(|node| node
+        .text
+        .as_ref()
+        .is_none_or(|text| text.encode_utf16().count() < MAX_UNITS)));
+    assert!(raw.nodes.iter().map(source_units).sum::<usize>() <= MAX_UNITS);
+    captured = sibling_capture();
+    // A malformed producer can underreport visits. The merged node ceiling must
+    // still bound copied records across individually bounded frame payloads.
+    for document in [0, 1] {
+        let nodes = captured["documents"][document]["shape"]["nodes"]
+            .as_array_mut()
+            .unwrap();
+        nodes.extend((0..2500).map(|_| frame_node(Some(0), None, Some("x"), None, None)));
+        captured["documents"][document]["shape"]["visited_nodes"] = json!(0);
+    }
+    let raw = merge_frames(&root, &captured, &opts).unwrap();
+    assert_eq!(raw.nodes.len(), MAX_NODES);
+    assert!(raw.source_truncated);
+    assert!(raw
+        .nodes
+        .iter()
+        .enumerate()
+        .all(|(at, node)| node.parent.is_none_or(|parent| parent < at)));
+}

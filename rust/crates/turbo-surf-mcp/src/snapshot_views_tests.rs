@@ -370,6 +370,7 @@ fn final_total_digits_never_exceed_the_byte_budget() {
         url: "x".into(),
         title: String::new(),
         controls: vec![Entry {
+            scope: None,
             reference: "snapshot-1:e1".into(),
             control: control("a", "A"),
         }],
@@ -516,4 +517,294 @@ fn native_keys_include_only_admitted_controls_in_the_exact_scope() {
     let mut newer = scope();
     newer.document_generation += 1;
     assert!(store.native_keys_in_scope(&newer).unwrap().is_empty());
+}
+
+fn child_scope(frame: &str, generation: u64) -> Scope {
+    Scope {
+        frame: Some(frame.into()),
+        document_generation: generation,
+        ..scope()
+    }
+}
+fn scoped(scope: Scope, key: &str, name: &str) -> ScopedControl {
+    ScopedControl {
+        scope,
+        control: control(key, name),
+    }
+}
+
+#[test]
+fn composite_refs_keep_physical_scope_and_native_key_separate() {
+    let root = scope();
+    let child = child_scope("same-url-child", 7);
+    let mut store = SnapshotStore::default();
+    let snapshot = store
+        .capture_scoped(
+            root.clone(),
+            "https://same.test/",
+            "",
+            &[
+                scoped(root.clone(), "7", "Save"),
+                scoped(child.clone(), "7", "Save"),
+            ],
+            Options::default(),
+        )
+        .unwrap();
+    let first = &snapshot.controls[0];
+    let second = &snapshot.controls[1];
+    assert_ne!(first.reference, second.reference);
+    assert!(first.scope.is_none());
+    assert_eq!(second.scope.as_ref(), Some(&child));
+    let encoded = serde_json::to_value(&snapshot).unwrap();
+    assert!(encoded["controls"][0].get("scope").is_none());
+    assert_eq!(encoded["controls"][1]["scope"]["frame"], "same-url-child");
+    assert_eq!(store.scope_for_ref(&first.reference).unwrap(), root);
+    assert_eq!(store.entry_for_ref(&second.reference).unwrap().0, child);
+    assert_eq!(store.native_keys_in_scope(&root).unwrap(), [7].into());
+    assert_eq!(store.native_keys_in_scope(&child).unwrap(), [7].into());
+    assert_eq!(
+        store
+            .resolve(&second.reference, &child, &[control("7", "new state")])
+            .unwrap(),
+        "7"
+    );
+    assert_eq!(
+        store
+            .resolve(&second.reference, &root, &[control("7", "Save")])
+            .unwrap_err(),
+        "stale snapshot reference: document scope changed"
+    );
+    assert_eq!(
+        store
+            .resolve(
+                &second.reference,
+                &child_scope("same-url-child", 8),
+                &[control("7", "Save")]
+            )
+            .unwrap_err(),
+        "stale snapshot reference: document scope changed"
+    );
+    assert_eq!(
+        store.resolve(&second.reference, &child, &[]).unwrap_err(),
+        "stale snapshot reference: control was removed"
+    );
+    assert!(store
+        .native_keys_in_scope(&child_scope("same-url-child", 8))
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn scoped_ref_commit_is_atomic_for_duplicate_invalid_scope_and_transform_errors() {
+    let mut store = SnapshotStore::default();
+    let root = scope();
+    let child = child_scope("child", 2);
+    let saved = store
+        .capture(
+            root.clone(),
+            "x",
+            "",
+            &[control("1", "saved")],
+            Options::default(),
+        )
+        .unwrap();
+    let next = store.next;
+    let duplicate = [
+        scoped(child.clone(), "2", "A"),
+        scoped(child.clone(), "2", "B"),
+    ];
+    assert_eq!(
+        store
+            .capture_scoped(root.clone(), "x", "", &duplicate, Options::default())
+            .unwrap_err(),
+        "snapshot controls have duplicate identity keys"
+    );
+    let invalid = Scope {
+        target: String::new(),
+        ..child.clone()
+    };
+    assert_eq!(
+        store
+            .capture_scoped(
+                root.clone(),
+                "x",
+                "",
+                &[scoped(invalid, "2", "A")],
+                Options::default()
+            )
+            .unwrap_err(),
+        "snapshot target must contain 1 to 128 bytes"
+    );
+    let invalid_frame = Scope {
+        frame: Some(String::new()),
+        ..child.clone()
+    };
+    assert!(store
+        .capture_scoped(
+            root.clone(),
+            "x",
+            "",
+            &[scoped(invalid_frame, "2", "A")],
+            Options::default()
+        )
+        .is_err());
+    assert_eq!(
+        store
+            .capture_scoped_transform(
+                root.clone(),
+                "x",
+                "",
+                &[scoped(child, "2", "A")],
+                Options::default(),
+                |_| Err("projection rejected".into())
+            )
+            .unwrap_err(),
+        "projection rejected"
+    );
+    assert_eq!(store.next, next);
+    assert_eq!(store.snapshots.len(), 1);
+    assert_eq!(
+        store.scope_for_ref(&saved.controls[0].reference).unwrap(),
+        root
+    );
+}
+
+#[test]
+fn composite_diff_matches_scope_and_key_and_keeps_child_provenance() {
+    let root = scope();
+    let a = child_scope("a", 3);
+    let b = child_scope("b", 3);
+    let mut store = SnapshotStore::default();
+    let before = store
+        .capture_scoped(
+            root.clone(),
+            "x",
+            "",
+            &[scoped(a.clone(), "1", "A"), scoped(b.clone(), "1", "B")],
+            Options::default(),
+        )
+        .unwrap();
+    let after = store
+        .capture_scoped(
+            root.clone(),
+            "x",
+            "",
+            &[
+                scoped(a.clone(), "1", "A changed"),
+                scoped(b.clone(), "2", "B new"),
+            ],
+            Options::default(),
+        )
+        .unwrap();
+    let diff = store.diff(&before.id, &after.id, 65536).unwrap();
+    assert_eq!(diff.changed.len(), 1);
+    assert_eq!(diff.changed[0].scope.as_ref(), Some(&a));
+    assert_eq!(diff.changed[0].before.name, "A");
+    assert_eq!(diff.changed[0].after.name, "A changed");
+    assert_eq!(diff.added[0].name, "B new");
+    assert_eq!(diff.added[0].scope.as_ref(), Some(&b));
+    assert_eq!(diff.removed[0].name, "B");
+    assert_eq!(diff.removed[0].scope.as_ref(), Some(&b));
+    let replacement = store
+        .capture_scoped(
+            root,
+            "x",
+            "",
+            &[scoped(child_scope("a", 4), "1", "A changed")],
+            Options::default(),
+        )
+        .unwrap();
+    let replaced = store.diff(&after.id, &replacement.id, 65536).unwrap();
+    assert!(replaced.changed.is_empty());
+    assert_eq!(replaced.added.len(), 1);
+    assert_eq!(replaced.removed.len(), 2);
+}
+
+#[test]
+fn composite_count_and_byte_trims_commit_only_returned_refs_and_expire_together() {
+    let mut store = SnapshotStore::default();
+    let root = scope();
+    let child = child_scope("child", 2);
+    let snapshot = store
+        .capture_scoped(
+            root.clone(),
+            "x",
+            "",
+            &[
+                scoped(root.clone(), "1", "root"),
+                scoped(child.clone(), "2", "child"),
+            ],
+            Options {
+                max_controls: 1,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(snapshot.controls.len(), 1);
+    assert_eq!(snapshot.total, 2);
+    assert!(snapshot.truncated);
+    assert!(store.native_keys_in_scope(&child).unwrap().is_empty());
+    let reference = snapshot.controls[0].reference.clone();
+    let mut large = scoped(child.clone(), "2", &"x".repeat(1024));
+    large.control.form = Some("signup".into());
+    let trimmed = store
+        .capture_scoped(
+            root.clone(),
+            "x",
+            "",
+            &[large],
+            Options {
+                max_bytes: 512,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    assert!(trimmed.controls.is_empty() && trimmed.truncated);
+    assert!(encoded_len(&trimmed) <= 512);
+    for _ in 0..7 {
+        store
+            .capture(root.clone(), "x", "", &[], Options::default())
+            .unwrap();
+    }
+    assert!(store.scope_for_ref(&reference).is_err());
+    let foreign = SnapshotStore::default();
+    assert!(foreign.entry_for_ref(&reference).is_err());
+}
+
+#[test]
+fn legacy_root_diffs_track_value_changes_across_static_tree_rebuilds() {
+    let mut store = SnapshotStore::default();
+    let root = scope();
+    let before = store
+        .capture(
+            root.clone(),
+            "x",
+            "",
+            &[control("1", "old")],
+            Options::default(),
+        )
+        .unwrap();
+    let mut rebuilt = root;
+    rebuilt.document_generation += 1;
+    let after = store
+        .capture(
+            rebuilt.clone(),
+            "x",
+            "",
+            &[control("1", "new")],
+            Options::default(),
+        )
+        .unwrap();
+    let diff = store.diff(&before.id, &after.id, 65536).unwrap();
+    assert_eq!(diff.changed.len(), 1);
+    assert_eq!(diff.changed[0].before.name, "old");
+    assert_eq!(diff.changed[0].after.name, "new");
+    assert!(diff.added.is_empty() && diff.removed.is_empty());
+    assert!(store
+        .resolve(
+            &before.controls[0].reference,
+            &rebuilt,
+            &[control("1", "new")]
+        )
+        .is_err());
 }

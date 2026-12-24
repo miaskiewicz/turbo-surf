@@ -1,8 +1,12 @@
-(doc, control, annotateControls) => {
+(doc, control, annotateControls, sourceId) => {
   const apply = Reflect.apply;
   const create = Object.create;
   const plain = Object.setPrototypeOf;
   const descriptor = Object.getOwnPropertyDescriptor;
+  const keys = Object.keys;
+  const minimum = Math.min;
+  const maximum = Math.max;
+  const wellFormed = String.prototype.toWellFormed;
   const SavedURL = URL;
   const SavedSet = Set;
   const has = Set.prototype.has;
@@ -44,6 +48,42 @@
   const skipped = new SavedSet(["HEAD", "SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
   const statuses = new SavedSet(["status", "alert", "log", "marquee", "timer", "progressbar"]);
   const property = (style, name) => apply(css, style, [name]);
+  const limit = (options, name, cap) => {
+    const value = descriptor(options, name)?.value;
+    return value === undefined ? cap : maximum(0, minimum(cap, value));
+  };
+  const stringUnits = (record) => {
+    const names = keys(record);
+    let units = 0;
+    for (let at = 0; at < names.length; at++) {
+      const value = record[names[at]];
+      if (typeof value === "string") units += value.length;
+    }
+    return units;
+  };
+  const charge = (units, budget) => {
+    if (units > budget.maxUnits - budget.units) {
+      budget.source_truncated = true;
+      return false;
+    }
+    budget.units += units;
+    return true;
+  };
+  const metadata = (value, budget) => {
+    const size = minimum(4096, budget.maxUnits - budget.units);
+    const result = apply(wellFormed, apply(slice, value, [0, size]), []);
+    if (result.length < value.length) budget.source_truncated = true;
+    budget.units += result.length;
+    return result;
+  };
+  const admitHints = (records, budget) => {
+    annotateControls(records);
+    for (let at = 0; at < records.length; at++) {
+      const row = records[at];
+      if (row._hint_signals && !charge(stringUnits(row._hint_signals), budget))
+        delete row._hint_signals;
+    }
+  };
   const computedStyle = (node, budget) => {
     let style = apply(weakGet, budget.styleCache, [node]);
     if (style === undefined) {
@@ -64,7 +104,7 @@
   };
   const rootHidden = (node, budget) => {
     for (let current = node; current; current = apply(parent, current, [])) {
-      if (budget.visited === 4096) {
+      if (budget.visited === budget.maxNodes) {
         budget.exhausted = true;
         return true;
       }
@@ -73,14 +113,23 @@
     }
     return false;
   };
+  const canAdmitControl = (row, keyUnits, budget) => {
+    const cost = stringUnits(row) + keyUnits - row.key.length + budget.pendingNodeUnits;
+    if (cost > budget.maxUnits - budget.units) {
+      budget.source_truncated = true;
+      return false;
+    }
+    return true;
+  };
   const selectedControl = (node, options, budget) => {
     let row = apply(weakGet, budget.controlCache, [node]);
     if (row !== undefined) return row;
-    row = control(node, options.forms_only, budget.controls.length < 1024, budget);
+    row = control(node, options.forms_only, budget.controls.length < budget.maxControls, budget);
     if (row === true) {
       budget.source_truncated = true;
       row = null;
     }
+    if (row && !charge(stringUnits(row), budget)) row = null;
     if (row) budget.controls[budget.controls.length] = row;
     apply(weakSet, budget.controlCache, [node, row]);
     return row;
@@ -88,6 +137,7 @@
   const blank = (parent) => {
     const record = create(null);
     record.parent = parent;
+    record.source_node = null;
     record.tag = null;
     record.text = null;
     record.key = null;
@@ -112,17 +162,20 @@
     if (apply(has, skipped, [apply(upper, tag, [])]) || pruned(node, budget)) return null;
     const record = blank(parentIndex);
     record.tag = tag;
+    record.source_node = sourceId(node);
     const style = computedStyle(node, budget);
     const visibility = property(style, "visibility");
     const visible = visibility !== "hidden" && visibility !== "collapse";
     if (visible) {
-      const row = selectedControl(node, options, budget);
-      record.key = row ? row.key : null;
       record.role = apply(attr, node, ["role"]);
       const live = apply(attr, node, ["aria-live"]);
       record.status = apply(has, statuses, [record.role]) || (live !== null && live !== "off");
     }
     linkURL(node, tag, options, record);
+    budget.pendingNodeUnits = stringUnits(record) + 10;
+    const row = visible ? selectedControl(node, options, budget) : null;
+    budget.pendingNodeUnits = 0;
+    record.key = row ? row.key : null;
     return { record, visible, element: true };
   };
   const textRecord = (node, parentIndex, visible) => {
@@ -143,7 +196,7 @@
     const stack = plain([], null);
     stack[0] = { node: element, parent: null, sibling: false, visible: true };
     while (stack.length) {
-      if (budget.visited === 4096) return true;
+      if (budget.visited === budget.maxNodes) return true;
       budget.visited++;
       const last = stack.length - 1;
       const frame = stack[last];
@@ -161,10 +214,7 @@
       const captured = nodeRecord(frame, options, budget);
       if (!captured) continue;
       const record = captured.record;
-      const cost =
-        (record.text?.length || 0) + (record.role?.length || 0) + (record.url?.length || 0);
-      if (budget.units + cost > 65536) return true;
-      budget.units += cost;
+      if (!charge(stringUnits(record), budget)) return true;
       const index = nodes.length;
       nodes[index] = record;
       if (captured.element) {
@@ -189,8 +239,7 @@
     const rootCount = options.selector === null ? (roots[0] ? 1 : 0) : apply(listLength, roots, []);
     const result = create(null);
     result.controls = plain([], null);
-    result.url = apply(documentURL, doc, []);
-    result.title = apply(title, doc, []);
+
     result.nodes = nodes;
     result.matched_roots = rootCount;
     result.source_truncated = false;
@@ -198,12 +247,20 @@
       labels: null,
       units: 0,
       visited: 0,
+      maxNodes: limit(options, "source_max_nodes", 4096),
+      maxUnits: limit(options, "source_max_units", 65536),
+      maxControls: limit(options, "source_max_controls", 1024),
       exhausted: false,
       source_truncated: false,
       controls: result.controls,
+      pendingNodeUnits: 0,
+      canAdmitControl: null,
       controlCache: new WeakMapCtor(),
       styleCache: new WeakMapCtor(),
     };
+    budget.canAdmitControl = (row, keyUnits) => canAdmitControl(row, keyUnits, budget);
+    result.url = metadata(apply(documentURL, doc, []), budget);
+    result.title = metadata(apply(title, doc, []), budget);
     for (let root = 0; root < rootCount; root++) {
       const element = options.selector === null ? roots[root] : apply(listItem, roots, [root]);
       if (rootHidden(element, budget)) {
@@ -218,9 +275,11 @@
         break;
       }
     }
+    admitHints(result.controls, budget);
     result.source_truncated ||= budget.source_truncated;
     result.visited_nodes = budget.visited;
-    annotateControls(result.controls);
+    result.source_units = budget.units;
+    result.source_controls = result.controls.length;
     return result;
   };
 };

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Scope {
     pub target: String,
     pub frame: Option<String>,
@@ -44,6 +44,8 @@ impl Default for Options {
 pub struct Entry {
     #[serde(rename = "ref")]
     pub reference: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
     #[serde(flatten)]
     pub control: Control,
 }
@@ -58,8 +60,30 @@ pub struct Snapshot {
     pub total: usize,
     pub truncated: bool,
 }
+#[derive(Clone, Debug)]
+pub struct ScopedControl {
+    pub scope: Scope,
+    pub control: Control,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DiffControl {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+    #[serde(flatten)]
+    pub control: Control,
+}
+impl std::ops::Deref for DiffControl {
+    type Target = Control;
+    fn deref(&self) -> &Control {
+        &self.control
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Change {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
     pub before: Control,
     pub after: Control,
 }
@@ -68,8 +92,8 @@ pub struct Diff {
     pub baseline: String,
     pub current: String,
     pub changed: Vec<Change>,
-    pub added: Vec<Control>,
-    pub removed: Vec<Control>,
+    pub added: Vec<DiffControl>,
+    pub removed: Vec<DiffControl>,
     pub complete: bool,
 }
 #[derive(Clone)]
@@ -113,6 +137,37 @@ impl SnapshotStore {
         options: Options,
         transform: impl FnOnce(Snapshot) -> Result<Snapshot, String>,
     ) -> Result<Snapshot, String> {
+        let scoped: Vec<_> = controls
+            .iter()
+            .map(|control| ScopedControl {
+                scope: scope.clone(),
+                control: control.clone(),
+            })
+            .collect();
+        self.capture_scoped_transform(scope, url, title, &scoped, options, transform)
+    }
+
+    pub(super) fn capture_scoped(
+        &mut self,
+        scope: Scope,
+        url: &str,
+        title: &str,
+        controls: &[ScopedControl],
+        options: Options,
+    ) -> Result<Snapshot, String> {
+        self.capture_scoped_transform(scope, url, title, controls, options, Ok)
+    }
+
+    /// One atomic ref commit can contain several physical documents.
+    pub(super) fn capture_scoped_transform(
+        &mut self,
+        scope: Scope,
+        url: &str,
+        title: &str,
+        controls: &[ScopedControl],
+        options: Options,
+        transform: impl FnOnce(Snapshot) -> Result<Snapshot, String>,
+    ) -> Result<Snapshot, String> {
         options.validate()?;
         validate_scope(&scope)?;
         let next = self
@@ -137,15 +192,17 @@ impl SnapshotStore {
             return Err("snapshot metadata exceeds max_bytes".into());
         }
         let mut keys = std::collections::BTreeSet::new();
-        for control in controls {
+        for scoped in controls {
+            validate_scope(&scoped.scope)?;
+            let control = &scoped.control;
             if options.forms_only && control.form.is_none() {
                 continue;
             }
-            if !keys.insert(&control.key) {
+            if !keys.insert((&scoped.scope, &control.key)) {
                 return Err("snapshot controls have duplicate identity keys".into());
             }
             snapshot.total += 1;
-            append_control(&mut snapshot, control, options);
+            append_control(&mut snapshot, scoped, options);
         }
         if let Some(total) = options.observed_total {
             snapshot.total = snapshot.total.max(total);
@@ -171,7 +228,7 @@ impl SnapshotStore {
                     .controls
                     .iter()
                     .find(|entry| entry.reference == reference)
-                    .map(|entry| (snapshot.scope.clone(), entry.control.clone()))
+                    .map(|entry| (entry_scope(snapshot, entry).clone(), entry.control.clone()))
             })
             .ok_or_else(|| "unknown or expired snapshot reference".into())
     }
@@ -182,8 +239,12 @@ impl SnapshotStore {
     ) -> Result<std::collections::BTreeSet<u32>, String> {
         self.snapshots
             .iter()
-            .filter(|snapshot| &snapshot.scope == scope)
-            .flat_map(|snapshot| &snapshot.controls)
+            .flat_map(|snapshot| {
+                snapshot
+                    .controls
+                    .iter()
+                    .filter(move |entry| entry_scope(snapshot, entry) == scope)
+            })
             .map(|entry| {
                 entry
                     .control
@@ -195,16 +256,7 @@ impl SnapshotStore {
     }
 
     pub fn scope_for_ref(&self, reference: &str) -> Result<Scope, String> {
-        self.snapshots
-            .iter()
-            .find(|snapshot| {
-                snapshot
-                    .controls
-                    .iter()
-                    .any(|entry| entry.reference == reference)
-            })
-            .map(|snapshot| snapshot.scope.clone())
-            .ok_or_else(|| "unknown or expired snapshot reference".into())
+        self.entry_for_ref(reference).map(|(scope, _)| scope)
     }
 
     pub fn resolve(
@@ -224,7 +276,7 @@ impl SnapshotStore {
                     .map(|entry| (snapshot, entry))
             })
             .ok_or("unknown or expired snapshot reference")?;
-        if snapshot.scope != *scope {
+        if entry_scope(snapshot, entry) != scope {
             return Err("stale snapshot reference: document scope changed".into());
         }
         if !controls
@@ -261,13 +313,19 @@ impl SnapshotStore {
         let old: std::collections::BTreeMap<_, _> = before
             .controls
             .iter()
-            .map(|entry| (&entry.control.key, &entry.control))
+            .map(|entry| {
+                (
+                    (diff_scope(before, entry), &entry.control.key),
+                    &entry.control,
+                )
+            })
             .collect();
         for entry in &after.controls {
             add_difference(
                 &mut diff,
-                old.get(&entry.control.key).copied(),
-                &entry.control,
+                old.get(&(diff_scope(after, entry), &entry.control.key))
+                    .copied(),
+                entry,
                 !before.truncated,
             );
         }
@@ -275,13 +333,13 @@ impl SnapshotStore {
             let new: std::collections::BTreeSet<_> = after
                 .controls
                 .iter()
-                .map(|entry| &entry.control.key)
+                .map(|entry| (diff_scope(after, entry), &entry.control.key))
                 .collect();
             diff.removed = before
                 .controls
                 .iter()
-                .filter(|entry| !new.contains(&entry.control.key))
-                .map(|entry| entry.control.clone())
+                .filter(|entry| !new.contains(&(diff_scope(before, entry), &entry.control.key)))
+                .map(diff_control)
                 .collect();
         }
         if encoded_len(&diff) > max_bytes {
@@ -289,6 +347,14 @@ impl SnapshotStore {
         }
         Ok(diff)
     }
+}
+
+// Static tree rebuilds keep legacy root diff identity. Live frames retain generation.
+fn diff_scope<'a>(snapshot: &'a Snapshot, entry: &'a Entry) -> Option<&'a Scope> {
+    entry
+        .scope
+        .as_ref()
+        .or_else(|| snapshot.scope.frame.as_ref().map(|_| &snapshot.scope))
 }
 
 fn encoded_len(value: &impl Serialize) -> usize {
@@ -328,14 +394,19 @@ fn validate_scope(scope: &Scope) -> Result<(), String> {
     Ok(())
 }
 
-fn append_control(snapshot: &mut Snapshot, control: &Control, options: Options) {
+fn entry_scope<'a>(snapshot: &'a Snapshot, entry: &'a Entry) -> &'a Scope {
+    entry.scope.as_ref().unwrap_or(&snapshot.scope)
+}
+
+fn append_control(snapshot: &mut Snapshot, scoped: &ScopedControl, options: Options) {
     if snapshot.controls.len() >= options.max_controls {
         snapshot.truncated = true;
         return;
     }
     let entry = Entry {
         reference: format!("{}:e{}", snapshot.id, snapshot.total),
-        control: control.clone(),
+        scope: (scoped.scope != snapshot.scope).then(|| scoped.scope.clone()),
+        control: scoped.control.clone(),
     };
     snapshot.controls.push(entry);
     if encoded_len(snapshot) > options.max_bytes {
@@ -357,16 +428,25 @@ fn trim_snapshot(snapshot: &mut Snapshot, max_bytes: usize) -> Result<(), String
 fn add_difference(
     diff: &mut Diff,
     before: Option<&Control>,
-    after: &Control,
+    entry: &Entry,
     complete_baseline: bool,
 ) {
+    let after = &entry.control;
     match before {
         Some(before) if before != after => diff.changed.push(Change {
+            scope: entry.scope.clone(),
             before: before.clone(),
             after: after.clone(),
         }),
-        None if complete_baseline => diff.added.push(after.clone()),
+        None if complete_baseline => diff.added.push(diff_control(entry)),
         _ => {}
+    }
+}
+
+fn diff_control(entry: &Entry) -> DiffControl {
+    DiffControl {
+        scope: entry.scope.clone(),
+        control: entry.control.clone(),
     }
 }
 

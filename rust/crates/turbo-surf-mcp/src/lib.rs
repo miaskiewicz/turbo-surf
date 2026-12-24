@@ -18,6 +18,7 @@ mod input_tools;
 mod opening_control;
 mod target_address;
 mod target_tools;
+mod timezone_tools;
 pub use opening_control::OpeningAccess;
 mod network_tools;
 mod visual_diff;
@@ -322,6 +323,9 @@ pub struct Session {
     download_captures: downloads::Captures,
     download_artifacts: BTreeMap<String, downloads::Owner>,
     live: Option<retained::LiveActor>,
+    /// None restores the frozen startup setting or native host default.
+    timezone: timezone_tools::Selection,
+    timezone_status: Option<Value>,
     // ===== mcp keyboard+gestures (#543) =====
     /// Session-default gesture profile (the Page precedence layer for the `gestures`
     /// tool), set atomically by `input_profile`. `None` leaves the `human-v1` library
@@ -717,6 +721,41 @@ impl Session {
             profile: tool_profile::Profile::from_env(),
             ..Self::default()
         }
+    }
+
+    async fn apply_timezone(&mut self, timezone: Option<String>) -> Result<Value, String> {
+        let status = if let Some(actor) = self.live.as_ref() {
+            actor
+                .command(
+                    retained::Address::default(),
+                    retained::LiveCommand::Timezone(timezone.clone()),
+                    retained::MAX_COMMAND_MS,
+                )
+                .await?
+        } else {
+            json!(turbo_surf_render::validate_timezone(timezone.as_deref())?)
+        };
+        self.timezone.set(timezone);
+        self.timezone_status = Some(status.clone());
+        Ok(status)
+    }
+
+    async fn refresh_timezone_status(&mut self) -> Result<(), String> {
+        let status = if let Some(actor) = self.live.as_ref() {
+            actor
+                .command(
+                    retained::Address::default(),
+                    retained::LiveCommand::TimezoneStatus,
+                    retained::MAX_COMMAND_MS,
+                )
+                .await?
+        } else {
+            json!(turbo_surf_render::validate_timezone(
+                self.timezone.get().as_deref()
+            )?)
+        };
+        self.timezone_status = Some(status);
+        Ok(())
     }
 
     /// Construct with an explicit solver (used by the e2e harness to inject a
@@ -1375,18 +1414,25 @@ impl Session {
             // Keep initialization state off nested MCP dispatch frames so V8 lazy
             // extension startup retains its native stack headroom.
             let opening_cookies = self.jar.storage_state();
-            let opening = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
-                html,
-                base,
-                &opening_cookies,
-                self.ua.as_deref().unwrap_or(""),
-                budget,
-                "",
-                self.client_hints.clone(),
-                &self.response_headers,
-                self.browsing_storage.clone(),
-                self.response_metadata.clone(),
-            ));
+            let opening = Box::pin(
+                turbo_surf_render::PageSession::open_with_document_response_and_options(
+                    html,
+                    base,
+                    &opening_cookies,
+                    self.ua.as_deref().unwrap_or(""),
+                    budget,
+                    "",
+                    self.client_hints.clone(),
+                    &self.response_headers,
+                    self.browsing_storage.clone(),
+                    self.response_metadata.clone(),
+                    None,
+                    turbo_surf_render::PageSessionOptions {
+                        timezone: self.timezone.get(),
+                        ..Default::default()
+                    },
+                ),
+            );
             let mut page = if human_deadline.is_some() {
                 tokio::time::timeout_at(render_deadline, opening)
                     .await
@@ -1587,7 +1633,15 @@ impl Session {
     // Evaluate JS against the current DOM, returning its result (no mutation kept).
     fn eval_js(&self, script: &str) -> Result<Value, String> {
         let html = serialize_doc(self.tree()?);
-        turbo_surf_render::run_with_dom(&html, script).map(Value::String)
+        turbo_surf_render::run_with_dom_and_options(
+            &html,
+            script,
+            turbo_surf_render::PageSessionOptions {
+                timezone: self.timezone.get(),
+                ..Default::default()
+            },
+        )
+        .map(Value::String)
     }
 
     // Run JS that mutates the DOM; reload the session from the hydrated result and
@@ -2130,6 +2184,7 @@ impl Session {
             },
             "solver": self.solver.as_ref().map(|s| s.name()),
             "poolSize": fingerprint::pool_size(),
+            "timezone": self.timezone_status,
             "renderFingerprintOverrides": if self.fingerprint.is_empty() {
                 json!({})
             } else {
@@ -2179,6 +2234,95 @@ impl Session {
         fetch_html(url, opts)
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod timezone_integration_tests {
+    use super::*;
+
+    #[test]
+    fn timezone_tool_is_advertised_once_without_document_addressing() {
+        let advertised = tools();
+        let matches: Vec<_> = advertised["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|tool| tool["name"] == "set_timezone")
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(*matches[0], timezone_tools::schema());
+        assert_eq!(
+            matches[0]["inputSchema"]["properties"]["target"],
+            Value::Null
+        );
+        assert_eq!(
+            matches[0]["inputSchema"]["properties"]["frame"],
+            Value::Null
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fresh_status_uses_native_default_and_new_named_sessions_do_not_inherit_override() {
+        let mut root = Session::new();
+        let initial = call_tool(&mut root, "stealth_status", &json!({}))
+            .await
+            .unwrap();
+        assert!(!initial["timezone"]["timezone"].as_str().unwrap().is_empty());
+        assert_eq!(initial["timezone"]["scope"], "isolate");
+        assert_ne!(initial["timezone"]["source"], "explicit");
+        assert_eq!(root.timezone_status.as_ref(), Some(&initial["timezone"]));
+        call_tool(&mut root, "set_timezone", &json!({"timezone":"UTC"}))
+            .await
+            .unwrap();
+        call_tool(&mut root, "session_create", &json!({"name":"fresh"}))
+            .await
+            .unwrap();
+        let named = call_tool(
+            &mut root,
+            "stealth_status",
+            &json!({"session_name":"fresh"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(named["timezone"], initial["timezone"]);
+        assert!(root.named_sessions["fresh"].timezone.get().is_none());
+        assert_eq!(root.timezone.get().as_deref(), Some("UTC"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn static_eval_sets_timezone_without_running_authored_scripts() {
+        let mut session = Session::new();
+        session.load(
+            "https://timezone.test/",
+            "<body><script>throw Error('authored scripts must stay inert')</script></body>",
+        );
+        call_tool(
+            &mut session,
+            "set_timezone",
+            &json!({"timezone":"America/New_York"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            session
+                .eval_js("new Date('2026-01-01T00:00:00Z').getTimezoneOffset()")
+                .unwrap(),
+            json!("300")
+        );
+        call_tool(
+            &mut session,
+            "set_timezone",
+            &json!({"timezone":"Asia/Kolkata"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            session
+                .eval_js("new Date('2026-01-01T00:00:00Z').getTimezoneOffset()")
+                .unwrap(),
+            json!("-330")
+        );
     }
 }
 
@@ -4286,6 +4430,7 @@ pub fn tools() -> Value {
     a11y_audit::schemas(&mut list);
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     network_config::schemas(&mut list);
+    list.push(timezone_tools::schema());
     json!({ "tools": list })
 }
 
@@ -4465,6 +4610,14 @@ pub fn call_tool<'a>(
             return Ok(network_config::status(selected_tool_session(
                 session, args,
             )?));
+        }
+        if name == "set_timezone" {
+            return timezone_tools::call(selected_tool_session(session, args)?, args).await;
+        }
+        if name == "stealth_status" {
+            let session = selected_tool_session(session, args)?;
+            session.refresh_timezone_status().await?;
+            return Ok(session.stealth_status());
         }
         let access = match args.get("session_name") {
             Some(selected) => session
@@ -11095,3 +11248,6 @@ mod network_control_policy_tests;
 
 #[cfg(test)]
 mod network_adapter_policy_tests;
+
+#[cfg(test)]
+mod snapshot_frames_acceptance_tests;

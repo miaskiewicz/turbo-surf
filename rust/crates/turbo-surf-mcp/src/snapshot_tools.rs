@@ -1,7 +1,7 @@
 //! MCP snapshot views, baselines, artifact comparisons, and scoped action refs.
 use super::*;
 use crate::retained::LiveCommand;
-use crate::snapshot_views::{Control, Options, Scope};
+use crate::snapshot_views::{Control, Options, Scope, ScopedControl};
 
 pub(super) async fn call(
     session: &mut Session,
@@ -12,7 +12,13 @@ pub(super) async fn call(
         "snapshot" if crate::snapshot_shape::handles(args) => {
             Some(crate::snapshot_shape::capture(session, args).await)
         }
-        "snapshot" if args.get("view").is_some() => Some(capture(session, args).await),
+        "snapshot" if args.get("view").is_some() => {
+            if session.live.is_some() && args.get("inline_frames") != Some(&Value::Bool(false)) {
+                Some(crate::snapshot_shape::capture(session, args).await)
+            } else {
+                Some(capture(session, args).await)
+            }
+        }
         "snapshot_diff" => Some(diff(session, args)),
         "snapshot_compare" => Some(compare(session, args)),
         _ => None,
@@ -115,16 +121,39 @@ async fn live_capture(session: &mut Session, args: &Value) -> Result<Capture, St
 }
 
 async fn capture(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let per_document = session.live.is_some();
     let mut options = options(args)?;
     let current = current(session, args).await?;
     options.observed_total = current.observed_total;
-    let result = session.snapshots.capture(
-        current.scope,
-        &current.url,
-        &current.title,
-        &current.controls,
-        options,
-    )?;
+    let controls: Vec<_> = current
+        .controls
+        .into_iter()
+        .map(|control| ScopedControl {
+            scope: current.scope.clone(),
+            control,
+        })
+        .collect();
+    let result = if per_document {
+        session.snapshots.capture_scoped_transform(
+            current.scope,
+            &current.url,
+            &current.title,
+            &controls,
+            options,
+            |mut snapshot| {
+                snapshot.truncated = true;
+                Ok(snapshot)
+            },
+        )
+    } else {
+        session.snapshots.capture_scoped(
+            current.scope,
+            &current.url,
+            &current.title,
+            &controls,
+            options,
+        )
+    }?;
     Ok(json!(result))
 }
 

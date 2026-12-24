@@ -17,6 +17,7 @@ fn control(key: &str, name: &str, hint: Option<&str>) -> Control {
 
 fn entry(key: &str, name: &str, hint: Option<&str>) -> Entry {
     Entry {
+        scope: None,
         reference: key.into(),
         control: control(key, name, hint),
     }

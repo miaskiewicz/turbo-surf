@@ -36,6 +36,8 @@ pub(crate) enum LiveCommand {
     Targets(crate::target_tools::Command),
     InitScripts(crate::init_scripts::Change),
     InitialHydration(bool),
+    Timezone(Option<String>),
+    TimezoneStatus,
     SetContent {
         html: String,
         wait_until: String,
@@ -111,6 +113,7 @@ pub(crate) struct Address {
 
 pub(crate) struct Open {
     pub init_scripts: Vec<turbo_surf_render::InitScript>,
+    pub timezone: crate::timezone_tools::Selection,
     pub html: String,
     pub budget_ms: u64,
     pub initial_hydration_budget_ms: Option<u64>,
@@ -462,6 +465,7 @@ struct Owner {
     source_epoch: Option<u64>,
     sources: crate::output_sources::Sources,
     page: PageSession,
+    timezone: crate::timezone_tools::Selection,
     prefix: String,
     root: u64,
     control: Option<crate::opening_control::Control>,
@@ -528,6 +532,7 @@ impl Owner {
             None,
             PageSessionOptions {
                 init_scripts: options.init_scripts,
+                timezone: options.timezone.get(),
                 window_timer_mode: WindowTimerMode::RealTime,
                 initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
                 initial_hydration_budget_ms: Some(
@@ -549,6 +554,7 @@ impl Owner {
             source_epoch: None,
             sources: Default::default(),
             page,
+            timezone: options.timezone,
             prefix,
             root,
             control,
@@ -755,6 +761,13 @@ impl Owner {
         if Instant::now() >= deadline {
             return Err("Retained command timed out in queue".into());
         }
+        if let LiveCommand::Timezone(zone) = command {
+            return self.apply_timezone(zone);
+        }
+        if matches!(command, LiveCommand::TimezoneStatus) {
+            return serde_json::to_value(self.page.timezone_status()?)
+                .map_err(|error| error.to_string());
+        }
         if let LiveCommand::InitScripts(change) = command {
             return self.apply_init_scripts(change);
         }
@@ -777,6 +790,13 @@ impl Owner {
         )?;
         let follow = address.frame.is_none() && address.document_generation.is_none();
         self.dispatch(document, command, deadline, follow).await
+    }
+
+    fn apply_timezone(&mut self, zone: Option<String>) -> Result<Value, String> {
+        let status = self.page.set_timezone(zone.as_deref())?;
+        // Native commit and owned config stay in sync even if the reply is dropped.
+        self.timezone.set(zone);
+        serde_json::to_value(status).map_err(|error| error.to_string())
     }
 
     fn apply_init_scripts(&mut self, change: crate::init_scripts::Change) -> Result<Value, String> {
@@ -845,6 +865,9 @@ impl Owner {
             }
 
             LiveCommand::InitScripts(change) => self.apply_init_scripts(change),
+            LiveCommand::Timezone(zone) => self.apply_timezone(zone),
+            LiveCommand::TimezoneStatus => serde_json::to_value(self.page.timezone_status()?)
+                .map_err(|error| error.to_string()),
             LiveCommand::InitialHydration(resume) => {
                 self.initial_hydration(&document, resume).await
             }
@@ -1009,9 +1032,41 @@ impl Owner {
         document: &turbo_surf_render::DocumentHandle,
         options: Value,
     ) -> Result<Value, String> {
+        if options
+            .get("inline_frames")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
+            return self.frame_shape_snapshot(document, &options);
+        }
         let shape = parse(self.page.collect_mcp_shape(document, &options)?)?;
         Ok(
             json!({"scope":{"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()},"shape":shape}),
+        )
+    }
+
+    fn frame_shape_scope(&self, document: &turbo_surf_render::DocumentHandle) -> Value {
+        json!({"target":self.id(document.page_id()),"frame":self.frame_id(document.token()),"document_generation":document.generation()})
+    }
+
+    fn frame_shape_snapshot(
+        &mut self,
+        document: &turbo_surf_render::DocumentHandle,
+        options: &Value,
+    ) -> Result<Value, String> {
+        let capture = self.page.collect_mcp_frame_shapes(document, options)?;
+        let scopes: std::collections::BTreeMap<_, _> = capture
+            .documents
+            .iter()
+            .map(|row| (row.document.token(), self.frame_shape_scope(&row.document)))
+            .collect();
+        let documents: Vec<_> = capture.documents.into_iter().map(|row| {
+            let parent_scope = row.document.parent_token().and_then(|token| scopes.get(&token));
+            let embedding = parent_scope.and(row.embedding_source);
+            json!({"scope":self.frame_shape_scope(&row.document),"parent_scope":parent_scope,"embedding_node":embedding,"shape":row.shape})
+        }).collect();
+        Ok(
+            json!({"scope":self.frame_shape_scope(document),"documents":documents,"source_truncated":capture.source_truncated}),
         )
     }
 
@@ -1608,6 +1663,7 @@ mod lifecycle_tests {
     fn options() -> Open {
         Open {
             init_scripts: vec![],
+            timezone: Default::default(),
             html: "<p>ready</p>".into(),
             budget_ms: 5000,
             initial_hydration_budget_ms: None,
@@ -1621,6 +1677,51 @@ mod lifecycle_tests {
             viewport: [800, 600],
             initial_cursor: None,
         }
+    }
+
+    #[tokio::test]
+    async fn committed_timezone_selection_survives_an_unreceived_reply() {
+        let options = options();
+        let selection = options.timezone.clone();
+        let mut owner = Owner::open(
+            options,
+            "zone-".into(),
+            Default::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let status = owner
+            .execute(
+                Address::default(),
+                LiveCommand::Timezone(Some("UTC".into())),
+                Instant::now() + Duration::from_secs(5),
+            )
+            .await;
+        let (reply, receiver) = oneshot::channel();
+        drop(receiver);
+        assert!(reply.send(status).is_err());
+        assert_eq!(selection.get().as_deref(), Some("UTC"));
+        assert_eq!(owner.page.timezone_status().unwrap().timezone, "UTC");
+        assert!(owner
+            .execute(
+                Address::default(),
+                LiveCommand::Timezone(Some("Mars/NotAZone".into())),
+                Instant::now() + Duration::from_secs(5)
+            )
+            .await
+            .is_err());
+        assert_eq!(selection.get().as_deref(), Some("UTC"));
+        assert!(owner
+            .execute(
+                Address::default(),
+                LiveCommand::Timezone(None),
+                Instant::now() - Duration::from_secs(1)
+            )
+            .await
+            .is_err());
+        assert_eq!(selection.get().as_deref(), Some("UTC"));
+        owner.page.close();
     }
 
     #[tokio::test]
@@ -2112,6 +2213,7 @@ mod lifecycle_tests {
     fn mouse_options() -> Open {
         Open {
             init_scripts: vec![],
+            timezone: Default::default(),
             html: MOUSE_PAGE.into(),
             ..options()
         }

@@ -307,7 +307,7 @@ mod session_server;
 
 async fn legacy_result(base: &str, script: String) -> Value {
     use super::super::{drain_event_loop_until_completion, install_dom, make_runtime, read_json};
-    let mut runtime = make_runtime(base, "", "");
+    let mut runtime = make_runtime(base, "", "").unwrap();
     {
         let _activation = runtime.activation_key().enter();
         install_dom(&mut runtime, "<!doctype html>", base).unwrap();

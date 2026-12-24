@@ -1,5 +1,9 @@
 (() => {
   const doc = document;
+  const documentElement = Object.getOwnPropertyDescriptor(
+    Document.prototype,
+    "documentElement",
+  ).get;
   const scrollLeft = Object.getOwnPropertyDescriptor(window, "scrollX").get;
   const scrollTop = Object.getOwnPropertyDescriptor(window, "scrollY").get;
   const urlGetter = Object.getOwnPropertyDescriptor(Document.prototype, "URL").get;
@@ -154,6 +158,14 @@
       name === "INPUT" || name === "TEXTAREA" || name === "SELECT" || name === "BUTTON";
     return controlRecord(node, name, isControl, id, create(null));
   };
+  const shapeCapacity = (id) => {
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      releaseDetachedControls();
+    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
+      throw new LocalError(
+        "Shaped snapshots retain at most 8192 controls per document; remove old controls or close the Page",
+      );
+  };
   const shapeControl = (node, formsOnly, admit, pass) => {
     if (!apply(matches, node, [controlSelector]) || !visible(node)) return null;
     const name = apply(tag, node, []);
@@ -162,19 +174,21 @@
     if (formsOnly && !isControl) return null;
     if (!admit) return true;
     let id = apply(get, identities, [node]);
-    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
-      releaseDetachedControls();
-    if (!apply(has, shapeHandles, [id]) && apply(setSize, shapeHandles, []) >= 8192)
-      throw new LocalError(
-        "Shaped snapshots retain at most 8192 controls per document; remove old controls or close the Page",
-      );
+    const record = controlRecord(node, name, isControl, id === undefined ? 0 : id, pass);
+    if (
+      pass.canAdmitControl &&
+      !pass.canAdmitControl(record, id === undefined ? 10 : record.key.length)
+    )
+      return true;
+    shapeCapacity(id);
     if (id === undefined) {
       id = retain(owner, node);
       apply(set, identities, [node, id]);
       apply(put, retained, [id, node]);
     }
     apply(add, shapeHandles, [id]);
-    return controlRecord(node, name, isControl, id, pass);
+    record.key = string(id);
+    return record;
   };
   const controls = (formsOnly = false) => {
     const nodes = apply(all, doc, [controlSelector]);
@@ -247,7 +261,15 @@
       apply(lookup, retained, [id]),
     ),
     controlByHandle,
-    shape: __tsNs.makeSnapshotShape(doc, shapeControl, hintControls),
+    prepareShape() {
+      const root = apply(documentElement, doc, []);
+      if (root) {
+        apply(rect, root, []);
+        apply(styleValue, apply(style, owner, [root]), ["display"]);
+      }
+      return true;
+    },
+    shape: __tsNs.makeSnapshotShape(doc, shapeControl, hintControls, __tsNs.remoteNodeSourceId),
     inspect: __tsNs.makeMcpInspector(
       doc,
       (id) => apply(lookup, retained, [id]) || locatorNode(id, owner),

@@ -2,6 +2,12 @@
 
 ## [0.8.11] - Unreleased
 
+- Add native per-isolate timezone control and MCP `set_timezone` (#615). See
+  [timezone control](docs/MCP-TIMEZONE.md).
+- Inline bounded frame trees with frame-scoped semantic snapshot refs (#620).
+  See [frame snapshots](docs/MCP-SNAPSHOT-FRAMES.md).
+- Preserve session network authority in static evaluation caches and requests.
+
 - Add immutable session host allowlists with native redirect/resource/worker/socket
   admission and guarded external sidecars (#594). Add independent, default-off
   `blockTrackers`, bounded custom host lists, exceptions and denied counts (#604).

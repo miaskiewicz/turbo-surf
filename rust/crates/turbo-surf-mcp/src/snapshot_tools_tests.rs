@@ -338,3 +338,163 @@ async fn captured_native_handle_rejects_detached_node_without_clicking_lookalike
     );
     tool(&mut session, "close_session", json!({})).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inline_frame_refs_click_and_fill_without_switching_same_url_siblings() {
+    let mut session = Session::new();
+    let html = r#"<iframe id=first srcdoc="<button onclick='parent.hits+=1'>Save</button><input aria-label=Code>"></iframe><button onclick='window.hits+=10'>Root</button><iframe id=second srcdoc="<button onclick='parent.hits+=100'>Save</button><input aria-label=Code>"></iframe><iframe id=empty srcdoc=''></iframe><script>window.hits=0</script>"#;
+    tool(
+        &mut session,
+        "create_page",
+        json!({"url":"https://inline.test/","html":html}),
+    )
+    .await;
+    let result = tool(
+        &mut session,
+        "snapshot",
+        json!({"view":"interactive","compact":true,"max_bytes":65536}),
+    )
+    .await;
+    let controls = result["controls"].as_array().unwrap();
+    assert_eq!(controls.len(), 5);
+    let saves: Vec<_> = controls
+        .iter()
+        .filter(|row| row["name"] == "Save")
+        .collect();
+    assert_eq!(saves.len(), 2);
+    let first_frame = saves[0]["scope"]["frame"].clone();
+    let second_frame = saves[1]["scope"]["frame"].clone();
+    assert_ne!(first_frame, second_frame);
+    assert!(first_frame.is_string() && second_frame.is_string());
+    let field = controls
+        .iter()
+        .find(|row| row["name"] == "Code" && row["scope"]["frame"] == first_frame)
+        .unwrap();
+    tool(
+        &mut session,
+        "fill",
+        json!({"ref":field["ref"],"value":"first-only"}),
+    )
+    .await;
+    assert_eq!(
+        tool(
+            &mut session,
+            "evaluate",
+            json!({"frame":first_frame,"script":"document.querySelector('input').value"})
+        )
+        .await,
+        "first-only"
+    );
+    assert_eq!(
+        tool(
+            &mut session,
+            "evaluate",
+            json!({"frame":second_frame,"script":"document.querySelector('input').value"})
+        )
+        .await,
+        ""
+    );
+    assert_eq!(
+        crate::call_tool(
+            &mut session,
+            "click",
+            &json!({"ref":saves[0]["ref"],"frame":second_frame})
+        )
+        .await
+        .unwrap_err(),
+        "snapshot ref conflicts with frame"
+    );
+    tool(&mut session, "click", json!({"ref":saves[0]["ref"]})).await;
+    assert_eq!(
+        tool(&mut session, "evaluate", json!({"script":"window.hits"})).await,
+        1
+    );
+    tool(&mut session, "click", json!({"ref":saves[1]["ref"]})).await;
+    assert_eq!(
+        tool(&mut session, "evaluate", json!({"script":"window.hits"})).await,
+        101
+    );
+    let per_document = tool(
+        &mut session,
+        "snapshot",
+        json!({"view":"interactive","inline_frames":false}),
+    )
+    .await;
+    assert_eq!(per_document["controls"].as_array().unwrap().len(), 1);
+    assert_eq!(per_document["controls"][0]["name"], "Root");
+    let selected = tool(
+        &mut session,
+        "snapshot",
+        json!({"view":"forms","frame":first_frame}),
+    )
+    .await;
+    assert_eq!(selected["controls"].as_array().unwrap().len(), 2);
+    assert!(selected["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row.get("scope").is_none()));
+    tool(
+        &mut session,
+        "evaluate",
+        json!({"script":"document.querySelector('#first').remove();true"}),
+    )
+    .await;
+    assert_eq!(
+        crate::call_tool(&mut session, "click", &json!({"ref":saves[0]["ref"]}))
+            .await
+            .unwrap_err(),
+        "stale snapshot reference: document scope changed"
+    );
+    tool(&mut session, "close_session", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn oversized_shape_controls_add_no_leases_and_preserve_an_older_ref() {
+    let mut session = Session::new();
+    tool(&mut session,"create_page",json!({"url":"https://limits.test/","html":"<button id=keep onclick='window.kept++'>Keep</button><div id=slot></div><script>window.kept=0</script>"})).await;
+    let initial = tool(
+        &mut session,
+        "snapshot",
+        json!({"view":"interactive","compact":true,"selector":"#keep"}),
+    )
+    .await;
+    let reference = initial["controls"][0]["ref"].clone();
+    // Each native read is awaited here; the scope contains no guest work.
+    let baseline = session
+        .live_command(
+            &json!({}),
+            LiveCommand::Read("return __tsNs.remoteHandleCount();".into()),
+        )
+        .await
+        .unwrap();
+    assert!(baseline.as_u64().unwrap() > 0);
+    for _ in 0..4 {
+        tool(&mut session,"evaluate",json!({"script":"(()=>{const slot=document.querySelector('#slot');slot.textContent='';const input=document.createElement('input');input.setAttribute('aria-label','x'.repeat(40000));input.value='y'.repeat(40000);slot.appendChild(input);return true})()"})).await;
+        let captured = tool(
+            &mut session,
+            "snapshot",
+            json!({"view":"forms","compact":true,"selector":"#slot input"}),
+        )
+        .await;
+        assert!(captured["controls"].as_array().unwrap().is_empty());
+        assert_eq!(captured["source_truncated"], true);
+        let current = session
+            .live_command(
+                &json!({}),
+                LiveCommand::Read("return __tsNs.remoteHandleCount();".into()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            current, baseline,
+            "unreturned oversized controls must not allocate native leases"
+        );
+    }
+    tool(&mut session, "click", json!({"ref":reference})).await;
+    assert_eq!(
+        tool(&mut session, "evaluate", json!({"script":"window.kept"})).await,
+        1
+    );
+    tool(&mut session, "close_session", json!({})).await;
+}

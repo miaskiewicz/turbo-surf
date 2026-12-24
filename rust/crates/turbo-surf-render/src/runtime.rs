@@ -27,6 +27,9 @@ mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
+#[path = "frame_snapshots.rs"]
+mod frame_snapshots;
+pub use frame_snapshots::{McpFrameShapeCapture, McpFrameShapeDocument};
 #[path = "mcp_locator_nodes.rs"]
 mod mcp_locator_nodes;
 #[path = "performance_snapshot.rs"]
@@ -245,6 +248,10 @@ use user_activation::{
     op_user_activation_navigator, op_user_activation_read, op_user_activation_snapshot,
 };
 use window_interfaces::{op_location_ancestor_origins, op_location_object, op_location_seed};
+
+#[path = "timezone.rs"]
+mod timezone;
+pub use timezone::{TimezoneSource, TimezoneStatus};
 
 struct OwnedRuntime(JsRuntime, bool, ActivationKey);
 
@@ -5082,6 +5089,9 @@ pub struct PageSessionOptions {
     pub gesture_defaults: Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
+    /// IANA default for this isolate, including its Window and Worker realms.
+    /// None inherits the frozen TURBO_SURF_TZ startup setting, or the host zone.
+    pub timezone: Option<String>,
     pub window_timer_mode: WindowTimerMode,
     /// Cap this initial hydration without shortening later operation budgets.
     /// Consumed on open; later document navigations retain the other session options.
@@ -10506,6 +10516,7 @@ __G.remoteHandleRetain = (owner, value) => ops.op_remote_handle_retain(owner, va
 __G.remoteHandleGet = (id, owner) => ops.op_remote_handle_get(id, owner);
 __G.remoteHandleDispose = id => ops.op_remote_handle_dispose(id);
 __G.remoteHandleCount = () => ops.op_remote_handle_count();
+__G.remoteNodeSourceId = node => ops.op_remote_node_source_id(node);
 __G.remoteHandleCompile = (owner, source) => ops.op_remote_handle_compile(owner, source);
 const __remoteHandleApply = Reflect.apply;
 const __remoteHandleFunctionSource = Function.prototype.toString;
@@ -16878,7 +16889,7 @@ pub fn ensure_platform() {
     use std::sync::OnceLock;
     static KEEPER: OnceLock<()> = OnceLock::new();
     KEEPER.get_or_init(|| {
-        pin_timezone();
+        let _ = timezone::freeze_startup();
         let (ready_tx, ready_rx) = channel::<()>();
         std::thread::Builder::new()
             .name("v8-platform".into())
@@ -16895,27 +16906,6 @@ pub fn ensure_platform() {
     });
 }
 
-// Pin a coherent timezone for the synthetic browser — OPT-IN via `TURBO_SURF_TZ`. An isolate that
-// reports the host machine's zone (leaked via `Intl.DateTimeFormat().resolvedOptions().timeZone` +
-// `Date.getTimezoneOffset`, incoherent with the en-US identity) is a fingerprint tell, but ICU
-// reads the timezone from the `TZ` env, and mutating a process-global env var is a data race with
-// other threads + would silently change the HOST process's timezone when this crate is embedded in
-// the napi addon / PyO3 wheel. So we set `TZ` ONLY when the operator explicitly opts in with
-// `TURBO_SURF_TZ` (e.g. `America/New_York`), once, before the platform initializes; we never touch
-// it by default. The per-isolate `date_time_configuration_change_notification(Redetect)` (see
-// make_runtime) then re-reads it. Without the opt-in, the isolate uses the host zone.
-fn pin_timezone() {
-    use std::sync::Once;
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        if let Ok(tz) = std::env::var("TURBO_SURF_TZ") {
-            if !tz.is_empty() {
-                std::env::set_var("TZ", tz);
-            }
-        }
-    });
-}
-
 // Deno supplies its template argument, but the producer constructor owns the
 // native Window layout and access checks required by canonical auxiliary roots.
 fn auxiliary_root_template<'s>(
@@ -16925,7 +16915,7 @@ fn auxiliary_root_template<'s>(
     turbo_dom_browser_env::host_internals::auxiliary_window_template(scope)
 }
 
-fn make_runtime(base: &str, cookies: &str, ua: &str) -> OwnedRuntime {
+fn make_runtime(base: &str, cookies: &str, ua: &str) -> Result<OwnedRuntime, String> {
     make_runtime_with_hints(base, cookies, ua, ClientHints::default())
 }
 
@@ -16934,7 +16924,7 @@ fn make_runtime_with_hints(
     cookies: &str,
     ua: &str,
     client_hints: ClientHints,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
     make_runtime_with_storage(base, cookies, ua, client_hints, BrowserStorage::default())
 }
 fn make_runtime_with_storage(
@@ -16943,7 +16933,7 @@ fn make_runtime_with_storage(
     ua: &str,
     client_hints: ClientHints,
     storage: BrowserStorage,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
     make_runtime_with_storage_and_options(
         base,
         cookies,
@@ -16961,10 +16951,10 @@ fn make_runtime_with_storage_and_options(
     client_hints: ClientHints,
     storage: BrowserStorage,
     options: PageSessionOptions,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
     #[cfg(turbo_surf_native_proxy)]
     assert_eq!(v8::V8::get_version(), env!("TURBO_SURF_EXPECTED_NATIVE_V8"), "the exact-engine runtime requires its verified native SDK; use the matching engine build helper");
-    pin_timezone();
+    let _ = timezone::freeze_startup();
     let client_hints = storage.client_hints(client_hints);
     // Build the shared cookie jar first so it backs BOTH page `fetch` (op_state) and the
     // ES-module loader (`<script type=module>` import graphs) — same session, one jar.
@@ -17049,10 +17039,7 @@ fn make_runtime_with_storage_and_options(
         })),
         ..Default::default()
     });
-    // Force ICU to re-detect the timezone from the (now-pinned) TZ env for THIS isolate, so
-    // Date/Intl report the coherent zone rather than a cached host default.
-    rt.v8_isolate()
-        .date_time_configuration_change_notification(v8::TimeZoneDetection::Redetect);
+    timezone::install(&mut rt, options.timezone.as_deref())?;
     rt.v8_isolate()
         .set_failed_access_check_callback(window_proxy::failed_access);
     // Install the JS wasm-streaming handler before we delete `Deno` from the
@@ -17141,7 +17128,7 @@ fn make_runtime_with_storage_and_options(
         crate::storage_gc::install(scope);
     }
     let key = ActivationKey::new(rt.v8_isolate());
-    OwnedRuntime(rt, false, key)
+    Ok(OwnedRuntime(rt, false, key))
 }
 
 /// Graft the native DOM binding onto the runtime's context (parsing `html` into the
@@ -17479,11 +17466,34 @@ fn read_json(rt: &mut JsRuntime, global: v8::Global<v8::Value>) -> Result<String
     Err("Expression result is not JSON serializable".into())
 }
 
+struct StaticEval {
+    rt: OwnedRuntime,
+    html: String,
+    options: PageSessionOptions,
+    access: Option<turbo_surf_core::network_access::NetworkAccess>,
+}
+
+impl StaticEval {
+    fn matches(
+        &self,
+        html: &str,
+        options: &PageSessionOptions,
+        access: &Option<turbo_surf_core::network_access::NetworkAccess>,
+    ) -> bool {
+        self.html == html
+            && self.options == *options
+            && match (&self.access, access) {
+                (Some(previous), Some(current)) => previous.same_authority(current),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
 thread_local! {
-    /// A document's repeated evaluations retain its runtime and native DOM. Changing
-    /// the supplied HTML discards the isolate, including global lexical bindings and
-    /// mutated intrinsics that cannot be removed by deleting global-object properties.
-    static EVAL_RT: RefCell<Option<(OwnedRuntime, String)>> = const { RefCell::new(None) };
+    /// Reuse only the same document, options and host authority. Switching sessions
+    /// discards guest lexical bindings and intrinsics with the old isolate.
+    static EVAL_RT: RefCell<Option<StaticEval>> = const { RefCell::new(None) };
 }
 
 fn sync_task_runtime() -> &'static tokio::runtime::Runtime {
@@ -17510,24 +17520,73 @@ fn sync_task_runtime() -> &'static tokio::runtime::Runtime {
 /// and intrinsics. Same-HTML evaluates share the page's globals/DOM, which matches
 /// Playwright's page-scoped `evaluate` semantics.
 pub fn run_with_dom(html: &str, script: &str) -> Result<String, String> {
-    run_with_dom_in(html, script, false)
+    run_with_dom_and_options(html, script, PageSessionOptions::default())
+}
+
+/// Evaluate only the supplied script. Page-authored scripts remain inert.
+/// Changing options discards the cached isolate before installing the document.
+pub fn run_with_dom_and_options(
+    html: &str,
+    script: &str,
+    options: PageSessionOptions,
+) -> Result<String, String> {
+    run_with_dom_in(html, script, false, options)
+}
+
+/// Validate and read a real native timezone without a document or page scripts.
+/// None uses the frozen startup setting, or the host default when unset.
+pub fn validate_timezone(timezone: Option<&str>) -> Result<TimezoneStatus, String> {
+    let _task_context = sync_task_runtime().enter();
+    let mut rt = make_runtime_with_storage_and_options(
+        "about:blank",
+        "",
+        "",
+        ClientHints::default(),
+        BrowserStorage::default(),
+        PageSessionOptions {
+            timezone: timezone.map(str::to_owned),
+            ..Default::default()
+        },
+    )?;
+    let _activation = rt.activation_key().enter();
+    timezone::status(&mut rt)
 }
 
 /// [`run_with_dom`] for an embedder script that needs the engine namespace: `script` is a
 /// function body whose `__tsNs` parameter is the namespace; its `return` value is read.
 pub fn run_engine_with_dom(html: &str, script: &str) -> Result<String, String> {
-    run_with_dom_in(html, script, true)
+    run_with_dom_in(html, script, true, PageSessionOptions::default())
 }
 
-fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, String> {
+fn run_with_dom_in(
+    html: &str,
+    script: &str,
+    engine: bool,
+    options: PageSessionOptions,
+) -> Result<String, String> {
+    let access = turbo_surf_core::network_policy::current_access();
     let _task_context = sync_task_runtime().enter();
     EVAL_RT.with(|cell| {
         let mut slot = cell.borrow_mut();
-        if slot.as_ref().is_none_or(|(_, installed)| installed != html) {
-            if let Some((previous, _)) = slot.take() {
+        if slot
+            .as_ref()
+            .is_none_or(|cached| !cached.matches(html, &options, &access))
+        {
+            if let Some(previous) = slot.take() {
                 drop(previous);
             }
-            let mut rt = make_runtime("about:blank", "", "");
+            let hints = match access.clone() {
+                Some(authority) => ClientHints::default().with_network_access(authority),
+                None => ClientHints::default(),
+            };
+            let mut rt = make_runtime_with_storage_and_options(
+                "about:blank",
+                "",
+                "",
+                hints,
+                BrowserStorage::default(),
+                options.clone(),
+            )?;
             {
                 let _activation = rt.activation_key().enter();
                 if let Err(error) = install_dom(&mut rt, html, "about:blank") {
@@ -17537,9 +17596,14 @@ fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, Str
                 }
             }
             rt.park();
-            *slot = Some((rt, html.to_string()));
+            *slot = Some(StaticEval {
+                rt,
+                html: html.to_string(),
+                options,
+                access,
+            });
         }
-        let (rt, _) = slot.as_mut().expect("eval runtime present");
+        let rt = &mut slot.as_mut().expect("eval runtime present").rt;
         let _activation = rt.activation_key().enter();
         let global = if engine {
             execute_engine_script(rt, script)?
@@ -17558,7 +17622,7 @@ fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, Str
 /// page's own scripts ran out. (Sync; no event loop — see [`render_page`].)
 pub fn render_html(html: &str, script: &str) -> Result<String, String> {
     let _task_context = sync_task_runtime().enter();
-    let mut rt = make_runtime("about:blank", "", "");
+    let mut rt = make_runtime("about:blank", "", "")?;
     let _activation = rt.activation_key().enter();
     let out = run_sync(&mut rt, html, script);
     crate::storage_gc::boundary(rt.v8_isolate());
@@ -18564,7 +18628,7 @@ pub async fn render_page_with_budget(
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    let mut rt = make_runtime(base, "", "");
+    let mut rt = make_runtime(base, "", "")?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -18741,7 +18805,7 @@ pub async fn render_capture_cookies_with_request_state(
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    let mut rt = make_runtime_with_hints(base, cookies, ua, client_hints);
+    let mut rt = make_runtime_with_hints(base, cookies, ua, client_hints)?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -19105,7 +19169,7 @@ pub async fn render_hydrate_with_budget(
     ua: &str,
     budget_ms: u64,
 ) -> Result<String, String> {
-    let mut rt = make_runtime(base, cookies, ua);
+    let mut rt = make_runtime(base, cookies, ua)?;
     {
         let _activation = rt.activation_key().enter();
         prepare_hydration(&mut rt, html, base)?;
@@ -19172,7 +19236,7 @@ fn best_effort_on_budget(
 pub async fn eval_async(html: &str, base: &str, script: &str) -> Result<String, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    let mut rt = make_runtime(base, "", "");
+    let mut rt = make_runtime(base, "", "")?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -20409,6 +20473,22 @@ impl PageSession {
         Ok(session)
     }
 
+    fn install_event_log(
+        rt: &mut JsRuntime,
+        event_log: Option<crate::NetworkEventLog>,
+    ) -> Result<(), String> {
+        if let Some(event_log) = event_log {
+            if event_log.is_closed() {
+                return Err("Page session closed".into());
+            }
+            let state = rt.op_state();
+            let mut state = state.borrow_mut();
+            state.put(event_log.own_world());
+            state.put(event_log);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn open_with_document_response_unfollowed(
         html: &str,
@@ -20445,20 +20525,12 @@ impl PageSession {
             client_hints,
             storage,
             options.clone(),
-        );
+        )?;
         host_cancel::install_initial(&mut rt, auxiliary.initial_cancel.clone());
         rt.op_state()
             .borrow_mut()
             .put(session_init::Scripts(options.init_scripts.clone()));
-        if let Some(event_log) = event_log {
-            if event_log.is_closed() {
-                return Err("Page session closed".into());
-            }
-            let state = rt.op_state();
-            let mut state = state.borrow_mut();
-            state.put(event_log.own_world());
-            state.put(event_log);
-        }
+        Self::install_event_log(&mut rt, event_log)?;
         rt.op_state()
             .borrow_mut()
             .put(initial_document_images::PromotionImages::new(
@@ -20634,6 +20706,27 @@ impl PageSession {
                 Err(e)
             }
         }
+    }
+
+    /// Change the owner isolate's default. Existing Intl formatters retain their zone.
+    /// None resets to the frozen startup setting; invalid settings leave it unchanged.
+    pub fn set_timezone(&mut self, timezone: Option<&str>) -> Result<TimezoneStatus, String> {
+        if self.closed {
+            return Err("Page session is closed".into());
+        }
+        let _activation = self.rt.activation_key().enter();
+        let status = timezone::set(&mut self.rt, timezone)?;
+        self.options.timezone = timezone.map(str::to_owned);
+        Ok(status)
+    }
+
+    /// Read the native default through private captured intrinsics, without page hooks.
+    pub fn timezone_status(&mut self) -> Result<TimezoneStatus, String> {
+        if self.closed {
+            return Err("Page session is closed".into());
+        }
+        let _activation = self.rt.activation_key().enter();
+        timezone::status(&mut self.rt)
     }
 
     /// Resize the trusted layout viewport without replacing the active document.

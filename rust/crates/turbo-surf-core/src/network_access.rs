@@ -77,6 +77,11 @@ impl NetworkAccess {
         }))
     }
 
+    /// Clones share authority; even identical independent policies do not.
+    pub fn same_authority(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// New sessions may narrow an inherited authority; they cannot remove it.
     pub fn fork(&self) -> Self {
         let child = Self::new(Some(self.clone()));
@@ -193,6 +198,14 @@ mod tests {
 
     fn hosts(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn authority_identity_preserves_clones_but_separates_sessions() {
+        let access = NetworkAccess::default();
+        assert!(access.same_authority(&access.clone()));
+        assert!(!access.same_authority(&NetworkAccess::default()));
+        assert!(!access.same_authority(&access.fork()));
     }
 
     #[test]

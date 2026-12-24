@@ -295,6 +295,7 @@ async fn open_page(session: &mut Session, args: &Value) -> Result<(LiveActor, Va
     let (actor, snapshot) = LiveActor::open_with_controls(
         Open {
             init_scripts: session.init_scripts.scripts()?,
+            timezone: session.timezone.clone(),
             html,
             budget_ms,
             initial_hydration_budget_ms,

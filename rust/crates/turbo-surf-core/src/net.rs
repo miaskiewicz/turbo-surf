@@ -788,9 +788,11 @@ pub(crate) fn websocket_client_builder(
         }
         apply_emulation(http::Client::builder(), emulation)
     };
-    let builder = builder
-        .redirect(http::redirect::Policy::none())
-        .pool_max_idle_per_host(0);
+    let builder = crate::proxy_config::apply(
+        builder
+            .redirect(http::redirect::Policy::none())
+            .pool_max_idle_per_host(0),
+    );
     match anchor {
         Some(der) => with_trust(builder, der),
         None => Ok(builder),
@@ -872,7 +874,7 @@ fn request_order(
 }
 
 fn client(policy: http::redirect::Policy) -> http::Result<http::Client> {
-    emulate(http::Client::builder().redirect(policy)).build()
+    crate::proxy_config::apply(emulate(http::Client::builder().redirect(policy))).build()
 }
 
 /// A tuned, reusable client (HTTP/2 via ALPN, kept-warm pool, auto-redirect ≤20).
@@ -889,11 +891,11 @@ pub fn build_client() -> http::Client {
 /// Use this seam when an embedder needs a private certificate store; normal
 /// browsing retains the configured backend's certificate verification.
 pub fn client_builder() -> http::ClientBuilder {
-    emulate(
+    crate::proxy_config::apply(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::limited(20))
             .pool_idle_timeout(std::time::Duration::from_secs(90)),
-    )
+    ))
 }
 
 /// Native report client: no redirects or browserless navigation header defaults.
@@ -1008,6 +1010,11 @@ pub async fn send_report_request(
     modern: bool,
 ) -> Result<ReportResponse, HttpError> {
     check_host_network_policy(url)?;
+    #[cfg(not(feature = "impersonate"))]
+    if modern {
+        crate::proxy_config::raw_transport()
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+    }
     if let Some(network) = &client.network {
         network
             .check_url(url)
@@ -1052,11 +1059,15 @@ pub async fn send_report_request(
     }
     let method_value = http::Method::from_bytes(method.as_bytes())
         .map_err(|error| err(error, ErrorCode::Network))?;
-    let response = apply_headers(client.legacy.request(method_value, url), headers)
-        .body(body)
-        .send()
-        .await
-        .map_err(|error| err(error, ErrorCode::Network))?;
+    let response = crate::proxy_config::request(apply_headers(
+        client.legacy.request(method_value, url),
+        headers,
+    ))
+    .map_err(|message| HttpError::new(message, ErrorCode::Network))?
+    .body(body)
+    .send()
+    .await
+    .map_err(|error| err(error, ErrorCode::Network))?;
     crate::http_trace::record(
         || serde_json::json!({"event":"response","id":trace_id.0,"url":url,"final_url":final_url(&response),"status":response.status().as_u16(),"protocol":format!("{:?}",response.version()),"headers":response.headers().iter().map(|(key,value)|(key.as_str(),value.to_str().unwrap_or("<binary>"))).collect::<Vec<_>>() }),
     );
@@ -1076,11 +1087,11 @@ pub async fn send_report_request(
 }
 
 pub(crate) fn build_browser_client() -> http::Client {
-    emulate(
+    crate::proxy_config::apply(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::none())
             .pool_idle_timeout(std::time::Duration::from_secs(90)),
-    )
+    ))
     .build()
     .expect("browser HTTP client build (TLS backend init)")
 }
@@ -1111,7 +1122,7 @@ fn redirect_location(res: &http::Response) -> Option<String> {
 }
 
 fn err(e: impl std::fmt::Display, code: ErrorCode) -> HttpError {
-    HttpError::new(e.to_string(), code)
+    HttpError::new(crate::proxy_config::transport_message(e), code)
 }
 
 #[derive(Clone, Copy)]
@@ -1172,11 +1183,14 @@ fn capture_network_access(opts: &mut FetchOptions<'_>) {
 }
 
 fn check_options_network_policy(opts: &FetchOptions<'_>, target: &str) -> Result<(), HttpError> {
+    crate::proxy_config::external_client(opts.client.is_some())
+        .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     crate::network_policy::check_with_access(target, opts.network_access.as_ref())
         .map_err(|message| HttpError::new(message, ErrorCode::Network))
 }
 
 fn check_host_network_policy(url: &str) -> Result<(), HttpError> {
+    crate::proxy_config::check().map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     crate::network_policy::check(url).map_err(|message| HttpError::new(message, ErrorCode::Network))
 }
 
@@ -1200,7 +1214,8 @@ fn request_with_transport(
                 .map(|value| ("priority".to_owned(), value.clone())),
         );
     }
-    let req = apply_headers(cl.request(m, url), &wire);
+    let req = crate::proxy_config::request(apply_headers(cl.request(m, url), &wire))
+        .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     #[cfg(feature = "impersonate")]
     let mut req = req;
     #[cfg(feature = "impersonate")]
@@ -1406,6 +1421,12 @@ fn stale_connection_error(error: &http::Error) -> bool {
 }
 
 fn transport_error(error: &(dyn std::error::Error + 'static), url: &str) -> HttpError {
+    if crate::proxy_config::configured() {
+        return HttpError::new(
+            crate::proxy_config::transport_message(error),
+            ErrorCode::Network,
+        );
+    }
     let mut message = error.to_string();
     let mut cause = error.source();
     // Transport Display implementations may include only their first wrapper.
@@ -3023,7 +3044,12 @@ pub async fn fetch_stream(
         )
     } else {
         Box::pin(res.bytes_stream().map(|chunk| {
-            chunk.map_err(|error| HttpError::new(error.to_string(), ErrorCode::Network))
+            chunk.map_err(|error| {
+                HttpError::new(
+                    crate::proxy_config::transport_message(error),
+                    ErrorCode::Network,
+                )
+            })
         }))
     };
     let body = ResponseBody {

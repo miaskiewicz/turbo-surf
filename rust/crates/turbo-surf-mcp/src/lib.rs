@@ -8,6 +8,15 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+mod auto_crawl;
+mod auto_mode;
+mod background_tasks;
+mod sidecar_runtime;
+mod sidecar_tools;
+mod strategy_probe;
+mod strategy_tools;
+mod task_access;
+pub use task_access::TaskAccess;
 mod clipboard_tools;
 mod crawl_tools;
 mod event_access;
@@ -317,6 +326,10 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    background_tasks: background_tasks::Registry,
+    task_protocol: bool,
+    strategy: strategy_tools::State,
+    sidecar: sidecar_tools::State,
     favicon_task: Option<favicon::IconTask>,
     favicon_urls: Vec<String>,
     favicon_enabled: bool,
@@ -707,6 +720,19 @@ impl Session {
         self.favicon_task = Some(favicon::start(request));
     }
 
+    pub fn task_access(&self) -> TaskAccess {
+        TaskAccess {
+            enabled: self.task_protocol,
+            owners: std::iter::once(self.background_tasks.access())
+                .chain(
+                    self.named_sessions
+                        .values()
+                        .map(|session| session.background_tasks.access()),
+                )
+                .collect(),
+        }
+    }
+
     pub fn new() -> Self {
         initialize_render_hooks();
         Self {
@@ -988,6 +1014,12 @@ impl Session {
         h
     }
 
+    fn request_headers_for(&self, url: &str) -> BTreeMap<String, String> {
+        let mut headers = self.request_headers();
+        headers.extend(self.sidecar.headers_for(url, sidecar_tools::now_ms()));
+        headers
+    }
+
     // Fetch + parse into the session (UA / headers / cookie jar applied; the URL is
     // logged; the page's own JS is rendered when a JS mode is active).
     // Construct navigation state before polling it, leaving stack room for V8 startup.
@@ -997,7 +1029,16 @@ impl Session {
         method: Option<String>,
         body: Option<String>,
     ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
-        Box::pin(self.fetch_into_inner(url, method, body))
+        Box::pin(async move {
+            if self.mode == "auto" {
+                let budget = std::time::Duration::from_millis(self.strategy.deadline_ms);
+                tokio::time::timeout(budget, self.fetch_into_inner(url, method, body))
+                    .await
+                    .map_err(|_| "Automatic navigation deadline exceeded".to_string())?
+            } else {
+                self.fetch_into_inner(url, method, body).await
+            }
+        })
     }
 
     async fn fetch_into_inner(
@@ -1024,7 +1065,8 @@ impl Session {
             context: Some(context),
             client_hints: Some(&self.client_hints),
             allow_non_html: true,
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             bypass_consent: self.bypass_consent.unwrap_or(true),
@@ -1046,19 +1088,28 @@ impl Session {
         }
         // If the response is a JS-challenge / PoW wall and a solver is configured,
         // solve it, inject the cleared cookies, and re-fetch on the fast path.
-        if let Some(new_status) = self
-            .try_solve_challenge(&cur_url, status, &cur_html)
-            .await?
-        {
-            status = new_status;
-        }
-        if self.render_mode() {
-            self.render_current().await?;
-        }
+        let strategy = if self.mode == "auto" {
+            let (detected_status, decision) = strategy_tools::after_fetch(self, status).await?;
+            status = detected_status;
+            Some(decision)
+        } else {
+            if let Some(new_status) = self
+                .try_solve_challenge(&cur_url, status, &cur_html)
+                .await?
+            {
+                status = new_status;
+            }
+            if self.render_mode() {
+                self.render_current().await?;
+            }
+            None
+        };
         self.schedule_favicon();
-        Ok(
-            json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) }),
-        )
+        let mut result = json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) });
+        if let Some(strategy) = strategy {
+            result["strategy"] = strategy;
+        }
+        Ok(result)
     }
 
     // Detect a Google consent interstitial on a just-fetched response and, if
@@ -1080,7 +1131,15 @@ impl Session {
             return Ok(None);
         }
         let ua = self.ua.clone().unwrap_or_default();
-        let earned = match consent::handshake_if_consent(&mut self.jar, url, body, &ua, 0.0).await {
+        let earned = match consent::handshake_if_consent(
+            &mut self.jar,
+            url,
+            body,
+            &ua,
+            sidecar_tools::now_ms(),
+        )
+        .await
+        {
             Ok(Some(e)) if e.earned_nid => e,
             // No accept form, handshake error, or no NID minted: leave the page as-is.
             _ => return Ok(None),
@@ -1098,7 +1157,8 @@ impl Session {
             allow_non_html: true,
             context: Some(context),
             client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            headers: self.request_headers_for(&target),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             bypass_consent: true,
@@ -1125,7 +1185,7 @@ impl Session {
         if self.solver.is_none() {
             return Ok(None);
         }
-        let cookie_line = self.jar.cookie_header(url, 0.0);
+        let cookie_line = self.jar.cookie_header(url, sidecar_tools::now_ms());
         let signal: Vec<(String, String)> = cookie_line
             .split("; ")
             .filter(|s| !s.is_empty())
@@ -1135,22 +1195,45 @@ impl Session {
             return Ok(None);
         };
         let ctx = SolveContext {
-            user_agent: self.ua.clone().unwrap_or_default(),
+            user_agent: self
+                .ua
+                .clone()
+                .unwrap_or_else(|| self.profile_for(url).user_agent.clone()),
             proxy: std::env::var("TURBO_SURF_PROXY")
                 .ok()
                 .filter(|s| !s.is_empty()),
         };
-        // Borrow the solver out so we can mutate the jar/headers while it runs.
-        let solver = self.solver.take().unwrap();
-        let solved = solver.solve(&ch, &ctx).await;
-        self.solver = Some(solver);
-        let token = match solved {
-            Ok(t) => t,
-            Err(_) => return Ok(None), // leave the challenge page in place
+        let solved = self.solver.as_ref().unwrap().solve_scoped(&ch, &ctx).await;
+        let scoped = match solved {
+            Ok(value) => value,
+            Err(_) => return Ok(None), // Leave the challenge page in place.
         };
-        for (k, v) in &token.cookies {
-            self.jar
-                .set_from_response(url, &[format!("{k}={v}; Path=/")], 0.0);
+        let now = sidecar_tools::now_ms();
+        let token = scoped.token;
+        if let Some(records) = scoped.cookie_records {
+            self.jar.import_cookies(records, now)?;
+        } else {
+            let host = url::Url::parse(url)
+                .map_err(|_| "Invalid solver response origin")?
+                .host_str()
+                .ok_or("Missing solver response host")?
+                .to_owned();
+            let records = token
+                .cookies
+                .iter()
+                .map(|(name, value)| turbo_surf_core::cookies::Cookie {
+                    name: name.clone(),
+                    value: value.clone(),
+                    domain: host.clone(),
+                    host_only: true,
+                    path: "/".into(),
+                    secure: false,
+                    http_only: false,
+                    same_site: "lax".into(),
+                    expires_at: now + token.ttl.as_secs_f64() * 1000.0,
+                })
+                .collect();
+            self.jar.import_cookies(records, now)?;
         }
         for (k, v) in &token.headers {
             self.headers.insert(k.to_ascii_lowercase(), v.clone());
@@ -1165,7 +1248,8 @@ impl Session {
             allow_non_html: true,
             context: Some(context),
             client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -1212,7 +1296,7 @@ impl Session {
     }
 
     fn render_mode(&self) -> bool {
-        matches!(self.mode.as_str(), "fast" | "secure" | "js")
+        matches!(self.mode.as_str(), "fast" | "secure" | "js" | "render")
     }
 
     // Concatenated executable scripts of the current page (inline code + fetched
@@ -2159,7 +2243,8 @@ impl Session {
                 },
             )),
             client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -2227,7 +2312,8 @@ impl Session {
                 },
             )),
             client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -4140,7 +4226,7 @@ pub fn tools() -> Value {
              vendor, languages, hardwareConcurrency, deviceMemory, chromeMajor, \
              connection, userAgentData, screen, devicePixelRatio). {} resets.",
         ),
-        ("set_mode", "Set JS render mode (no-js | fast | secure), optionally animations (enabled | disabled) for future render sessions"),
+        ("set_mode", "Set JS render mode (no-js | fetch | fast | secure | js | render | auto). Auto probes each navigation; allowBrowser explicitly opts into an already provisioned sidecar. Optional animations enabled or disabled."),
         (
             "render",
             "Run the page's own scripts (or a given script) + re-render",
@@ -4430,6 +4516,8 @@ pub fn tools() -> Value {
     snapshot_shape::schemas(&mut list);
     a11y_audit::schemas(&mut list);
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
+    sidecar_tools::schemas(&mut list);
+    list.push(json!({"name":"detect_strategy","description":"Probe this session with a native fetch and bounded real JS render. Browser mint requires explicit allowBrowser opt-in and an already provisioned sidecar.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"allowBrowser":{"type":"boolean","default":false},"probe":{"type":"boolean","default":true},"deadlineMs":{"type":"integer","minimum":1,"maximum":120000}}}}));
     network_config::schemas(&mut list);
     list.push(timezone_tools::schema());
     list.push(layer_stack_tools::schema());
@@ -4484,6 +4572,7 @@ fn call_sync_session_tool(
     let out = match name {
         "set_user_agent" => {
             session.ua = Some(arg_str(args, "value").unwrap_or("").to_string());
+            session.sidecar.clear_headers();
             json!({ "ok": true })
         }
         "set_mode" => {
@@ -4504,7 +4593,11 @@ fn call_sync_session_tool(
         }
         "stealth_status" => session.stealth_status(),
         "set_fingerprint" => {
-            return Some(session.set_fingerprint(args.get("overrides").unwrap_or(args)));
+            return Some(
+                session
+                    .set_fingerprint(args.get("overrides").unwrap_or(args))
+                    .inspect(|_| session.sidecar.clear_headers()),
+            );
         }
         "latest_dom" => json!(session.dom_history.last()),
         "dom_history" => json!(session.dom_history),
@@ -4638,16 +4731,13 @@ pub fn call_tool<'a>(
 
 async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     refresh_checkpoint(session, name, args).await?;
-    if let Some(result) = named_sessions::command(session, name, args) {
+    if let Some(result) = call_session_control(session, name, args).await {
         return result;
     }
-    if dialog_tools::handles(name) {
-        return session.dialog_access().call(name, args);
-    }
-    if opening_control::handles(name) {
-        return session.opening_access().call(name, args).await;
-    }
     let session = selected_tool_session(session, args)?;
+    if let Some(result) = call_strategy_tools(session, name, args).await {
+        return result;
+    }
     session.reap_favicon().await;
     session.prepare_file_state(name).await?;
     let normalized = target_address::normalize(session, name, args)?;
@@ -4676,6 +4766,62 @@ async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Res
     }
     boxed_tool_call(session, name, args).await
 }
+
+fn call_session_control<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> futures_util::future::LocalBoxFuture<'a, Option<Result<Value, String>>> {
+    Box::pin(async move {
+        if let Some(result) = named_sessions::command(session, name, args) {
+            return Some(result);
+        }
+        if dialog_tools::handles(name) {
+            return Some(session.dialog_access().call(name, args));
+        }
+        if opening_control::handles(name) {
+            return Some(session.opening_access().call(name, args).await);
+        }
+        None
+    })
+}
+
+// Box this dispatch so native JS starts on a shallow poll stack.
+fn call_strategy_tools<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> futures_util::future::LocalBoxFuture<'a, Option<Result<Value, String>>> {
+    Box::pin(async move {
+        match name {
+            "set_mode" if args["mode"] == "auto" => Some(auto_mode::set(session, args).await),
+            "detect_strategy" | "mint_cookie" => {
+                if ["target", "frame", "ref", "document_generation"]
+                    .iter()
+                    .any(|key| args.get(key).is_some())
+                {
+                    return Some(Err(
+                        "Crawl strategy and mint tools are session-wide; omit document addresses"
+                            .into(),
+                    ));
+                }
+                Some(if name == "detect_strategy" {
+                    strategy_tools::detect(session, args).await
+                } else {
+                    sidecar_tools::mint(session, args).await
+                })
+            }
+            "provision_browser_sidecar" => Some(Err(
+                "provision_browser_sidecar requires an MCP task-augmented tools/call".into(),
+            )),
+            _ => None,
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "strategy_dispatch_tests.rs"]
+mod strategy_dispatch_tests;
 
 fn selected_tool_session<'a>(
     session: &'a mut Session,
@@ -4849,6 +4995,8 @@ async fn call_network_or_read_tool(
             serde_json::from_str(&body).map_err(|e| format!("invalid JSON: {e}"))
         }
         "robots_check" => tool_robots_check(session, args).await,
+        "crawl" if session.mode == "auto" => auto_crawl::crawl(session, args).await,
+        "batch" if session.mode == "auto" => auto_crawl::batch(session, args).await,
         "crawl" => tool_crawl(args).await,
         "batch" => tool_batch(args).await,
         _ => call_read_tool(session, name, args),
@@ -5068,6 +5216,7 @@ fn tool_set_headers(session: &mut Session, args: &Value) -> Result<Value, String
         .context_emulation_handle()
         .set_extra_http_headers(headers.clone())?;
     session.headers = headers;
+    session.sidecar.clear_headers();
     Ok(json!({ "ok": true }))
 }
 
@@ -5215,11 +5364,63 @@ async fn tools_call(session: &mut Session, params: &Value) -> Result<Value, Stri
         return Err(format!("unknown tool: {name}"));
     }
     output_policy::process_policy()?;
+    if let Some(task) = params.get("task") {
+        if name != "provision_browser_sidecar" || !session.task_protocol {
+            return Err(
+                "Task support requires negotiated MCP 2025-11-25 and provision_browser_sidecar"
+                    .into(),
+            );
+        }
+        if !task.is_object() {
+            return Err("task must be an object".into());
+        }
+        let ttl = match task.get("ttl") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .ok_or("Task ttl must be an unsigned integer or null")?,
+            ),
+        };
+        network_config::validate_tool(name, &args)?;
+        let selected = selected_tool_session(session, &args)?;
+        network_config::apply(selected, &args)?;
+        return sidecar_tools::provision(selected, &args, ttl);
+    }
     output_sources::begin(session, &args);
     let result = call_tool(session, name, &args).await;
     let origin = output_sources::finish(session, name, &args);
     output_policy::tool_result(result, origin)
 }
+
+async fn tools_call_response(session: &mut Session, id: Value, params: &Value) -> Value {
+    if params.get("name").and_then(Value::as_str) == Some("provision_browser_sidecar")
+        && params.get("task").is_none()
+    {
+        return err(
+            id,
+            METHOD_NOT_FOUND,
+            "provision_browser_sidecar requires task augmentation",
+        );
+    }
+    if params.get("task").is_some_and(Value::is_object)
+        && (params["name"] != "provision_browser_sidecar" || !session.task_protocol)
+    {
+        return err(
+            id,
+            METHOD_NOT_FOUND,
+            "Task augmentation is unavailable for this tool or protocol",
+        );
+    }
+    match tools_call(session, params).await {
+        Ok(result) => ok(id, result),
+        Err(error) => err(id, INVALID_PARAMS, &error),
+    }
+}
+
+#[cfg(test)]
+#[path = "required_task_protocol_tests.rs"]
+mod required_task_protocol_tests;
 
 /// Validate process-wide output settings before accepting server requests.
 pub fn validate_output_policy() -> Result<(), String> {
@@ -5241,6 +5442,9 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
     let id = id?;
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
+    if let Some(response) = session.task_access().rpc(req).await {
+        return Some(response);
+    }
     Some(match method {
         "initialize" => {
             // Optional per-client profile override (#552), layered over the
@@ -5251,14 +5455,18 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
             {
                 session.profile = tool_profile::Profile::parse(Some(selector));
             }
-            ok(id, initialize_result(session.profile))
+            session.task_protocol = params["protocolVersion"] == "2025-11-25";
+            let mut result = initialize_result(session.profile);
+            if session.task_protocol {
+                result["protocolVersion"] = json!("2025-11-25");
+                result["capabilities"]["tasks"] =
+                    json!({"list":{},"cancel":{},"requests":{"tools":{"call":{}}}});
+            }
+            ok(id, result)
         }
         "ping" => ok(id, json!({})),
         "tools/list" => ok(id, tool_profile::apply(tools(), session.profile)),
-        "tools/call" => match tools_call(session, &params).await {
-            Ok(r) => ok(id, r),
-            Err(e) => err(id, INVALID_PARAMS, &e),
-        },
+        "tools/call" => tools_call_response(session, id, &params).await,
         "resources/list" => ok(id, tool_profile::resources_list()),
         "resources/read" => match tool_profile::read(&params) {
             Ok(r) => ok(id, r),
@@ -11253,3 +11461,6 @@ mod network_adapter_policy_tests;
 
 #[cfg(test)]
 mod snapshot_frames_acceptance_tests;
+
+#[cfg(test)]
+mod solver_handoff_tests;

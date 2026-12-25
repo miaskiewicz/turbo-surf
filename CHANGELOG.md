@@ -2,6 +2,18 @@
 
 ## [0.8.11] - Unreleased
 
+- Add evidence-led `detect_strategy` and opt-in `set_mode:auto` for native
+  navigation, crawl, and batch (#591). Decisions compare actual fetch/render
+  content and retain failed recovery evidence. See
+  [automatic crawl strategy](docs/MCP-CRAWL-STRATEGY.md).
+- Add task-based, opt-in official Chrome for Testing provisioning with atomic
+  cache verification, pinned Patchright, sandboxed startup, cancellation, and
+  bounded process cleanup (#592). See [managed sidecars](docs/MCP-BROWSER-SIDECAR.md).
+- Add real-browser scoped cookie minting and native replay before atomic session
+  commit (#593). Preserve cookie paths, flags, server deletions, real expiry,
+  named-session isolation, and remint. Browser/native profile differences stay
+  explicit; these features do not certify clearance of every vendor deployment.
+
 - Add bounded native `layer_stack` inspection with frame/root coordinates,
   source/ref joins and read-only target evidence (#631). See
   [layer inspection](docs/MCP-LAYER-STACK.md). Certified popover/fullscreen

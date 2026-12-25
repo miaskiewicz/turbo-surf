@@ -17,6 +17,9 @@ const ENTRY_TOOLS: &[&str] = &[
     "fetch_raw",
     "fetch_json",
     "web_search",
+    "detect_strategy",
+    "mint_cookie",
+    "provision_browser_sidecar",
 ];
 const LISTS: &[&str] = &[
     "allowedHosts",
@@ -105,7 +108,11 @@ pub(super) fn apply(session: &mut Session, args: &Value) -> Result<(), String> {
     let access = session.client_hints.network_conditions().access();
     let allowed = hosts(args, "allowedHosts", true)?;
     let trackers = trackers(args, access.tracker_config())?;
-    access.configure(allowed.as_deref(), trackers)
+    access.configure(allowed.as_deref(), trackers)?;
+    if access.domain_restricted() {
+        session.background_tasks = crate::background_tasks::Registry::default();
+    }
+    Ok(())
 }
 /// Read host policy without entering a live Page or draining guest work.
 pub(super) fn status(session: &Session) -> Value {

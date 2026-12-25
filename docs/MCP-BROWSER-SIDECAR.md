@@ -1,0 +1,129 @@
+# Managed browser sidecar
+
+The default engine remains native and browserless. The managed sidecar is an
+explicit optional host integration. It requires Node 20 or newer and downloads
+Chrome for Testing plus the existing checksum-pinned Patchright 1.59.4 runtime.
+It does not install or change system Chrome.
+
+## Provision as an MCP task
+
+Negotiate MCP `2025-11-25`. `provision_browser_sidecar` requires task augmentation;
+ordinary older MCP calls receive a clear unsupported-task error.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"provision_browser_sidecar","arguments":{"channel":"stable","headless":true,"forceRefresh":false,"timeoutMs":600000},"task":{"ttl":900000}}}
+```
+
+Use the returned `task.taskId` with `tasks/get`, `tasks/list`, `tasks/result`, or
+`tasks/cancel`. Polling status messages reflect actual setup phases. Result waits
+for a terminal outcome; get/list/cancel remain available while it waits. Each
+connection owns its task IDs, including tasks in its named sessions. Closing a
+session aborts its tasks. Limits are four active tasks and 32 retained entries per
+session, a maximum 15-minute run, and a maximum one-hour retention request. The
+reported TTL is authoritative.
+
+Stable is the default channel; beta, dev, and canary are explicit alternatives.
+Supported host mappings are Linux x64/arm64, macOS x64/arm64, and Windows x64.
+The manifest and exact archive URL are restricted to the official CfT endpoints.
+Redirected, oversized, invalid, or unsafe archives fail before readiness.
+
+The install records the exact version and archive SHA-256 and audits the cache's
+files and internal links. CfT's manifest does not supply an authenticated SHA-256:
+the recorded digest proves local cache integrity, while provenance is HTTPS to the
+fixed official manifest and bucket. It is not described as an upstream signature.
+Install and refresh are locked, staged, and atomic. Cancelled blocking workers
+retain their lock until they stop.
+
+Readiness checks the executable version, the pinned Node dependency, and an actual
+sandboxed browser context/page startup. Health performs no page navigation. A
+sandbox failure is an error; no disabling retry is made. Only then can a task
+atomically register the sidecar and complete. Cancellation or expiry cannot race
+that registration.
+
+The result includes version, executable path, safely quoted legacy `command`,
+`commandArgv`, cache/provenance evidence, raw package version, and actual startup
+diagnostics. Npm's `v1.59.4` spelling and `1.59.4` are the same accepted pinned
+version; other versions fail. Browser engine version and native profile version
+are reported separately. A successful startup is not fingerprint-parity or
+real-vendor clearance certification.
+
+`TURBO_SURF_BROWSER_CACHE` selects a persistent managed cache. Otherwise use
+`XDG_CACHE_HOME`/the user's cache directory, or Windows `LOCALAPPDATA`.
+Downloads and locked runtime installs are opt-in. Host-restricted networking and
+offline mode reject opaque browser operations before process launch. Tightening
+session domain authority aborts pending provisioning work.
+
+## Mint and verify cookies
+
+```json
+{"name":"mint_cookie","arguments":{"url":"https://example.com/protected","waitMs":500,"timeoutMs":30000}}
+```
+
+The sidecar uses a fresh private browser profile for each call. It navigates the
+real page, collects actual browser cookie records, and returns real HTTP/browser
+evidence. The caller's jar is not shared across named sessions. Proxy configuration
+uses `TURBO_SURF_PROXY` for mint and native HTTP replay. HTTP and HTTPS proxy
+URLs support bounded percent-decoded Basic credentials. Native configuration is
+fixed at first transport use; restart to change it. An explicit proxy overrides
+system bypass and the browser's implicit loopback bypass. Bad settings fail
+before network or browser launch; no direct fallback occurs.
+
+A mint preserves domain, host-only, path, Secure, HttpOnly, SameSite, and real
+expiry, including session cookies and server deletions. It rejects invalid,
+partitioned, foreign-host, or ambiguous records. Cookie presence alone is not
+success: native HTTP must replay the admitted records and return usable content
+on the requested origin before the session jar/page/header state commits. Failed
+or timed-out attempts leave those active states intact. Actual expiry is honored
+by subsequent native navigation, script/fetch/XHR/image requests, and favicons.
+
+Only User-Agent, Accept, and Accept-Language transfer as browser request headers.
+Names follow HTTP case rules; conflicting aliases fail. Custom/auth headers fail
+before launch rather than being silently dropped. Header leases are origin-scoped
+and expire with live cookies; explicit identity setters release older leases.
+There are at most 128 active header origins per session. Cross-origin final mint
+navigation and native replay are rejected. Use the final canonical site URL.
+
+Native replay and default browser startup do not attest clearance of every
+Cloudflare/Akamai/AWS/reCAPTCHA/DataDome/PerimeterX deployment. Manual/visual and
+unsupported flows return their actual failed or unavailable evidence. Automatic
+strategy attempts the provisioned sidecar only with explicit caller opt-in; it
+never silently calls a paid provider.
+
+The existing `TURBO_SURF_BROWSER_CMD` contract remains available through the
+returned legacy adapter command. The adapter preserves full managed cookie records
+for the new scoped solver API and rejects ambiguous cookie-name flattening.
+Unscoped older provider maps keep an explicit conservative TTL; their missing
+cookie flags are not invented as browser evidence.
+
+## Asset and restart checks
+
+The standalone Rust crate embeds four files under
+`rust/crates/turbo-surf-mcp/src/sidecar_assets`: managed.mjs, legacy.mjs,
+package.json, and package-lock.json. They must be byte-identical to their canonical
+files under `scripts/browser-sidecar`. They are crate-local so `cargo package`
+does not require an external checkout. The runtime installs them in a managed
+content-addressed directory with `npm ci --ignore-scripts --no-audit --no-fund`.
+No Node/browser process is part of default native navigation.
+
+The opt-in localhost acceptance harness is
+`harness/mcp/crawl-sidecar-0811.py`. It proves real browser startup, server-issued
+HttpOnly cookies, native replay, path/expiry/session isolation, remint, and actual
+auto crawl/batch behavior. Its controlled challenge is not a third-party vendor
+acceptance claim. Validation receipts and recovery paths accompany the release
+handoff; no tag or registry publication follows these checks.
+
+## Tracked remaining features
+
+The shared native/caller profile bridge is [#647](https://github.com/miaskiewicz/turbo-surf/issues/647).
+Measured full-profile/UA-CH reconciliation is [#648](https://github.com/miaskiewicz/turbo-surf/issues/648).
+The current major check is implemented; a native158/browser159 mismatch stays visible.
+
+HTTP/HTTPS routes are implemented. Extra proxy support is tracked separately:
+[SOCKS](https://github.com/miaskiewicz/turbo-surf/issues/650),
+[rustls raw reports](https://github.com/miaskiewicz/turbo-surf/issues/651),
+[raw ws](https://github.com/miaskiewicz/turbo-surf/issues/652),
+[rustls wss](https://github.com/miaskiewicz/turbo-surf/issues/653), and
+[opaque external rustls clients](https://github.com/miaskiewicz/turbo-surf/issues/654).
+These routes fail explicitly when the configured proxy cannot be enforced.
+ClientHints builder factories preserve custom trust through the supported route.

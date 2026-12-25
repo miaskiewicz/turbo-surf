@@ -10,13 +10,15 @@ description = "Browserless native-speed crawler core (Rust port, tier 1)"
 default = ["impersonate"]
 # BoringSSL-backed Chrome 154 transport. Uses the reviewed registry stack and
 # Rust 1.98 (workspace Cargo.toml); disable with --no-default-features for rustls.
-impersonate = ["dep:wreq", "dep:wreq-util", "dep:wreq-proto", "dep:tower"]
+impersonate = ["dep:wreq", "dep:wreq-util", "dep:wreq-proto"]
 # Compatibility alias: the Chrome 154 profile always sends real trust-anchor IDs,
 # sourced from the same Chromium root store used to verify server certificates.
 trust-anchors = ["impersonate"]
 
 [dependencies]
+zip = { version = "=2.4.2", default-features = false, features = ["deflate-flate2", "flate2"] }
 url = "2"
+percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
     "http2",
@@ -104,4 +106,9 @@ tokio = { version = "1", features = [
 
 [dependencies.tower]
 version = "0.5"
-optional = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }

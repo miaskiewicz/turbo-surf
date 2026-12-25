@@ -1,0 +1,615 @@
+#!/usr/bin/env node
+// Opt-in browser navigation. Cookie presence is never clearance proof.
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+export const LIMITS = Object.freeze({
+  inputBytes: 1024 * 1024,
+  outputBytes: 1024 * 1024,
+  cookies: 512,
+  timeoutMs: 120000,
+  waitMs: 10000,
+  closeMs: 2000,
+});
+const HEADER_NAMES = new Set(["user-agent", "accept", "accept-language"]);
+const REQUEST_KEYS = new Set([
+  "version",
+  "url",
+  "vendor",
+  "userAgent",
+  "proxy",
+  "timeoutMs",
+  "waitMs",
+  "cookies",
+  "headers",
+]);
+
+function fail(code) {
+  throw new Error(`managed_sidecar: ${code}`);
+}
+
+function object(value, code) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail(code);
+  return value;
+}
+
+function hasControls(value) {
+  for (const char of value) {
+    const code = char.codePointAt(0);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+function text(value, max, code) {
+  if (typeof value !== "string" || !value || Buffer.byteLength(value) > max) fail(code);
+  if (hasControls(value)) fail(code);
+  return value;
+}
+
+function integer(value, fallback, min, max, code) {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < min || value > max) fail(code);
+  return value;
+}
+
+export function httpUrl(value) {
+  text(value, 16384, "invalid_url");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    fail("invalid_url");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+    fail("invalid_url");
+  return url;
+}
+
+export function proxyOptions(value) {
+  if (value === undefined) return undefined;
+  text(value, 4096, "invalid_proxy");
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    fail("invalid_proxy");
+  }
+  if (!["http:", "https:", "socks4:", "socks5:"].includes(url.protocol)) fail("invalid_proxy");
+  if (!url.hostname || (url.pathname && url.pathname !== "/") || url.search || url.hash)
+    fail("invalid_proxy");
+  const auth = proxyAuth(url);
+  return { server: `${url.protocol}//${url.host}`, bypass: "<-loopback>", ...auth };
+}
+
+function proxyAuth(url) {
+  let username;
+  let password;
+  try {
+    username = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
+  } catch {
+    fail("invalid_proxy");
+  }
+  if (hasControls(username + password)) fail("invalid_proxy");
+  if (url.protocol.startsWith("socks") && (username || password)) fail("unsupported_socks_auth");
+  const result = {};
+  if (username || password) Object.assign(result, { username, password });
+  return result;
+}
+
+export function headers(value = {}) {
+  object(value, "invalid_headers");
+  const result = {};
+  for (const [name, entry] of Object.entries(value)) {
+    const key = name.toLowerCase();
+    if (!HEADER_NAMES.has(key) || Object.hasOwn(result, key)) fail("invalid_headers");
+    result[key] = text(entry, 4096, "invalid_headers");
+  }
+  return result;
+}
+
+function sameCookieHost(domain, host, hostOnly) {
+  const base = domain.replace(/^\./u, "").toLowerCase();
+  if (hostOnly) return base === host;
+  return base === host || host.endsWith(`.${base}`);
+}
+
+function cookieFlags(cookie) {
+  if (typeof cookie.secure !== "boolean" || typeof cookie.httpOnly !== "boolean")
+    fail("invalid_cookie");
+  if (typeof cookie.hostOnly !== "boolean") fail("invalid_cookie");
+  if (!["Lax", "Strict", "None"].includes(cookie.sameSite)) fail("invalid_cookie");
+  if (!Number.isFinite(cookie.expires) || (cookie.expires !== -1 && cookie.expires < 0))
+    fail("invalid_cookie");
+  if (cookie.sameSite === "None" && !cookie.secure) fail("invalid_cookie");
+}
+
+function cookieNameValue(cookie) {
+  const name = text(cookie.name, 256, "invalid_cookie");
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u.test(name)) fail("invalid_cookie");
+  if (
+    typeof cookie.value !== "string" ||
+    !/^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]*$/u.test(cookie.value)
+  )
+    fail("invalid_cookie");
+  if (Buffer.byteLength(cookie.value) > 4096) fail("invalid_cookie");
+  return name;
+}
+
+function cookiePrefix(cookie, name, domain, path) {
+  if (cookie.hostOnly && domain.startsWith(".")) fail("invalid_cookie");
+  if (name.startsWith("__Secure-") && !cookie.secure) fail("invalid_cookie");
+  if (name.startsWith("__Host-") && (!cookie.secure || !cookie.hostOnly || path !== "/"))
+    fail("invalid_cookie");
+}
+
+export function cookieRecord(value, host) {
+  const cookie = object(value, "invalid_cookie");
+  if (cookie.partitionKey !== undefined) fail("partitioned_cookie_unsupported");
+  const name = cookieNameValue(cookie);
+  const domain = text(cookie.domain, 253, "invalid_cookie").toLowerCase();
+  const base = domain.replace(/^\./u, "");
+  try {
+    if (new URL(`https://${base}`).hostname !== base) fail("invalid_cookie");
+  } catch {
+    fail("invalid_cookie");
+  }
+  const path = text(cookie.path, 4096, "invalid_cookie");
+  if (!path.startsWith("/") || path.includes(";")) fail("invalid_cookie");
+  cookieFlags(cookie);
+  if (!sameCookieHost(domain, host, cookie.hostOnly)) fail("cookie_outside_origin");
+  cookiePrefix(cookie, name, domain, path);
+  return {
+    name,
+    value: cookie.value,
+    domain,
+    path,
+    expires: cookie.expires,
+    secure: cookie.secure,
+    httpOnly: cookie.httpOnly,
+    sameSite: cookie.sameSite,
+    hostOnly: cookie.hostOnly,
+  };
+}
+
+function healthRequest(value) {
+  if (Object.keys(value).some((key) => !["version", "action", "timeoutMs"].includes(key)))
+    fail("invalid_health_request");
+  if (value.version !== 1) fail("unsupported_version");
+  return {
+    version: 1,
+    action: "health",
+    timeoutMs: integer(value.timeoutMs, 30000, 1, LIMITS.timeoutMs, "invalid_timeout"),
+  };
+}
+
+export function parseRequest(value) {
+  object(value, "invalid_request");
+  if (value.action === "health") return healthRequest(value);
+  if (Object.keys(value).some((key) => !REQUEST_KEYS.has(key))) fail("unknown_request_field");
+  if (value.version !== 1) fail("unsupported_version");
+  const url = httpUrl(value.url);
+  const requestHeaders = headers(value.headers);
+  const userAgent =
+    value.userAgent === undefined
+      ? requestHeaders["user-agent"]
+      : text(value.userAgent, 1024, "invalid_user_agent");
+  if (userAgent !== undefined) {
+    text(userAgent, 1024, "invalid_user_agent");
+    if (!/^[\x20-\x7e]+$/u.test(userAgent)) fail("invalid_user_agent");
+  }
+  if (
+    value.userAgent !== undefined &&
+    requestHeaders["user-agent"] &&
+    requestHeaders["user-agent"] !== userAgent
+  )
+    fail("conflicting_user_agent");
+  if (value.vendor !== undefined) text(value.vendor, 128, "invalid_vendor");
+  const cookies = value.cookies ?? [];
+  if (!Array.isArray(cookies) || cookies.length > LIMITS.cookies) fail("invalid_cookies");
+  return {
+    version: 1,
+    url: url.href,
+    vendor: value.vendor,
+    userAgent,
+    proxy: proxyOptions(value.proxy),
+    timeoutMs: integer(value.timeoutMs, 30000, 1, LIMITS.timeoutMs, "invalid_timeout"),
+    waitMs: integer(value.waitMs, 500, 0, LIMITS.waitMs, "invalid_wait"),
+    cookies: cookies.map((cookie) => cookieRecord(cookie, url.hostname)),
+    headers: requestHeaders,
+  };
+}
+
+export function parseArgs(args) {
+  const config = { headless: true, nativeMajor: 158 };
+  const allowed = new Set(["--browser", "--headless", "--profile-root", "--native-major"]);
+  const seen = new Set();
+  for (let index = 0; index < args.length; index += 2) {
+    const key = args[index];
+    const value = args[index + 1];
+    if (!allowed.has(key) || seen.has(key) || value === undefined) fail("invalid_arguments");
+    seen.add(key);
+    if (key === "--browser") config.browser = value;
+    if (key === "--profile-root") config.profileRoot = value;
+    if (key === "--native-major")
+      config.nativeMajor = integer(Number(value), 158, 1, 10000, "invalid_native_major");
+    if (key === "--headless") {
+      if (!["true", "false"].includes(value)) fail("invalid_headless");
+      config.headless = value === "true";
+    }
+  }
+  if (!config.browser || !isAbsolute(config.browser)) fail("missing_browser_path");
+  text(config.browser, 16384, "invalid_browser_path");
+  if (config.profileRoot && !isAbsolute(config.profileRoot)) fail("invalid_profile_path");
+  if (config.profileRoot) text(config.profileRoot, 16384, "invalid_profile_path");
+  return config;
+}
+
+export async function readInput(stream) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of stream) {
+    const buffer = Buffer.from(chunk);
+    bytes += buffer.length;
+    if (bytes > LIMITS.inputBytes) fail("input_too_large");
+    chunks.push(buffer);
+  }
+  let value;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch {
+    fail("invalid_json");
+  }
+  return parseRequest(value);
+}
+
+export function encodeOutput(value) {
+  const output = JSON.stringify(value);
+  if (Buffer.byteLength(output) > LIMITS.outputBytes) fail("output_too_large");
+  return output;
+}
+
+export function challengePresent(html, finalUrl, status) {
+  if ([403, 429, 503].includes(status)) return true;
+  return /\/cdn-cgi\/challenge|\/sorry\/|captcha|verify (?:you are|that you are) human|access denied|checking your browser/iu.test(
+    `${finalUrl}\n${html}`,
+  );
+}
+
+function browserCookie(cookie, host) {
+  const candidate = { ...cookie, hostOnly: !cookie.domain.startsWith(".") };
+  if (!sameCookieHost(candidate.domain, host, candidate.hostOnly)) return undefined;
+  return cookieRecord(candidate, host);
+}
+
+function seedCookie(cookie) {
+  const { hostOnly, ...result } = cookie;
+  if (!hostOnly && !result.domain.startsWith(".")) result.domain = `.${result.domain}`;
+  return result;
+}
+
+export function identity(version, userAgent, requestedUserAgent, nativeMajor) {
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+\.\d+$/u.test(version))
+    fail("invalid_browser_version");
+  const browserMajor = Number.parseInt(version, 10);
+  if (!Number.isSafeInteger(browserMajor) || browserMajor < 1) fail("invalid_browser_version");
+  const requestedMajor = requestedUserAgent?.match(/(?:Chrome|Chromium)\/(\d+)/u)?.[1];
+  const majorMatch =
+    browserMajor === nativeMajor &&
+    (requestedUserAgent === undefined || Number(requestedMajor) === browserMajor);
+  return {
+    browserVersion: version,
+    browserMajor,
+    actualUserAgent: userAgent,
+    requestedUserAgent: requestedUserAgent ?? null,
+    nativeMajor,
+    majorMatch,
+    profileMatch: false,
+    profileStatus: "not_certified",
+  };
+}
+
+export function browserProfile(root = globalThis) {
+  function navigatorValues(nav) {
+    const values = nav ?? {};
+    const plugins = Array.from(values.plugins ?? [])
+      .slice(0, 16)
+      .map((plugin) => String(plugin.name).slice(0, 256));
+    return {
+      webdriver: values.webdriver ?? null,
+      userAgent: values.userAgent ?? null,
+      platform: values.platform ?? null,
+      language: values.language ?? null,
+      plugins,
+      permissionsAvailable: typeof values.permissions?.query === "function",
+    };
+  }
+  function graphics(document) {
+    try {
+      const gl = document?.createElement("canvas").getContext("webgl");
+      const debug = gl?.getExtension("WEBGL_debug_renderer_info");
+      if (debug)
+        return {
+          vendor: String(gl.getParameter(debug.UNMASKED_VENDOR_WEBGL)).slice(0, 256),
+          renderer: String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)).slice(0, 256),
+        };
+    } catch {
+      /* Unsupported graphics remains explicit. */
+    }
+    return null;
+  }
+  return {
+    ...navigatorValues(root.navigator),
+    webgl: graphics(root.document),
+    chromeRuntimeAvailable: typeof root.chrome?.runtime === "object",
+  };
+}
+
+export async function closeContext(context, timeoutMs = LIMITS.closeMs) {
+  if (!context) return;
+  let timer;
+  try {
+    await Promise.race([
+      context.close(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("managed_sidecar: cleanup_timeout")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function abortable(promise, signal) {
+  if (signal.aborted) {
+    Promise.resolve(promise).catch(() => {});
+    signal.throwIfAborted();
+  }
+  let listener;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        listener = () => reject(signal.reason);
+        signal.addEventListener("abort", listener, { once: true });
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", listener);
+  }
+}
+
+function launchOptions(request, config) {
+  const extraHTTPHeaders = { ...request.headers };
+  delete extraHTTPHeaders["user-agent"];
+  return {
+    executablePath: config.browser,
+    headless: config.headless,
+    timeout: request.timeoutMs,
+    viewport: null,
+    acceptDownloads: false,
+    chromiumSandbox: true,
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+    proxy: request.proxy,
+    userAgent: request.userAgent,
+    extraHTTPHeaders,
+  };
+}
+
+async function collect(context, page, response, request, config, signal, diagnostics) {
+  const finalUrl = httpUrl(page.url()).href;
+  const source = await abortable(
+    page.evaluate(() => (document.documentElement?.outerHTML ?? "").slice(0, 65536)),
+    signal,
+  );
+  if (typeof source !== "string" || source.length > 65536) fail("invalid_document_diagnostic");
+  const allCookies = await abortable(context.cookies(), signal);
+  if (allCookies.length > LIMITS.cookies) fail("too_many_cookies");
+  const host = new URL(request.url).hostname;
+  const cookies = allCookies.map((cookie) => browserCookie(cookie, host)).filter(Boolean);
+  const requestHeaders = await abortable(response.request().allHeaders(), signal);
+  const forwarded = Object.fromEntries(
+    Object.entries(requestHeaders).filter(([name]) => HEADER_NAMES.has(name)),
+  );
+  const browserVersion = context.browser().version();
+  const result = {
+    version: 1,
+    status: response.status(),
+    finalUrl,
+    cookies,
+    headers: headers(forwarded),
+    identity: {
+      ...identity(
+        browserVersion,
+        requestHeaders["user-agent"] ?? "",
+        request.userAgent,
+        config.nativeMajor,
+      ),
+      diagnostics,
+    },
+    evidence: {
+      navigation: true,
+      challengePresent: challengePresent(source, finalUrl, response.status()),
+      cookieCount: cookies.length,
+      hardening: {
+        library: "patchright",
+        version: "1.59.4",
+        packageVersion: config.packageVersion,
+        manualInjections: false,
+        clearanceCertified: false,
+      },
+    },
+  };
+  encodeOutput(result);
+  return result;
+}
+
+function sameOrigin(page, url) {
+  if (httpUrl(page.url()).origin !== new URL(url).origin) fail("cross_origin_navigation");
+}
+
+async function navigate(context, request, config, signal) {
+  const page = context.pages()[0] ?? (await context.newPage());
+  const diagnostics = await abortable(page.evaluate(browserProfile), signal);
+  let latest;
+  const observe = (response) => {
+    try {
+      if (response.frame() === page.mainFrame() && response.request().isNavigationRequest())
+        latest = response;
+    } catch {
+      /* Worker responses have no page frame. */
+    }
+  };
+  page.on("response", observe);
+  try {
+    const response = await abortable(
+      page.goto(request.url, { waitUntil: "domcontentloaded", timeout: request.timeoutMs }),
+      signal,
+    );
+    if (!response) fail("missing_navigation_response");
+    latest ??= response;
+    sameOrigin(page, request.url);
+    await abortable(sleep(request.waitMs), signal);
+    sameOrigin(page, request.url);
+    const snapshot = latest;
+    const result = await collect(context, page, snapshot, request, config, signal, diagnostics);
+    if (latest !== snapshot || page.url() !== result.finalUrl)
+      fail("navigation_changed_during_capture");
+    return result;
+  } finally {
+    page.removeListener("response", observe);
+  }
+}
+
+const defaults = {
+  makeProfile: (root = tmpdir()) => mkdtemp(join(root, "turbo-surf-sidecar-")),
+  removeProfile: (path) => rm(path, { recursive: true, force: true }),
+  chromium: async () => (await import("patchright")).chromium,
+  libraryVersion: () => createRequire(import.meta.url)("patchright/package.json").version,
+};
+
+async function withContext(request, config, supplied, operation) {
+  const deps = { ...defaults, ...supplied };
+  const controller = new AbortController();
+  const outer = supplied.signal;
+  const abort = () => controller.abort(new Error("managed_sidecar: cancelled"));
+  outer?.addEventListener("abort", abort, { once: true });
+  if (outer?.aborted) abort();
+  const timer = setTimeout(
+    () => controller.abort(new Error("managed_sidecar: deadline")),
+    request.timeoutMs,
+  );
+  let context;
+  let profile;
+  let launch;
+  try {
+    controller.signal.throwIfAborted();
+    profile = await deps.makeProfile(config.profileRoot);
+    const chromium = await abortable(deps.chromium(), controller.signal);
+    const packageVersion = deps.libraryVersion();
+    if (!["1.59.4", "v1.59.4"].includes(packageVersion)) fail("unsupported_library_version");
+    launch = chromium.launchPersistentContext(profile, launchOptions(request, config));
+    context = await abortable(launch, controller.signal);
+    if (request.cookies.length)
+      await abortable(context.addCookies(request.cookies.map(seedCookie)), controller.signal);
+    return await operation(context, request, { ...config, packageVersion }, controller.signal);
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener("abort", abort);
+    if (!context && launch) {
+      // The parent owns the profile root and kills the group if launch will not stop.
+      const lateClose = launch.then(
+        (late) => closeContext(late),
+        () => {},
+      );
+      await closeContext({ close: () => lateClose });
+    }
+    await closeContext(context);
+    if (profile) await deps.removeProfile(profile);
+  }
+}
+
+export function run(request, config, supplied = {}) {
+  return withContext(request, config, supplied, navigate);
+}
+
+async function inspectHealth(context, _request, config, signal) {
+  const page = context.pages()[0] ?? (await context.newPage());
+  if (!["about:blank", "chrome://newtab/"].includes(page.url())) fail("unexpected_startup_page");
+  const diagnostics = await abortable(page.evaluate(browserProfile), signal);
+  const browserVersion = context.browser().version();
+  const result = {
+    version: 1,
+    health: true,
+    browserVersion,
+    diagnostics,
+    sandboxRequested: true,
+    packageVersion: config.packageVersion,
+    identity: identity(browserVersion, diagnostics.userAgent ?? "", undefined, config.nativeMajor),
+  };
+  encodeOutput(result);
+  return result;
+}
+
+export function health(config, supplied = {}) {
+  if (!config.profileRoot || !isAbsolute(config.profileRoot))
+    fail("health_requires_owned_profile_root");
+  text(config.profileRoot, 16384, "invalid_profile_path");
+  const request = {
+    headers: {},
+    cookies: [],
+    timeoutMs: integer(config.timeoutMs, 30000, 1, LIMITS.timeoutMs, "invalid_timeout"),
+  };
+  return withContext(request, config, supplied, inspectHealth);
+}
+
+export function hostConfig(args, env = process.env) {
+  const config = parseArgs(args);
+  const root = env.TURBO_SURF_SIDECAR_PROFILE_ROOT;
+  if (root !== undefined) {
+    const checked = parseArgs(["--browser", config.browser, "--profile-root", root]).profileRoot;
+    if (config.profileRoot && resolve(config.profileRoot) !== resolve(checked))
+      fail("conflicting_profile_root");
+    config.profileRoot = checked;
+  }
+  return config;
+}
+
+export async function cli(args, io = process, deps = {}) {
+  const controller = new AbortController();
+  const abort = () => {
+    controller.abort();
+    io.stdin.destroy();
+  };
+  io.on("SIGTERM", abort);
+  io.on("SIGINT", abort);
+  try {
+    const config = hostConfig(args, io.env ?? process.env);
+    const request = await abortable(readInput(io.stdin), controller.signal);
+    const ownedDeps = { ...deps, signal: controller.signal };
+    const value =
+      request.action === "health"
+        ? await health({ ...config, timeoutMs: request.timeoutMs }, ownedDeps)
+        : await run(request, config, ownedDeps);
+    io.stdout.write(`${encodeOutput(value)}\n`);
+    return 0;
+  } catch {
+    // Browser errors can contain URLs, proxy passwords or cookie values.
+    io.stderr.write("managed_sidecar: navigation_failed\n");
+    return 1;
+  } finally {
+    io.removeListener("SIGTERM", abort);
+    io.removeListener("SIGINT", abort);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await cli(process.argv.slice(2));
+}

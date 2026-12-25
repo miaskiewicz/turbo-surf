@@ -153,6 +153,7 @@ async fn fetch_hop(
     fetch_html(
         target,
         FetchOptions {
+            now: crate::runtime::cookie_now(),
             http_credentials: policies.http_credentials,
             max_bytes: policies.max_bytes,
             http_cache: policies.http_cache,

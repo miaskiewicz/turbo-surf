@@ -1,0 +1,437 @@
+//! Bounded crawl decisions over the current session's actual navigation state.
+use crate::Session;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::ops::{Deref, DerefMut};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use turbo_surf_core::challenge::ChallengeSolver;
+use turbo_surf_page::strategy::{self, Mode, Recommendation, Signals};
+
+#[derive(Clone)]
+pub(super) struct State {
+    pub allow_browser: bool,
+    pub probe: bool,
+    pub deadline_ms: u64,
+    pub last: Option<Value>,
+}
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            allow_browser: false,
+            probe: true,
+            deadline_ms: 30_000,
+            last: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Settings {
+    allow_browser: bool,
+    probe: bool,
+    deadline_ms: u64,
+}
+impl Settings {
+    fn current(state: &State) -> Self {
+        Self {
+            allow_browser: state.allow_browser,
+            probe: state.probe,
+            deadline_ms: state.deadline_ms,
+        }
+    }
+    fn apply(self, state: &mut State) {
+        state.allow_browser = self.allow_browser;
+        state.probe = self.probe;
+        state.deadline_ms = self.deadline_ms;
+    }
+    fn parse(state: &State, args: &Value) -> Result<Self, String> {
+        if !args.is_object() {
+            return Err("detect_strategy: arguments must be an object".into());
+        }
+        let mut result = Self::current(state);
+        result.allow_browser = boolean(args, "allowBrowser", result.allow_browser)?;
+        result.probe = boolean(args, "probe", result.probe)?;
+        if let Some(value) = args.get("deadlineMs") {
+            result.deadline_ms = value
+                .as_u64()
+                .filter(|ms| (1..=120_000).contains(ms))
+                .ok_or("detect_strategy: deadlineMs must be an integer between 1 and 120000")?;
+        }
+        Ok(result)
+    }
+}
+fn boolean(args: &Value, name: &str, default: bool) -> Result<bool, String> {
+    args.get(name).map_or(Ok(default), |value| {
+        value
+            .as_bool()
+            .ok_or_else(|| format!("detect_strategy: {name} must be a boolean"))
+    })
+}
+/// Validate all options before changing the persistent auto-mode settings.
+pub(super) fn configure(session: &mut Session, args: &Value) -> Result<(), String> {
+    Settings::parse(&session.strategy, args)?.apply(&mut session.strategy);
+    Ok(())
+}
+
+/// A navigation may be dropped at any await. Mode, solver and temporary options
+/// must restore through Drop, rather than through a success-only tail.
+struct Navigation<'a> {
+    session: &'a mut Session,
+    previous_mode: String,
+    previous_solver: Option<Option<Box<dyn ChallengeSolver>>>,
+    previous_settings: Option<Settings>,
+}
+impl<'a> Navigation<'a> {
+    fn enter(
+        session: &'a mut Session,
+        mode: &str,
+        quiet_solver: bool,
+        settings: Option<Settings>,
+    ) -> Self {
+        let previous = std::mem::replace(&mut session.mode, mode.into());
+        let solver = quiet_solver.then(|| session.solver.take());
+        let settings = settings.map(|next| {
+            let previous = Settings::current(&session.strategy);
+            next.apply(&mut session.strategy);
+            previous
+        });
+        Self {
+            session,
+            previous_mode: previous,
+            previous_solver: solver,
+            previous_settings: settings,
+        }
+    }
+}
+impl Deref for Navigation<'_> {
+    type Target = Session;
+    fn deref(&self) -> &Session {
+        self.session
+    }
+}
+impl DerefMut for Navigation<'_> {
+    fn deref_mut(&mut self) -> &mut Session {
+        self.session
+    }
+}
+impl Drop for Navigation<'_> {
+    fn drop(&mut self) {
+        self.session.mode = std::mem::take(&mut self.previous_mode);
+        if let Some(solver) = self.previous_solver.take() {
+            self.session.solver = solver;
+        }
+        if let Some(settings) = self.previous_settings.take() {
+            settings.apply(&mut self.session.strategy);
+        }
+    }
+}
+
+fn url(session: &Session, args: &Value) -> Result<String, String> {
+    let target = args.get("url").map_or(Ok(session.url.as_str()), |value| {
+        value
+            .as_str()
+            .ok_or("detect_strategy: url must be a string")
+    })?;
+    let parsed =
+        url::Url::parse(target).map_err(|_| "detect_strategy: missing or invalid HTTP URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || target.len() > 16_384
+    {
+        return Err("detect_strategy: URL must use http or https without credentials".into());
+    }
+    Ok(parsed.to_string())
+}
+/// Explicit recon changes the loaded page, but not the caller's persistent mode.
+pub(super) async fn detect(session: &mut Session, args: &Value) -> Result<Value, String> {
+    if session.live.is_some() {
+        let mut work = crate::auto_crawl::working_session(session).await?;
+        let result = detect_inner(&mut work.session, args).await?;
+        crate::auto_crawl::finish_work(session, work).await?;
+        return Ok(result);
+    }
+    detect_inner(session, args).await
+}
+async fn detect_inner(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let target = url(session, args)?;
+    let settings = Settings::parse(&session.strategy, args)?;
+    let mut navigation = Navigation::enter(session, "auto", false, Some(settings));
+    navigation.strategy.last = None;
+    let budget = Duration::from_millis(settings.deadline_ms);
+    tokio::time::timeout(budget, navigation.goto(&target))
+        .await
+        .map_err(|_| "detect_strategy: navigation deadline exceeded")??;
+    navigation
+        .strategy
+        .last
+        .clone()
+        .ok_or_else(|| "detect_strategy: navigation returned no decision".into())
+}
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
+}
+fn inspect(session: &Session, status: u16) -> Result<Signals, String> {
+    let html = crate::serialize_doc(session.tree()?);
+    let names = session
+        .jar
+        .cookies_for(&session.url, now_ms())
+        .into_iter()
+        .map(|c| c.name)
+        .collect::<Vec<_>>();
+    strategy::inspect(strategy::Response {
+        url: &session.url,
+        status,
+        headers: &session.response_headers,
+        cookie_names: &names,
+        html: &html,
+    })
+}
+fn cookie_stamp(session: &Session) -> Result<BTreeSet<String>, String> {
+    let storage = session.jar.storage_state();
+    if storage.len() > 8 * 1024 * 1024 {
+        return Err("detect_strategy: cookie state exceeds 8 MiB".into());
+    }
+    let rows: Vec<Value> =
+        serde_json::from_str(&storage).map_err(|_| "detect_strategy: invalid cookie state")?;
+    Ok(rows.into_iter().map(|row| row.to_string()).collect())
+}
+fn error_text(error: &str) -> String {
+    error.chars().take(512).collect()
+}
+fn status(session: &Session, previous: u16) -> u16 {
+    if session.last_render_navigation_count > 0 {
+        session.response_metadata.status
+    } else {
+        previous
+    }
+}
+fn reads(report: Value) -> Value {
+    fn rows(value: Option<&Value>) -> Value {
+        let Some(array) = value.and_then(Value::as_array) else {
+            return Value::Null;
+        };
+        json!(array
+            .iter()
+            .take(128)
+            .map(|row| {
+                let text = row.to_string();
+                if text.len() > 1024 {
+                    json!({"truncated":true})
+                } else {
+                    row.clone()
+                }
+            })
+            .collect::<Vec<_>>())
+    }
+    json!({"accesses": rows(report.get("accesses")), "shim_needed":rows(report.get("shim_needed")),
+        "bounded":true,"maxRecordsPerList":128,"maxRecordBytes":1024})
+}
+
+struct Flow {
+    fetched: Signals,
+    rendered: Option<Signals>,
+    replayed: Option<Signals>,
+    steps: Vec<Value>,
+    env: Option<Value>,
+}
+impl Flow {
+    fn decision(&self) -> Recommendation {
+        match self.replayed.as_ref() {
+            Some(replayed) => {
+                let mut result = strategy::recommend(replayed, None);
+                if replayed.usable() {
+                    result.reason =
+                        "native replay returns usable content after session cookie changes".into();
+                }
+                result
+            }
+            None => strategy::recommend(&self.fetched, self.rendered.as_ref()),
+        }
+    }
+    fn usable(&self) -> bool {
+        self.replayed.as_ref().is_some_and(Signals::usable)
+            || self.rendered.as_ref().is_some_and(Signals::usable)
+            || self.fetched.usable()
+    }
+}
+async fn probe(session: &mut Session, flow: &mut Flow) {
+    if !session.strategy.probe {
+        return;
+    }
+    match crate::strategy_probe::probe(session).await {
+        Ok(report) => flow.env = Some(reads(report)),
+        Err(error) => flow
+            .steps
+            .push(json!({"via":"probe","ok":false,"error":error_text(&error)})),
+    }
+}
+async fn plain_replay(session: &mut Session, flow: &mut Flow) -> Result<u16, String> {
+    let target = session.url.clone();
+    let mut navigation = Navigation::enter(session, "no-js", true, None);
+    let response = navigation.fetch_into(&target, None, None).await?;
+    let status = response["status"]
+        .as_u64()
+        .and_then(|value| u16::try_from(value).ok())
+        .ok_or("detect_strategy: native replay returned an invalid status")?;
+    let evidence = inspect(&navigation, status)?;
+    flow.steps
+        .push(json!({"via":"browserless-replay","status":status,"ok":evidence.usable()}));
+    flow.replayed = Some(evidence);
+    Ok(status)
+}
+async fn browserless(
+    session: &mut Session,
+    flow: &mut Flow,
+    original_status: u16,
+) -> Result<u16, String> {
+    if flow.fetched.scripts == 0 {
+        return Ok(original_status);
+    }
+    let before = cookie_stamp(session)?;
+    probe(session, flow).await;
+    let rendered = session.render_current().await;
+    let status = status(session, original_status);
+    match rendered {
+        Ok(()) => {
+            let evidence = inspect(session, status)?;
+            flow.steps
+                .push(json!({"via":"render","ok":evidence.usable(),"status":status}));
+            flow.rendered = Some(evidence);
+        }
+        Err(error) => flow
+            .steps
+            .push(json!({"via":"render","ok":false,"error":error_text(&error)})),
+    }
+    if !flow.usable() && cookie_stamp(session)? != before {
+        return plain_replay(session, flow).await;
+    }
+    Ok(status)
+}
+fn remaining_ms(deadline: tokio::time::Instant) -> Result<u64, String> {
+    let ms = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .as_millis();
+    if ms == 0 {
+        return Err("detect_strategy: navigation deadline exceeded".into());
+    }
+    Ok(ms.min(120_000) as u64)
+}
+async fn sidecar(
+    session: &mut Session,
+    flow: &mut Flow,
+    deadline: tokio::time::Instant,
+    prior_status: u16,
+) -> Result<u16, String> {
+    if !session.strategy.allow_browser {
+        flow.steps
+            .push(json!({"via":"browser","attempted":false,"reason":"caller did not opt in"}));
+        return Ok(prior_status);
+    }
+    let vendor = flow
+        .rendered
+        .as_ref()
+        .filter(|signal| signal.challenge || signal.denied)
+        .unwrap_or(&flow.fetched)
+        .vendors
+        .first()
+        .cloned();
+    let mut args = json!({"url":session.url,"timeoutMs":remaining_ms(deadline)?});
+    if let Some(vendor) = vendor {
+        args["vendor"] = json!(vendor);
+    }
+    match crate::sidecar_tools::mint(session, &args).await {
+        Ok(result) => {
+            let ok = result["ok"] == true;
+            flow.steps.push(json!({"via":"browser","attempted":true,"ok":ok,
+                "replay":result.get("replay"),"identity":result.get("identity"),
+                "reason":result.get("reason"),"cookieCount":result["cookies"].as_array().map(Vec::len)}));
+            if ok {
+                let status = result["replay"]["status"]
+                    .as_u64()
+                    .and_then(|value| u16::try_from(value).ok())
+                    .ok_or("detect_strategy: browser replay returned an invalid status")?;
+                flow.replayed = Some(inspect(session, status)?);
+                return Ok(status);
+            }
+        }
+        Err(error) => flow
+            .steps
+            .push(json!({"via":"browser","attempted":true,"ok":false,"error":error_text(&error)})),
+    }
+    Ok(prior_status)
+}
+fn output(session: &Session, flow: Flow) -> Result<Value, String> {
+    let decision = flow.decision();
+    let profile = session.profile_for(&session.url);
+    let mut result = serde_json::to_value(&decision).map_err(|error| error.to_string())?;
+    result["fingerprint"] = json!(format!("chrome{}", profile.chrome_major));
+    result["fingerprintEvidence"] = json!({"nativeMajor":profile.chrome_major,"nativeFullVersion":profile.full_version,
+        "customUserAgent":session.ua.is_some(),"renderOverrides":!session.fingerprint.is_empty(),"crossEngineCoherenceCertified":false});
+    result["signals"]["initialFetch"] = json!(flow.fetched);
+    result["signals"]["nativeReplay"] = json!(flow.replayed);
+    result["attempts"] = json!(flow.steps);
+    result["environmentReads"] = flow.env.unwrap_or(Value::Null);
+    result["environmentReadContext"] = json!({"whenPresent":"isolated classic-script diagnostic","completeScriptExecutionVerified":false,"samePageOriginAndFingerprint":false,"readsAreObservedNotExhaustive":true});
+    result["sidecarOptIn"] = json!(session.strategy.allow_browser);
+    if decision.mode == Mode::Blocked {
+        result["escalation"] = if session.strategy.allow_browser {
+            json!({"action":"external_solver_or_manual","automaticProviderCall":false,
+                "reason":"browserless work and the opted-in sidecar action did not establish usable content"})
+        } else {
+            json!({"action":"browser_opt_in_required","automaticProviderCall":false,
+                "reason":"browserless work did not establish usable content; browser execution requires caller opt-in"})
+        };
+    }
+    Ok(result)
+}
+async fn run_after_fetch(
+    session: &mut Session,
+    initial_status: u16,
+    deadline: tokio::time::Instant,
+) -> Result<(u16, Value), String> {
+    let fetched = inspect(session, initial_status)?;
+    let mut flow = Flow {
+        fetched,
+        rendered: None,
+        replayed: None,
+        steps: Vec::new(),
+        env: None,
+    };
+    flow.steps
+        .push(json!({"via":"fetch","ok":flow.fetched.usable(),"status":initial_status}));
+    let mut status = initial_status;
+    if !flow.usable() {
+        status = browserless(session, &mut flow, initial_status).await?;
+    }
+    if !flow.usable() && flow.decision().mode == Mode::Blocked {
+        status = sidecar(session, &mut flow, deadline, status).await?;
+    }
+    Ok((status, output(session, flow)?))
+}
+/// The initial fetch is already in the session. Apply only bounded, evidence-led work.
+pub(super) fn after_fetch<'a>(
+    session: &'a mut Session,
+    status: u16,
+) -> futures_util::future::LocalBoxFuture<'a, Result<(u16, Value), String>> {
+    Box::pin(async move {
+        session.strategy.last = None;
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_millis(session.strategy.deadline_ms);
+        let result = tokio::time::timeout_at(deadline, run_after_fetch(session, status, deadline))
+            .await
+            .map_err(|_| "detect_strategy: navigation deadline exceeded")??;
+        session.strategy.last = Some(result.1.clone());
+        Ok(result)
+    })
+}
+
+#[cfg(test)]
+#[path = "strategy_tools_tests.rs"]
+mod tests;

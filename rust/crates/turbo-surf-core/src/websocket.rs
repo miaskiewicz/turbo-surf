@@ -256,6 +256,7 @@ async fn handshake(
 type Handshake = (Box<dyn Io>, String, Vec<u8>);
 
 async fn tcp_connect(url: &url::Url) -> Result<tokio::net::TcpStream, ProtocolError> {
+    crate::proxy_config::raw_transport().map_err(ProtocolError)?;
     let host = url.host_str().ok_or(ProtocolError("missing host"))?;
     let port = url
         .port_or_known_default()

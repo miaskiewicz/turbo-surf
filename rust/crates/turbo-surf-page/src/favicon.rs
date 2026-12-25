@@ -171,6 +171,11 @@ async fn run(mut request: IconRequest) -> CookieJar {
             response_side_effects: Some(request.response_effects.as_ref()),
             client_hints: Some(&request.hints),
             jar: Some(&mut request.jar),
+            now: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64()
+                * 1000.0,
             http_cache: Some(&request.cache),
             cache_partition: partition.clone(),
             profile: Some(&profile),
@@ -400,6 +405,77 @@ mod tests {
         let partition = format!("{site}\n{site}\n0\n0");
         assert_eq!(super::run(request).await.size(), 0);
         assert!(!cache.missing_favicon(&partition, &url));
+    }
+
+    #[tokio::test]
+    async fn favicon_uses_real_cookie_expiry_for_requests_and_response_journals() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("{origin}/favicon.ico");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                let mut chunk = [0; 1024];
+                let read = socket.read(&mut chunk).await.unwrap();
+                assert!(read > 0 && bytes.len() + read <= 16384);
+                bytes.extend_from_slice(&chunk[..read]);
+            }
+            let png = include_bytes!("favicon-fixture.png");
+            let mut response = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nSet-Cookie: favicon_earned=yes; Max-Age=60; Path=/\r\nConnection: close\r\n\r\n", png.len()).into_bytes();
+            response.extend_from_slice(png);
+            socket.write_all(&response).await.unwrap();
+            String::from_utf8(bytes).unwrap()
+        });
+        let epoch = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 1000.0
+        };
+        let before = epoch();
+        let mut original = super::CookieJar::new();
+        original.set_from_response(
+            &origin,
+            &["expired=never; Max-Age=1; Path=/".into()],
+            before - 5000.0,
+        );
+        original.set_from_response(&origin, &["live=send; Max-Age=120; Path=/".into()], before);
+        let mut request = icon_request(vec![url]);
+        request.document = format!("{origin}/");
+        request.jar = original.fork_for_request();
+        original.set_from_response(&origin, &["concurrent=keep; Path=/".into()], before);
+        let returned = super::run(request).await;
+        let after = epoch();
+        let headers = tokio::time::timeout(std::time::Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(headers.contains("live=send"), "{headers}");
+        assert!(!headers.contains("expired=never"), "{headers}");
+        let earned = returned
+            .all()
+            .into_iter()
+            .find(|cookie| cookie.name == "favicon_earned")
+            .unwrap();
+        assert!(
+            earned.expires_at >= before + 60000.0,
+            "{}",
+            earned.expires_at
+        );
+        assert!(
+            earned.expires_at <= after + 60000.0,
+            "{}",
+            earned.expires_at
+        );
+        original.merge_request_changes(returned);
+        let cookies = original.cookie_header(&origin, after);
+        for expected in ["live=send", "favicon_earned=yes", "concurrent=keep"] {
+            assert!(cookies.contains(expected), "{cookies}");
+        }
+        assert!(!cookies.contains("expired=never"), "{cookies}");
     }
 
     #[tokio::test]

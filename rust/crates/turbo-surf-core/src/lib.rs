@@ -15,6 +15,8 @@
 pub mod akamai;
 pub mod aws_waf;
 pub mod browser;
+pub mod browser_install;
+pub mod browser_sidecar;
 pub mod cache;
 pub mod challenge;
 pub mod cloudflare;
@@ -35,6 +37,7 @@ pub mod net;
 pub mod network_access;
 pub mod network_conditions;
 pub mod network_policy;
+pub mod proxy_config;
 pub mod recaptcha;
 pub mod referrer_policy;
 pub mod request_context;

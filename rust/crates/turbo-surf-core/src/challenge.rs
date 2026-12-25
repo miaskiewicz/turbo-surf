@@ -19,6 +19,9 @@
 use crate::http_backend as http;
 use std::time::Duration;
 
+#[path = "browser_solver_compat.rs"]
+mod browser_solver_compat;
+
 /// The anti-bot vendor behind a detected wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Vendor {
@@ -92,6 +95,13 @@ pub struct SolvedToken {
     pub ttl: Duration,
 }
 
+/// Solver output with optional validated browser-owned cookie scope.
+#[derive(Debug, Clone)]
+pub struct ScopedToken {
+    pub token: SolvedToken,
+    pub cookie_records: Option<Vec<crate::cookies::Cookie>>,
+}
+
 #[derive(Debug)]
 pub enum SolveError {
     NotConfigured,
@@ -136,6 +146,16 @@ impl std::error::Error for SolveError {}
 #[async_trait::async_trait]
 pub trait ChallengeSolver: Send + Sync {
     async fn solve(&self, ch: &Challenge, ctx: &SolveContext) -> Result<SolvedToken, SolveError>;
+    async fn solve_scoped(
+        &self,
+        ch: &Challenge,
+        ctx: &SolveContext,
+    ) -> Result<ScopedToken, SolveError> {
+        self.solve(ch, ctx).await.map(|token| ScopedToken {
+            token,
+            cookie_records: None,
+        })
+    }
     fn name(&self) -> &'static str;
 }
 
@@ -195,6 +215,17 @@ impl ChallengeSolver for FallbackSolver {
         match self.primary.solve(ch, ctx).await {
             Ok(t) => Ok(t),
             Err(_) => self.fallback.solve(ch, ctx).await,
+        }
+    }
+    async fn solve_scoped(
+        &self,
+        ch: &Challenge,
+        ctx: &SolveContext,
+    ) -> Result<ScopedToken, SolveError> {
+        crate::challenge::check_host_solver_policy()?;
+        match self.primary.solve_scoped(ch, ctx).await {
+            Ok(token) => Ok(token),
+            Err(_) => self.fallback.solve_scoped(ch, ctx).await,
         }
     }
 }
@@ -329,38 +360,6 @@ pub async fn solve_if_challenged(
         Some(ch) => solver.solve(&ch, ctx).await.map(Some),
         None => Ok(None),
     }
-}
-
-// Parse a `{ "cookies": {k:v}, "headers": {k:v} }` token envelope into a
-// SolvedToken. Shared by the Hyper and browser-sidecar adapters — vendors return
-// either ready-to-set cookies (Akamai `_abck`) or a header token (Kasada
-// `x-kpsdk-ct`), so both shapes are accepted; an empty envelope is an error.
-fn token_from_json(json: &serde_json::Value) -> Result<SolvedToken, SolveError> {
-    let mut cookies = Vec::new();
-    let mut headers = Vec::new();
-    if let Some(obj) = json["cookies"].as_object() {
-        for (k, v) in obj {
-            if let Some(v) = v.as_str() {
-                cookies.push((k.clone(), v.to_string()));
-            }
-        }
-    }
-    if let Some(obj) = json["headers"].as_object() {
-        for (k, v) in obj {
-            if let Some(v) = v.as_str() {
-                headers.push((k.clone(), v.to_string()));
-            }
-        }
-    }
-    if cookies.is_empty() && headers.is_empty() {
-        return Err(SolveError::Parse(format!("no token in response: {json}")));
-    }
-    Ok(SolvedToken {
-        cookies,
-        headers,
-        // Akamai _abck / Kasada ct / cf_clearance are reusable for tens of minutes.
-        ttl: Duration::from_secs(30 * 60),
-    })
 }
 
 fn enc(s: &str) -> String {
@@ -612,42 +611,16 @@ impl ChallengeSolver for BrowserSolver {
     }
 
     async fn solve(&self, ch: &Challenge, ctx: &SolveContext) -> Result<SolvedToken, SolveError> {
-        crate::challenge::check_host_solver_policy()?;
-        use tokio::io::AsyncWriteExt;
-        let req = serde_json::json!({
-            "url": ch.page_url,
-            "vendor": ch.vendor.as_str(),
-            "userAgent": ctx.user_agent,
-            "proxy": ctx.proxy,
-        })
-        .to_string();
-        // `sh -c` so the configured value can be a full command line with args.
-        let mut child = tokio::process::Command::new("sh")
-            .arg("-c")
-            .arg(&self.cmd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| SolveError::Http(format!("spawn sidecar: {e}")))?;
-        // Best-effort: a sidecar that ignores stdin is fine (the write may EPIPE).
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(req.as_bytes()).await;
-        } // stdin dropped here → EOF, so the child can finish
-        let out = child
-            .wait_with_output()
+        browser_solver_compat::solve_scoped(self, ch, ctx)
             .await
-            .map_err(|e| SolveError::Http(e.to_string()))?;
-        if !out.status.success() {
-            return Err(SolveError::Http(format!(
-                "sidecar exit {:?}: {}",
-                out.status.code(),
-                String::from_utf8_lossy(&out.stderr)
-            )));
-        }
-        let json: serde_json::Value =
-            serde_json::from_slice(&out.stdout).map_err(|e| SolveError::Parse(e.to_string()))?;
-        token_from_json(&json)
+            .map(|scoped| scoped.token)
+    }
+    async fn solve_scoped(
+        &self,
+        ch: &Challenge,
+        ctx: &SolveContext,
+    ) -> Result<ScopedToken, SolveError> {
+        browser_solver_compat::solve_scoped(self, ch, ctx).await
     }
 }
 

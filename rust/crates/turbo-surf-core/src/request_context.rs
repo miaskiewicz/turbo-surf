@@ -509,7 +509,7 @@ impl ClientHints {
         let mut client = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
         if client.as_ref().is_none_or(|(owner, _)| *owner != runtime) {
             let created = if let Some(builder) = &self.0.builder {
-                builder()?
+                crate::proxy_config::apply(builder()?)
                     .redirect(crate::http_backend::redirect::Policy::none())
                     .build()
                     .map_err(|error| crate::net::HttpError {
@@ -544,7 +544,8 @@ impl ClientHints {
                 crate::net::client_builder()
             };
             let created = crate::upload_body::guard(
-                builder.redirect(crate::http_backend::redirect::Policy::none()),
+                crate::proxy_config::apply(builder)
+                    .redirect(crate::http_backend::redirect::Policy::none()),
             )
             .build()
             .map_err(|error| crate::net::HttpError {

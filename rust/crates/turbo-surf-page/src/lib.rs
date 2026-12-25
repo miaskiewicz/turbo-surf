@@ -10,6 +10,7 @@
 //! unit-tested offline; only `goto` touches the network.
 
 pub mod favicon;
+pub mod strategy;
 
 use async_trait::async_trait;
 use std::collections::BTreeMap;

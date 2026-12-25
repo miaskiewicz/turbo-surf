@@ -146,6 +146,9 @@ async fn call_inner(
             return Some(Ok(json!({"cleared":true})));
         }
         "close_session" => {
+            session.background_tasks = crate::background_tasks::Registry::default();
+            session.sidecar = crate::sidecar_tools::State::default();
+            session.strategy = crate::strategy_tools::State::default();
             session.live.take();
             let address_result = session.target_address.clear();
             session.network_capture.clear();

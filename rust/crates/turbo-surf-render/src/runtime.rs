@@ -4333,6 +4333,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         response_trace.observe(&event_log, &event_context, hop);
     };
     let mut opts = FetchOptions {
+        now: cookie_now(),
         response_observer: Some(&observer),
         http_credentials: auth_credentials.as_ref(),
         max_bytes: state.borrow().borrow::<ResourceBudget>().0,
@@ -4658,6 +4659,7 @@ async fn op_load_image(
                 || crate::fetch_cors::allowed(context, headers))
     };
     let opts = FetchOptions {
+        now: cookie_now(),
         http_credentials: auth_credentials.as_ref(),
         max_bytes: state.borrow().borrow::<ResourceBudget>().0,
         response_side_effects: Some(storage_effects.as_ref()),

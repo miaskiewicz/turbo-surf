@@ -55,6 +55,7 @@ pub(crate) enum LiveCommand {
     // ===== end mcp native mouse (#539) =====
     Snapshot,
     Cookie(Value),
+    CookieDelta(crate::auto_crawl::CookieDelta),
     Navigate {
         url: String,
         history: String,
@@ -844,6 +845,11 @@ impl Owner {
         validate_page_scope(&document, &command)?;
         match command {
             LiveCommand::Cookie(args) => self.set_cookie(&args),
+            LiveCommand::CookieDelta(delta) => {
+                let cookies = crate::auto_crawl::merge_cookie_delta(&self.page.cookies(), &delta)?;
+                self.page.set_cookies(&cookies);
+                Ok(json!({"cookies":cookies}))
+            }
             LiveCommand::SetContent { html, wait_until } => {
                 self.page
                     .set_target_content(
@@ -1584,6 +1590,12 @@ fn validate_command(command: &LiveCommand) -> Result<(), String> {
             Err("Retained mouse batch exceeds 256 actions".into())
         }
         // ===== end mcp native mouse (#539) =====
+        LiveCommand::CookieDelta(delta) => {
+            if delta.before.len() > MAX_HTML || delta.after.len() > MAX_HTML {
+                return Err("Retained cookie delta exceeds 16 MiB per snapshot".into());
+            }
+            Ok(())
+        }
         LiveCommand::Cookie(args) => {
             if args.to_string().len() > MAX_HTML {
                 return Err("Retained cookie state exceeds 16 MiB".into());

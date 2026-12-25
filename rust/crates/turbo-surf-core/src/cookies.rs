@@ -6,6 +6,9 @@
 use std::collections::HashMap;
 use url::Url;
 
+#[path = "cookie_import.rs"]
+mod cookie_import;
+
 #[derive(Clone, Debug)]
 pub struct Cookie {
     pub name: String,

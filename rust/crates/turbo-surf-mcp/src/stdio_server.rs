@@ -117,6 +117,7 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     let dialogs = session.dialog_access();
     let events = session.event_access();
     let opening = session.opening_access();
+    let tasks = session.task_access();
     let response = {
         let operation = handle(session, &request);
         tokio::pin!(operation);
@@ -139,6 +140,10 @@ async fn execute<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                         continue;
                     }
                     if let Some(request) = cancel.as_ref() {
+                        if let Some(response) = tasks.busy_rpc(request).await {
+                            write(output, &response).await?;
+                            continue;
+                        }
                         if let Some(response) = opening.rpc(request).await {
                             write(output, &response).await?;
                             continue;

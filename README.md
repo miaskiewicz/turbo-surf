@@ -443,7 +443,7 @@ installed. Placeholder keys are ignored.
 | `HYPER_API_KEY` | Key for the wired Akamai sensor-generation adapter. |
 | `SCRAPFLY_API_KEY` | Key for the external ASP scrape/cookie adapter. |
 | `TURBO_SURF_BROWSER_CMD` | Explicit browser solver command; also optional fallback when an in-house solve returns an error. |
-| `TURBO_SURF_PROXY` | Solver-adapter hint; setting it alone does not configure native replay transport. |
+| `TURBO_SURF_PROXY` | Shared native/browser proxy endpoint, frozen at first native transport use; see [proxy routing](docs/NETWORK-PROXY.md). |
 | `TURBO_SURF_SENSOR_DIR` | Directory for accepted `analyze_akamai` candidates; default `akamai-sensors`. |
 
 See [SOLVERS.md](./docs/SOLVERS.md) for provider dispatch, placeholder-key handling,

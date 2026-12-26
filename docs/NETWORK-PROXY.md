@@ -39,12 +39,34 @@ TokioExecutor tracing span propagation; it is not a one-line local vendor patch.
 The DOM crate versions and V8 SDK stay pinned. Upstream source and changelog are
 linked in the [0.1.21 release](https://github.com/hyperium/hyper-util/releases/tag/v0.1.21).
 
-Native raw report and socket routes have separate tracking: [reports #651](https://github.com/miaskiewicz/turbo-surf/issues/651),
-[ws #652](https://github.com/miaskiewicz/turbo-surf/issues/652), and
-[rustls wss #653](https://github.com/miaskiewicz/turbo-surf/issues/653).
-These routes report an explicit unsupported proxy error until their connection
-handling lands. This guide does not claim that every native transport supports
-all the schemes above.
+Native CSP report and WebSocket routes use this same frozen setting
+([#651](https://github.com/miaskiewicz/turbo-surf/issues/651),
+[#652](https://github.com/miaskiewicz/turbo-surf/issues/652),
+[#653](https://github.com/miaskiewicz/turbo-surf/issues/653)). Through an HTTP or
+HTTPS proxy, a plain HTTP report uses normal forward mode with an absolute request
+URI. An HTTPS report uses CONNECT, then target TLS. Modern CSP reports retain their
+report headers and body bytes without an automatic `Accept` header; existing
+preflight, redirect, network-authority and offline rules still apply.
+
+Both `ws:` and `wss:` use CONNECT through HTTP/HTTPS proxies. The proxy must allow
+CONNECT to the requested target port, including port 80 for `ws:` when no other
+port is supplied. The WebSocket upgrade runs inside that tunnel; `wss:` first adds
+verified target TLS. SOCKS routes keep the DNS and authentication limits above.
+Proxy credentials belong only to forward or CONNECT proxy headers, never the
+origin report or WebSocket upgrade.
+
+HTTPS proxy TLS and HTTPS/WSS target TLS verify their own names separately. The
+embedder's explicit report DER anchor (`report_client_with_trust`) or WebSocket
+`WsRequest::trust_anchor` applies to these transport trust checks; it does not
+disable certificate or hostname verification. TLS, authentication and CONNECT
+failures return errors without retrying the origin directly.
+
+One monotonic 30-second deadline spans a report delivery's preflights and redirect
+hops. WebSocket opening has its own 30-second deadline across connection, proxy,
+TLS and upgrade work. These are not 30-second limits on an established socket's
+life. Dropping the report profile's last owner or the WebSocket handle cancels its
+owned work and releases transport state. WebSocket Close retains its bounded
+closing handshake; a forced or failed close is not reported as a clean close.
 
 Controlled loopback tests verify routing, target DNS address types, private TLS
 trust, failure paths and resource cleanup. Actual browser/native replay proof is

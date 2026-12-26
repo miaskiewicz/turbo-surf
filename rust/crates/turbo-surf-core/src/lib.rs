@@ -80,3 +80,8 @@ mod network_access_transport_tests;
 
 #[cfg(test)]
 mod client_factory_tests;
+
+mod raw_proxy;
+
+#[cfg(test)]
+mod raw_proxy_test_support;

@@ -144,12 +144,12 @@ The shared native/caller profile bridge is [#647](https://github.com/miaskiewicz
 Measured full-profile/UA-CH reconciliation is [#648](https://github.com/miaskiewicz/turbo-surf/issues/648).
 The current major check is implemented; a native158/browser159 mismatch stays visible.
 
-Shared HTTP/HTTPS and SOCKS4/5 routes use the configured endpoint. Remaining
-raw proxy routes are tracked separately:
-[rustls raw reports](https://github.com/miaskiewicz/turbo-surf/issues/651),
-[raw ws](https://github.com/miaskiewicz/turbo-surf/issues/652),
-[rustls wss](https://github.com/miaskiewicz/turbo-surf/issues/653).
-These routes fail explicitly when the configured proxy cannot be enforced.
+Shared HTTP/HTTPS and SOCKS4/5 routes use the configured endpoint, including
+native CSP reports and WebSocket connections (#651–#653). The
+[proxy route contract](NETWORK-PROXY.md) describes HTTP report forwarding,
+WebSocket CONNECT requirements, separate proxy/target TLS verification, and
+bounded owner cancellation. Invalid routes and proxy failures do not fall back
+to direct origin connections.
 [Custom fetch clients](CUSTOM-FETCH-CLIENTS.md) use the supported ClientHints
 builder factory while retaining trust, timeout, pooling and network authority.
 Opaque external reqwest clients still fail closed when proxy enforcement cannot

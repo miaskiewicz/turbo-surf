@@ -2,6 +2,14 @@
 
 ## [0.8.11] - Unreleased
 
+- Route native CSP reports and WebSockets through the configured HTTP/HTTPS or
+  SOCKS proxy (#651–#653). Keep HTTP reports in forward mode and WebSocket
+  upgrades behind CONNECT for HTTP/HTTPS proxies, with separate proxy/target TLS
+  checks and hop-only proxy credentials. Bound report delivery and WebSocket
+  opening to whole-operation 30-second deadlines, retain owner cancellation and
+  bounded Close cleanup, and never retry directly after proxy failure. See
+  [proxy routing](docs/NETWORK-PROXY.md).
+
 - Add shared native/browser SOCKS4 and SOCKS5 routing with explicit DNS and
   authentication limits, npm bypass protection, and caller-builder proxy proof
   (#650, #654). Use reviewed Hyper utility 0.1.21 for correct rustls SOCKS4 wire

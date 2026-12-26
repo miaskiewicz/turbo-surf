@@ -908,7 +908,7 @@ pub struct ReportClient {
 }
 #[cfg(not(feature = "impersonate"))]
 type ModernReportClient = hyper_util::client::legacy::Client<
-    hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+    hyper_rustls::HttpsConnector<crate::raw_proxy::RawConnector>,
     http_body_util::Full<bytes::Bytes>,
 >;
 #[cfg(not(feature = "impersonate"))]
@@ -931,9 +931,13 @@ fn report_https_client(der: Option<&[u8]>) -> Result<ModernReportClient, HttpErr
         .with_tls_config(config)
         .https_or_http()
         .enable_http1()
-        .build();
+        .wrap_connector(
+            crate::raw_proxy::RawConnector::new(der, crate::raw_proxy::Mode::Report)
+                .map_err(|message| HttpError::new(message, ErrorCode::Network))?,
+        );
     Ok(
         hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
+            .pool_max_idle_per_host(0)
             .build(connector),
     )
 }
@@ -1010,11 +1014,6 @@ pub async fn send_report_request(
     modern: bool,
 ) -> Result<ReportResponse, HttpError> {
     check_host_network_policy(url)?;
-    #[cfg(not(feature = "impersonate"))]
-    if modern {
-        crate::proxy_config::raw_transport()
-            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
-    }
     if let Some(network) = &client.network {
         network
             .check_url(url)
@@ -1032,9 +1031,20 @@ pub async fn send_report_request(
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        let request = request
+        let mut request = request
             .body(http_body_util::Full::new(bytes::Bytes::from(body)))
             .map_err(|error| err(error, ErrorCode::Network))?;
+        // Proxy credentials belong only to an HTTP forward hop, never its origin.
+        request
+            .headers_mut()
+            .remove(::http::header::PROXY_AUTHORIZATION);
+        if let Some(auth) = crate::raw_proxy::forward_auth(request.uri())
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?
+        {
+            request
+                .headers_mut()
+                .insert(::http::header::PROXY_AUTHORIZATION, auth);
+        }
         let response = client
             .modern
             .request(request)
@@ -5140,3 +5150,7 @@ mod http_auth_tests {
         server.abort();
     }
 }
+
+#[cfg(test)]
+#[path = "report_proxy_tests.rs"]
+mod report_proxy_tests;

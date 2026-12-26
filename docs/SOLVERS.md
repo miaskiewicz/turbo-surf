@@ -92,8 +92,8 @@ settings fail before network contact or mint; there is no direct fallback.
 Proxy authentication stays on the proxy hop. Private trust anchors and session
 host admission remain active. Scrapfly still interprets this value only as a
 residential-pool hint, rather than using the supplied URL. Other token binding
-checks can still reject a token. Unsupported extra routes have separate tracking
-in the [managed sidecar guide](MCP-BROWSER-SIDECAR.md).
+checks can still reject a token. Native report and WebSocket transport rules are
+in the [proxy route contract](NETWORK-PROXY.md).
 
 Automatic mode uses the same session authority and cookie state, but temporarily
 suppresses the configured solver while it evaluates native fetch/render and the

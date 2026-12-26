@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "issues": [651, 652, 653],
+  "base": "ff11fd4a3f0cebde9857d8667f318ceb46544994",
+  "validatedAt": "2026-12-26T03:10:16.086388+00:00",
+  "scope": "Native raw report and WebSocket configured proxy routes; exact-source targeted local proof, not full repository gates.",
+  "producer": "Published turbo-dom 0.8.11; crate pins, immutable V8 SDK and locked package versions/checksums unchanged.",
+  "backends": ["default impersonate", "Core no-default-features rustls"],
+  "tests": {
+    "unique": 61,
+    "executions": 118,
+    "cohorts": 11,
+    "pass": true,
+    "ignoredChildFixturesCountAsUnitPass": false
+  },
+  "coverage": {
+    "scope": "Authored LLVM-mapped production Rust only; all three immutable executed test objects and all 134 final profiles retained.",
+    "lines": {
+      "covered": 347,
+      "mapped": 350,
+      "percent": 99.14285714285714
+    },
+    "branchArms": {
+      "covered": 32,
+      "mapped": 34,
+      "percent": 94.11764705882352
+    },
+    "remaining": "WebSocket post-handshake cancel/establish losing-race guard and offline-during-opening wait. Atomic winner/notification units pass; these whole-run paths were not executed.",
+    "fullRepositoryOrPerCrateFloorClaim": false,
+    "floorsOrExclusionsChanged": false
+  },
+  "checks": {
+    "scopedAllTargetClippyBothBackends": "PASS",
+    "fmt": "PASS",
+    "complexityMax15": "PASS",
+    "biomePackageJson": "PASS",
+    "versionsNoticesSingleV8WhitespacePackageList": "PASS",
+    "independentHashBoundReview": "PASS"
+  },
+  "behaviorProof": [
+    "Actual HTTP reports use absolute-form forward; HTTPS reports and WS/WSS tunnel through HTTP/HTTPS proxies. Exact origin bytes, proxy source-port correlation, hop-only auth, private trust and wrong-name/root rejection are checked.",
+    "WS real text/binary/ping/close and early bytes pass; Close, owner Drop and monotonic deadline at proxy-TLS, CONNECT, target-TLS and upgrade phases prove EOF while child process and relevant handle remain alive.",
+    "Report cancellation proves peer EOF while caller-owned client and child remain alive; report owner cancellation/deadline release permits and sockets, including preflight. Existing SOCKS routes and no-direct-fallback controls pass."
+  ],
+  "limits": [
+    "Local macOS arm64 proof; no Windows runtime or universal provider/fingerprint claim.",
+    "Allowed lower-layer TLS reset or missing close_notify is recorded as unclean transport outcome, never clean EOF.",
+    "Underlying platform DNS lookup can finish after its awaited future is dropped; it cannot proceed into the owned connecting future.",
+    "Raw connector has no new per-frame algorithm; constant IO wrapper cost and disabled modern-report idle pooling have no measured speed claim."
+  ],
+  "evidence": {
+    "root": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/raw-proxy-651-653-20261225",
+    "inventorySha256": "7a0f08aae8466c67eb1ca9bd49c34755bf90b746d087eed4395a4bbd9d94e9fb",
+    "testsSha256": "47dbeb9994a9d3f7ed82315f7f20eecb4f2689ef26bfbbaa450567c636a3dc6e",
+    "coverageSha256": "7e4846cb159b27597a6a121c6fc9ee00d201bf82b30c9558a37cedd1e6229347",
+    "exportInputsSha256": "193d6a001f63e246c0b157c5bb1d29909e964a30af325e46dea41e9db5f59320",
+    "clippySha256": "897812b1c8552c983c276f0ea0e73df9ea12b0145393ed11a7db8779e2e7ffca",
+    "fastChecksSha256": "95a03276918222721df5fc1a9018d7203b1287f9a43d9a2651ce8a79ef2839db",
+    "review": "/Users/grzegorz/github-flux/turbo-surf/.evidence/raw-proxy-651-653-20261225/drafts/review/FINAL-R6.json"
+  }
+}

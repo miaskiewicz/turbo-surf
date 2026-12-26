@@ -212,7 +212,7 @@ async fn fixed_setting_child() {
             assert!(!configured());
             check().unwrap();
             external_client(true).unwrap();
-            raw_transport().unwrap();
+            assert!(route().unwrap().is_none());
             assert_eq!(
                 transport_message("ordinary transport error"),
                 "ordinary transport error"
@@ -222,7 +222,7 @@ async fn fixed_setting_child() {
             assert!(configured());
             assert_eq!(check(), Err(INVALID));
             assert!(external_client(false).is_err());
-            assert!(raw_transport().is_err());
+            assert!(route().is_err());
             assert_eq!(
                 transport_message("privatepass"),
                 "Native proxy transport failed"
@@ -253,7 +253,7 @@ async fn fixed_setting_child() {
 async fn valid_child() {
     assert!(configured());
     check().unwrap();
-    assert!(raw_transport().is_err());
+    assert!(route().unwrap().is_some());
     let url = "http://never-resolve.invalid/proxy";
     let client = crate::net::build_client();
     assert_eq!(client.get(url).send().await.unwrap().status().as_u16(), 200);
@@ -423,24 +423,16 @@ async fn report_child() {
             modern,
         )
         .await;
-        if modern && !cfg!(feature = "impersonate") {
-            assert!(result
-                .err()
-                .unwrap()
-                .message
-                .contains("native raw transport"));
-        } else {
-            assert_eq!(result.unwrap().status, 200);
-        }
+        assert_eq!(result.unwrap().status, 200);
     }
 }
 
 #[tokio::test]
-async fn native_reports_use_the_proxy_and_rustls_modern_reports_fail_closed() {
+async fn native_reports_use_the_proxy_for_both_report_versions() {
     let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = proxy.local_addr().unwrap();
     let peer = tokio::spawn(async move {
-        let count = if cfg!(feature = "impersonate") { 2 } else { 1 };
+        let count = 2;
         for _ in 0..count {
             let (mut stream, _) = proxy.accept().await.unwrap();
             let head = request_head(&mut stream).await;
@@ -451,13 +443,11 @@ async fn native_reports_use_the_proxy_and_rustls_modern_reports_fail_closed() {
             assert_eq!(read_payload(&mut stream, &head).await, b"report");
             proxy_reply(&mut stream).await;
         }
-        if !cfg!(feature = "impersonate") {
-            assert!(
-                tokio::time::timeout(Duration::from_millis(100), proxy.accept())
-                    .await
-                    .is_err()
-            );
-        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), proxy.accept())
+                .await
+                .is_err()
+        );
     });
     child("reports", Some(&format!("http://{address}/")), None).await;
     peer.await.unwrap();
@@ -618,35 +608,33 @@ async fn socket_child() {
     let first = tokio::time::timeout(Duration::from_secs(5), events.recv())
         .await
         .unwrap();
-    if cfg!(feature = "impersonate") {
-        assert!(matches!(first, Some(WsEvent::Open(_))), "{first:?}");
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(5), events.recv())
-                .await
-                .unwrap(),
-            Some(WsEvent::Text("hi".into()))
-        );
-    } else {
-        assert_eq!(first, Some(WsEvent::Failed));
-    }
+    assert!(matches!(first, Some(WsEvent::Open(_))), "{first:?}");
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .unwrap(),
+        Some(WsEvent::Text("hi".into()))
+    );
     drop(handle);
 }
 
 #[tokio::test]
-async fn raw_sockets_fail_closed_and_supported_wss_uses_the_proxy() {
+async fn denied_ws_stays_on_proxy_and_both_wss_backends_use_the_proxy() {
     let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = proxy.local_addr().unwrap();
     let direct = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target = format!("ws://{}/must-not-arrive", direct.local_addr().unwrap());
+    let denied_authority = direct.local_addr().unwrap();
     let peer = tokio::spawn(async move {
-        if !cfg!(feature = "impersonate") {
-            assert!(
-                tokio::time::timeout(Duration::from_millis(500), proxy.accept())
-                    .await
-                    .is_err()
-            );
-            return;
-        }
+        let (mut denied, _) = proxy.accept().await.unwrap();
+        let denied_head = request_head(&mut denied).await;
+        assert!(
+            denied_head.starts_with(&format!("CONNECT {denied_authority} HTTP/1.1\r\n")),
+            "{denied_head}"
+        );
+        denied.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        denied.shutdown().await.unwrap();
+        drop(denied);
         let (mut stream, _) = proxy.accept().await.unwrap();
         let head = request_head(&mut stream).await;
         assert!(

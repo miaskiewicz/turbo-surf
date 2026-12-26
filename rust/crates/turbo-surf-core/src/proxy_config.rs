@@ -38,6 +38,21 @@ enum Setting {
 struct NativeProxy {
     proxy: http::Proxy,
     socks4: bool,
+    route: RawRoute,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RawKind {
+    Http,
+    Socks4,
+    Socks5,
+}
+
+#[derive(Clone)]
+pub(crate) struct RawRoute {
+    pub(crate) kind: RawKind,
+    pub(crate) endpoint: ::http::Uri,
+    pub(crate) auth: Option<::http::HeaderValue>,
 }
 
 impl Setting {
@@ -52,6 +67,14 @@ impl Setting {
                 },
                 None => Self::Invalid(ConfigError::Invalid),
             },
+        }
+    }
+
+    fn route(&self) -> Result<Option<RawRoute>, &'static str> {
+        match self {
+            Self::Absent => Ok(None),
+            Self::Configured(proxy) => Ok(Some(proxy.route.clone())),
+            Self::Invalid(error) => Err(error.message()),
         }
     }
 
@@ -96,6 +119,10 @@ pub fn configured() -> bool {
     !matches!(current(), Setting::Absent)
 }
 
+pub(crate) fn route() -> Result<Option<RawRoute>, &'static str> {
+    current().route()
+}
+
 pub(crate) fn validate_value(value: &str) -> Result<(), &'static str> {
     parse_proxy(value).map(|_| ()).map_err(ConfigError::message)
 }
@@ -125,14 +152,6 @@ pub(crate) fn external_client(supplied: bool) -> Result<(), &'static str> {
     }
     #[cfg(feature = "impersonate")]
     let _ = supplied;
-    Ok(())
-}
-
-pub(crate) fn raw_transport() -> Result<(), &'static str> {
-    check()?;
-    if configured() {
-        return Err("Configured proxy is unavailable for this native raw transport");
-    }
     Ok(())
 }
 
@@ -229,13 +248,50 @@ fn parse_proxy(value: &str) -> Result<NativeProxy, ConfigError> {
     }
     url.set_username("").map_err(|_| ConfigError::Invalid)?;
     url.set_password(None).map_err(|_| ConfigError::Invalid)?;
+    let route = raw_route(&url, auth.then_some((&username, &password)))?;
     let proxy = http::Proxy::all(url.as_str()).map_err(|_| ConfigError::Invalid)?;
     let proxy = if auth {
         proxy.basic_auth(&username, &password)
     } else {
         proxy
     };
-    Ok(NativeProxy { proxy, socks4 })
+    Ok(NativeProxy {
+        proxy,
+        socks4,
+        route,
+    })
+}
+
+fn raw_route(url: &url::Url, auth: Option<(&str, &str)>) -> Result<RawRoute, ConfigError> {
+    use base64::Engine;
+    let (kind, scheme, default_port) = match url.scheme() {
+        "http" => (RawKind::Http, "http", 80),
+        "https" => (RawKind::Http, "https", 443),
+        "socks4" => (RawKind::Socks4, "http", 1080),
+        _ => (RawKind::Socks5, "http", 1080),
+    };
+    let host = url.host().ok_or(ConfigError::Invalid)?;
+    let endpoint = ::http::Uri::builder()
+        .scheme(scheme)
+        .authority(format!("{host}:{}", url.port().unwrap_or(default_port)))
+        .path_and_query("/")
+        .build()
+        .map_err(|_| ConfigError::Invalid)?;
+    let auth = auth
+        .map(|(username, password)| {
+            let value =
+                base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+            let mut header = ::http::HeaderValue::from_str(&format!("Basic {value}"))
+                .map_err(|_| ConfigError::Invalid)?;
+            header.set_sensitive(true);
+            Ok(header)
+        })
+        .transpose()?;
+    Ok(RawRoute {
+        kind,
+        endpoint,
+        auth,
+    })
 }
 
 struct Socks4System;
@@ -289,3 +345,7 @@ mod socks_tests;
 #[cfg(test)]
 #[path = "proxy_socks_tls_tests.rs"]
 mod socks_tls_tests;
+
+#[cfg(test)]
+#[path = "proxy_raw_route_tests.rs"]
+mod raw_route_tests;

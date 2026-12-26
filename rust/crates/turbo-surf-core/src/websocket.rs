@@ -9,13 +9,14 @@
 //! [`WsHandle`] tears the connection down.
 #[cfg(feature = "impersonate")]
 use crate::http_backend as http;
+use crate::raw_proxy::{BoxStream, Io};
 pub use crate::websocket_frame::ProtocolError;
 use crate::websocket_frame::{
     self as frame, Assembler, Deflater, Inbound, RawFrame, BINARY, CLOSE, PONG, TEXT,
 };
 use base64::Engine;
 use sha1::{Digest, Sha1};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -23,6 +24,7 @@ use tokio::sync::Notify;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_RESPONSE_HEAD: usize = 64 * 1024;
+const OPENING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a clean close waits for the server to drop TCP after the close frames.
 const CLOSE_LINGER: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long the client waits for the server's close frame after sending its own
@@ -42,7 +44,7 @@ pub struct WsRequest {
     pub accept_language: String,
     /// `Cookie` header value; omitted when empty.
     pub cookie: String,
-    /// Extra DER trust anchor for `wss:` (embedder or test certificates).
+    /// Host transport trust anchor for proxy and target TLS; names are verified separately.
     pub trust_anchor: Option<Vec<u8>>,
 }
 
@@ -85,6 +87,7 @@ pub enum WsCommand {
 pub struct WsHandle {
     commands: UnboundedSender<Outbound>,
     task: tokio::task::JoinHandle<()>,
+    opening: Arc<PendingOpen>,
 }
 
 impl WsHandle {
@@ -93,7 +96,12 @@ impl WsHandle {
         let outbound = match command {
             WsCommand::Text(text) => Outbound::Message(TEXT, text.into_bytes()),
             WsCommand::Binary(bytes) => Outbound::Message(BINARY, bytes),
-            WsCommand::Close(code, reason) => Outbound::Close(frame::close_payload(code, &reason)),
+            WsCommand::Close(code, reason) => {
+                if self.opening.cancel() {
+                    return;
+                }
+                Outbound::Close(frame::close_payload(code, &reason))
+            }
         };
         let _ = self.commands.send(outbound);
     }
@@ -102,6 +110,46 @@ impl WsHandle {
 impl Drop for WsHandle {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+struct PendingOpen {
+    phase: AtomicU8,
+    changed: Notify,
+    deadline: tokio::time::Instant,
+}
+
+impl Default for PendingOpen {
+    fn default() -> Self {
+        Self {
+            phase: AtomicU8::new(0),
+            changed: Notify::new(),
+            deadline: tokio::time::Instant::now() + OPENING_TIMEOUT,
+        }
+    }
+}
+
+impl PendingOpen {
+    fn cancel(&self) -> bool {
+        if self
+            .phase
+            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        self.changed.notify_one();
+        true
+    }
+    fn establish(&self) -> bool {
+        self.phase
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+    async fn cancelled(&self) {
+        if self.phase.load(Ordering::Acquire) != 2 {
+            self.changed.notified().await;
+        }
     }
 }
 
@@ -131,10 +179,19 @@ pub fn open_with_network_conditions(
     let (commands, outbound) = unbounded_channel();
     let (events_tx, events) = unbounded_channel();
     let loopback = commands.clone();
+    let opening = Arc::new(PendingOpen::default());
+    let pending = opening.clone();
     let task = tokio::spawn(async move {
-        run(request, loopback, outbound, events_tx, network).await;
+        run(request, loopback, outbound, events_tx, network, pending).await;
     });
-    (WsHandle { commands, task }, events)
+    (
+        WsHandle {
+            commands,
+            task,
+            opening,
+        },
+        events,
+    )
 }
 
 async fn run(
@@ -143,6 +200,7 @@ async fn run(
     outbound: UnboundedReceiver<Outbound>,
     events: UnboundedSender<WsEvent>,
     network: crate::network_conditions::NetworkConditions,
+    opening: Arc<PendingOpen>,
 ) {
     if crate::network_policy::check(&request.url).is_err()
         || network.check_url(&request.url).is_err()
@@ -150,12 +208,14 @@ async fn run(
         let _ = events.send(WsEvent::Failed);
         return;
     }
-    let Ok((stream, accepted, leftover)) = handshake(&request).await else {
+    let Ok((stream, accepted, leftover)) = opening_handshake(&request, &network, &opening).await
+    else {
         let _ = events.send(WsEvent::Failed);
         return;
     };
-    if network.is_offline() {
-        network.wait_online().await;
+    if !opening.establish() {
+        let _ = events.send(WsEvent::Failed);
+        return;
     }
     let deflate = frame::parse_extensions(&accepted.extensions).ok().flatten();
     let _ = events.send(WsEvent::Open(accepted));
@@ -183,8 +243,26 @@ async fn run(
     }
 }
 
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+async fn opening_handshake(
+    request: &WsRequest,
+    network: &crate::network_conditions::NetworkConditions,
+    opening: &PendingOpen,
+) -> Result<(BoxStream, WsAccepted, Vec<u8>), ProtocolError> {
+    let operation = async {
+        let connected = handshake(request).await?;
+        if network.is_offline() {
+            network.wait_online().await;
+        }
+        Ok(connected)
+    };
+    tokio::select! {
+        biased;
+        _ = opening.cancelled() => Err(ProtocolError("opening cancelled")),
+        outcome = tokio::time::timeout_at(opening.deadline, operation) => {
+            outcome.map_err(|_| ProtocolError("opening deadline exceeded"))?
+        }
+    }
+}
 
 fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
@@ -247,7 +325,7 @@ async fn handshake(
     let (stream, response, leftover) = if url.scheme() == "wss" {
         tls_handshake(&url, &head, request.trust_anchor.as_deref()).await?
     } else {
-        plain_handshake(&url, &head).await?
+        plain_handshake(&url, &head, request.trust_anchor.as_deref()).await?
     };
     let accepted = validate_response(&response, &key, &request.protocols)?;
     Ok((stream, accepted, leftover))
@@ -255,17 +333,13 @@ async fn handshake(
 
 type Handshake = (Box<dyn Io>, String, Vec<u8>);
 
-async fn tcp_connect(url: &url::Url) -> Result<tokio::net::TcpStream, ProtocolError> {
-    crate::proxy_config::raw_transport().map_err(ProtocolError)?;
-    let host = url.host_str().ok_or(ProtocolError("missing host"))?;
-    let port = url
-        .port_or_known_default()
-        .ok_or(ProtocolError("missing port"))?;
-    let tcp = tokio::net::TcpStream::connect(format!("{host}:{port}"))
+async fn transport_connect(
+    url: &url::Url,
+    anchor: Option<&[u8]>,
+) -> Result<BoxStream, ProtocolError> {
+    crate::raw_proxy::connect(url.as_str(), anchor)
         .await
-        .map_err(|_| ProtocolError("connect failed"))?;
-    let _ = tcp.set_nodelay(true);
-    Ok(tcp)
+        .map_err(|_| ProtocolError("connect failed"))
 }
 
 /// Writes the head byte for byte and reads the response head off the same stream.
@@ -279,8 +353,12 @@ async fn raw_handshake(mut stream: Box<dyn Io>, head: &str) -> Result<Handshake,
 }
 
 /// `ws:`: the head goes out byte for byte on a plain TCP stream.
-async fn plain_handshake(url: &url::Url, head: &str) -> Result<Handshake, ProtocolError> {
-    raw_handshake(Box::new(tcp_connect(url).await?), head).await
+async fn plain_handshake(
+    url: &url::Url,
+    head: &str,
+    anchor: Option<&[u8]>,
+) -> Result<Handshake, ProtocolError> {
+    raw_handshake(transport_connect(url, anchor).await?, head).await
 }
 
 /// `wss:` on the rustls backend (`--no-default-features`), which has no Chrome
@@ -296,8 +374,9 @@ async fn tls_handshake(
     let host = url.host_str().ok_or(ProtocolError("missing host"))?;
     let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_owned())
         .map_err(|_| ProtocolError("invalid server name"))?;
-    let tcp = tcp_connect(url).await?;
-    let tls = tokio_rustls::TlsConnector::from(rustls_config(anchor)?)
+    let config = rustls_config(anchor)?;
+    let tcp = transport_connect(url, anchor).await?;
+    let tls = tokio_rustls::TlsConnector::from(config)
         .connect(name, tcp)
         .await
         .map_err(|_| ProtocolError("TLS handshake failed"))?;
@@ -750,3 +829,7 @@ mod boundary_tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "websocket_proxy_tests.rs"]
+mod proxy_tests;

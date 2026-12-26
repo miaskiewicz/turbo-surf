@@ -77,7 +77,7 @@ zstd = "0.13"
 
 # Modern Reporting API requests have no Accept default; reqwest inserts one.
 # 0.1.21 fixes the extra SOCKS4 USERID NUL in the rustls connector.
-hyper-util = { version="=0.1.21", features=["client-legacy", "tokio", "http1"] }
+hyper-util = { version="=0.1.21", features=["client-legacy", "client-proxy", "tokio", "http1"] }
 http-body-util = "0.1"
 hyper-rustls = { version="0.27", default-features=false, features=["http1", "ring", "tls12"] }
 rustls = { version="0.23", default-features=false, features=["ring", "std", "tls12"] }

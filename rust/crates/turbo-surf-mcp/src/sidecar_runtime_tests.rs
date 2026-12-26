@@ -418,7 +418,7 @@ fn readiness_requires_both_version_properties_to_be_bound_strings() {
 fn npm_bootstrap_has_fixed_argv_and_preserves_proxy_as_environment_only() {
     let path = Path::new("path with spaces;not shell input");
     let proxy = OsStr::new("http://user:secret@proxy.test:8080/path?value=$text");
-    let command = npm_command_with_proxy(path, Some(proxy));
+    let command = npm_command_with_proxy(path, Some(proxy), None);
     assert_eq!(command.cwd.as_deref(), Some(path));
     assert_eq!(
         command
@@ -467,7 +467,13 @@ fn npm_bootstrap_has_fixed_argv_and_preserves_proxy_as_environment_only() {
         assert_eq!(command.program, PathBuf::from("npm"));
         assert_eq!(
             command.args,
-            ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+            [
+                "ci",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                "--noproxy="
+            ]
         );
     }
     #[cfg(windows)]
@@ -479,16 +485,196 @@ fn npm_bootstrap_has_fixed_argv_and_preserves_proxy_as_environment_only() {
                 "/d",
                 "/s",
                 "/c",
-                "npm.cmd ci --ignore-scripts --no-audit --no-fund"
+                "npm.cmd ci --ignore-scripts --no-audit --no-fund --noproxy="
             ]
         );
     }
-    assert!(!npm_command_with_proxy(path, None)
+    assert!(!npm_command_with_proxy(path, None, None)
         .env
         .contains_key(OsStr::new("HTTP_PROXY")));
-    assert!(!npm_command_with_proxy(path, Some(OsStr::new("")))
+    assert!(!npm_command_with_proxy(path, Some(OsStr::new("")), None)
         .env
         .contains_key(OsStr::new("HTTP_PROXY")));
+}
+
+#[test]
+fn explicit_proxy_neutralizes_all_no_proxy_inputs_without_weakening_host_trust() {
+    use std::ffi::OsStr;
+    let root = Path::new("cache with spaces;literal");
+    for proxy in [
+        "http://proxy.test:8080/",
+        "https://proxy.test:8443/",
+        "socks4://127.0.0.1:1080/",
+        "socks4a://proxy.test:1080/",
+        "socks5://user:p%2Bss@proxy.test:1080/",
+        "socks5h://proxy.test:1080/",
+    ] {
+        let command = npm_command_with_proxy(root, Some(OsStr::new(proxy)), None);
+        let expected = npm_effective_proxy(OsStr::new(proxy));
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "npm_config_proxy",
+            "npm_config_https_proxy",
+            "NPM_CONFIG_PROXY",
+            "NPM_CONFIG_HTTPS_PROXY",
+        ] {
+            assert_eq!(
+                command.env.get(OsStr::new(key)).map(|v| v.as_os_str()),
+                Some(expected.as_os_str()),
+                "{key}"
+            );
+        }
+        for key in [
+            "NO_PROXY",
+            "no_proxy",
+            "npm_config_noproxy",
+            "NPM_CONFIG_NOPROXY",
+        ] {
+            assert_eq!(
+                command.env.get(OsStr::new(key)).map(|v| v.as_os_str()),
+                Some(OsStr::new("")),
+                "{key}"
+            );
+        }
+        for key in [
+            "NODE_EXTRA_CA_CERTS",
+            "SSL_CERT_FILE",
+            "NODE_TLS_REJECT_UNAUTHORIZED",
+            "npm_config_strict_ssl",
+            "NPM_CONFIG_STRICT_SSL",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
+            assert!(
+                !command.env.contains_key(OsStr::new(key)),
+                "host setting {key} must be inherited"
+            );
+        }
+        #[cfg(not(windows))]
+        assert_eq!(command.args.last().unwrap(), OsStr::new("--noproxy="));
+        #[cfg(windows)]
+        assert_eq!(
+            command.args.last().unwrap(),
+            OsStr::new("npm.cmd ci --ignore-scripts --no-audit --no-fund --noproxy=")
+        );
+    }
+}
+
+#[test]
+fn absent_or_empty_explicit_proxy_keeps_host_route_and_node_options_untouched() {
+    use std::ffi::OsStr;
+    for proxy in [None, Some(OsStr::new(""))] {
+        let command = npm_command_with_proxy(
+            Path::new("cache"),
+            proxy,
+            Some(OsStr::new("--trace-warnings")),
+        );
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "npm_config_proxy",
+            "npm_config_https_proxy",
+            "NPM_CONFIG_PROXY",
+            "NPM_CONFIG_HTTPS_PROXY",
+            "NO_PROXY",
+            "no_proxy",
+            "npm_config_noproxy",
+            "NPM_CONFIG_NOPROXY",
+            "NODE_OPTIONS",
+        ] {
+            assert!(!command.env.contains_key(OsStr::new(key)), "{key}");
+        }
+        #[cfg(not(windows))]
+        assert_eq!(
+            command.args,
+            ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            command.args.last().unwrap(),
+            OsStr::new("npm.cmd ci --ignore-scripts --no-audit --no-fund")
+        );
+    }
+}
+
+#[test]
+fn only_local_dns_socks4_appends_ipv4_first_to_child_node_options() {
+    use std::ffi::OsStr;
+    let proxy = OsStr::new("socks4://proxy.test:1080/");
+    for (inherited,expected) in [
+        (None,"--dns-result-order=ipv4first"),
+        (Some(OsStr::new("")),"--dns-result-order=ipv4first"),
+        (Some(OsStr::new("--trace-warnings")),"--trace-warnings --dns-result-order=ipv4first"),
+        (Some(OsStr::new("--require=\"/path with spaces/trace.cjs\" --dns-result-order=verbatim")),"--require=\"/path with spaces/trace.cjs\" --dns-result-order=verbatim --dns-result-order=ipv4first"),
+    ] {
+        assert_eq!(socks4_node_options(proxy,inherited).unwrap(),OsStr::new(expected));
+        let command=npm_command_with_proxy(Path::new("cache"),Some(proxy),inherited);
+        assert_eq!(command.env.get(OsStr::new("NODE_OPTIONS")).map(|v|v.as_os_str()),Some(OsStr::new(expected)));
+    }
+    for proxy in [
+        "http://proxy.test/",
+        "https://proxy.test/",
+        "socks4a://proxy.test/",
+        "socks5://proxy.test/",
+        "socks5h://proxy.test/",
+        "invalid URL",
+    ] {
+        assert!(
+            socks4_node_options(OsStr::new(proxy), Some(OsStr::new("--trace-warnings"))).is_none()
+        );
+        assert!(!npm_command_with_proxy(
+            Path::new("cache"),
+            Some(OsStr::new(proxy)),
+            Some(OsStr::new("--trace-warnings"))
+        )
+        .env
+        .contains_key(OsStr::new("NODE_OPTIONS")));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn node_option_append_preserves_non_unicode_host_bytes_as_literal_child_environment() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let host = OsString::from_vec(vec![b'-', b'-', b'x', b'=', 0xff]);
+    let options = socks4_node_options(OsStr::new("socks4://proxy.test/"), Some(&host)).unwrap();
+    let mut expected = host.as_bytes().to_vec();
+    expected.extend_from_slice(b" --dns-result-order=ipv4first");
+    assert_eq!(options.as_bytes(), expected);
+    assert!(socks4_node_options(&OsString::from_vec(vec![0xff]), None).is_none());
+    assert_eq!(
+        npm_effective_proxy(&OsString::from_vec(vec![0xff])).as_bytes(),
+        [0xff]
+    );
+}
+
+#[test]
+fn npm_socks5_scheme_uses_proxy_dns_without_changing_endpoint_or_escaped_bytes() {
+    use std::ffi::OsStr;
+    // This private helper preserves bytes; public host admission independently
+    // rejects SOCKS userinfo. No SOCKS authentication support is claimed here.
+    for (input, expected) in [
+        ("socks5://proxy.test:1080/", "socks5h://proxy.test:1080/"),
+        ("SOCKS5://[::1]:1080/", "socks5h://[::1]:1080/"),
+        (
+            "socks5://user:p%2Bss%25@proxy.test:1080/",
+            "socks5h://user:p%2Bss%25@proxy.test:1080/",
+        ),
+        ("socks5h://proxy.test/", "socks5h://proxy.test/"),
+        ("socks4://proxy.test/", "socks4://proxy.test/"),
+        ("socks4a://proxy.test/", "socks4a://proxy.test/"),
+        ("http://proxy.test/", "http://proxy.test/"),
+        ("https://proxy.test/", "https://proxy.test/"),
+        ("invalid URL", "invalid URL"),
+    ] {
+        assert_eq!(npm_effective_proxy(OsStr::new(input)), OsStr::new(expected));
+    }
 }
 
 #[test]

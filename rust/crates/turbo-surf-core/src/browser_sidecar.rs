@@ -10,6 +10,12 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use url::Url;
 
+#[path = "browser_sidecar_cleanup.rs"]
+mod cleanup;
+/// Stop new work before waiting for bounded process cleanup.
+pub async fn drain_cleanup() -> Result<(), String> {
+    cleanup::drain().await
+}
 const MAX_COOKIES: usize = 512;
 const MAX_REQUEST: usize = 1024 * 1024;
 
@@ -167,7 +173,10 @@ impl SidecarRequest {
             printable(value, 128, "vendor")?;
         }
         if let Some(value) = &self.proxy {
-            validate_proxy(value)?;
+            let proxy = validate_proxy(value)?;
+            if proxy.scheme() == "socks4" && matches!(url.host(), Some(url::Host::Ipv6(_))) {
+                return Err("sidecar: SOCKS4 requires an IPv4 target".into());
+            }
         }
         validate_headers(&self.headers, false)?;
         convert_cookies(&url, &self.cookies)?;
@@ -242,21 +251,9 @@ fn http_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn validate_proxy(value: &str) -> Result<(), String> {
-    printable(value, 4096, "proxy")?;
-    if value.trim() != value {
-        return Err("sidecar: invalid proxy".into());
-    }
-    let url = Url::parse(value).map_err(|_| "sidecar: invalid proxy")?;
-    if !matches!(url.scheme(), "http" | "https" | "socks4" | "socks5")
-        || url.host_str().is_none()
-        || url.path() != "/" && !url.path().is_empty()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("sidecar: invalid proxy".into());
-    }
-    Ok(())
+fn validate_proxy(value: &str) -> Result<Url, String> {
+    crate::proxy_config::validate_value(value).map_err(str::to_owned)?;
+    Url::parse(value).map_err(|_| "sidecar: invalid proxy".into())
 }
 
 fn header_name(value: &str) -> bool {
@@ -570,12 +567,13 @@ async fn run_owned(
         command.current_dir(cwd);
     }
     configure_group(&mut command);
+    let mut owned = OwnedChild::new(profile)?;
     let child = command
         .spawn()
         .map_err(|_| "sidecar: process spawn failed")?;
-    let mut owned = OwnedChild::new(child, profile).await?;
+    owned.attach(child)?;
     let result = tokio::time::timeout_at(deadline, exchange(&mut owned, input, limits)).await;
-    owned.cleanup().await;
+    owned.cleanup().await?;
     result.map_err(|_| "sidecar: process deadline exceeded".to_owned())?
 }
 
@@ -680,6 +678,7 @@ pub async fn run(
 
 struct ProfileRoot {
     path: PathBuf,
+    remove_on_drop: bool,
 }
 
 impl ProfileRoot {
@@ -699,7 +698,12 @@ impl ProfileRoot {
                 std::process::id()
             ));
             match create_private_directory(&path) {
-                Ok(()) => return Ok(Self { path }),
+                Ok(()) => {
+                    return Ok(Self {
+                        path,
+                        remove_on_drop: true,
+                    })
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(_) => return Err("sidecar: cannot create private profile".into()),
             }
@@ -709,11 +713,24 @@ impl ProfileRoot {
     fn path(&self) -> &Path {
         &self.path
     }
+    fn remove(mut self) -> Result<(), String> {
+        self.remove_on_drop = false;
+        match std::fs::remove_dir_all(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("Sidecar cleanup could not remove its owned profile".into()),
+        }
+    }
+    fn preserve(mut self) {
+        self.remove_on_drop = false;
+    }
 }
 
 impl Drop for ProfileRoot {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
+        if self.remove_on_drop {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
     }
 }
 
@@ -729,58 +746,36 @@ fn create_private_directory(path: &Path) -> std::io::Result<()> {
 
 struct OwnedChild {
     child: Option<Child>,
-    group: ProcessGroup,
-    profile: Option<ProfileRoot>,
+    group: Option<ProcessGroup>,
+    cleanup: Option<cleanup::Ticket>,
 }
-
 impl OwnedChild {
-    async fn new(mut child: Child, profile: Option<ProfileRoot>) -> Result<Self, String> {
-        match ProcessGroup::attach(&child) {
-            Ok(group) => Ok(Self {
-                child: Some(child),
-                group,
-                profile,
-            }),
-            Err(error) => {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
-                Err(error)
-            }
-        }
+    fn new(profile: Option<ProfileRoot>) -> Result<Self, String> {
+        Ok(Self {
+            child: None,
+            group: None,
+            cleanup: Some(cleanup::Ticket::new(profile)?),
+        })
     }
-    async fn cleanup(&mut self) {
-        self.group.terminate();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-        }
+    fn attach(&mut self, child: Child) -> Result<(), String> {
+        self.child = Some(child);
+        self.group = Some(ProcessGroup::attach(
+            self.child.as_ref().ok_or("Sidecar child is unavailable")?,
+        )?);
+        Ok(())
+    }
+    async fn cleanup(&mut self) -> Result<(), String> {
+        self.cleanup
+            .take()
+            .ok_or("Sidecar cleanup owner is unavailable")?
+            .finish(self.child.take(), self.group.take())
+            .await
     }
 }
-
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        self.group.terminate();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.start_kill();
-            let profile = self.profile.take();
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn(async move {
-                    let _ = child.wait().await;
-                    drop(profile);
-                });
-            } else {
-                let _ = std::thread::Builder::new()
-                    .name("surf-sidecar-reap".into())
-                    .spawn(move || {
-                        for _ in 0..500 {
-                            match child.try_wait() {
-                                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                                _ => break,
-                            }
-                        }
-                        drop(profile);
-                    });
-            }
+        if let Some(t) = self.cleanup.take() {
+            t.detach(self.child.take(), self.group.take());
         }
     }
 }
@@ -805,19 +800,46 @@ impl ProcessGroup {
     fn attach(child: &Child) -> Result<Self, String> {
         let pid = child
             .id()
-            .and_then(|pid| i32::try_from(pid).ok())
-            .filter(|pid| *pid > 0)
+            .and_then(|p| i32::try_from(p).ok())
+            .filter(|p| *p > 0)
             .ok_or("sidecar: process ID unavailable")?;
         Ok(Self { pid })
     }
-    fn terminate(&mut self) {
-        if self.pid > 0 {
-            // This group was made for this child before it could run.
-            unsafe {
-                libc::kill(-self.pid, libc::SIGKILL);
-            }
-            self.pid = 0;
+    fn graceful(&mut self) -> Result<(), String> {
+        signal_group(self.pid, libc::SIGTERM)
+    }
+    fn force(&mut self) -> Result<(), String> {
+        signal_group(self.pid, libc::SIGKILL)
+    }
+    fn alive(&self) -> Result<bool, String> {
+        if self.pid <= 0 {
+            return Ok(false);
         }
+        let probe = unsafe { libc::kill(-self.pid, 0) };
+        let error = std::io::Error::last_os_error().raw_os_error();
+        if probe == 0 {
+            return Ok(true);
+        }
+        match error {
+            Some(libc::ESRCH) => Ok(false),
+            // Darwin can report EPERM while the exited group is not reaped.
+            Some(libc::EPERM) => Ok(true),
+            _ => Err("Sidecar cleanup could not inspect its process group".into()),
+        }
+    }
+    fn release(&mut self) {
+        self.pid = 0;
+    }
+}
+#[cfg(unix)]
+fn signal_group(pid: i32, signal: i32) -> Result<(), String> {
+    if pid <= 0 || unsafe { libc::kill(-pid, signal) } == 0 {
+        return Ok(());
+    }
+    if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+        Ok(())
+    } else {
+        Err("Sidecar cleanup could not signal its process group".into())
     }
 }
 
@@ -830,7 +852,42 @@ impl ProcessGroup {
     fn attach(child: &Child) -> Result<Self, String> {
         windows_job::attach(child).map(|job| Self { job })
     }
-    fn terminate(&mut self) {
+    fn graceful(&mut self) -> Result<(), String> {
+        self.force()
+    }
+    fn force(&mut self) -> Result<(), String> {
+        if self.job == 0
+            || unsafe {
+                windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job as _, 1)
+            } != 0
+        {
+            Ok(())
+        } else {
+            Err("Sidecar cleanup could not terminate its process job".into())
+        }
+    }
+    fn alive(&self) -> Result<bool, String> {
+        use windows_sys::Win32::System::JobObjects::*;
+        if self.job == 0 {
+            return Ok(false);
+        }
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        let r = unsafe {
+            QueryInformationJobObject(
+                self.job as _,
+                JobObjectBasicAccountingInformation,
+                (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                std::mem::size_of_val(&info) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if r == 0 {
+            Err("Sidecar cleanup could not inspect its process job".into())
+        } else {
+            Ok(info.ActiveProcesses != 0)
+        }
+    }
+    fn release(&mut self) {
         if self.job != 0 {
             unsafe {
                 windows_sys::Win32::Foundation::CloseHandle(self.job as _);
@@ -847,7 +904,23 @@ impl ProcessGroup {
     fn attach(_child: &Child) -> Result<Self, String> {
         Err("sidecar: process-tree ownership unavailable on this platform".into())
     }
-    fn terminate(&mut self) {}
+    fn graceful(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn force(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn alive(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn release(&mut self) {}
+}
+
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        let _ = self.force();
+        self.release();
+    }
 }
 
 #[cfg(windows)]

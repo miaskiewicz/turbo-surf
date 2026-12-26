@@ -73,20 +73,36 @@ export function httpUrl(value) {
 export function proxyOptions(value) {
   if (value === undefined) return undefined;
   text(value, 4096, "invalid_proxy");
+  if (value.trim() !== value || value.includes("\\")) fail("invalid_proxy");
   let url;
   try {
     url = new URL(value);
   } catch {
     fail("invalid_proxy");
   }
-  if (!["http:", "https:", "socks4:", "socks5:"].includes(url.protocol)) fail("invalid_proxy");
+  if (!["http:", "https:", "socks4:", "socks5:", "socks5h:"].includes(url.protocol))
+    fail("invalid_proxy");
   if (!url.hostname || (url.pathname && url.pathname !== "/") || url.search || url.hash)
     fail("invalid_proxy");
-  const auth = proxyAuth(url);
-  return { server: `${url.protocol}//${url.host}`, bypass: "<-loopback>", ...auth };
+  const auth = proxyAuth(url, value);
+  const scheme = url.protocol === "socks5h:" ? "socks5:" : url.protocol;
+  const host = url.protocol.startsWith("socks") ? socksAuthority(url) : url.host;
+  return { server: `${scheme}//${host}`, bypass: "<-loopback>", ...auth };
 }
 
-function proxyAuth(url) {
+function socksAuthority(url) {
+  let host;
+  try {
+    host = new URL(`http://${url.host}/`).hostname;
+  } catch {
+    fail("invalid_proxy");
+  }
+  return `${host}${url.port ? `:${url.port}` : ""}`;
+}
+
+function proxyAuth(url, source) {
+  const authority = source.slice(source.indexOf("://") + 3).split(/[/?#]/u, 1)[0];
+  if (url.protocol.startsWith("socks") && authority.includes("@")) fail("unsupported_socks_auth");
   let username;
   let password;
   try {
@@ -96,7 +112,6 @@ function proxyAuth(url) {
     fail("invalid_proxy");
   }
   if (hasControls(username + password)) fail("invalid_proxy");
-  if (url.protocol.startsWith("socks") && (username || password)) fail("unsupported_socks_auth");
   const result = {};
   if (username || password) Object.assign(result, { username, password });
   return result;
@@ -177,6 +192,13 @@ export function cookieRecord(value, host) {
   };
 }
 
+function proxyForTarget(value, url) {
+  const proxy = proxyOptions(value);
+  if (proxy?.server.startsWith("socks4:") && url.hostname.startsWith("["))
+    fail("unsupported_socks4_ipv6_target");
+  return proxy;
+}
+
 function healthRequest(value) {
   if (Object.keys(value).some((key) => !["version", "action", "timeoutMs"].includes(key)))
     fail("invalid_health_request");
@@ -217,7 +239,7 @@ export function parseRequest(value) {
     url: url.href,
     vendor: value.vendor,
     userAgent,
-    proxy: proxyOptions(value.proxy),
+    proxy: proxyForTarget(value.proxy, url),
     timeoutMs: integer(value.timeoutMs, 30000, 1, LIMITS.timeoutMs, "invalid_timeout"),
     waitMs: integer(value.waitMs, 500, 0, LIMITS.waitMs, "invalid_wait"),
     cookies: cookies.map((cookie) => cookieRecord(cookie, url.hostname)),

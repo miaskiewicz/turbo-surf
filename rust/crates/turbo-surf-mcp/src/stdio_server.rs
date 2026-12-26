@@ -171,18 +171,66 @@ pub async fn serve<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
 
 async fn serve_with_limit<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     input: R,
+    output: W,
+    limit: usize,
+) -> std::io::Result<()> {
+    serve_with_cleanup(
+        input,
+        output,
+        limit,
+        turbo_surf_core::browser_sidecar::drain_cleanup,
+    )
+    .await
+}
+
+async fn finish_owner<O, C, F>(
+    owner: O,
+    result: std::io::Result<()>,
+    cleanup: C,
+) -> std::io::Result<()>
+where
+    C: FnOnce() -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    // Registry drops request task aborts before the core waits for owned leases.
+    drop(owner);
+    let cleanup = cleanup()
+        .await
+        .map_err(|_| std::io::Error::other("Sidecar cleanup failed during shutdown"));
+    result.and(cleanup)
+}
+
+async fn serve_with_cleanup<R, W, C, F>(
+    input: R,
+    output: W,
+    limit: usize,
+    cleanup: C,
+) -> std::io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+    C: FnOnce() -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    turbo_surf_mcp::validate_output_policy().map_err(std::io::Error::other)?;
+    let mut session = Session::new();
+    let result = serve_session(&mut session, input, output, limit).await;
+    finish_owner(session, result, cleanup).await
+}
+
+async fn serve_session<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    session: &mut Session,
+    input: R,
     mut output: W,
     limit: usize,
 ) -> std::io::Result<()> {
-    turbo_surf_mcp::validate_output_policy().map_err(std::io::Error::other)?;
-    let mut session = Session::new();
     let mut lines = BoundedLines::new(input, limit);
     let mut pending = VecDeque::new();
     loop {
         if let Some(next) = pending.pop_front() {
             match next {
                 Pending::Request(request) => {
-                    execute(&mut session, request, &mut lines, &mut pending, &mut output).await?
+                    execute(session, request, &mut lines, &mut pending, &mut output).await?
                 }
                 Pending::Response(response) => write(&mut output, &response).await?,
             }
@@ -432,3 +480,100 @@ mod event_tests;
 #[cfg(test)]
 #[path = "opening_stdio_tests.rs"]
 mod opening_stdio_tests;
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::AsyncBufReadExt;
+
+    struct Owner<'a>(&'a Cell<bool>);
+    impl Drop for Owner<'_> {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    #[tokio::test]
+    async fn owner_is_dropped_before_cleanup_and_cleanup_errors_are_redacted() {
+        let dropped = Cell::new(false);
+        let error = finish_owner(Owner(&dropped), Ok(()), || async {
+            assert!(dropped.get());
+            Err("private proxy credential must not escape".to_owned())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Other);
+        assert_eq!(error.to_string(), "Sidecar cleanup failed during shutdown");
+    }
+
+    #[tokio::test]
+    async fn eof_flushes_queued_replies_then_waits_for_owned_cleanup() {
+        let input = b"{\"id\":1,\"method\":\"ping\"}\n{\"id\":2,\"method\":\"ping\"}\n";
+        let (client, output) = tokio::io::duplex(4096);
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        let finished = Cell::new(false);
+        let server = async {
+            let result = serve_with_cleanup(&input[..], output, MAX_REQUEST_BYTES, || async move {
+                entered.send(()).unwrap();
+                released.await.unwrap();
+                Ok(())
+            })
+            .await;
+            finished.set(true);
+            result
+        };
+        let observer = async {
+            ready.await.unwrap();
+            assert!(!finished.get());
+            let mut replies = tokio::io::BufReader::new(client).lines();
+            for id in [1, 2] {
+                let value: Value =
+                    serde_json::from_str(&replies.next_line().await.unwrap().unwrap()).unwrap();
+                assert_eq!(value, json!({"jsonrpc":"2.0","id":id,"result":{}}));
+            }
+            assert!(!finished.get());
+            release.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(server, observer);
+        result.unwrap();
+        assert!(finished.get());
+    }
+
+    struct BrokenOutput;
+    impl AsyncWrite for BrokenOutput {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _bytes: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "closed peer",
+            )))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_output_still_awaits_cleanup_and_preserves_transport_error() {
+        let called = Cell::new(false);
+        let input = b"{\"id\":1,\"method\":\"ping\"}\n";
+        let error = serve_with_cleanup(&input[..], BrokenOutput, MAX_REQUEST_BYTES, || async {
+            called.set(true);
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert!(called.get());
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+}

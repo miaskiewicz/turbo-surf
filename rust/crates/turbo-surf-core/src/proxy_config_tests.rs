@@ -35,7 +35,7 @@ fn explicit_proxy_values_validate_without_exposing_credentials() {
         assert!(!setting.check().err().unwrap().contains("privatepass"));
     }
     assert!(parse_proxy(&format!("http://{}", "a".repeat(4097))).is_err());
-    for scheme in ["socks4", "socks4a", "socks5", "socks5h", "ftp", "file"] {
+    for scheme in ["socks4a", "ftp", "file"] {
         let value = format!("{scheme}://proxy.example.test/");
         assert_eq!(
             Setting::parse(Some(OsStr::new(&value))).check(),
@@ -185,7 +185,7 @@ async fn https_connect_preserves_private_trust_and_keeps_proxy_auth_out_of_origi
 async fn invalid_proxy_clients_build_without_panicking_and_cannot_dial_literal_ips() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/must-not-arrive", listener.local_addr().unwrap());
-    for value in ["not-valid", "socks5://proxy.example.test/"] {
+    for value in ["not-valid", "socks4a://proxy.example.test/"] {
         let setting = Setting::parse(Some(OsStr::new(value)));
         let client = setting
             .apply(crate::net::client_builder())

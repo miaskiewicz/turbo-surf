@@ -8,13 +8,15 @@ use tower::{Layer, Service};
 
 const VARIABLE: &str = "TURBO_SURF_PROXY";
 const INVALID: &str = "Invalid TURBO_SURF_PROXY configuration";
-const UNSUPPORTED: &str = "TURBO_SURF_PROXY supports HTTP and HTTPS native proxies only";
+const UNSUPPORTED: &str = "TURBO_SURF_PROXY supports HTTP, HTTPS, SOCKS4 and SOCKS5 proxies only";
+const SOCKS_AUTH: &str = "SOCKS proxy authentication is unsupported by the managed browser";
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Clone, Copy, Debug)]
 enum ConfigError {
     Invalid,
     Unsupported,
+    SocksAuth,
 }
 
 impl ConfigError {
@@ -22,14 +24,20 @@ impl ConfigError {
         match self {
             Self::Invalid => INVALID,
             Self::Unsupported => UNSUPPORTED,
+            Self::SocksAuth => SOCKS_AUTH,
         }
     }
 }
 
 enum Setting {
     Absent,
-    Configured(Box<http::Proxy>),
+    Configured(Box<NativeProxy>),
     Invalid(ConfigError),
+}
+
+struct NativeProxy {
+    proxy: http::Proxy,
+    socks4: bool,
 }
 
 impl Setting {
@@ -57,11 +65,19 @@ impl Setting {
     fn apply(&self, builder: http::ClientBuilder) -> http::ClientBuilder {
         match self {
             Self::Absent => builder,
-            Self::Configured(proxy) => builder.no_proxy().proxy(proxy.as_ref().clone()),
+            Self::Configured(proxy) => builder.no_proxy().proxy(proxy.proxy.clone()),
             // Infallible public client factories must not panic or dial directly
             // on bad host configuration. This layer rejects before name lookup.
             Self::Invalid(_) => builder.no_proxy().connector_layer(RejectConnector),
         }
+    }
+
+    fn standard(&self, builder: http::ClientBuilder) -> http::ClientBuilder {
+        let builder = self.apply(builder);
+        if matches!(self, Self::Configured(proxy) if proxy.socks4) {
+            return builder.dns_resolver(std::sync::Arc::new(Socks4System));
+        }
+        builder
     }
 }
 
@@ -80,15 +96,23 @@ pub fn configured() -> bool {
     !matches!(current(), Setting::Absent)
 }
 
+pub(crate) fn validate_value(value: &str) -> Result<(), &'static str> {
+    parse_proxy(value).map(|_| ()).map_err(ConfigError::message)
+}
+
 pub(crate) fn apply(builder: http::ClientBuilder) -> http::ClientBuilder {
     current().apply(builder)
+}
+
+pub(crate) fn standard(builder: http::ClientBuilder) -> http::ClientBuilder {
+    current().standard(builder)
 }
 
 pub(crate) fn request(builder: http::RequestBuilder) -> Result<http::RequestBuilder, &'static str> {
     check()?;
     #[cfg(feature = "impersonate")]
     if let Setting::Configured(proxy) = current() {
-        return Ok(builder.proxy(proxy.as_ref().clone()));
+        return Ok(builder.proxy(proxy.proxy.clone()));
     }
     Ok(builder)
 }
@@ -150,22 +174,53 @@ fn proxy_url(value: &str) -> Result<url::Url, ConfigError> {
     {
         return Err(ConfigError::Invalid);
     }
-    let url = url::Url::parse(value).map_err(|_| ConfigError::Invalid)?;
-    if !matches!(url.scheme(), "http" | "https") {
+    let mut url = url::Url::parse(value).map_err(|_| ConfigError::Invalid)?;
+    if !matches!(
+        url.scheme(),
+        "http" | "https" | "socks4" | "socks5" | "socks5h"
+    ) {
         return Err(ConfigError::Unsupported);
     }
     if url.host_str().is_none()
-        || url.path() != "/"
+        || !matches!(url.path(), "" | "/")
         || url.query().is_some()
         || url.fragment().is_some()
     {
         return Err(ConfigError::Invalid);
     }
+    normalize_socks(value, &mut url)?;
     Ok(url)
 }
 
-fn parse_proxy(value: &str) -> Result<http::Proxy, ConfigError> {
+fn normalize_socks(value: &str, url: &mut url::Url) -> Result<(), ConfigError> {
+    if url.scheme().starts_with("socks") && authority_has_userinfo(value) {
+        return Err(ConfigError::SocksAuth);
+    }
+    if url.scheme().starts_with("socks") {
+        let host = url::Host::parse(url.host_str().ok_or(ConfigError::Invalid)?)
+            .map_err(|_| ConfigError::Invalid)?
+            .to_string();
+        url.set_host(Some(&host))
+            .map_err(|_| ConfigError::Invalid)?;
+    }
+    if url.scheme() == "socks5" {
+        url.set_scheme("socks5h")
+            .map_err(|_| ConfigError::Invalid)?;
+    }
+    Ok(())
+}
+
+fn authority_has_userinfo(value: &str) -> bool {
+    value.split_once("://").is_some_and(|(_, rest)| {
+        rest.split(['/', '?', '#'])
+            .next()
+            .is_some_and(|authority| authority.contains('@'))
+    })
+}
+
+fn parse_proxy(value: &str) -> Result<NativeProxy, ConfigError> {
     let mut url = proxy_url(value)?;
+    let socks4 = url.scheme() == "socks4";
     let auth = !url.username().is_empty() || url.password().is_some();
     let username = credential(url.username())?;
     let password = credential(url.password().unwrap_or_default())?;
@@ -175,11 +230,26 @@ fn parse_proxy(value: &str) -> Result<http::Proxy, ConfigError> {
     url.set_username("").map_err(|_| ConfigError::Invalid)?;
     url.set_password(None).map_err(|_| ConfigError::Invalid)?;
     let proxy = http::Proxy::all(url.as_str()).map_err(|_| ConfigError::Invalid)?;
-    Ok(if auth {
+    let proxy = if auth {
         proxy.basic_auth(&username, &password)
     } else {
         proxy
-    })
+    };
+    Ok(NativeProxy { proxy, socks4 })
+}
+
+struct Socks4System;
+
+impl http::dns::Resolve for Socks4System {
+    fn resolve(&self, name: http::dns::Name) -> http::dns::Resolving {
+        let name = name.as_str().to_owned();
+        Box::pin(async move {
+            let addresses = tokio::net::lookup_host((name.as_str(), 0)).await?;
+            let mut addresses: Vec<_> = addresses.collect();
+            addresses.sort_by_key(|address| !address.is_ipv4());
+            Ok(Box::new(addresses.into_iter()) as http::dns::Addrs)
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -211,3 +281,11 @@ impl<S: Service<R>, R> Service<R> for Rejected<S> {
 #[cfg(test)]
 #[path = "proxy_config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "proxy_socks_tests.rs"]
+mod socks_tests;
+
+#[cfg(test)]
+#[path = "proxy_socks_tls_tests.rs"]
+mod socks_tls_tests;

@@ -788,7 +788,7 @@ pub(crate) fn websocket_client_builder(
         }
         apply_emulation(http::Client::builder(), emulation)
     };
-    let builder = crate::proxy_config::apply(
+    let builder = crate::proxy_config::standard(
         builder
             .redirect(http::redirect::Policy::none())
             .pool_max_idle_per_host(0),
@@ -874,7 +874,7 @@ fn request_order(
 }
 
 fn client(policy: http::redirect::Policy) -> http::Result<http::Client> {
-    crate::proxy_config::apply(emulate(http::Client::builder().redirect(policy))).build()
+    crate::proxy_config::standard(emulate(http::Client::builder().redirect(policy))).build()
 }
 
 /// A tuned, reusable client (HTTP/2 via ALPN, kept-warm pool, auto-redirect ≤20).
@@ -891,7 +891,7 @@ pub fn build_client() -> http::Client {
 /// Use this seam when an embedder needs a private certificate store; normal
 /// browsing retains the configured backend's certificate verification.
 pub fn client_builder() -> http::ClientBuilder {
-    crate::proxy_config::apply(emulate(
+    crate::proxy_config::standard(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::limited(20))
             .pool_idle_timeout(std::time::Duration::from_secs(90)),
@@ -1087,7 +1087,7 @@ pub async fn send_report_request(
 }
 
 pub(crate) fn build_browser_client() -> http::Client {
-    crate::proxy_config::apply(emulate(
+    crate::proxy_config::standard(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::none())
             .pool_idle_timeout(std::time::Duration::from_secs(90)),

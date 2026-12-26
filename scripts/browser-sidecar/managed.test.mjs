@@ -918,3 +918,138 @@ test("explicit proxy launch options subtract Chromium's implicit loopback bypass
   await run(request(), CONFIG, direct.deps);
   assert.equal(direct.calls.find(([name]) => name === "launch")[2].proxy, undefined);
 });
+
+test("SOCKS browser endpoint normalization preserves modes and maps only the 5h alias", () => {
+  for (const scheme of ["socks4", "socks5", "socks5h"]) {
+    const canonical = scheme === "socks5h" ? "socks5" : scheme;
+    assert.deepEqual(proxyOptions(`${scheme}://127.0.0.1:1080`), {
+      server: `${canonical}://127.0.0.1:1080`,
+      bypass: "<-loopback>",
+    });
+    assert.deepEqual(proxyOptions(`${scheme}://proxy.example.test`), {
+      server: `${canonical}://proxy.example.test`,
+      bypass: "<-loopback>",
+    });
+    assert.deepEqual(proxyOptions(`${scheme}://[::1]:1080`), {
+      server: `${canonical}://[::1]:1080`,
+      bypass: "<-loopback>",
+    });
+  }
+  assert.deepEqual(proxyOptions("SOCKS5H://127.0.0.1:1080/"), {
+    server: "socks5://127.0.0.1:1080",
+    bypass: "<-loopback>",
+  });
+});
+
+test("all raw SOCKS userinfo forms fail instead of silently dropping authentication", () => {
+  for (const scheme of ["socks4", "socks5", "socks5h"]) {
+    for (const auth of ["user:secret", "user", ":secret", "", ":", "%75ser:secret", "%00"]) {
+      assert.throws(
+        () => proxyOptions(`${scheme}://${auth}@proxy.example.test:1080`),
+        /unsupported_socks_auth/,
+      );
+    }
+  }
+  assert.deepEqual(proxyOptions("http://user:p%3Ass@proxy.example.test:3128"), {
+    server: "http://proxy.example.test:3128",
+    bypass: "<-loopback>",
+    username: "user",
+    password: "p:ss",
+  });
+  assert.deepEqual(proxyOptions("https://proxy.example.test:443"), {
+    server: "https://proxy.example.test",
+    bypass: "<-loopback>",
+  });
+});
+
+test("unsupported SOCKS variants and malformed endpoints reject without direct fallback", () => {
+  for (const value of [
+    "socks4a://proxy.example.test:1080",
+    "socks://proxy.example.test:1080",
+    "socks5://proxy.example.test:0/path",
+    "socks5://proxy.example.test/?x",
+    "socks5://proxy.example.test/#x",
+    "socks5://",
+    "socks5://host:65536",
+    "socks5://proxy.example.test/child",
+    " socks5://proxy.example.test",
+    "socks5://proxy.example.test ",
+    "http://proxy.example.test\\path",
+  ]) {
+    assert.throws(() => proxyOptions(value), /invalid_proxy/);
+  }
+});
+
+test("SOCKS4 rejects literal IPv6 targets before any browser work but keeps local IPv4 DNS", () => {
+  assert.throws(
+    () => request({ url: "http://[::1]/", proxy: "socks4://127.0.0.1:1080" }),
+    /unsupported_socks4_ipv6_target/,
+  );
+  assert.equal(
+    request({ url: "http://127.0.0.1/", proxy: "socks4://127.0.0.1:1080" }).proxy.server,
+    "socks4://127.0.0.1:1080",
+  );
+  assert.equal(
+    request({ url: "http://localhost/", proxy: "socks4://127.0.0.1:1080" }).proxy.server,
+    "socks4://127.0.0.1:1080",
+  );
+  assert.equal(
+    request({ url: "http://[::1]/", proxy: "socks5h://127.0.0.1:1080" }).proxy.server,
+    "socks5://127.0.0.1:1080",
+  );
+});
+
+test("SOCKS5 alias reaches browser launch as canonical remote-DNS protocol", async () => {
+  const url = "http://owned-random.invalid/proof";
+  const f = fixture({ finalUrl: url, cookies: [] });
+  await run(request({ url, proxy: "socks5h://127.0.0.1:1080" }), CONFIG, f.deps);
+  assert.deepEqual(f.calls.find(([name]) => name === "launch")[2].proxy, {
+    server: "socks5://127.0.0.1:1080",
+    bypass: "<-loopback>",
+  });
+});
+
+test("SOCKS validation errors reach CLI failure before profile or browser creation", async () => {
+  for (const patch of [
+    { proxy: "socks5h://@proxy.example.test:1080" },
+    { url: "http://[::1]/", proxy: "socks4://127.0.0.1:1080" },
+  ]) {
+    const { io, output } = ioFixture(JSON.stringify({ version: 1, url: URL, ...patch }));
+    const f = fixture();
+    assert.equal(await cli(["--browser", "/owned/chrome"], io, f.deps), 1);
+    assert.equal(f.calls.length, 0);
+    assert.equal(output.stdout, "");
+    assert.equal(output.stderr, "managed_sidecar: navigation_failed\n");
+  }
+});
+
+test("SOCKS proxy hosts use native-compatible special-host canonicalization without losing ports", () => {
+  for (const scheme of ["socks4", "socks5", "socks5h"]) {
+    const canonical = scheme === "socks5h" ? "socks5" : scheme;
+    assert.equal(
+      proxyOptions(`${scheme}://%65xample.test:80`).server,
+      `${canonical}://example.test:80`,
+    );
+    assert.equal(
+      proxyOptions(`${scheme}://täst.example:80`).server,
+      `${canonical}://xn--tst-qla.example:80`,
+    );
+    assert.equal(
+      proxyOptions(`${scheme}://PROXY.EXAMPLE:1080`).server,
+      `${canonical}://proxy.example:1080`,
+    );
+    assert.equal(proxyOptions(`${scheme}://[0:0::1]:80`).server, `${canonical}://[::1]:80`);
+  }
+});
+
+test("invalid opaque SOCKS proxy hosts reject before any profile or browser is created", async () => {
+  for (const host of ["%40host", "%2fhost", "%23host", "%3fhost", "%00host"]) {
+    const proxy = `socks5h://${host}:1080`;
+    assert.throws(() => proxyOptions(proxy), /invalid_proxy/);
+    const { io, output } = ioFixture(JSON.stringify({ version: 1, url: URL, proxy }));
+    const f = fixture();
+    assert.equal(await cli(["--browser", "/owned/chrome"], io, f.deps), 1);
+    assert.equal(f.calls.length, 0);
+    assert.equal(output.stdout, "");
+  }
+});

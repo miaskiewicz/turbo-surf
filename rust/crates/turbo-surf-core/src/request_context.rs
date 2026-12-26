@@ -460,7 +460,11 @@ impl ClientHints {
         self.1.set_offline(offline)
     }
     /// Configure a trusted host transport while preserving native transport pools and hints.
-    /// Manual redirect admission is enforced after this builder factory returns.
+    /// Pass this owner in `FetchOptions::client_hints` with `client: None` for the
+    /// portable custom-client route. The configured host proxy wraps each factory
+    /// result without replacing caller trust, timeout or pool settings. Manual
+    /// redirect admission is enforced after the factory returns. The factory is
+    /// shared by clones and invoked separately for manual and upload pools.
     pub fn with_client_builder(
         builder: impl Fn() -> Result<crate::http_backend::ClientBuilder, crate::net::HttpError>
             + Send

@@ -26,6 +26,7 @@ reqwest = { version = "0.12", default-features = false, features = [
     "brotli",
     "deflate",
     "stream",
+    "socks",
 ] }
 # BoringSSL-backed client for the `impersonate` feature (see [features]).
 # `stream` for incremental body reads (byte-cap enforcement); the codec features
@@ -38,6 +39,7 @@ wreq = { package = "turbo-surf-wreq", version = "=0.16.8", default-features = fa
     "tokio-rt",
     "chromium-roots",
     "stream",
+    "socks",
     "gzip",
     "brotli",
     "deflate",
@@ -74,7 +76,8 @@ brotli-decompressor = "=6.0.1"
 zstd = "0.13"
 
 # Modern Reporting API requests have no Accept default; reqwest inserts one.
-hyper-util = { version="0.1", features=["client-legacy", "tokio", "http1"] }
+# 0.1.21 fixes the extra SOCKS4 USERID NUL in the rustls connector.
+hyper-util = { version="=0.1.21", features=["client-legacy", "tokio", "http1"] }
 http-body-util = "0.1"
 hyper-rustls = { version="0.27", default-features=false, features=["http1", "ring", "tls12"] }
 rustls = { version="0.23", default-features=false, features=["ring", "std", "tls12"] }

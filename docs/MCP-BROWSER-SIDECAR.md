@@ -63,11 +63,36 @@ session domain authority aborts pending provisioning work.
 The sidecar uses a fresh private browser profile for each call. It navigates the
 real page, collects actual browser cookie records, and returns real HTTP/browser
 evidence. The caller's jar is not shared across named sessions. Proxy configuration
-uses `TURBO_SURF_PROXY` for mint and native HTTP replay. HTTP and HTTPS proxy
-URLs support bounded percent-decoded Basic credentials. Native configuration is
+uses `TURBO_SURF_PROXY` for mint and native HTTP replay. HTTP/HTTPS proxies
+support bounded percent-decoded Basic credentials. SOCKS4 uses local IPv4 target
+DNS; SOCKS5 and its SOCKS5h alias use proxy target DNS. Shared SOCKS routing
+rejects credentials, including empty userinfo markers, and SOCKS4a. See the
+[proxy route contract](NETWORK-PROXY.md). Native configuration is
 fixed at first transport use; restart to change it. An explicit proxy overrides
 system bypass and the browser's implicit loopback bypass. Bad settings fail
 before network or browser launch; no direct fallback occurs.
+
+Cancellation stops the operation and starts owned process retirement. On Unix,
+cleanup first sends TERM so the Node driver can close its detached Chrome child;
+it waits for both the command and its process group before removing the profile.
+A separate cleanup budget allows three seconds of graceful retirement and two
+seconds after forced termination. This does not change the operation deadline.
+If forced shutdown cannot certify detached browser retirement, cleanup reports an
+error and retains the owned profile for diagnosis instead of claiming success.
+
+Configured external commands are trusted host code. On Unix, native supervision
+owns the command's process group; a custom adapter must keep its subprocesses in
+that group or close its detached children when terminated. This is not a process
+namespace or container boundary. The supplied managed driver handles termination
+and closes its detached Chrome before it exits. Windows uses a whole-process job.
+A completed native drain certifies its owned supervision work; it cannot certify
+an arbitrary custom command that violates that child-ownership contract.
+
+A cancellation reply is not a cleanup acknowledgement. At stdio EOF, Surf drops
+the session, aborts its owned work, and drains sidecar cleanup before the runtime
+exits. The drain has an eight-second bound and reports failure explicitly.
+Embedders that stop their own runtime must first stop new sidecar work and await
+`turbo_surf_core::browser_sidecar::drain_cleanup()`.
 
 A mint preserves domain, host-only, path, Secure, HttpOnly, SameSite, and real
 expiry, including session cookies and server deletions. It rejects invalid,
@@ -119,11 +144,13 @@ The shared native/caller profile bridge is [#647](https://github.com/miaskiewicz
 Measured full-profile/UA-CH reconciliation is [#648](https://github.com/miaskiewicz/turbo-surf/issues/648).
 The current major check is implemented; a native158/browser159 mismatch stays visible.
 
-HTTP/HTTPS routes are implemented. Extra proxy support is tracked separately:
-[SOCKS](https://github.com/miaskiewicz/turbo-surf/issues/650),
+Shared HTTP/HTTPS and SOCKS4/5 routes use the configured endpoint. Remaining
+raw proxy routes are tracked separately:
 [rustls raw reports](https://github.com/miaskiewicz/turbo-surf/issues/651),
 [raw ws](https://github.com/miaskiewicz/turbo-surf/issues/652),
-[rustls wss](https://github.com/miaskiewicz/turbo-surf/issues/653), and
-[opaque external rustls clients](https://github.com/miaskiewicz/turbo-surf/issues/654).
+[rustls wss](https://github.com/miaskiewicz/turbo-surf/issues/653).
 These routes fail explicitly when the configured proxy cannot be enforced.
-ClientHints builder factories preserve custom trust through the supported route.
+[Custom fetch clients](CUSTOM-FETCH-CLIENTS.md) use the supported ClientHints
+builder factory while retaining trust, timeout, pooling and network authority.
+Opaque external reqwest clients still fail closed when proxy enforcement cannot
+be verified; this supported route does not retrofit such a client.

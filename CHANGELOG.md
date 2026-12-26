@@ -2,6 +2,12 @@
 
 ## [0.8.11] - Unreleased
 
+- Add shared native/browser SOCKS4 and SOCKS5 routing with explicit DNS and
+  authentication limits, npm bypass protection, and caller-builder proxy proof
+  (#650, #654). Use reviewed Hyper utility 0.1.21 for correct rustls SOCKS4 wire
+  framing. See [proxy routing](docs/NETWORK-PROXY.md) and
+  [custom fetch clients](docs/CUSTOM-FETCH-CLIENTS.md).
+
 - Add evidence-led `detect_strategy` and opt-in `set_mode:auto` for native
   navigation, crawl, and batch (#591). Decisions compare actual fetch/render
   content and retain failed recovery evidence. See

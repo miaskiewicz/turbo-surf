@@ -760,7 +760,9 @@ async fn reaped_child_cannot_acquire_group_ownership_or_keep_its_profile() {
     let mut child = command.spawn().unwrap();
     assert!(child.wait().await.unwrap().success());
     assert!(child.id().is_none());
-    let error = OwnedChild::new(child, Some(profile)).await.err();
+    let mut owned = OwnedChild::new(Some(profile)).unwrap();
+    let error = owned.attach(child).err();
+    owned.cleanup().await.unwrap();
     assert_eq!(error.as_deref(), Some("sidecar: process ID unavailable"));
     assert!(
         !saved.exists(),
@@ -788,7 +790,8 @@ fn dropping_owned_child_outside_runtime_reaps_before_removing_profile() {
         configure_group(&mut command);
         let child = command.spawn().unwrap();
         let pid = i32::try_from(child.id().unwrap()).unwrap();
-        let owned = OwnedChild::new(child, Some(profile)).await.unwrap();
+        let mut owned = OwnedChild::new(Some(profile)).unwrap();
+        owned.attach(child).unwrap();
         (owned, path, pid)
     });
     assert!(tokio::runtime::Handle::try_current().is_err());

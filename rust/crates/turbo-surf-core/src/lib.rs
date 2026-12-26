@@ -77,3 +77,6 @@ mod transport_priority;
 
 #[cfg(test)]
 mod network_access_transport_tests;
+
+#[cfg(test)]
+mod client_factory_tests;

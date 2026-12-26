@@ -82,8 +82,10 @@ cookie records; older map envelopes remain explicitly unscoped. Identity headers
 alone do not count as a new credential. Fallback keeps scoped metadata from the
 provider that succeeds.
 
-`TURBO_SURF_PROXY` configures shared HTTP/HTTPS proxy routing for native HTTP
-and the managed browser. The native setting is fixed at first transport use;
+`TURBO_SURF_PROXY` configures shared HTTP/HTTPS and SOCKS4/5 proxy routing for
+native HTTP and the managed browser. SOCKS4 uses local IPv4 target DNS; SOCKS5
+(and SOCKS5h) uses proxy target DNS. Shared SOCKS credentials and SOCKS4a reject.
+See the [proxy route contract](NETWORK-PROXY.md). The native setting is fixed at first transport use;
 restart after changing it. Explicit routing overrides system/no-proxy bypass,
 including the browser's implicit loopback bypass. Malformed or unsupported proxy
 settings fail before network contact or mint; there is no direct fallback.

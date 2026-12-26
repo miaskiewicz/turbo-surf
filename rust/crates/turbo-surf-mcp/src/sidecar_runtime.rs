@@ -247,10 +247,49 @@ async fn ready(root: &Path, node: &Path, runner: &impl Runner) -> Result<String,
 
 fn npm_command(root: &Path) -> CommandSpec {
     let proxy = std::env::var_os("TURBO_SURF_PROXY");
-    npm_command_with_proxy(root, proxy.as_deref())
+    let node_options = std::env::var_os("NODE_OPTIONS");
+    npm_command_with_proxy(root, proxy.as_deref(), node_options.as_deref())
 }
 
-fn npm_command_with_proxy(root: &Path, proxy: Option<&std::ffi::OsStr>) -> CommandSpec {
+fn socks4_node_options(
+    proxy: &std::ffi::OsStr,
+    inherited: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
+    let scheme = proxy
+        .to_str()
+        .and_then(|value| url::Url::parse(value).ok())?;
+    if scheme.scheme() != "socks4" {
+        return None;
+    }
+    let mut options = inherited.unwrap_or_default().to_owned();
+    if !options.is_empty() {
+        options.push(" ");
+    }
+    // npm's SOCKS4 agent uses dns.lookup without a family hint. The first
+    // localhost result must be IPv4; keep every existing host Node option.
+    options.push("--dns-result-order=ipv4first");
+    Some(options)
+}
+
+fn npm_effective_proxy(proxy: &std::ffi::OsStr) -> std::ffi::OsString {
+    let remote_dns = proxy
+        .to_str()
+        .and_then(|value| value.split_once(':'))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("socks5"));
+    match remote_dns {
+        // Shared SOCKS5 means proxy DNS. npm's raw socks5 spelling means local
+        // DNS, so alter only the child scheme and keep the rest byte-for-byte.
+        Some((_, remainder)) => format!("socks5h:{remainder}").into(),
+        None => proxy.to_owned(),
+    }
+}
+
+fn npm_command_with_proxy(
+    root: &Path,
+    proxy: Option<&std::ffi::OsStr>,
+    node_options: Option<&std::ffi::OsStr>,
+) -> CommandSpec {
+    let proxy = proxy.filter(|proxy| !proxy.is_empty());
     #[cfg(not(windows))]
     let command = CommandSpec::new("npm")
         .arg("ci")
@@ -262,18 +301,38 @@ fn npm_command_with_proxy(root: &Path, proxy: Option<&std::ffi::OsStr>) -> Comma
         .arg("/d")
         .arg("/s")
         .arg("/c")
-        .arg("npm.cmd ci --ignore-scripts --no-audit --no-fund");
+        .arg(if proxy.is_some() {
+            "npm.cmd ci --ignore-scripts --no-audit --no-fund --noproxy="
+        } else {
+            "npm.cmd ci --ignore-scripts --no-audit --no-fund"
+        });
     let mut command = command
         .current_dir(root)
         .env("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")
         .env("PATCHRIGHT_SKIP_BROWSER_DOWNLOAD", "1")
         .env("npm_config_update_notifier", "false");
-    if let Some(proxy) = proxy.filter(|proxy| !proxy.is_empty()) {
+    if let Some(proxy) = proxy {
+        let effective_proxy = npm_effective_proxy(proxy);
+        #[cfg(not(windows))]
+        {
+            command = command.arg("--noproxy=");
+        }
         command = command
-            .env("HTTP_PROXY", proxy)
-            .env("HTTPS_PROXY", proxy)
-            .env("npm_config_proxy", proxy)
-            .env("npm_config_https_proxy", proxy);
+            .env("HTTP_PROXY", &effective_proxy)
+            .env("HTTPS_PROXY", &effective_proxy)
+            .env("http_proxy", &effective_proxy)
+            .env("https_proxy", &effective_proxy)
+            .env("npm_config_proxy", &effective_proxy)
+            .env("npm_config_https_proxy", &effective_proxy)
+            .env("NPM_CONFIG_PROXY", &effective_proxy)
+            .env("NPM_CONFIG_HTTPS_PROXY", &effective_proxy)
+            .env("NO_PROXY", "")
+            .env("no_proxy", "")
+            .env("npm_config_noproxy", "")
+            .env("NPM_CONFIG_NOPROXY", "");
+        if let Some(options) = socks4_node_options(proxy, node_options) {
+            command = command.env("NODE_OPTIONS", options);
+        }
     }
     command
 }

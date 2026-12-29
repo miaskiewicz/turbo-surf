@@ -92,7 +92,8 @@
       "harness/detection/fixtures/engine_default_chrome156.json",
       "harness/detection/fixtures/web-transport-session-chrome156.json",
       "harness/detection/fixtures/worker-web-transport-chrome156.json",
-      "harness/detection/fixtures/worker-blob-chrome156.json"
+      "harness/detection/fixtures/worker-blob-chrome156.json",
+      "rust/crates/turbo-surf-core/tests/fixtures/browser-profile-chrome159-r3.json"
     ]
   }
 }

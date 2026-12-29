@@ -1,0 +1,76 @@
+{
+  "source": "actual-managed-648-r3/observed.json",
+  "sourceSha256": "fb322a5d501cf232f73f55c6f7920134f88439a3ca8428fd0bd5206019cdb820",
+  "sourceBytes": 72169,
+  "managedSha256": "acd7eb58f791a98d608160f9d156ae2a5f1a53a480216279982557bdf1275710",
+  "browserSha256": "52ceb7e3755e2e27cfbf1ae0d21c8f78432cca48e3bd89d18f8a527ec7e77b78",
+  "inputProfileSha256": "68c8a77186c3222b071fa3eb66f85a043beeebe613321a9065e408b0733c1d19",
+  "packageVersion": "v1.59.4",
+  "runtimeExecutedByParent": true,
+  "extraction": "verbatim UTF-8 JSON object spans; no response or profile value normalization",
+  "excluded": "outer lifecycle/profile paths/PIDs/extra logs and pending cancellation with no response",
+  "fixtureSha256": "0de32b34d11ee80eaa342ee4fc9b51d99437b0e37bef379652058f3b2af81cdc",
+  "fixtureBytes": 75334,
+  "cases": [
+    {
+      "mode": "low",
+      "responsePath": "results[0].result",
+      "responseOffsetBytes": 1006,
+      "responseLengthBytes": 12142,
+      "responseSha256": "9f56422bb9115544bba221e8c37afa8ea3a8fde284ec9f2993d896119d1ccbf1",
+      "profilePath": "results[0].result.identity.profileApplication.requested",
+      "profileOffsetBytes": 3011,
+      "profileLengthBytes": 3016,
+      "profileSha256": "b1cd4f43de39a846b61b908dc8c67222e579bf0cfe3cd496b9180d59f0151632",
+      "extractedCaseSha256": "9d081b8d93abb089ae521bc8f1b79880d3e051cfdda6c7eb2f6db0abb7ae968c"
+    },
+    {
+      "mode": "high",
+      "responsePath": "results[1].result",
+      "responseOffsetBytes": 14852,
+      "responseLengthBytes": 12643,
+      "responseSha256": "f6caeb70eed0a3999a30dcfe1743fd27ebf75250c356a46acd1ea8ecb55cc671",
+      "profilePath": "results[1].result.identity.profileApplication.requested",
+      "profileOffsetBytes": 16858,
+      "profileLengthBytes": 3016,
+      "profileSha256": "b1cd4f43de39a846b61b908dc8c67222e579bf0cfe3cd496b9180d59f0151632",
+      "extractedCaseSha256": "4a153517253169e88c8cc9432920a46e058703f5282a8c2675e4429cc4fb432f"
+    },
+    {
+      "mode": "realm",
+      "responsePath": "results[2].result",
+      "responseOffsetBytes": 29630,
+      "responseLengthBytes": 12183,
+      "responseSha256": "3f8e6146810d756c8c6c61e78c86072945030ebfc984574c45f92ada52fcdacb",
+      "profilePath": "results[2].result.identity.profileApplication.requested",
+      "profileOffsetBytes": 31637,
+      "profileLengthBytes": 3016,
+      "profileSha256": "b1cd4f43de39a846b61b908dc8c67222e579bf0cfe3cd496b9180d59f0151632",
+      "extractedCaseSha256": "71b93415cfbfbf6b4b86638926cb0dd03247b1a504b437e3558752987f048d05"
+    },
+    {
+      "mode": "missing",
+      "responsePath": "results[3].result",
+      "responseOffsetBytes": 43524,
+      "responseLengthBytes": 11315,
+      "responseSha256": "5777143122c9d308eaf2a5c4fcac161a94521ccf6da68618d505a80a8b40a0b5",
+      "profilePath": "results[3].result.identity.profileApplication.requested",
+      "profileOffsetBytes": 45533,
+      "profileLengthBytes": 3016,
+      "profileSha256": "b1cd4f43de39a846b61b908dc8c67222e579bf0cfe3cd496b9180d59f0151632",
+      "extractedCaseSha256": "819a7e72e484a2e557c94e586a8a72bc40249491b87a929ae01e852a8c8dd852"
+    },
+    {
+      "mode": "partial",
+      "responsePath": "results[4].result",
+      "responseOffsetBytes": 56554,
+      "responseLengthBytes": 11717,
+      "responseSha256": "65d394447d1a1c6f07d52e737d84d9547a615d7f328cea1ee8ad7fad47b2c05e",
+      "profilePath": "results[4].result.identity.profileApplication.requested",
+      "profileOffsetBytes": 58563,
+      "profileLengthBytes": 3016,
+      "profileSha256": "b1cd4f43de39a846b61b908dc8c67222e579bf0cfe3cd496b9180d59f0151632",
+      "extractedCaseSha256": "173856f886606e89c106564f0639ed37914c4eca07ddcca55fb0633424e744ca"
+    }
+  ]
+}

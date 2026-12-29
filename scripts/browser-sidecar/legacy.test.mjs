@@ -270,6 +270,7 @@ function browserFixture(options = {}) {
     frame: () => frame,
     status: () => options.status ?? 200,
     request: () => ({
+      url: () => TARGET,
       isNavigationRequest: () => true,
       allHeaders: async () => options.headers ?? { "user-agent": "Chrome/158" },
     }),
@@ -285,6 +286,7 @@ function browserFixture(options = {}) {
     evaluate: async (fn) => {
       if (fn.name === "browserProfile") return { webdriver: false };
       if (fn.name === "profileObservations") return options.observations ?? {};
+      if (fn.name === "observeUserAgentData") return fn({});
       return "<main>Useful page</main>";
     },
   });
@@ -539,6 +541,11 @@ test("legacy profile reaches managed CDP while its real token envelope is retain
   assert.equal(value.ttlMs, null);
   assert.equal(value.identity.profileApplication.requested.native.chromeMajor, 158);
   assert.equal(value.identity.profileApplication.observed.browserVersion, "159.0.8154.112");
+  assert.equal(value.identity.profileApplication.observed.userAgentData.status, "unavailable");
+  assert.deepEqual(value.identity.profileApplication.observed.clientHints.requests, [
+    { url: TARGET, phase: "navigation", headers: {} },
+  ]);
+  assert.equal(value.headers["sec-ch-ua"], undefined);
   assert.equal(value.identity.profileApplication.certified, false);
   assert.equal(value.identity.profileMatch, false);
   assert.deepEqual(f.calls, ["launch", "close", "remove"]);

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { observeUserAgentData } from "./profile-observations.mjs";
 
 export const LIMITS = Object.freeze({
   inputBytes: 1024 * 1024,
@@ -15,8 +16,21 @@ export const LIMITS = Object.freeze({
   waitMs: 10000,
   closeMs: 2000,
   profileBytes: 16384,
+  profileApplicationBytes: 32768,
 });
 const HEADER_NAMES = new Set(["user-agent", "accept", "accept-language"]);
+const CLIENT_HINT_NAMES = new Set([
+  "sec-ch-ua",
+  "sec-ch-ua-mobile",
+  "sec-ch-ua-platform",
+  "sec-ch-ua-platform-version",
+  "sec-ch-ua-arch",
+  "sec-ch-ua-bitness",
+  "sec-ch-ua-model",
+  "sec-ch-ua-full-version",
+  "sec-ch-ua-full-version-list",
+  "sec-ch-ua-wow64",
+]);
 const REQUEST_KEYS = new Set([
   "version",
   "url",
@@ -534,7 +548,7 @@ export function profileObservations(root = globalThis) {
     return Number.isFinite(value) ? value : null;
   }
   function string(value) {
-    return typeof value === "string" ? value.slice(0, 1024) : null;
+    return typeof value === "string" && value.length <= 1024 ? value : null;
   }
   const nav = root.navigator ?? {};
   const screen = root.screen ?? {};
@@ -542,7 +556,8 @@ export function profileObservations(root = globalThis) {
     userAgent: string(nav.userAgent),
     platform: string(nav.platform),
     language: string(nav.language),
-    languages: Array.isArray(nav.languages) ? nav.languages.slice(0, 8).map(string) : null,
+    languages:
+      Array.isArray(nav.languages) && nav.languages.length <= 8 ? nav.languages.map(string) : null,
     vendor: string(nav.vendor),
     hardwareConcurrency: number(nav.hardwareConcurrency),
     deviceMemory: number(nav.deviceMemory),
@@ -577,6 +592,118 @@ export async function applyProfile(context, page, profile, signal) {
     }),
     signal,
   );
+}
+
+export function clientHintHeaders(value) {
+  object(value, "invalid_client_hints");
+  const result = {};
+  for (const [name, entry] of Object.entries(value)) {
+    const key = name.toLowerCase();
+    if (!CLIENT_HINT_NAMES.has(key)) continue;
+    if (Object.hasOwn(result, key) || typeof entry !== "string" || Buffer.byteLength(entry) > 1024)
+      fail("invalid_client_hints");
+    result[key] = entry;
+  }
+  return result;
+}
+
+function clientHintUrl(request) {
+  try {
+    return httpUrl(request.url());
+  } catch {
+    fail("invalid_client_hint_url");
+  }
+}
+
+async function clientHintRequestHeaders(request, signal) {
+  try {
+    return await abortable(request.allHeaders(), signal);
+  } catch {
+    signal.throwIfAborted();
+    fail("client_hints_unavailable");
+  }
+}
+
+export function observeClientHints(page, origin) {
+  const resources = [];
+  let truncated = false;
+  let active = true;
+  const observe = (request) => {
+    if (!active) return;
+    try {
+      if (request.isNavigationRequest()) return;
+      const url = clientHintUrl(request);
+      if (url.origin !== origin) return;
+      if (resources.length === 7) {
+        truncated = true;
+        return;
+      }
+      resources.push({ request, url: url.href });
+    } catch {
+      truncated = true;
+    }
+  };
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    page.removeListener("request", observe);
+  };
+  page.on("request", observe);
+  return {
+    stop,
+    async snapshot(navigation, navigationHeaders, signal) {
+      stop();
+      const url = clientHintUrl(navigation);
+      if (url.origin !== origin) fail("invalid_client_hint_navigation");
+      const requests = [
+        {
+          url: url.href,
+          phase: "navigation",
+          headers: clientHintHeaders(navigationHeaders),
+        },
+      ];
+      const observed = await Promise.all(
+        resources.map(async (entry) => {
+          const all = await clientHintRequestHeaders(entry.request, signal);
+          return {
+            url: entry.url,
+            phase: "same-origin-resource",
+            headers: clientHintHeaders(all),
+          };
+        }),
+      );
+      return { requests: [...requests, ...observed], truncated };
+    },
+  };
+}
+
+async function userAgentDataObservation(page, signal) {
+  try {
+    return await abortable(page.evaluate(observeUserAgentData, undefined, false), signal);
+  } catch {
+    signal.throwIfAborted();
+    fail("user_agent_data_unavailable");
+  }
+}
+
+async function pageProfileObservations(page, signal) {
+  try {
+    return await abortable(page.evaluate(profileObservations, undefined, false), signal);
+  } catch {
+    signal.throwIfAborted();
+    fail("profile_observations_unavailable");
+  }
+}
+
+function unsupportedProfileFields(profile, observed) {
+  const collected = observed.userAgentData?.status === "observed";
+  return [
+    ...new Set([
+      ...profile.unsupported,
+      ...Object.keys(profile.requested),
+      ...(collected ? [] : ["userAgentData.observation"]),
+    ]),
+  ].filter((field) => !collected || field !== "userAgentData.observation");
 }
 
 function comparedProfile(profile) {
@@ -623,24 +750,21 @@ export function profileApplication(profile, observed, requestHeaders, browserVer
   };
   if (profile.viewport) applied.viewport = profile.viewport;
   if (profile.locale) applied.locale = profile.locale;
-  return {
+  const result = {
     version: 1,
     certified: false,
     status: "commands_accepted_unverified",
     requested: profile,
     applied,
     observed: { ...observed, requestHeaders: headers(requestHeaders), browserVersion },
-    unsupported: [
-      ...new Set([
-        ...profile.unsupported,
-        ...Object.keys(profile.requested),
-        "userAgentData.observation",
-      ]),
-    ],
+    unsupported: unsupportedProfileFields(profile, observed),
     mismatched,
     unavailable,
     provenance: profile.provenance,
   };
+  if (Buffer.byteLength(JSON.stringify(result)) > LIMITS.profileApplicationBytes)
+    fail("profile_application_too_large");
+  return result;
 }
 
 export async function closeContext(context, timeoutMs = LIMITS.closeMs) {
@@ -697,7 +821,29 @@ function launchOptions(request, config) {
   };
 }
 
-async function collect(context, page, response, request, config, signal, diagnostics) {
+async function collectProfile(
+  page,
+  response,
+  request,
+  signal,
+  forwarded,
+  requestHeaders,
+  browserVersion,
+  hints,
+) {
+  if (!request.profile) return undefined;
+  const fields = await pageProfileObservations(page, signal);
+  const userAgentData = await userAgentDataObservation(page, signal);
+  const clientHints = await hints.snapshot(response.request(), requestHeaders, signal);
+  return profileApplication(
+    request.profile,
+    { ...fields, userAgentData, clientHints, observationRealm: "page-main" },
+    forwarded,
+    browserVersion,
+  );
+}
+
+async function collect(context, page, response, request, config, signal, diagnostics, hints) {
   const finalUrl = httpUrl(page.url()).href;
   const source = await abortable(
     page.evaluate(() => (document.documentElement?.outerHTML ?? "").slice(0, 65536)),
@@ -713,14 +859,16 @@ async function collect(context, page, response, request, config, signal, diagnos
     Object.entries(requestHeaders).filter(([name]) => HEADER_NAMES.has(name)),
   );
   const browserVersion = context.browser().version();
-  const profile = request.profile
-    ? profileApplication(
-        request.profile,
-        await abortable(page.evaluate(profileObservations), signal),
-        forwarded,
-        browserVersion,
-      )
-    : undefined;
+  const profile = await collectProfile(
+    page,
+    response,
+    request,
+    signal,
+    forwarded,
+    requestHeaders,
+    browserVersion,
+    hints,
+  );
   const result = {
     version: 1,
     status: response.status(),
@@ -771,6 +919,7 @@ async function navigate(context, request, config, signal) {
       /* Worker responses have no page frame. */
     }
   };
+  const hints = request.profile ? observeClientHints(page, new URL(request.url).origin) : undefined;
   page.on("response", observe);
   try {
     const response = await abortable(
@@ -783,12 +932,22 @@ async function navigate(context, request, config, signal) {
     await abortable(sleep(request.waitMs), signal);
     sameOrigin(page, request.url);
     const snapshot = latest;
-    const result = await collect(context, page, snapshot, request, config, signal, diagnostics);
+    const result = await collect(
+      context,
+      page,
+      snapshot,
+      request,
+      config,
+      signal,
+      diagnostics,
+      hints,
+    );
     if (latest !== snapshot || page.url() !== result.finalUrl)
       fail("navigation_changed_during_capture");
     return result;
   } finally {
     page.removeListener("response", observe);
+    hints?.stop();
   }
 }
 

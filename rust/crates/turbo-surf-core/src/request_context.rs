@@ -406,6 +406,7 @@ pub struct ClientHints(
     Arc<HintState>,
     crate::network_conditions::NetworkConditions,
     Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+    Option<Arc<profile_overrides::Selection>>,
 );
 
 impl std::fmt::Debug for ClientHints {
@@ -433,7 +434,12 @@ impl ClientHints {
     /// A browser context owns connectivity; API contexts share transport identity
     /// and cookies while keeping an independent online state.
     pub fn with_independent_network_conditions(&self) -> Self {
-        Self(self.0.clone(), self.1.independent(), self.2.clone())
+        Self(
+            self.0.clone(),
+            self.1.independent(),
+            self.2.clone(),
+            self.3.clone(),
+        )
     }
     /// Read this owner's effective media override without sharing it with other
     /// owners of the origin opt-in store. True means dark, false means light,
@@ -478,6 +484,7 @@ impl ClientHints {
             }),
             Default::default(),
             None,
+            None,
         )
     }
     /// A transport that trusts `der` (an embedder or test CA) on top of the default
@@ -494,6 +501,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
             None,
         )
     }
@@ -1324,3 +1332,10 @@ mod configured_transport_tests {
 
 #[path = "request_context_snapshot.rs"]
 mod diagnostic_snapshot;
+
+#[path = "profile_overrides.rs"]
+mod profile_overrides;
+pub use profile_overrides::{ProfileOverrides, ProfileSelection};
+
+#[path = "request_context_response.rs"]
+mod response_headers;

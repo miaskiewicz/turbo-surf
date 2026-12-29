@@ -60,7 +60,8 @@
     "crawl-bench:js": "node harness/crawlers/run.mjs --set=js",
     "coverage:js": "npm run build:addon && node scripts/run-js-coverage.mjs",
     "coverage:js:report": "node --expose-internals scripts/aggregate-js-coverage.cjs",
-    "test:coverage:js": "node --test scripts/js-coverage.test.cjs scripts/js-test-completeness.test.cjs scripts/run-node-tests.test.cjs"
+    "test:coverage:js": "node --test scripts/js-coverage.test.cjs scripts/js-test-completeness.test.cjs scripts/run-node-tests.test.cjs && npm run test:sidecar",
+    "test:sidecar": "node --test --test-timeout=30000 scripts/browser-sidecar/*.test.mjs"
   },
   "publishConfig": {
     "access": "public"

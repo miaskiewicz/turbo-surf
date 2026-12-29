@@ -702,11 +702,27 @@ pub async fn run(
             out.status.code()
         ));
     }
-    let response: SidecarResponse =
+    let mut response: SidecarResponse =
         serde_json::from_slice(&out.stdout).map_err(|_| "sidecar: invalid response JSON")?;
-    response.validate(&request.url)?;
+    admit_response(request, &mut response)?;
     Ok(response)
 }
+
+fn admit_response(request: &SidecarRequest, response: &mut SidecarResponse) -> Result<(), String> {
+    response.validate(&request.url)?;
+    if let Some(profile) = &request.profile {
+        crate::browser_profile_observation::apply(
+            profile,
+            &mut response.identity,
+            &response.final_url,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "browser_profile_admission_tests.rs"]
+mod profile_admission_tests;
 
 struct ProfileRoot {
     path: PathBuf,

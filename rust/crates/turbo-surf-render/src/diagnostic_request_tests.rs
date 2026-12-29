@@ -1,4 +1,5 @@
 use super::*;
+use turbo_surf_core::fingerprint;
 
 fn map(rows: &[(&str, &str)]) -> BTreeMap<String, String> {
     rows.iter()
@@ -386,4 +387,33 @@ fn profile_selection_matches_the_frozen_native_selector_for_each_destination() {
             fingerprint::select(key).user_agent
         );
     }
+}
+
+#[test]
+fn selected_profiles_are_frozen_for_exact_origins_without_changing_header_precedence() {
+    let mut choices = ProfileOverrides::default();
+    choices.select_baseline("https://one.test/path").unwrap();
+    let snapshot = DiagnosticRequestSnapshot::new(
+        BTreeMap::new(),
+        BTreeMap::new(),
+        DiagnosticProfileSelection::HostSelected,
+        1.0,
+    )
+    .unwrap()
+    .with_profile_overrides(choices.clone());
+    choices.select_baseline("https://two.test/").unwrap();
+    assert_eq!(
+        snapshot.profile_for("https://one.test/"),
+        turbo_surf_core::fingerprint::default_profile()
+    );
+    assert_eq!(
+        snapshot.profile_for("https://two.test/"),
+        turbo_surf_core::fingerprint::select("two.test")
+    );
+    let initial = BTreeMap::from([("user-agent".into(), "Caller/1".into())]);
+    let mut current = initial.clone();
+    snapshot
+        .hop_headers("https://one.test/", &initial, &mut current, 2.0)
+        .unwrap();
+    assert_eq!(current["user-agent"], "Caller/1");
 }

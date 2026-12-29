@@ -693,7 +693,7 @@ fn embedded_cache_files_are_exact_and_never_symlink_followed() {
 fn both_driver_protocols_and_locked_packages_are_cache_owned() {
     let temp = Temp::new();
     let target = seed_cache(&temp.0);
-    assert_eq!(FILES.len(), 4);
+    assert_eq!(FILES.len(), 5);
     for (name, contents) in FILES {
         fs::write(target.join(name), "tampered").unwrap();
         assert!(
@@ -806,4 +806,20 @@ fn command_failures_do_not_echo_proxy_credentials_or_diagnostics() {
     assert!(error.contains("exit"));
     assert!(!error.contains("password"));
     assert!(!error.contains("secret"));
+}
+
+#[tokio::test]
+async fn missing_observation_module_cannot_reuse_a_cached_runtime() {
+    let temp = Temp::new();
+    let target = seed_cache(&temp.0);
+    fs::remove_file(target.join("profile-observations.mjs")).unwrap();
+    let runner = FakeRunner::new([Reply::Node, Reply::Npm, Reply::Ready]);
+    let runtime = ensure_inner(&temp.0, |_| {}, &runner).await.unwrap();
+    assert!(!runtime.cached);
+    assert_eq!(
+        fs::read(target.join("profile-observations.mjs")).unwrap(),
+        OBSERVATIONS.as_bytes()
+    );
+    assert_eq!(runner.calls.lock().unwrap().len(), 3);
+    no_stage_left(&temp.0);
 }

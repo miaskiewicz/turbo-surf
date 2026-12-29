@@ -612,7 +612,13 @@ fn build_headers(url: &str, method: &str, opts: &FetchOptions) -> BTreeMap<Strin
     #[cfg(feature = "impersonate")]
     let profile = &default_profile;
     #[cfg(not(feature = "impersonate"))]
-    let profile = opts.profile.unwrap_or(&default_profile);
+    let selected_profile = opts
+        .client_hints
+        .map(|hints| hints.selected_profile(url, opts.profile.unwrap_or(&default_profile)));
+    #[cfg(not(feature = "impersonate"))]
+    let profile = selected_profile
+        .as_ref()
+        .unwrap_or_else(|| opts.profile.unwrap_or(&default_profile));
     let default_context = RequestContext::default();
     let context = opts.context.as_ref().unwrap_or(&default_context);
     h.insert("user-agent".into(), profile.user_agent.clone());
@@ -1663,17 +1669,13 @@ fn header_value(res: &http::Response, name: &str) -> String {
 
 fn ingest_set_cookie(opts: &mut FetchOptions, res: &http::Response, final_url: &str) {
     if let Some(hints) = opts.client_hints {
-        let accept_ch = list_header(res, "accept-ch");
-        let sends_credentials = opts
-            .context
-            .as_ref()
-            .is_none_or(|context| context.sends_credentials(final_url));
-        let clear = sends_credentials
-            && list_header(res, "clear-site-data")
-                .unwrap_or_default()
-                .split(',')
-                .any(|item| matches!(item.trim(), "\"clientHints\"" | "\"cache\"" | "\"*\""));
-        hints.observe(final_url, accept_ch.as_deref(), clear);
+        hints.observe_response_headers(
+            opts.context.as_ref(),
+            final_url,
+            res.headers().iter().filter_map(|(name, value)| {
+                value.to_str().ok().map(|value| (name.as_str(), value))
+            }),
+        );
     }
     if opts
         .context
@@ -5154,3 +5156,7 @@ mod http_auth_tests {
 #[cfg(test)]
 #[path = "report_proxy_tests.rs"]
 mod report_proxy_tests;
+
+#[cfg(test)]
+#[path = "net_profile_tests.rs"]
+mod profile_tests;

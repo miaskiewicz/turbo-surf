@@ -1,0 +1,2042 @@
+[
+{"mode":"low","requestedProfile":{
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },"response":{
+        "version": 1,
+        "status": 200,
+        "finalUrl": "http://127.0.0.1:54453/low",
+        "cookies": [],
+        "headers": {
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "accept-language": "en-US,en;q=0.9;q=0.9"
+        },
+        "identity": {
+          "browserVersion": "159.0.8154.112",
+          "browserMajor": 159,
+          "actualUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "requestedUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "nativeMajor": 158,
+          "majorMatch": false,
+          "profileMatch": false,
+          "profileStatus": "not_certified",
+          "diagnostics": {
+            "webdriver": false,
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            "platform": "MacIntel",
+            "language": "en-US",
+            "plugins": [
+              "PDF Viewer",
+              "Chrome PDF Viewer",
+              "Chromium PDF Viewer",
+              "Microsoft Edge PDF Viewer",
+              "WebKit built-in PDF"
+            ],
+            "permissionsAvailable": true,
+            "webgl": {
+              "vendor": "Google Inc. (Apple)",
+              "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+            },
+            "chromeRuntimeAvailable": false
+          },
+          "profileApplication": {
+            "version": 1,
+            "certified": false,
+            "status": "commands_accepted_unverified",
+            "requested": {
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "applied": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "observed": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "platform": "MacIntel",
+              "language": "en-US",
+              "languages": [
+                "en-US",
+                "en;q=0.9"
+              ],
+              "vendor": "Google Inc.",
+              "hardwareConcurrency": 18,
+              "deviceMemory": 32,
+              "maxTouchPoints": 0,
+              "screen": {
+                "width": 800,
+                "height": 600
+              },
+              "colorDepth": 24,
+              "pixelDepth": 24,
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "status": "observed",
+                "low": {
+                  "brands": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158"
+                    }
+                  ],
+                  "mobile": false,
+                  "platform": "macOS"
+                },
+                "high": {
+                  "architecture": "arm",
+                  "bitness": "64",
+                  "model": "",
+                  "platformVersion": "27.4.0",
+                  "uaFullVersion": "159.0.8154.112",
+                  "fullVersionList": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158.0.8127.108"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24.0.0.0"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158.0.8127.108"
+                    }
+                  ],
+                  "wow64": false
+                },
+                "unavailable": [],
+                "invalid": []
+              },
+              "clientHints": {
+                "requests": [
+                  {
+                    "url": "http://127.0.0.1:54453/low",
+                    "phase": "navigation",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  },
+                  {
+                    "url": "http://127.0.0.1:54453/resource.js?case=low",
+                    "phase": "same-origin-resource",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  }
+                ],
+                "truncated": false
+              },
+              "observationRealm": "page-main",
+              "requestHeaders": {
+                "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+                "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+                "accept-language": "en-US,en;q=0.9;q=0.9"
+              },
+              "browserVersion": "159.0.8154.112"
+            },
+            "unsupported": [
+              "deviceMemory",
+              "hardwareConcurrency",
+              "languages",
+              "maxTouchPoints",
+              "screen",
+              "vendor"
+            ],
+            "mismatched": [
+              "hardwareConcurrency",
+              "languages",
+              "screen.width",
+              "screen.height",
+              "headers.accept-language",
+              "native.chromeMajor",
+              "native.fullVersion"
+            ],
+            "unavailable": [],
+            "provenance": {
+              "acceptLanguage": "registry-wire-default",
+              "architecture": "registry",
+              "defaultMajor": "registry",
+              "defaultUserAgent": "registry",
+              "deviceMemory": "registry",
+              "devicePixelRatio": "registry",
+              "effectiveNavigatorUA": "registry",
+              "fullVersion": "registry",
+              "hardwareConcurrency": "registry",
+              "languages": "registry",
+              "maxTouchPoints": "registry",
+              "platform": "registry",
+              "platformVersion": "registry",
+              "requestUA": "registry-wire-default",
+              "screen": "registry",
+              "uaPlatform": "registry",
+              "userAgent": "registry",
+              "vendor": "registry"
+            }
+          }
+        },
+        "evidence": {
+          "navigation": true,
+          "challengePresent": false,
+          "cookieCount": 0,
+          "hardening": {
+            "library": "patchright",
+            "version": "1.59.4",
+            "packageVersion": "v1.59.4",
+            "manualInjections": false,
+            "clearanceCertified": false
+          }
+        }
+      }},
+{"mode":"high","requestedProfile":{
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },"response":{
+        "version": 1,
+        "status": 200,
+        "finalUrl": "http://127.0.0.1:54453/high",
+        "cookies": [],
+        "headers": {
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "accept-language": "en-US,en;q=0.9;q=0.9"
+        },
+        "identity": {
+          "browserVersion": "159.0.8154.112",
+          "browserMajor": 159,
+          "actualUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "requestedUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "nativeMajor": 158,
+          "majorMatch": false,
+          "profileMatch": false,
+          "profileStatus": "not_certified",
+          "diagnostics": {
+            "webdriver": false,
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            "platform": "MacIntel",
+            "language": "en-US",
+            "plugins": [
+              "PDF Viewer",
+              "Chrome PDF Viewer",
+              "Chromium PDF Viewer",
+              "Microsoft Edge PDF Viewer",
+              "WebKit built-in PDF"
+            ],
+            "permissionsAvailable": true,
+            "webgl": {
+              "vendor": "Google Inc. (Apple)",
+              "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+            },
+            "chromeRuntimeAvailable": false
+          },
+          "profileApplication": {
+            "version": 1,
+            "certified": false,
+            "status": "commands_accepted_unverified",
+            "requested": {
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "applied": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "observed": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "platform": "MacIntel",
+              "language": "en-US",
+              "languages": [
+                "en-US",
+                "en;q=0.9"
+              ],
+              "vendor": "Google Inc.",
+              "hardwareConcurrency": 18,
+              "deviceMemory": 32,
+              "maxTouchPoints": 0,
+              "screen": {
+                "width": 800,
+                "height": 600
+              },
+              "colorDepth": 24,
+              "pixelDepth": 24,
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "status": "observed",
+                "low": {
+                  "brands": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158"
+                    }
+                  ],
+                  "mobile": false,
+                  "platform": "macOS"
+                },
+                "high": {
+                  "architecture": "arm",
+                  "bitness": "64",
+                  "model": "",
+                  "platformVersion": "27.4.0",
+                  "uaFullVersion": "159.0.8154.112",
+                  "fullVersionList": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158.0.8127.108"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24.0.0.0"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158.0.8127.108"
+                    }
+                  ],
+                  "wow64": false
+                },
+                "unavailable": [],
+                "invalid": []
+              },
+              "clientHints": {
+                "requests": [
+                  {
+                    "url": "http://127.0.0.1:54453/high",
+                    "phase": "navigation",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  },
+                  {
+                    "url": "http://127.0.0.1:54453/resource.js?case=high",
+                    "phase": "same-origin-resource",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-arch": "\"arm\"",
+                      "sec-ch-ua-bitness": "\"64\"",
+                      "sec-ch-ua-full-version": "\"159.0.8154.112\"",
+                      "sec-ch-ua-full-version-list": "\"Chromium\";v=\"158.0.8127.108\", \"Not.A/Brand\";v=\"24.0.0.0\", \"Google Chrome\";v=\"158.0.8127.108\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-model": "\"\"",
+                      "sec-ch-ua-platform": "\"macOS\"",
+                      "sec-ch-ua-platform-version": "\"27.4.0\"",
+                      "sec-ch-ua-wow64": "?0"
+                    }
+                  }
+                ],
+                "truncated": false
+              },
+              "observationRealm": "page-main",
+              "requestHeaders": {
+                "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+                "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+                "accept-language": "en-US,en;q=0.9;q=0.9"
+              },
+              "browserVersion": "159.0.8154.112"
+            },
+            "unsupported": [
+              "deviceMemory",
+              "hardwareConcurrency",
+              "languages",
+              "maxTouchPoints",
+              "screen",
+              "vendor"
+            ],
+            "mismatched": [
+              "hardwareConcurrency",
+              "languages",
+              "screen.width",
+              "screen.height",
+              "headers.accept-language",
+              "native.chromeMajor",
+              "native.fullVersion"
+            ],
+            "unavailable": [],
+            "provenance": {
+              "acceptLanguage": "registry-wire-default",
+              "architecture": "registry",
+              "defaultMajor": "registry",
+              "defaultUserAgent": "registry",
+              "deviceMemory": "registry",
+              "devicePixelRatio": "registry",
+              "effectiveNavigatorUA": "registry",
+              "fullVersion": "registry",
+              "hardwareConcurrency": "registry",
+              "languages": "registry",
+              "maxTouchPoints": "registry",
+              "platform": "registry",
+              "platformVersion": "registry",
+              "requestUA": "registry-wire-default",
+              "screen": "registry",
+              "uaPlatform": "registry",
+              "userAgent": "registry",
+              "vendor": "registry"
+            }
+          }
+        },
+        "evidence": {
+          "navigation": true,
+          "challengePresent": false,
+          "cookieCount": 0,
+          "hardening": {
+            "library": "patchright",
+            "version": "1.59.4",
+            "packageVersion": "v1.59.4",
+            "manualInjections": false,
+            "clearanceCertified": false
+          }
+        }
+      }},
+{"mode":"realm","requestedProfile":{
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },"response":{
+        "version": 1,
+        "status": 200,
+        "finalUrl": "http://127.0.0.1:54453/realm",
+        "cookies": [],
+        "headers": {
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "accept-language": "en-US,en;q=0.9;q=0.9"
+        },
+        "identity": {
+          "browserVersion": "159.0.8154.112",
+          "browserMajor": 159,
+          "actualUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "requestedUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "nativeMajor": 158,
+          "majorMatch": false,
+          "profileMatch": false,
+          "profileStatus": "not_certified",
+          "diagnostics": {
+            "webdriver": false,
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            "platform": "MacIntel",
+            "language": "en-US",
+            "plugins": [
+              "PDF Viewer",
+              "Chrome PDF Viewer",
+              "Chromium PDF Viewer",
+              "Microsoft Edge PDF Viewer",
+              "WebKit built-in PDF"
+            ],
+            "permissionsAvailable": true,
+            "webgl": {
+              "vendor": "Google Inc. (Apple)",
+              "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+            },
+            "chromeRuntimeAvailable": false
+          },
+          "profileApplication": {
+            "version": 1,
+            "certified": false,
+            "status": "commands_accepted_unverified",
+            "requested": {
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "applied": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "observed": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "platform": "OwnedMainRealm648",
+              "language": "en-US",
+              "languages": [
+                "en-US",
+                "en;q=0.9"
+              ],
+              "vendor": "Google Inc.",
+              "hardwareConcurrency": 18,
+              "deviceMemory": 32,
+              "maxTouchPoints": 0,
+              "screen": {
+                "width": 800,
+                "height": 600
+              },
+              "colorDepth": 24,
+              "pixelDepth": 24,
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "status": "observed",
+                "low": {
+                  "brands": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158"
+                    }
+                  ],
+                  "mobile": false,
+                  "platform": "macOS"
+                },
+                "high": {
+                  "architecture": "arm",
+                  "bitness": "64",
+                  "model": "",
+                  "platformVersion": "27.4.0",
+                  "uaFullVersion": "159.0.8154.112",
+                  "fullVersionList": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158.0.8127.108"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24.0.0.0"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158.0.8127.108"
+                    }
+                  ],
+                  "wow64": false
+                },
+                "unavailable": [],
+                "invalid": []
+              },
+              "clientHints": {
+                "requests": [
+                  {
+                    "url": "http://127.0.0.1:54453/realm",
+                    "phase": "navigation",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  },
+                  {
+                    "url": "http://127.0.0.1:54453/resource.js?case=realm",
+                    "phase": "same-origin-resource",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  }
+                ],
+                "truncated": false
+              },
+              "observationRealm": "page-main",
+              "requestHeaders": {
+                "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+                "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+                "accept-language": "en-US,en;q=0.9;q=0.9"
+              },
+              "browserVersion": "159.0.8154.112"
+            },
+            "unsupported": [
+              "deviceMemory",
+              "hardwareConcurrency",
+              "languages",
+              "maxTouchPoints",
+              "screen",
+              "vendor"
+            ],
+            "mismatched": [
+              "platform",
+              "hardwareConcurrency",
+              "languages",
+              "screen.width",
+              "screen.height",
+              "headers.accept-language",
+              "native.chromeMajor",
+              "native.fullVersion"
+            ],
+            "unavailable": [],
+            "provenance": {
+              "acceptLanguage": "registry-wire-default",
+              "architecture": "registry",
+              "defaultMajor": "registry",
+              "defaultUserAgent": "registry",
+              "deviceMemory": "registry",
+              "devicePixelRatio": "registry",
+              "effectiveNavigatorUA": "registry",
+              "fullVersion": "registry",
+              "hardwareConcurrency": "registry",
+              "languages": "registry",
+              "maxTouchPoints": "registry",
+              "platform": "registry",
+              "platformVersion": "registry",
+              "requestUA": "registry-wire-default",
+              "screen": "registry",
+              "uaPlatform": "registry",
+              "userAgent": "registry",
+              "vendor": "registry"
+            }
+          }
+        },
+        "evidence": {
+          "navigation": true,
+          "challengePresent": false,
+          "cookieCount": 0,
+          "hardening": {
+            "library": "patchright",
+            "version": "1.59.4",
+            "packageVersion": "v1.59.4",
+            "manualInjections": false,
+            "clearanceCertified": false
+          }
+        }
+      }},
+{"mode":"missing","requestedProfile":{
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },"response":{
+        "version": 1,
+        "status": 200,
+        "finalUrl": "http://127.0.0.1:54453/missing",
+        "cookies": [],
+        "headers": {
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "accept-language": "en-US,en;q=0.9;q=0.9"
+        },
+        "identity": {
+          "browserVersion": "159.0.8154.112",
+          "browserMajor": 159,
+          "actualUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "requestedUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "nativeMajor": 158,
+          "majorMatch": false,
+          "profileMatch": false,
+          "profileStatus": "not_certified",
+          "diagnostics": {
+            "webdriver": false,
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            "platform": "MacIntel",
+            "language": "en-US",
+            "plugins": [
+              "PDF Viewer",
+              "Chrome PDF Viewer",
+              "Chromium PDF Viewer",
+              "Microsoft Edge PDF Viewer",
+              "WebKit built-in PDF"
+            ],
+            "permissionsAvailable": true,
+            "webgl": {
+              "vendor": "Google Inc. (Apple)",
+              "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+            },
+            "chromeRuntimeAvailable": false
+          },
+          "profileApplication": {
+            "version": 1,
+            "certified": false,
+            "status": "commands_accepted_unverified",
+            "requested": {
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "applied": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "observed": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "platform": "MacIntel",
+              "language": "en-US",
+              "languages": [
+                "en-US",
+                "en;q=0.9"
+              ],
+              "vendor": "Google Inc.",
+              "hardwareConcurrency": 18,
+              "deviceMemory": 32,
+              "maxTouchPoints": 0,
+              "screen": {
+                "width": 800,
+                "height": 600
+              },
+              "colorDepth": 24,
+              "pixelDepth": 24,
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "status": "unavailable",
+                "low": {},
+                "high": {},
+                "unavailable": [
+                  "low.brands",
+                  "low.mobile",
+                  "low.platform",
+                  "high.architecture",
+                  "high.bitness",
+                  "high.model",
+                  "high.platformVersion",
+                  "high.uaFullVersion",
+                  "high.fullVersionList",
+                  "high.wow64"
+                ],
+                "invalid": []
+              },
+              "clientHints": {
+                "requests": [
+                  {
+                    "url": "http://127.0.0.1:54453/missing",
+                    "phase": "navigation",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  },
+                  {
+                    "url": "http://127.0.0.1:54453/resource.js?case=missing",
+                    "phase": "same-origin-resource",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  }
+                ],
+                "truncated": false
+              },
+              "observationRealm": "page-main",
+              "requestHeaders": {
+                "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+                "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+                "accept-language": "en-US,en;q=0.9;q=0.9"
+              },
+              "browserVersion": "159.0.8154.112"
+            },
+            "unsupported": [
+              "deviceMemory",
+              "hardwareConcurrency",
+              "languages",
+              "maxTouchPoints",
+              "screen",
+              "vendor",
+              "userAgentData.observation"
+            ],
+            "mismatched": [
+              "hardwareConcurrency",
+              "languages",
+              "screen.width",
+              "screen.height",
+              "headers.accept-language",
+              "native.chromeMajor",
+              "native.fullVersion"
+            ],
+            "unavailable": [],
+            "provenance": {
+              "acceptLanguage": "registry-wire-default",
+              "architecture": "registry",
+              "defaultMajor": "registry",
+              "defaultUserAgent": "registry",
+              "deviceMemory": "registry",
+              "devicePixelRatio": "registry",
+              "effectiveNavigatorUA": "registry",
+              "fullVersion": "registry",
+              "hardwareConcurrency": "registry",
+              "languages": "registry",
+              "maxTouchPoints": "registry",
+              "platform": "registry",
+              "platformVersion": "registry",
+              "requestUA": "registry-wire-default",
+              "screen": "registry",
+              "uaPlatform": "registry",
+              "userAgent": "registry",
+              "vendor": "registry"
+            }
+          }
+        },
+        "evidence": {
+          "navigation": true,
+          "challengePresent": false,
+          "cookieCount": 0,
+          "hardening": {
+            "library": "patchright",
+            "version": "1.59.4",
+            "packageVersion": "v1.59.4",
+            "manualInjections": false,
+            "clearanceCertified": false
+          }
+        }
+      }},
+{"mode":"partial","requestedProfile":{
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },"response":{
+        "version": 1,
+        "status": 200,
+        "finalUrl": "http://127.0.0.1:54453/partial",
+        "cookies": [],
+        "headers": {
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "accept-language": "en-US,en;q=0.9;q=0.9"
+        },
+        "identity": {
+          "browserVersion": "159.0.8154.112",
+          "browserMajor": 159,
+          "actualUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "requestedUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+          "nativeMajor": 158,
+          "majorMatch": false,
+          "profileMatch": false,
+          "profileStatus": "not_certified",
+          "diagnostics": {
+            "webdriver": false,
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+            "platform": "MacIntel",
+            "language": "en-US",
+            "plugins": [
+              "PDF Viewer",
+              "Chrome PDF Viewer",
+              "Chromium PDF Viewer",
+              "Microsoft Edge PDF Viewer",
+              "WebKit built-in PDF"
+            ],
+            "permissionsAvailable": true,
+            "webgl": {
+              "vendor": "Google Inc. (Apple)",
+              "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)"
+            },
+            "chromeRuntimeAvailable": false
+          },
+          "profileApplication": {
+            "version": 1,
+            "certified": false,
+            "status": "commands_accepted_unverified",
+            "requested": {
+              "version": 1,
+              "native": {
+                "chromeMajor": 158,
+                "fullVersion": "158.0.8127.108"
+              },
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "requested": {
+                "deviceMemory": 32,
+                "hardwareConcurrency": 8,
+                "languages": [
+                  "en-US",
+                  "en"
+                ],
+                "maxTouchPoints": 0,
+                "screen": {
+                  "width": 1920,
+                  "height": 1080
+                },
+                "vendor": "Google Inc."
+              },
+              "unsupported": [],
+              "provenance": {
+                "acceptLanguage": "registry-wire-default",
+                "architecture": "registry",
+                "defaultMajor": "registry",
+                "defaultUserAgent": "registry",
+                "deviceMemory": "registry",
+                "devicePixelRatio": "registry",
+                "effectiveNavigatorUA": "registry",
+                "fullVersion": "registry",
+                "hardwareConcurrency": "registry",
+                "languages": "registry",
+                "maxTouchPoints": "registry",
+                "platform": "registry",
+                "platformVersion": "registry",
+                "requestUA": "registry-wire-default",
+                "screen": "registry",
+                "uaPlatform": "registry",
+                "userAgent": "registry",
+                "vendor": "registry"
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "applied": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "acceptLanguage": "en-US,en;q=0.9",
+              "platform": "MacIntel",
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "platform": "macOS",
+                "platformVersion": "27.4.0",
+                "architecture": "arm",
+                "bitness": "64",
+                "model": "",
+                "brands": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158"
+                  }
+                ],
+                "fullVersionList": [
+                  {
+                    "brand": "Chromium",
+                    "version": "158.0.8127.108"
+                  },
+                  {
+                    "brand": "Not.A/Brand",
+                    "version": "24.0.0.0"
+                  },
+                  {
+                    "brand": "Google Chrome",
+                    "version": "158.0.8127.108"
+                  }
+                ],
+                "mobile": false,
+                "wow64": false
+              },
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              }
+            },
+            "observed": {
+              "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+              "platform": "MacIntel",
+              "language": "en-US",
+              "languages": [
+                "en-US",
+                "en;q=0.9"
+              ],
+              "vendor": "Google Inc.",
+              "hardwareConcurrency": 18,
+              "deviceMemory": 32,
+              "maxTouchPoints": 0,
+              "screen": {
+                "width": 800,
+                "height": 600
+              },
+              "colorDepth": 24,
+              "pixelDepth": 24,
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "deviceScaleFactor": 2,
+              "userAgentData": {
+                "status": "observed",
+                "low": {
+                  "brands": [
+                    {
+                      "brand": "Chromium",
+                      "version": "158"
+                    },
+                    {
+                      "brand": "Not.A/Brand",
+                      "version": "24"
+                    },
+                    {
+                      "brand": "Google Chrome",
+                      "version": "158"
+                    }
+                  ],
+                  "mobile": false,
+                  "platform": "macOS"
+                },
+                "high": {
+                  "architecture": "arm"
+                },
+                "unavailable": [
+                  "high.bitness",
+                  "high.model",
+                  "high.platformVersion",
+                  "high.uaFullVersion",
+                  "high.fullVersionList",
+                  "high.wow64"
+                ],
+                "invalid": []
+              },
+              "clientHints": {
+                "requests": [
+                  {
+                    "url": "http://127.0.0.1:54453/partial",
+                    "phase": "navigation",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  },
+                  {
+                    "url": "http://127.0.0.1:54453/resource.js?case=partial",
+                    "phase": "same-origin-resource",
+                    "headers": {
+                      "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+                      "sec-ch-ua-mobile": "?0",
+                      "sec-ch-ua-platform": "\"macOS\""
+                    }
+                  }
+                ],
+                "truncated": false
+              },
+              "observationRealm": "page-main",
+              "requestHeaders": {
+                "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+                "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+                "accept-language": "en-US,en;q=0.9;q=0.9"
+              },
+              "browserVersion": "159.0.8154.112"
+            },
+            "unsupported": [
+              "deviceMemory",
+              "hardwareConcurrency",
+              "languages",
+              "maxTouchPoints",
+              "screen",
+              "vendor"
+            ],
+            "mismatched": [
+              "hardwareConcurrency",
+              "languages",
+              "screen.width",
+              "screen.height",
+              "headers.accept-language",
+              "native.chromeMajor",
+              "native.fullVersion"
+            ],
+            "unavailable": [],
+            "provenance": {
+              "acceptLanguage": "registry-wire-default",
+              "architecture": "registry",
+              "defaultMajor": "registry",
+              "defaultUserAgent": "registry",
+              "deviceMemory": "registry",
+              "devicePixelRatio": "registry",
+              "effectiveNavigatorUA": "registry",
+              "fullVersion": "registry",
+              "hardwareConcurrency": "registry",
+              "languages": "registry",
+              "maxTouchPoints": "registry",
+              "platform": "registry",
+              "platformVersion": "registry",
+              "requestUA": "registry-wire-default",
+              "screen": "registry",
+              "uaPlatform": "registry",
+              "userAgent": "registry",
+              "vendor": "registry"
+            }
+          }
+        },
+        "evidence": {
+          "navigation": true,
+          "challengePresent": false,
+          "cookieCount": 0,
+          "hardening": {
+            "library": "patchright",
+            "version": "1.59.4",
+            "packageVersion": "v1.59.4",
+            "manualInjections": false,
+            "clearanceCertified": false
+          }
+        }
+      }}
+]

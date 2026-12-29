@@ -13,7 +13,7 @@ impersonate = ["turbo-surf-core/impersonate"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.11" }
+turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.11", default-features = false }
 turbo-dom-parser = { package = "turbo-dom", version = "=0.8.11" }
 turbo-dom-layout = { version = "=0.8.11", default-features = false, features = ["svg-rasterize"] }
 async-trait = "0.1"

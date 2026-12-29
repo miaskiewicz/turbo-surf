@@ -1,6 +1,7 @@
 //! Owned request identity for one diagnostic; normal requests do not use this DTO.
 use std::collections::{BTreeMap, BTreeSet};
-use turbo_surf_core::fingerprint::{self, Profile};
+use turbo_surf_core::fingerprint::Profile;
+use turbo_surf_core::request_context::ProfileOverrides;
 
 const MAX_HEADERS: usize = 256;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -15,17 +16,14 @@ pub struct OriginHeaderLease {
     pub expires_at_ms: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum DiagnosticProfileSelection {
-    RegistryDefault,
-    HostSelected,
-}
+pub use turbo_surf_core::request_context::ProfileSelection as DiagnosticProfileSelection;
 
 #[derive(Clone, Debug)]
 pub struct DiagnosticRequestSnapshot {
     base_headers: BTreeMap<String, String>,
     leases: BTreeMap<String, OriginHeaderLease>,
     profile: DiagnosticProfileSelection,
+    overrides: ProfileOverrides,
 }
 
 fn clock(now: f64) -> Result<(), String> {
@@ -149,6 +147,7 @@ impl DiagnosticRequestSnapshot {
             base_headers,
             leases: retained,
             profile,
+            overrides: ProfileOverrides::default(),
         })
     }
 
@@ -193,15 +192,13 @@ impl DiagnosticRequestSnapshot {
         Ok(())
     }
 
+    pub fn with_profile_overrides(mut self, overrides: ProfileOverrides) -> Self {
+        self.overrides = overrides;
+        self
+    }
+
     pub fn profile_for(&self, target: &str) -> Profile {
-        match self.profile {
-            DiagnosticProfileSelection::RegistryDefault => fingerprint::default_profile(),
-            DiagnosticProfileSelection::HostSelected => {
-                let key =
-                    turbo_surf_core::url::host_of(target).unwrap_or_else(|| target.to_owned());
-                fingerprint::select(&key)
-            }
-        }
+        self.overrides.profile_for(target, self.profile)
     }
 
     pub fn lease_count(&self) -> usize {

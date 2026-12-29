@@ -44,6 +44,7 @@
     "rust/playwright-shim/register.mjs",
     "rust/playwright-shim/runner-probes.mjs",
     "rust/playwright-shim/screenshot-canvas.mjs",
+    "rust/playwright-shim/screenshot-media.mjs",
     "rust/playwright-shim/screenshot-resources.mjs",
     "rust/playwright-shim/screenshot-scene.mjs",
     "rust/playwright-shim/screenshot-test-utils.mjs",

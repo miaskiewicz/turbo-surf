@@ -306,7 +306,7 @@ async fn open_page(session: &mut Session, args: &Value) -> Result<(LiveActor, Va
             url: session.url.clone(),
             cookies: session.jar.storage_state(),
             user_agent: session.ua.clone().unwrap_or_default(),
-            client_hints: session.client_hints.clone(),
+            client_hints: session.profile_hints(),
             headers: session.response_headers.clone(),
             storage: session.browsing_storage.clone(),
             response: session.response_metadata.clone(),

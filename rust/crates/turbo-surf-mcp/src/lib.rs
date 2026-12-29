@@ -14,6 +14,7 @@ mod background_tasks;
 mod sidecar_runtime;
 mod sidecar_tools;
 mod strategy_probe;
+mod strategy_profile;
 mod strategy_tools;
 mod task_access;
 pub use task_access::TaskAccess;
@@ -714,7 +715,7 @@ impl Session {
             candidates,
             headers: self.request_headers(),
             jar: self.jar.fork_for_request(),
-            hints: self.client_hints.clone(),
+            hints: self.profile_hints(),
             cache: self.browsing_storage.http_cache(),
             response_headers: self.response_headers.clone(),
             response_effects: self.browsing_storage.response_storage_effects(),
@@ -813,20 +814,10 @@ impl Session {
         Ok(identity)
     }
 
-    // Stable per-host Chrome identity from the seed pool: same host → same
-    // profile (so any solver token stays consistent with the fingerprint),
-    // distinct hosts spread across the pool.
     fn profile_for(&self, url: &str) -> fingerprint::Profile {
-        #[cfg(feature = "impersonate")]
-        {
-            let _ = url;
-            fingerprint::default_profile()
-        }
-        #[cfg(not(feature = "impersonate"))]
-        {
-            let key = turbo_surf_core::url::host_of(url).unwrap_or_else(|| url.to_string());
-            fingerprint::select(&key)
-        }
+        self.strategy
+            .profiles
+            .profile_for(url, session_profiles::selection())
     }
 
     /// Inject a parsed tree (test seam, bypasses the network).
@@ -1070,6 +1061,7 @@ impl Session {
         self.favicon_task = None;
         self.requests.push(url.to_string());
         self.canvases = Arc::default();
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let mut context = RequestContext::navigation(
             (!self.url.is_empty() && self.url != "about:blank").then(|| self.url.clone()),
@@ -1082,7 +1074,7 @@ impl Session {
             method,
             body,
             context: Some(context),
-            client_hints: Some(&self.client_hints),
+            client_hints: Some(&hints),
             allow_non_html: true,
             headers: self.request_headers_for(url),
             now: sidecar_tools::now_ms(),
@@ -1167,6 +1159,7 @@ impl Session {
         // The jar now replays NID, and the synthetic SOCS still un-hides the page, so
         // this returns the real post-consent content.
         let target = earned.continue_url.as_deref().unwrap_or(url).to_string();
+        let hints = self.profile_hints();
         let profile = self.profile_for(&target);
         let mut context = RequestContext::navigation(Some(url.to_string()), false);
         context.apply_referrer_policy_headers(&self.response_headers);
@@ -1175,7 +1168,7 @@ impl Session {
             response_side_effects: Some(storage_effects.as_ref()),
             allow_non_html: true,
             context: Some(context),
-            client_hints: Some(&self.client_hints),
+            client_hints: Some(&hints),
             headers: self.request_headers_for(&target),
             now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
@@ -1561,7 +1554,7 @@ impl Session {
                     self.ua.as_deref().unwrap_or(""),
                     budget,
                     "",
-                    self.client_hints.clone(),
+                    self.profile_hints(),
                     &self.response_headers,
                     self.browsing_storage.clone(),
                     self.response_metadata.clone(),
@@ -2286,6 +2279,7 @@ impl Session {
         destination: Destination,
     ) -> Result<Vec<u8>, String> {
         self.requests.push(url.to_string());
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let storage_effects = self.browsing_storage.response_storage_effects();
         let opts = FetchOptions {
@@ -2300,7 +2294,7 @@ impl Session {
                     RequestMode::NoCors
                 },
             )),
-            client_hints: Some(&self.client_hints),
+            client_hints: Some(&hints),
             headers: self.request_headers_for(url),
             now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
@@ -2355,6 +2349,7 @@ impl Session {
         destination: Destination,
     ) -> Result<turbo_surf_core::net::FetchResult, String> {
         self.requests.push(url.to_string());
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let storage_effects = self.browsing_storage.response_storage_effects();
         let opts = FetchOptions {
@@ -2369,7 +2364,7 @@ impl Session {
                     RequestMode::Cors
                 },
             )),
-            client_hints: Some(&self.client_hints),
+            client_hints: Some(&hints),
             headers: self.request_headers_for(url),
             now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
@@ -11561,3 +11556,5 @@ mod session_identity_cache_tests;
 #[cfg(test)]
 #[path = "diagnostic_profile_gap_tests.rs"]
 mod diagnostic_profile_gap_tests;
+
+mod session_profiles;

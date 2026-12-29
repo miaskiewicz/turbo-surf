@@ -81,7 +81,7 @@ pub(super) fn capture(
             .map(|(key, value)| (key, value)),
     )?;
     let storage = session.browsing_storage.isolated_snapshot()?;
-    let hints = storage.client_hints(session.client_hints.isolated_snapshot()?);
+    let hints = storage.client_hints(session.profile_hints().isolated_snapshot()?);
     let admitted_at = crate::sidecar_tools::now_ms();
     #[cfg(feature = "impersonate")]
     let profile = DiagnosticProfileSelection::RegistryDefault;
@@ -94,7 +94,8 @@ pub(super) fn capture(
         session.sidecar.diagnostic_header_leases(),
         profile,
         admitted_at,
-    )?;
+    )?
+    .with_profile_overrides(session.strategy.profiles.clone());
     let provenance = json!({
         "execution":"bounded-classic-program",
         "url":url,

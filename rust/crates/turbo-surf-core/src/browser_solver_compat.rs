@@ -53,7 +53,7 @@ async fn solve_report_with_limits(
     let response: Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| parse_error("Invalid browser sidecar JSON"))?;
     let scoped = parse_response(&response, &request, now_ms(SystemTime::now())?)?;
-    let identity = profile_report(&response, solver.profile.is_some())?;
+    let identity = admitted_profile_report(&response, solver.profile.as_ref())?;
     Ok(super::BrowserSolveReport { scoped, identity })
 }
 
@@ -77,6 +77,26 @@ fn profiled_request(
     input["profile"] =
         serde_json::to_value(profile).map_err(|_| parse_error("Invalid browser profile"))?;
     Ok((request, input.to_string().into_bytes()))
+}
+
+#[cfg(test)]
+#[path = "browser_profile_legacy_tests.rs"]
+mod profile_observation_tests;
+
+fn admitted_profile_report(
+    response: &Value,
+    profile: Option<&crate::browser_profile::BrowserProfileV1>,
+) -> Result<Option<crate::browser_sidecar::SidecarIdentity>, SolveError> {
+    let mut identity = profile_report(response, profile.is_some())?;
+    if let (Some(profile), Some(identity)) = (profile, identity.as_mut()) {
+        let final_url = response
+            .get("finalUrl")
+            .and_then(Value::as_str)
+            .ok_or_else(|| parse_error("Missing managed browser final URL"))?;
+        crate::browser_profile_observation::apply(profile, identity, final_url)
+            .map_err(parse_error)?;
+    }
+    Ok(identity)
 }
 
 fn profile_report(

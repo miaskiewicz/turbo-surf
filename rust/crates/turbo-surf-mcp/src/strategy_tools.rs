@@ -1,4 +1,5 @@
 //! Bounded crawl decisions over the current session's actual navigation state.
+use crate::strategy_profile::{self, Action};
 use crate::Session;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -6,6 +7,8 @@ use std::ops::{Deref, DerefMut};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use turbo_surf_core::challenge::ChallengeSolver;
 use turbo_surf_page::strategy::{self, Mode, Recommendation, Signals};
+#[path = "strategy_profile_apply.rs"]
+mod profile_apply;
 
 #[derive(Clone)]
 pub(super) struct State {
@@ -13,6 +16,8 @@ pub(super) struct State {
     pub probe: bool,
     pub deadline_ms: u64,
     pub last: Option<Value>,
+    pub profiles: crate::session_profiles::ProfileOverrides,
+    pub profile_stage_allowed: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -21,6 +26,8 @@ impl Default for State {
             probe: true,
             deadline_ms: 30_000,
             last: None,
+            profiles: Default::default(),
+            profile_stage_allowed: true,
         }
     }
 }
@@ -260,17 +267,21 @@ struct Flow {
 }
 impl Flow {
     fn decision(&self) -> Recommendation {
-        match self.replayed.as_ref() {
-            Some(replayed) => {
-                let mut result = strategy::recommend(replayed, None);
-                if replayed.usable() {
-                    result.reason =
-                        "native replay returns usable content after session cookie changes".into();
-                }
-                result
-            }
-            None => strategy::recommend(&self.fetched, self.rendered.as_ref()),
+        let evidence = self.replayed.as_ref().unwrap_or(&self.fetched);
+        let mut result = strategy::recommend(evidence, self.rendered.as_ref());
+        if self.replayed.as_ref().is_some_and(Signals::usable) {
+            result.reason = if self.compatibility_retry() {
+                "ordinary native replay returns usable content with the measured baseline".into()
+            } else {
+                "native replay returns usable content after session cookie changes".into()
+            };
         }
+        result
+    }
+    fn compatibility_retry(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| step["via"] == "profile-compatibility-retry")
     }
     fn usable(&self) -> bool {
         self.replayed.as_ref().is_some_and(Signals::usable)
@@ -333,7 +344,7 @@ async fn browserless(
             .steps
             .push(json!({"via":"render","ok":false,"error":error_text(&error)})),
     }
-    if !flow.usable() && cookie_stamp(session)? != before {
+    if !flow.usable() && !flow.compatibility_retry() && cookie_stamp(session)? != before {
         return plain_replay(session, flow, deadline).await;
     }
     Ok(status)
@@ -426,12 +437,42 @@ fn output(session: &Session, flow: Flow) -> Result<Value, String> {
     }
     Ok(result)
 }
-async fn run_after_fetch(
-    session: &mut Session,
+fn ordinary_compatibility_result(
+    session: &Session,
+    replayed: &Signals,
+    origin: &str,
+) -> Result<bool, String> {
+    Ok(strategy_profile::origin(&session.url)? == origin
+        && !replayed.challenge
+        && !replayed.denied
+        && (200..300).contains(&replayed.status)
+        && !profile_apply::rate_limited(&session.response_headers, SystemTime::now()))
+}
+
+#[inline(never)]
+fn run_flow<'a>(
+    session: &'a mut Session,
+    fetched: Signals,
     initial_status: u16,
     deadline: tokio::time::Instant,
-) -> Result<(u16, Value), String> {
-    let fetched = inspect(session, initial_status)?;
+    prior_attempt: Option<Value>,
+) -> futures_util::future::LocalBoxFuture<'a, Result<(u16, Flow), String>> {
+    Box::pin(run_flow_inner(
+        session,
+        fetched,
+        initial_status,
+        deadline,
+        prior_attempt,
+    ))
+}
+
+async fn run_flow_inner(
+    session: &mut Session,
+    fetched: Signals,
+    initial_status: u16,
+    deadline: tokio::time::Instant,
+    prior_attempt: Option<Value>,
+) -> Result<(u16, Flow), String> {
     let mut flow = Flow {
         fetched,
         rendered: None,
@@ -441,14 +482,153 @@ async fn run_after_fetch(
     };
     flow.steps
         .push(json!({"via":"fetch","ok":flow.fetched.usable(),"status":initial_status}));
+    if let Some(attempt) = prior_attempt {
+        flow.steps.push(attempt);
+    }
     let mut status = initial_status;
     if !flow.usable() {
-        status = browserless(session, &mut flow, initial_status, deadline).await?;
+        status = browserless(session, &mut flow, status, deadline).await?;
     }
-    if !flow.usable() && flow.decision().mode == Mode::Blocked {
+    if !flow.compatibility_retry() && !flow.usable() && flow.decision().mode == Mode::Blocked {
         status = sidecar(session, &mut flow, deadline, status).await?;
     }
-    Ok((status, output(session, flow)?))
+    Ok((status, flow))
+}
+
+fn profile_commit_eligible(session: &Session, status: u16, origin: &str) -> Result<bool, String> {
+    let final_response = inspect(session, status)?;
+    Ok(final_response.usable() && ordinary_compatibility_result(session, &final_response, origin)?)
+}
+fn profile_rollback_reason(
+    candidate: &Session,
+    status: u16,
+    origin: &str,
+) -> Result<&'static str, String> {
+    if profile_apply::rate_limited(&candidate.response_headers, SystemTime::now()) || status == 429
+    {
+        return Ok("retry-after-or-rate-limit");
+    }
+    if strategy_profile::origin(&candidate.url)? != origin {
+        return Ok("different-final-origin");
+    }
+    let evidence = inspect(candidate, status)?;
+    if evidence.challenge || evidence.denied || !(200..300).contains(&status) {
+        return Ok("access-control-not-compatibility");
+    }
+    Ok("no-usable-same-origin-result")
+}
+#[inline(never)]
+fn profile_fallback<'a>(
+    session: &'a mut Session,
+    fetched: Signals,
+    status: u16,
+    deadline: tokio::time::Instant,
+    decision: strategy_profile::Decision,
+    attempt: Value,
+) -> futures_util::future::LocalBoxFuture<'a, Result<(u16, Value), String>> {
+    Box::pin(profile_fallback_inner(
+        session, fetched, status, deadline, decision, attempt,
+    ))
+}
+
+async fn profile_fallback_inner(
+    session: &mut Session,
+    fetched: Signals,
+    status: u16,
+    deadline: tokio::time::Instant,
+    decision: strategy_profile::Decision,
+    attempt: Value,
+) -> Result<(u16, Value), String> {
+    remaining_ms(deadline)?;
+    let (status, flow) = run_flow(session, fetched, status, deadline, Some(attempt)).await?;
+    let mut result = output(session, flow)?;
+    result["profileSelection"] = json!(decision);
+    Ok((status, result))
+}
+#[inline(never)]
+fn selected_flow<'a>(
+    session: &'a mut Session,
+    fetched: Signals,
+    status: u16,
+    deadline: tokio::time::Instant,
+    decision: strategy_profile::Decision,
+) -> futures_util::future::LocalBoxFuture<'a, Result<(u16, Value), String>> {
+    Box::pin(selected_flow_inner(
+        session, fetched, status, deadline, decision,
+    ))
+}
+
+async fn selected_flow_inner(
+    session: &mut Session,
+    fetched: Signals,
+    status: u16,
+    deadline: tokio::time::Instant,
+    mut decision: strategy_profile::Decision,
+) -> Result<(u16, Value), String> {
+    let mut candidate = profile_apply::Candidate::new(session, &decision.origin)?;
+    decision.applied = true;
+    decision.attempted_compatibility_retry = true;
+    let next = match candidate.replay(deadline).await {
+        Ok(status) => status,
+        Err(error) => {
+            decision.rollback = Some("candidate-request-failed");
+            drop(candidate);
+            let attempt =
+                json!({"via":"profile-compatibility-retry","ok":false,"error":error_text(&error)});
+            return profile_fallback(session, fetched, status, deadline, decision, attempt).await;
+        }
+    };
+    if !profile_commit_eligible(&candidate, next, &decision.origin)? {
+        decision.rollback = Some(profile_rollback_reason(&candidate, next, &decision.origin)?);
+        let attempt = json!({"via":"profile-compatibility-retry","ok":false,"status":next,"rollback":decision.rollback});
+        drop(candidate);
+        return profile_fallback(session, fetched, status, deadline, decision, attempt).await;
+    }
+    let replayed = inspect(&candidate, next)?;
+    let flow = Flow {
+        fetched,
+        rendered: None,
+        replayed: Some(replayed),
+        env: None,
+        steps: vec![
+            json!({"via":"fetch","status":status,"ok":false}),
+            json!({"via":"profile-compatibility-retry","status":next,"ok":true}),
+        ],
+    };
+    // Prepare all result data before the synchronous owner commit.
+    let mut result = output(&candidate, flow)?;
+    result["sidecarOptIn"] = json!(session.strategy.allow_browser);
+    decision.committed = true;
+    result["profileSelection"] = json!(decision);
+    candidate.commit(session, deadline)?;
+    Ok((next, result))
+}
+
+async fn run_after_fetch(
+    session: &mut Session,
+    initial_status: u16,
+    deadline: tokio::time::Instant,
+) -> Result<(u16, Value), String> {
+    let fetched = inspect(session, initial_status)?;
+    let mut decision = strategy_profile::decide(
+        &fetched,
+        &session.profile_for(&session.url),
+        profile_apply::identity_lock(session)?,
+        profile_apply::rate_limited(&session.response_headers, SystemTime::now()),
+    )?;
+    if decision.action == Action::Selected {
+        let mut candidate = session.strategy.profiles.clone();
+        if candidate.select_baseline(&decision.origin).is_err() {
+            decision.unavailable("profile-application-unavailable");
+        }
+    }
+    if decision.action == Action::Selected {
+        return selected_flow(session, fetched, initial_status, deadline, decision).await;
+    }
+    let (status, flow) = run_flow(session, fetched, initial_status, deadline, None).await?;
+    let mut result = output(session, flow)?;
+    result["profileSelection"] = json!(decision);
+    Ok((status, result))
 }
 /// The initial fetch is already in the session. Apply only bounded, evidence-led work.
 pub(super) fn after_fetch<'a>(
@@ -474,3 +654,7 @@ mod tests;
 #[cfg(test)]
 #[path = "strategy_native_projection_tests.rs"]
 mod native_projection_tests;
+
+#[cfg(test)]
+#[path = "strategy_profile_flow_tests.rs"]
+mod profile_flow_tests;

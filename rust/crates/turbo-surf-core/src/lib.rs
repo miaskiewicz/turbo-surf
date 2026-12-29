@@ -87,3 +87,4 @@ mod raw_proxy;
 mod raw_proxy_test_support;
 
 pub mod browser_profile;
+mod browser_profile_observation;

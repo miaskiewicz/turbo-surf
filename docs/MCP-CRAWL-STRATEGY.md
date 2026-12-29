@@ -40,6 +40,67 @@ back into the current native jar. They preserve the retained UI and unrelated na
 cookie writes. Direct retained Page navigation continues through its existing
 navigation and beforeunload gates.
 
+## Ordinary profile consistency
+
+The bounded `ordinary-native-baseline-v1` policy handles an implicit native
+identity mismatch on an ordinary, sparse, scripted 2xx page in a fresh owned
+context. Its sole candidate is the measured native registry baseline. The
+broader denial-driven profile retry criterion in #649 remains unimplemented.
+
+An explicit User-Agent, identity header, fingerprint, context locale, or active
+browser identity lease keeps caller control. Usable pages, denial/challenge or
+vendor evidence, active rate limits, and ambiguous evidence retain the current
+choice. Shared work contexts and retained native Pages retain the original
+identity with `reason:"shared-or-retained-context"`; this policy does not rebind a
+live realm. A retained choice reports its reason rather than a failed application.
+For example, an explicit caller UA yields these selected fields:
+
+```json
+{"profileSelection":{"action":"retained","reason":"explicit-user-agent","applied":false,"committed":false,"attemptedCompatibilityRetry":false,"rollback":null,"policy":"ordinary-native-baseline-v1","scope":"exact-origin","retryLimit":1,"candidateExecution":"isolated-native-http-only","liveContextRebound":false,"crossEngineCoherenceCertified":false}}
+```
+
+The same `detect_strategy` request controls apply; selecting the native baseline
+grants no browser permission:
+
+```json
+{"name":"detect_strategy","arguments":{"url":"https://example.com/","probe":true,"allowBrowser":false,"deadlineMs":30000}}
+```
+
+There is at most one isolated native HTTP candidate within the operation's
+existing absolute deadline. It uses its own cookie, Web Storage, and learned
+client-hint state. The candidate runs no guest JS, rendering, or environment-read
+probe. `applied:true` means the baseline was staged for that isolated HTTP try;
+`committed:true` means successful adoption by the original native owner. The
+selected profile is scoped to one canonical HTTP(S) origin, including scheme
+and port.
+
+A usable, same-origin, non-denied, non-challenge response with no active rate limit
+is eligible for adoption. Before original writes, Surf validates the cookie delta,
+completed response source, exact-origin profile, bounded response-effects journal,
+and remaining deadline. Adoption then synchronously merges tracked cookie writes,
+the native page/response and profile into the original owner, and runs its original
+response callbacks for actual captured HTTP effects. Existing cookie/storage
+backings and their owners stay in place. The response journal allows at most 16
+records and 256 KiB; the initial cookie snapshot allows 8 MiB. Choices belong to
+one session, with at most 128 exact origins; named sessions do not share them.
+
+Unusable, rate-limited, cross-origin, failed, or canceled candidate work is
+discarded before it writes to the original owner. Candidate cookies,
+Clear-Site-Data effects, and learned hints are discarded with it. When budget
+remains, normal native rendering may continue with the original identity; that
+fallback is not successful profile normalization. Deadline/cancellation still
+ends the operation. The result reports `action`, `reason`, `origin`, `applied`,
+`committed`, `attemptedCompatibilityRetry`, and `rollback`, plus registry version
+evidence. Rollback reasons distinguish request failure, rate limiting, a different
+final origin, access-control evidence, and no usable same-origin result. Capacity
+or admission can instead report `unavailable`.
+
+The candidate grants no browser launch, download, external provider call, or new
+network authority. Its fallback does not escalate to a browser. This limited
+fresh-context policy does not implement retained/shared-context atomic adoption
+or automatic identity rotation after denial. `liveContextRebound` and
+`crossEngineCoherenceCertified` remain false.
+
 ## Evidence bounds
 
 Inspection is geometry-free. It excludes script/style/template/noscript text from
@@ -190,7 +251,9 @@ effective-base resolution (#643), and native policy admission (#644), within the
 explicit observation and capability limits above. Scripting-enabled `noscript`
 setup remains deferred to [#655](https://github.com/miaskiewicz/turbo-surf/issues/655).
 
-Automatic evidence-led profile selection/application is
-[#649](https://github.com/miaskiewicz/turbo-surf/issues/649).
-This release preserves the selected session profile and reports it honestly.
-No new turbo-dom API requirement is established by these follow-ups.
+The ordinary consistency policy above is a limited compatibility feature.
+The broader denial-driven profile retry criterion in
+[#649](https://github.com/miaskiewicz/turbo-surf/issues/649) is not implemented by
+this policy. Full fingerprint parity and the broader concealment/unblocking
+clauses in #591/#592 are not completion claims of this work. No new turbo-dom API
+requirement is established by these compatibility additions.

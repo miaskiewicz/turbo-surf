@@ -1192,3 +1192,96 @@ fn batch_projection_preserves_real_status_and_failure_metadata() {
         "url":"https://example.test/bad","error":"network error"})
     );
 }
+
+#[test]
+fn fallback_bulk_ua_is_not_caller_identity_and_does_not_mutate_session() {
+    for previous in [None, Some(String::new()), Some("Caller/1".into())] {
+        let mut session = Session {
+            ua: previous.clone(),
+            ..Default::default()
+        };
+        {
+            let owner = Owner::fallback(&mut session, "robots-only/1".into());
+            assert_eq!(owner.session.ua, previous);
+            assert_eq!(owner.robots_user_agent, "robots-only/1");
+            assert!(owner.previous_user_agent.is_none());
+        }
+        assert_eq!(session.ua, previous);
+    }
+}
+
+#[tokio::test]
+async fn asset_and_resource_fetches_keep_profile_cookies_headers_and_caller_ua() {
+    let server = server().await;
+    let baseline = turbo_surf_core::fingerprint::default_profile();
+    for explicit_ua in [None, Some("CallerAsset/1".to_owned())] {
+        let mut session = Session {
+            ua: explicit_ua.clone(),
+            ..Default::default()
+        };
+        session.load(
+            &format!("{}/visible", server.base),
+            "<title>Visible</title>",
+        );
+        session
+            .strategy
+            .profiles
+            .select_baseline(&server.base)
+            .unwrap();
+        session
+            .headers
+            .insert("x-owned".into(), "asset-context".into());
+        session.jar.set_from_response(
+            &server.base,
+            &["initial=kept; Path=/".into()],
+            crate::sidecar_tools::now_ms(),
+        );
+        session
+            .client_hints
+            .observe(&server.base, Some("Sec-CH-UA-Arch"), false);
+        let before = server.hits("/seed").len();
+        let bytes = session
+            .fetch_asset_bytes(&format!("{}/seed", server.base), Destination::Image)
+            .await
+            .unwrap();
+        assert!(bytes.starts_with(b"<title>Seed</title>"));
+        let resource = session
+            .fetch_resource(&format!("{}/next", server.base), Destination::Style)
+            .await
+            .unwrap();
+        assert_eq!(resource.status, 200);
+        assert_eq!(
+            resource.html,
+            "<title>Next</title><main>Next static page content.</main>"
+        );
+        let ua = explicit_ua
+            .as_deref()
+            .unwrap_or(&baseline.user_agent)
+            .to_ascii_lowercase();
+        for path in ["/seed", "/next"] {
+            let hits = server.hits(path);
+            let head = hits[before].headers.to_ascii_lowercase();
+            assert!(head.contains(&format!("user-agent: {ua}\r\n")), "{head}");
+            assert!(head.contains("x-owned: asset-context\r\n"), "{head}");
+            assert!(head.contains("initial=kept"), "{head}");
+            assert!(head.contains("sec-ch-ua-arch:"), "{head}");
+        }
+        assert!(server.hits("/next")[before]
+            .headers
+            .contains("fromseed=yes"));
+        assert_eq!(session.ua, explicit_ua);
+        assert_eq!(session.url, format!("{}/visible", server.base));
+        assert_eq!(
+            session
+                .tree()
+                .unwrap()
+                .query_selector("title")
+                .map(|node| session.tree().unwrap().text_content(node)),
+            Some("Visible".into())
+        );
+        assert!(session
+            .jar
+            .cookie_header(&server.base, crate::sidecar_tools::now_ms())
+            .contains("fromseed=yes"));
+    }
+}

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use turbo_surf_core::browser_sidecar::{run_raw, Captured, CommandSpec, RunLimits};
 
 const DRIVER: &str = include_str!("sidecar_assets/managed.mjs");
+const OBSERVATIONS: &str = include_str!("sidecar_assets/profile-observations.mjs");
 const LEGACY: &str = include_str!("sidecar_assets/legacy.mjs");
 const PACKAGE: &str = include_str!("sidecar_assets/package.json");
 const LOCKFILE: &str = include_str!("sidecar_assets/package-lock.json");
@@ -17,6 +18,7 @@ const MAX_SETUP: Duration = Duration::from_secs(180);
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 const FILES: &[(&str, &str)] = &[
     ("managed.mjs", DRIVER),
+    ("profile-observations.mjs", OBSERVATIONS),
     ("legacy.mjs", LEGACY),
     ("package.json", PACKAGE),
     ("package-lock.json", LOCKFILE),

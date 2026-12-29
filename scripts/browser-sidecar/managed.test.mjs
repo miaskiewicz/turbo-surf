@@ -14,6 +14,7 @@ import {
   browserProfile,
   challengePresent,
   cli,
+  clientHintHeaders,
   closeContext,
   cookieRecord,
   encodeOutput,
@@ -22,6 +23,7 @@ import {
   hostConfig,
   httpUrl,
   identity,
+  observeClientHints,
   parseArgs,
   parseProfile,
   parseRequest,
@@ -31,6 +33,8 @@ import {
   readInput,
   run,
 } from "./managed.mjs";
+
+import { observeUserAgentData } from "./profile-observations.mjs";
 
 const URL = "https://app.example.test/start";
 const COOKIE = Object.freeze({
@@ -77,6 +81,26 @@ const PROFILE = Object.freeze({
   unsupported: ["caller.webglVendor"],
   provenance: { userAgent: "session-header", viewport: "session-context" },
 });
+// Host protocol fixture; real navigator collection has separate pure controls.
+const OBSERVED_UA_DATA = {
+  status: "observed",
+  low: {
+    brands: PROFILE.userAgentData.brands,
+    mobile: false,
+    platform: "macOS",
+  },
+  high: {
+    architecture: "arm",
+    bitness: "64",
+    model: "",
+    platformVersion: "14.0.0",
+    uaFullVersion: PROFILE.native.fullVersion,
+    fullVersionList: PROFILE.userAgentData.fullVersionList,
+    wow64: false,
+  },
+  unavailable: [],
+  invalid: [],
+};
 function observedProfile(patch = {}) {
   return {
     userAgent: PROFILE.userAgent,
@@ -88,11 +112,16 @@ function observedProfile(patch = {}) {
     ...patch,
   };
 }
-const CONFIG = Object.freeze({ browser: "/owned/chrome", nativeMajor: 158, headless: true });
+const CONFIG = Object.freeze({
+  browser: "/owned/chrome",
+  nativeMajor: 158,
+  headless: true,
+});
 const request = (patch = {}) => parseRequest({ version: 1, url: URL, waitMs: 0, ...patch });
 
 function fixture(options = {}) {
   const calls = [];
+  const evaluations = [];
   const frame = {};
   const page = new EventEmitter();
   let finalUrl = options.finalUrl ?? URL;
@@ -102,6 +131,7 @@ function fixture(options = {}) {
     status: () => options.status ?? 200,
     request: () => ({
       isNavigationRequest: () => true,
+      url: () => options.requestUrl ?? finalUrl,
       allHeaders: async () =>
         options.headers ?? {
           "user-agent": "Mozilla/5.0 Chrome/159.0.0.0",
@@ -115,14 +145,26 @@ function fixture(options = {}) {
     url: () => finalUrl,
     goto: async (url, opts) => {
       calls.push(["goto", url, opts]);
+      page.emit("request", response.request());
       if (options.goto) return options.goto(page, response);
       page.emit("response", response);
       return options.missingResponse ? null : response;
     },
-    evaluate: async (callback) => {
+    evaluate: async (...args) => {
+      evaluations.push(args);
+      const [callback] = args;
       if (callback.name === "browserProfile")
         return { webdriver: false, userAgent: "actual", webgl: null };
-      if (callback.name === "profileObservations") return options.observations ?? observedProfile();
+      if (callback.name === "profileObservations") {
+        if (options.profileObservationsEvaluate)
+          return options.profileObservationsEvaluate(callback);
+        return options.observations ?? observedProfile();
+      }
+      if (callback.name === "observeUserAgentData") {
+        calls.push(["userAgentData"]);
+        if (options.userAgentDataEvaluate) return options.userAgentDataEvaluate(callback);
+        return options.userAgentData ?? OBSERVED_UA_DATA;
+      }
       options.onEvaluate?.(page, response);
       if (options.changeUrl) finalUrl = options.changeUrl;
       return options.html ?? "<main>actual useful page</main>";
@@ -171,7 +213,7 @@ function fixture(options = {}) {
       },
     }),
   };
-  return { page, response, context, calls, deps };
+  return { page, response, context, calls, evaluations, deps };
 }
 
 test("HTTP URLs reject credentials, alternate protocols, controls and excess bytes", () => {
@@ -240,21 +282,37 @@ test("cookie metadata retains scope, expiry and flags without a fabricated TTL",
   assert.deepEqual(cookieRecord(COOKIE, "app.example.test"), COOKIE);
   assert.equal(
     cookieRecord(
-      { ...COOKIE, domain: ".example.test", hostOnly: false, expires: 1900000000 },
+      {
+        ...COOKIE,
+        domain: ".example.test",
+        hostOnly: false,
+        expires: 1900000000,
+      },
       "app.example.test",
     ).expires,
     1900000000,
   );
   assert.equal(
     cookieRecord(
-      { ...COOKIE, value: "", secure: false, httpOnly: false, sameSite: "Strict" },
+      {
+        ...COOKIE,
+        value: "",
+        secure: false,
+        httpOnly: false,
+        sameSite: "Strict",
+      },
       "app.example.test",
     ).value,
     "",
   );
   assert.equal(
     cookieRecord(
-      { ...COOKIE, domain: "app.example.test", hostOnly: false, sameSite: "None" },
+      {
+        ...COOKIE,
+        domain: "app.example.test",
+        hostOnly: false,
+        sameSite: "None",
+      },
       "app.example.test",
     ).hostOnly,
     false,
@@ -329,7 +387,12 @@ test("request enforces protocol, field types and bounded timing", () => {
     { version: 1, url: URL, cookies: null },
     { version: 1, url: URL, cookies: {} },
     { version: 1, url: URL, cookies: Array(513).fill(COOKIE) },
-    { version: 1, url: URL, userAgent: "Chrome/158", headers: { "user-agent": "other" } },
+    {
+      version: 1,
+      url: URL,
+      userAgent: "Chrome/158",
+      headers: { "user-agent": "other" },
+    },
   ];
   for (const value of cases) {
     if (value?.cookies === null) assert.deepEqual(parseRequest(value).cookies, []);
@@ -410,7 +473,12 @@ test("browser navigation exports actual scoped cookies and allowlisted request h
     noPages: true,
     cookies: [
       { ...COOKIE, hostOnly: undefined },
-      { ...COOKIE, domain: ".example.test", path: "/next", hostOnly: undefined },
+      {
+        ...COOKIE,
+        domain: ".example.test",
+        path: "/next",
+        hostOnly: undefined,
+      },
       { ...COOKIE, domain: ".third-party.test", hostOnly: undefined },
     ],
   });
@@ -664,7 +732,10 @@ test("preflight profile records native values without injecting replacements", (
     document: {
       createElement: () => ({
         getContext: () => ({
-          getExtension: () => ({ UNMASKED_VENDOR_WEBGL: 1, UNMASKED_RENDERER_WEBGL: 2 }),
+          getExtension: () => ({
+            UNMASKED_VENDOR_WEBGL: 1,
+            UNMASKED_RENDERER_WEBGL: 2,
+          }),
           getParameter: (kind) => (kind === 1 ? "actual vendor" : "actual renderer"),
         }),
       }),
@@ -1174,7 +1245,10 @@ test("shared profile rejects malformed nested fields before any browser work", a
     { ...PROFILE, viewport: { width: 1.5, height: 20 } },
     { ...PROFILE, viewport: { width: 20, height: 16385 } },
     { ...PROFILE, viewport: { width: 20, height: 20, screen: true } },
-    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, mobile: "false" } },
+    {
+      ...PROFILE,
+      userAgentData: { ...PROFILE.userAgentData, mobile: "false" },
+    },
     { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, wow64: 0 } },
     { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, extra: true } },
     { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, brands: null } },
@@ -1187,7 +1261,10 @@ test("shared profile rejects malformed nested fields before any browser work", a
     },
     {
       ...PROFILE,
-      userAgentData: { ...PROFILE.userAgentData, brands: [{ brand: "", version: "1" }] },
+      userAgentData: {
+        ...PROFILE.userAgentData,
+        brands: [{ brand: "", version: "1" }],
+      },
     },
     {
       ...PROFILE,
@@ -1217,14 +1294,21 @@ test("shared profile rejects malformed nested fields before any browser work", a
       ...PROFILE,
       provenance: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`field${i}`, "caller"])),
     },
-    { ...PROFILE, unsupported: Array.from({ length: 64 }, (_, i) => `${i}${"x".repeat(255)}`) },
+    {
+      ...PROFILE,
+      unsupported: Array.from({ length: 64 }, (_, i) => `${i}${"x".repeat(255)}`),
+    },
   ];
   const f = fixture();
   for (const profile of invalid) {
     assert.throws(() => request({ profile }), /profile/, JSON.stringify(profile));
   }
   const { io, output } = ioFixture(
-    JSON.stringify({ version: 1, url: URL, profile: { ...PROFILE, version: 99 } }),
+    JSON.stringify({
+      version: 1,
+      url: URL,
+      profile: { ...PROFILE, version: 99 },
+    }),
   );
   assert.equal(await cli(["--browser", "/owned/chrome"], io, f.deps), 1);
   assert.equal(f.calls.length, 0);
@@ -1242,7 +1326,10 @@ test("profile authority conflicts fail and absent wire fields inherit the profil
   assert.equal(
     request({
       profile: PROFILE,
-      headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+      headers: {
+        "user-agent": PROFILE.userAgent,
+        "accept-language": PROFILE.acceptLanguage,
+      },
     }).userAgent,
     PROFILE.userAgent,
   );
@@ -1266,7 +1353,10 @@ test("profile authority conflicts fail and absent wire fields inherit the profil
 
 test("shared profile uses standard launch and CDP settings before navigation", async () => {
   const f = fixture({
-    headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    headers: {
+      "user-agent": PROFILE.userAgent,
+      "accept-language": PROFILE.acceptLanguage,
+    },
   });
   const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
   const launch = f.calls.find(([name]) => name === "launch")[2];
@@ -1296,7 +1386,8 @@ test("shared profile uses standard launch and CDP settings before navigation", a
   assert.equal(report.observed.browserVersion, "159.0.8154.112");
   assert.ok(report.unsupported.includes("hardwareConcurrency"));
   assert.ok(report.unsupported.includes("caller.webglVendor"));
-  assert.ok(report.unsupported.includes("userAgentData.observation"));
+  assert.equal(report.unsupported.includes("userAgentData.observation"), false);
+  assert.deepEqual(report.observed.userAgentData, OBSERVED_UA_DATA);
   assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
 });
 
@@ -1313,7 +1404,12 @@ test("profile without viewport keeps host window size and separately requests DP
   const metrics = f.calls.find(
     ([name, method]) => name === "cdp" && method === "Emulation.setDeviceMetricsOverride",
   )[2];
-  assert.deepEqual(metrics, { width: 0, height: 0, deviceScaleFactor: 2, mobile: false });
+  assert.deepEqual(metrics, {
+    width: 0,
+    height: 0,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
   assert.equal(result.identity.profileApplication.applied.viewport, undefined);
   assert.equal(result.identity.profileApplication.applied.locale, undefined);
 });
@@ -1350,11 +1446,16 @@ test("profile CDP failures, cancel and deadline preserve owned context cleanup",
     },
   });
   await assert.rejects(
-    run(request({ profile: PROFILE }), CONFIG, { ...cancel.deps, signal: controller.signal }),
+    run(request({ profile: PROFILE }), CONFIG, {
+      ...cancel.deps,
+      signal: controller.signal,
+    }),
     /cancelled/,
   );
   assert.deepEqual(cancel.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
-  const deadline = fixture({ newCDPSession: async () => new Promise(() => {}) });
+  const deadline = fixture({
+    newCDPSession: async () => new Promise(() => {}),
+  });
   await assert.rejects(
     run(request({ profile: PROFILE, timeoutMs: 5 }), CONFIG, deadline.deps),
     /deadline/,
@@ -1379,21 +1480,29 @@ test("profile observations are bounded, read-only page facts with explicit absen
       language: "fr-FR",
       languages: Array(12).fill("fr"),
     },
-    screen: { ...PROFILE.requested.screen, colorDepth: 24, pixelDepth: Infinity },
+    screen: {
+      ...PROFILE.requested.screen,
+      colorDepth: 24,
+      pixelDepth: Infinity,
+    },
     innerWidth: 800,
     innerHeight: 600,
     devicePixelRatio: 2,
   };
   const observed = profileObservations(root);
-  assert.equal(observed.userAgent.length, 1024);
-  assert.equal(observed.languages.length, 8);
+  assert.equal(observed.userAgent, null);
+  assert.equal(observed.languages, null);
   assert.equal(observed.pixelDepth, null);
   assert.deepEqual(observed.viewport, PROFILE.viewport);
   assert.equal(root.navigator.userAgent.length, 1100);
 });
 
 test("profile report compares actual fields without certifying unavailable or engine identity", async () => {
-  const observed = observedProfile({ userAgent: "other", hardwareConcurrency: 4, vendor: null });
+  const observed = observedProfile({
+    userAgent: "other",
+    hardwareConcurrency: 4,
+    vendor: null,
+  });
   const report = profileApplication(
     parseProfile(PROFILE),
     observed,
@@ -1414,15 +1523,24 @@ test("profile report compares actual fields without certifying unavailable or en
   const same = profileApplication(
     parseProfile(PROFILE),
     observedProfile(),
-    { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    {
+      "user-agent": PROFILE.userAgent,
+      "accept-language": PROFILE.acceptLanguage,
+    },
     PROFILE.native.fullVersion,
   );
   assert.deepEqual(same.mismatched, []);
   assert.equal(same.certified, false);
   const partial = profileApplication(
     parseProfile(PROFILE),
-    observedProfile({ screen: { width: 1, height: null }, viewport: { width: 800 } }),
-    { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    observedProfile({
+      screen: { width: 1, height: null },
+      viewport: { width: 800 },
+    }),
+    {
+      "user-agent": PROFILE.userAgent,
+      "accept-language": PROFILE.acceptLanguage,
+    },
     PROFILE.native.fullVersion,
   );
   assert.deepEqual(partial.mismatched, ["screen.width"]);
@@ -1433,7 +1551,10 @@ test("profile report compares actual fields without certifying unavailable or en
 test("empty native platform applies and locale spelling stays an explicit requested literal", async () => {
   const profile = { ...PROFILE, platform: "", locale: "fr-fr" };
   const f = fixture({
-    headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    headers: {
+      "user-agent": PROFILE.userAgent,
+      "accept-language": PROFILE.acceptLanguage,
+    },
     observations: observedProfile({ platform: "", language: "fr-FR" }),
   });
   const result = await run(request({ profile }), CONFIG, f.deps);
@@ -1451,4 +1572,470 @@ test("empty native platform applies and locale spelling stays an explicit reques
   assert.ok(report.mismatched.includes("language"));
   assert.equal(report.mismatched.includes("platform"), false);
   assert.equal(result.identity.profileMatch, false);
+});
+
+function observedRequest(url, hintValues = {}, extra = {}) {
+  return {
+    url: () => url,
+    isNavigationRequest: () => false,
+    allHeaders: async () => hintValues,
+    ...extra,
+  };
+}
+
+test("client hint diagnostics keep fixed raw fields apart from replay authority", () => {
+  const fields = {
+    "sec-ch-ua": '"Chromium";v="158"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"macOS"',
+    "sec-ch-ua-platform-version": '"14.0.0"',
+    "sec-ch-ua-arch": '"arm"',
+    "sec-ch-ua-bitness": '"64"',
+    "sec-ch-ua-model": '""',
+    "sec-ch-ua-full-version": '"158.0.8127.108"',
+    "sec-ch-ua-full-version-list": '"Chromium";v="158.0.8127.108"',
+    "sec-ch-ua-wow64": "?0",
+  };
+  assert.deepEqual(
+    clientHintHeaders({
+      ...fields,
+      Cookie: "SECRET",
+      Authorization: "SECRET",
+      "Proxy-Authorization": "SECRET",
+      "set-cookie": "SECRET",
+      "sec-ch-secret": "SECRET",
+    }),
+    fields,
+  );
+  assert.deepEqual(
+    clientHintHeaders({
+      "Sec-CH-UA": "  malformed;raw  ",
+      "sec-ch-ua-model": "",
+    }),
+    { "sec-ch-ua": "  malformed;raw  ", "sec-ch-ua-model": "" },
+  );
+  assert.equal(clientHintHeaders({ "sec-ch-ua": "x".repeat(1024) })["sec-ch-ua"].length, 1024);
+  for (const bad of [
+    null,
+    [],
+    { "sec-ch-ua": 1 },
+    { "sec-ch-ua": "x".repeat(1025) },
+    { "Sec-CH-UA": "a", "sec-ch-ua": "b" },
+  ])
+    assert.throws(() => clientHintHeaders(bad), /invalid_client_hints/);
+  assert.throws(() => headers(fields), /invalid_headers/);
+});
+
+test("hint ledger binds each actual same-origin request and never merges hints", async () => {
+  const page = new EventEmitter();
+  const observer = observeClientHints(page, new globalThis.URL(URL).origin);
+  let foreignRead = false;
+  page.emit(
+    "request",
+    observedRequest(
+      "https://foreign.test/secret",
+      {},
+      {
+        allHeaders: async () => {
+          foreignRead = true;
+          throw Error("SECRET");
+        },
+      },
+    ),
+  );
+  page.emit("request", observedRequest(URL, {}, { isNavigationRequest: () => true }));
+  page.emit(
+    "request",
+    observedRequest("https://app.example.test/a.js", {
+      "sec-ch-ua-arch": '"arm"',
+      cookie: "SECRET",
+    }),
+  );
+  page.emit(
+    "request",
+    observedRequest("https://app.example.test/b.js", {
+      "sec-ch-ua-bitness": '"64"',
+    }),
+  );
+  const result = await observer.snapshot(
+    observedRequest(URL),
+    { "sec-ch-ua": '"Chromium";v="158"' },
+    new AbortController().signal,
+  );
+  assert.deepEqual(result, {
+    requests: [
+      {
+        url: URL,
+        phase: "navigation",
+        headers: { "sec-ch-ua": '"Chromium";v="158"' },
+      },
+      {
+        url: "https://app.example.test/a.js",
+        phase: "same-origin-resource",
+        headers: { "sec-ch-ua-arch": '"arm"' },
+      },
+      {
+        url: "https://app.example.test/b.js",
+        phase: "same-origin-resource",
+        headers: { "sec-ch-ua-bitness": '"64"' },
+      },
+    ],
+    truncated: false,
+  });
+  assert.equal(foreignRead, false);
+  assert.equal(page.listenerCount("request"), 0);
+  observer.stop();
+});
+
+test("hint observer bounds retained requests and marks invalid identities incomplete", async () => {
+  const page = new EventEmitter();
+  const observer = observeClientHints(page, new globalThis.URL(URL).origin);
+  page.emit("request", observedRequest("not a url"));
+  page.emit(
+    "request",
+    observedRequest(
+      URL,
+      {},
+      {
+        isNavigationRequest: () => {
+          throw Error("SECRET");
+        },
+      },
+    ),
+  );
+  for (let i = 0; i < 10; i++)
+    page.emit("request", observedRequest(`https://app.example.test/r${i}`, {}));
+  const result = await observer.snapshot(observedRequest(URL), {}, new AbortController().signal);
+  assert.equal(result.requests.length, 8);
+  assert.equal(result.truncated, true);
+  assert.equal(result.requests[7].url, "https://app.example.test/r6");
+  assert.equal(page.listenerCount("request"), 0);
+});
+
+test("hint header errors are bounded failures and cancellation drains owned observation", async () => {
+  await Promise.all(
+    ["error", "cancel", "bad-navigation", "cross-navigation"].map(async (mode) => {
+      const page = new EventEmitter();
+      const observer = observeClientHints(page, new globalThis.URL(URL).origin);
+      const controller = new AbortController();
+      page.emit(
+        "request",
+        observedRequest(
+          "https://app.example.test/pending",
+          {},
+          {
+            allHeaders: () =>
+              mode === "error" ? Promise.reject(Error("SECRET")) : new Promise(() => {}),
+          },
+        ),
+      );
+      const nav = observedRequest(mode === "cross-navigation" ? "https://foreign.test/" : URL);
+      if (mode === "bad-navigation")
+        nav.url = () => {
+          throw Error("SECRET");
+        };
+      const result = observer.snapshot(nav, {}, controller.signal);
+      if (mode === "cancel") controller.abort(Error("owned cancel"));
+      await assert.rejects(
+        result,
+        mode === "error"
+          ? /client_hints_unavailable/
+          : mode === "cancel"
+            ? /owned cancel/
+            : /invalid_client_hint/,
+      );
+      assert.equal(page.listenerCount("request"), 0);
+    }),
+  );
+});
+
+test("profile-aware collection carries UAData and wire diagnostics without new replay hints", async () => {
+  const f = fixture({
+    requestUrl: URL,
+    headers: {
+      "user-agent": PROFILE.userAgent,
+      "accept-language": PROFILE.acceptLanguage,
+      "sec-ch-ua": '"Chromium";v="158"',
+      cookie: "SECRET",
+    },
+    goto: async (page, response) => {
+      page.emit(
+        "request",
+        observedRequest("https://app.example.test/natural.js", {
+          "sec-ch-ua-arch": '"arm"',
+          authorization: "SECRET",
+        }),
+      );
+      page.emit("response", response);
+      return response;
+    },
+  });
+  const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
+  assert.deepEqual(result.identity.profileApplication.observed.userAgentData, OBSERVED_UA_DATA);
+  const wire = result.identity.profileApplication.observed.clientHints;
+  assert.deepEqual(
+    wire.requests.map(({ url, phase }) => [url, phase]),
+    [
+      [URL, "navigation"],
+      ["https://app.example.test/natural.js", "same-origin-resource"],
+    ],
+  );
+  assert.deepEqual(result.headers, {
+    "user-agent": PROFILE.userAgent,
+    "accept-language": PROFILE.acceptLanguage,
+  });
+  assert.equal(JSON.stringify(wire).includes("SECRET"), false);
+  assert.equal(result.identity.profileMatch, false);
+  assert.equal(result.identity.profileApplication.certified, false);
+  assert.equal(f.page.listenerCount("request"), 0);
+  assert.equal(f.page.listenerCount("response"), 0);
+  const plain = fixture();
+  await run(request(), CONFIG, plain.deps);
+  assert.equal(
+    plain.calls.some(([name]) => name === "userAgentData"),
+    false,
+  );
+  assert.equal(plain.page.listenerCount("request"), 0);
+});
+
+test("unavailable or invalid UAData stays explicit while actual observations remove only old marker", async () => {
+  await Promise.all(
+    ["unavailable", "invalid", "error"].map(async (status) => {
+      const value = {
+        status,
+        low: {},
+        high: {},
+        unavailable: ["high.architecture"],
+        invalid: [],
+      };
+      const f = fixture({ userAgentData: value });
+      const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
+      assert.deepEqual(result.identity.profileApplication.observed.userAgentData, value);
+      assert.ok(
+        result.identity.profileApplication.unsupported.includes("userAgentData.observation"),
+      );
+      assert.equal(result.identity.profileMatch, false);
+    }),
+  );
+  const profile = {
+    ...PROFILE,
+    unsupported: ["userAgentData.observation", "caller.webglVendor"],
+  };
+  const f = fixture();
+  const result = await run(request({ profile }), CONFIG, f.deps);
+  assert.equal(
+    result.identity.profileApplication.unsupported.includes("userAgentData.observation"),
+    false,
+  );
+  assert.ok(result.identity.profileApplication.unsupported.includes("caller.webglVendor"));
+});
+
+test("UAData pending collection obeys whole cancel/deadline and owned cleanup", async () => {
+  await Promise.all(
+    ["error", "cancel", "deadline"].map(async (mode) => {
+      let enter;
+      const entered = new Promise((resolve) => {
+        enter = resolve;
+      });
+      const f = fixture({
+        userAgentDataEvaluate: () => {
+          enter();
+          return mode === "error"
+            ? Promise.reject(Error("SECRET PAGE FAILURE"))
+            : new Promise(() => {});
+        },
+      });
+      const controller = new AbortController();
+      const pending = run(
+        request({ profile: PROFILE, timeoutMs: mode === "deadline" ? 20 : 1000 }),
+        CONFIG,
+        { ...f.deps, signal: controller.signal },
+      );
+      await entered;
+      if (mode === "cancel") controller.abort();
+      await assert.rejects(
+        pending,
+        mode === "error"
+          ? /user_agent_data_unavailable/
+          : mode === "cancel"
+            ? /cancelled/
+            : /deadline/,
+      );
+      assert.equal(f.page.listenerCount("request"), 0);
+      assert.equal(f.page.listenerCount("response"), 0);
+      assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
+    }),
+  );
+});
+
+test("application cap refuses enlarged observations instead of widening wire limits", () => {
+  const observed = observedProfile({
+    userAgentData: {
+      ...OBSERVED_UA_DATA,
+      low: {
+        brands: Array.from({ length: 8 }, () => ({
+          brand: "\0".repeat(256),
+          version: "\0".repeat(256),
+        })),
+      },
+      high: {
+        fullVersionList: Array.from({ length: 8 }, () => ({
+          brand: "\0".repeat(256),
+          version: "\0".repeat(256),
+        })),
+      },
+    },
+  });
+  assert.throws(
+    () => profileApplication(parseProfile(PROFILE), observed, {}, "159.0.8154.112"),
+    /profile_application_too_large/,
+  );
+});
+
+test("queued request callback cannot retain a request after observer retirement", async () => {
+  const page = new EventEmitter();
+  const retire = () => observer.stop();
+  page.on("request", retire);
+  const observer = observeClientHints(page, new globalThis.URL(URL).origin);
+  page.emit("request", observedRequest("https://app.example.test/already-queued"));
+  const result = await observer.snapshot(observedRequest(URL), {}, new AbortController().signal);
+  assert.deepEqual(result, {
+    requests: [{ url: URL, phase: "navigation", headers: {} }],
+    truncated: false,
+  });
+  assert.deepEqual(page.listeners("request"), [retire]);
+  page.removeListener("request", retire);
+});
+
+test("exact basic observation bounds never hide mismatched UA or language suffixes", () => {
+  const prefix = "Mozilla/5.0 Chrome/158.0.0.0 ";
+  const exactAgent = prefix + "x".repeat(1024 - prefix.length);
+  const languages = Array(8).fill("fr");
+  const profile = parseProfile({
+    ...PROFILE,
+    userAgent: exactAgent,
+    requested: { ...PROFILE.requested, languages },
+  });
+  const root = {
+    navigator: {
+      ...PROFILE.requested,
+      userAgent: exactAgent,
+      platform: PROFILE.platform,
+      language: PROFILE.locale,
+      languages,
+    },
+    screen: { ...PROFILE.requested.screen, colorDepth: 24, pixelDepth: 24 },
+    innerWidth: 800,
+    innerHeight: 600,
+    devicePixelRatio: 2,
+  };
+  const wire = { "user-agent": exactAgent, "accept-language": PROFILE.acceptLanguage };
+  const exact = profileObservations(root);
+  assert.equal(exact.userAgent, exactAgent);
+  assert.deepEqual(exact.languages, languages);
+  const matched = profileApplication(profile, exact, wire, PROFILE.native.fullVersion);
+  assert.deepEqual(matched.unavailable, []);
+  assert.deepEqual(matched.mismatched, []);
+  root.navigator.userAgent += "X";
+  root.navigator.languages = [...languages, "different"];
+  const over = profileObservations(root);
+  assert.equal(over.userAgent, null);
+  assert.equal(over.languages, null);
+  const report = profileApplication(profile, over, wire, PROFILE.native.fullVersion);
+  assert.ok(report.unavailable.includes("userAgent"));
+  assert.ok(report.unavailable.includes("languages"));
+  assert.equal(report.observed.userAgent, null);
+  assert.equal(report.observed.languages, null);
+  assert.equal(root.navigator.userAgent.length, 1025);
+  assert.equal(root.navigator.languages.length, 9);
+  assert.equal(report.certified, false);
+});
+
+test("page-visible profile observations explicitly use reviewed main-world evaluate calls", async () => {
+  const f = fixture();
+  const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
+  assert.deepEqual(
+    f.evaluations.find(([fn]) => fn === profileObservations),
+    [profileObservations, undefined, false],
+  );
+  assert.deepEqual(
+    f.evaluations.find(([fn]) => fn === observeUserAgentData),
+    [observeUserAgentData, undefined, false],
+  );
+  assert.deepEqual(
+    f.evaluations.find(([fn]) => fn === browserProfile),
+    [browserProfile],
+  );
+  assert.equal(result.identity.profileApplication.observed.observationRealm, "page-main");
+  assert.equal(result.identity.browserVersion, "159.0.8154.112");
+  assert.equal(result.identity.nativeMajor, 158);
+  assert.equal(result.identity.profileMatch, false);
+});
+
+test("main-world basic getter failures are bounded and close only the owned context", async () => {
+  const nav = Object.defineProperty({}, "userAgent", {
+    get() {
+      throw Error("SECRET MAIN-WORLD GETTER");
+    },
+  });
+  const f = fixture({ profileObservationsEvaluate: (fn) => fn({ navigator: nav }) });
+  const failure = await run(request({ profile: PROFILE }), CONFIG, f.deps).then(
+    () => assert.fail("getter error must fail collection"),
+    (error) => error,
+  );
+  assert.match(failure.message, /profile_observations_unavailable/);
+  assert.equal(failure.message.includes("SECRET"), false);
+  assert.equal(
+    f.evaluations.some(([fn]) => fn === observeUserAgentData),
+    false,
+  );
+  assert.equal(f.page.listenerCount("request"), 0);
+  assert.equal(f.page.listenerCount("response"), 0);
+  assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
+});
+
+test("main-world UAData getter error is an explicit observation and leaks no page exception", async () => {
+  const nav = Object.defineProperty({}, "userAgentData", {
+    get() {
+      throw Error("SECRET MAIN-WORLD UADATA");
+    },
+  });
+  const f = fixture({ userAgentDataEvaluate: (fn) => fn({ navigator: nav }) });
+  const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
+  const observed = result.identity.profileApplication.observed;
+  assert.equal(observed.observationRealm, "page-main");
+  assert.equal(observed.userAgentData.status, "error");
+  assert.deepEqual(observed.userAgentData.low, {});
+  assert.deepEqual(observed.userAgentData.high, {});
+  assert.ok(observed.userAgentData.unavailable.includes("low.brands"));
+  assert.equal(JSON.stringify(result).includes("SECRET"), false);
+  assert.equal(result.identity.profileMatch, false);
+});
+
+test("pending main-world basic observations keep whole cancellation and cleanup", async () => {
+  let enter;
+  const entered = new Promise((resolve) => {
+    enter = resolve;
+  });
+  const f = fixture({
+    profileObservationsEvaluate: () => {
+      enter();
+      return new Promise(() => {});
+    },
+  });
+  const controller = new AbortController();
+  const pending = run(request({ profile: PROFILE }), CONFIG, {
+    ...f.deps,
+    signal: controller.signal,
+  });
+  await entered;
+  controller.abort();
+  await assert.rejects(pending, /cancelled/);
+  assert.equal(
+    f.evaluations.some(([fn]) => fn === observeUserAgentData),
+    false,
+  );
+  assert.equal(f.page.listenerCount("request"), 0);
+  assert.equal(f.page.listenerCount("response"), 0);
+  assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
 });

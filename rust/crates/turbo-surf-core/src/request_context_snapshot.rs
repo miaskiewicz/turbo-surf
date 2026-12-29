@@ -35,6 +35,7 @@ impl ClientHints {
             }),
             self.1.clone(),
             None,
+            self.3.clone(),
         ))
     }
 }
@@ -69,7 +70,7 @@ mod tests {
         let original = ClientHints::with_client_builder(|| Ok(crate::net::client_builder()));
         let mut owned = Arc::try_unwrap(original.0).ok().unwrap();
         owned.trust_anchor = Some(vec![1, 2, 3]);
-        let original = ClientHints(Arc::new(owned), Default::default(), None);
+        let original = ClientHints(Arc::new(owned), Default::default(), None, None);
         let client = crate::net::client_builder().build().unwrap();
         *original.0.client.lock().unwrap() =
             Some((tokio::runtime::Handle::current().id(), client.clone()));

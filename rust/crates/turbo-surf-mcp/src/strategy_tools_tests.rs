@@ -90,6 +90,55 @@ fn session() -> Session {
     session
 }
 
+// Only these regressions require an actual nonbaseline implicit request UA.
+async fn ordinary_compatibility_server() -> Server {
+    #[cfg(feature = "impersonate")]
+    {
+        Server::start().await
+    }
+    #[cfg(not(feature = "impersonate"))]
+    {
+        let baseline = turbo_surf_core::fingerprint::default_profile().user_agent;
+        for _ in 0..32 {
+            let server = Server::start().await;
+            let implicit = crate::session_profiles::selection().profile_for(&server.base);
+            if implicit.user_agent != baseline {
+                return server;
+            }
+            drop(server);
+            tokio::task::yield_now().await;
+        }
+        panic!("No nonbaseline implicit UA at an owned loopback port after 32 tries");
+    }
+}
+
+fn ordinary_compatibility_cost(result: &Value) -> usize {
+    let retried = !cfg!(feature = "impersonate");
+    let selection = &result["profileSelection"];
+    assert_eq!(selection["committed"], false);
+    assert_eq!(selection["applied"], retried);
+    assert_eq!(selection["attemptedCompatibilityRetry"], retried);
+    let attempts = result["attempts"].as_array().unwrap();
+    assert_eq!(
+        attempts
+            .iter()
+            .filter(|step| step["via"] == "profile-compatibility-retry")
+            .count(),
+        usize::from(retried)
+    );
+    if retried {
+        assert_eq!(selection["action"], "selected");
+        assert_eq!(selection["reason"], "implicit-profile-mismatch");
+        assert_eq!(selection["rollback"], "no-usable-same-origin-result");
+        assert_eq!(attempts[1]["ok"], false);
+        assert_eq!(attempts[1]["status"], 200);
+    } else {
+        assert_eq!(selection["action"], "retained");
+        assert_eq!(selection["reason"], "already-native-baseline");
+    }
+    usize::from(retried)
+}
+
 #[test]
 fn config_is_atomic_and_keeps_omitted_options() {
     let mut session = session();
@@ -251,7 +300,7 @@ async fn static_fetch_returns_evidence_without_running_scripts_or_browser() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn actual_render_fills_shell_and_reports_js_requirement() {
-    let server = Server::start().await;
+    let server = ordinary_compatibility_server().await;
     let mut session = session();
     let result = detect(
         &mut session,
@@ -262,7 +311,10 @@ async fn actual_render_fills_shell_and_reports_js_requirement() {
     assert_eq!(result["mode"], "render", "{result}");
     assert_eq!(result["signals"]["js_required"], true);
     assert!(crate::serialize_doc(session.tree().unwrap()).contains("Actual JavaScript content"));
-    assert_eq!(result["attempts"][1]["via"], "render");
+    assert_eq!(
+        result["attempts"][1 + ordinary_compatibility_cost(&result)]["via"],
+        "render"
+    );
     assert!(!session.strategy.allow_browser);
 }
 
@@ -478,7 +530,7 @@ async fn retained_recon_keeps_live_ui_and_commits_cookie_delta_to_native_owner()
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_document_probe_supports_base_while_real_render_supplies_js_content() {
-    let server = Server::start().await;
+    let server = ordinary_compatibility_server().await;
     let mut session = session();
     let selected = format!("{}/probe-base", server.base);
     let result = detect(&mut session, &json!({"url":selected,"probe":true}))
@@ -528,13 +580,13 @@ async fn native_document_probe_supports_base_while_real_render_supplies_js_conte
             .iter()
             .filter(|request| request.starts_with("GET /probe-base "))
             .count(),
-        1
+        1 + ordinary_compatibility_cost(&result)
     );
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_canvas_capture_limit_is_reported_as_render_failure_without_fake_content() {
-    let server = Server::start().await;
+    let server = ordinary_compatibility_server().await;
     let mut session = session();
     let result = detect(
         &mut session,
@@ -568,7 +620,7 @@ async fn real_canvas_capture_limit_is_reported_as_render_failure_without_fake_co
             .iter()
             .filter(|request| request.starts_with("GET /render-limit "))
             .count(),
-        1
+        1 + ordinary_compatibility_cost(&result)
     );
 }
 

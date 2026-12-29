@@ -2,6 +2,17 @@
 
 ## [0.8.11] - Unreleased
 
+- Add bounded actual page-main UAData and same-origin UA-CH request observations
+  with native per-field compatibility comparisons (#648). Keep physical/native
+  version differences visible and `profileMatch`/`certified` false; Sec-CH values
+  remain diagnostic-only. Health and no-profile work do not claim this comparison.
+- Add limited fresh-context, exact-origin native-baseline consistency with caller
+  precedence and one isolated HTTP-only candidate. Validate all source/effects
+  before synchronous success adoption; discard failed/canceled candidate state
+  and keep the original identity for normal fallback rendering. Retained/shared
+  contexts retain their existing identity. This does not complete #649's broader
+  denial-driven criterion or the broader #591/#592 hardening/unblocking clauses.
+
 - Add original-HTML main-document diagnostics through the native classic/module
   loader with bounded read/source observations (#642). Preserve unbound module
   provenance and distinguish graph readiness from top-level-await completion;

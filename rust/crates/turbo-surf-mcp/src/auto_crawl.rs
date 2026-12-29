@@ -105,7 +105,7 @@ pub(super) async fn working_session(original: &mut Session) -> Result<WorkSessio
     original.refresh_live_state().await?;
     let before = original.jar.storage_state();
     cookie_state(&before)?;
-    let session = Session {
+    let mut session = Session {
         url: original.url.clone(),
         ua: original.ua.clone(),
         headers: original.headers.clone(),
@@ -126,6 +126,7 @@ pub(super) async fn working_session(original: &mut Session) -> Result<WorkSessio
         sidecar: original.sidecar.clone(),
         ..Default::default()
     };
+    session.strategy.profile_stage_allowed = false;
     Ok(WorkSession { session, before })
 }
 
@@ -148,7 +149,9 @@ pub(super) async fn finish_work(original: &mut Session, work: WorkSession) -> Re
     };
     cookie_state(&cookies)?;
     original.jar = CookieJar::from_storage_state(&cookies);
+    let profile_stage_allowed = original.strategy.profile_stage_allowed;
     original.strategy = work.session.strategy;
+    original.strategy.profile_stage_allowed = profile_stage_allowed;
     original.sidecar = work.session.sidecar;
     original.requests.extend(work.session.requests);
     Ok(())
@@ -266,16 +269,27 @@ impl RobotsFetcher for SessionNavigator {
 /// Restore the caller's UA even when a canceled bulk future drops its service.
 struct Owner<'a> {
     session: &'a mut Session,
-    previous_user_agent: Option<String>,
+    previous_user_agent: Option<Option<String>>,
+    robots_user_agent: String,
     pacing: Pacing,
 }
 
 impl<'a> Owner<'a> {
     fn new(session: &'a mut Session, user_agent: String) -> Self {
-        let previous_user_agent = session.ua.replace(user_agent);
+        let previous_user_agent = Some(session.ua.replace(user_agent.clone()));
         Self {
             session,
             previous_user_agent,
+            robots_user_agent: user_agent,
+            pacing: Pacing::default(),
+        }
+    }
+
+    fn fallback(session: &'a mut Session, user_agent: String) -> Self {
+        Self {
+            session,
+            previous_user_agent: None,
+            robots_user_agent: user_agent,
             pacing: Pacing::default(),
         }
     }
@@ -343,11 +357,14 @@ impl<'a> Owner<'a> {
         self.pacing.before(url).await;
         self.session.requests.push(url.to_owned());
         let profile = self.session.profile_for(url);
+        let hints = self.session.profile_hints();
+        let mut headers = self.session.request_headers_for(url);
+        headers.insert("user-agent".into(), self.robots_user_agent.clone());
         let effects = self.session.browsing_storage.response_storage_effects();
         let options = FetchOptions {
             response_side_effects: Some(effects.as_ref()),
-            client_hints: Some(&self.session.client_hints),
-            headers: self.session.request_headers_for(url),
+            client_hints: Some(&hints),
+            headers,
             now: crate::sidecar_tools::now_ms(),
             jar: Some(&mut self.session.jar),
             profile: Some(&profile),
@@ -362,11 +379,7 @@ impl<'a> Owner<'a> {
         let response = fetch_html(url, options).await.map_err(|_| ())?;
         let response = (response.status, response.html);
         self.pacing
-            .observe_robots(
-                url,
-                self.session.ua.as_deref().unwrap_or_default(),
-                &response,
-            )
+            .observe_robots(url, &self.robots_user_agent, &response)
             .await;
         Ok(response)
     }
@@ -389,7 +402,9 @@ impl<'a> Owner<'a> {
 
 impl Drop for Owner<'_> {
     fn drop(&mut self) {
-        self.session.ua = self.previous_user_agent.take();
+        if let Some(previous) = self.previous_user_agent.take() {
+            self.session.ua = previous;
+        }
     }
 }
 
@@ -478,7 +493,11 @@ async fn crawl_owned(
             RobotsCache::new(navigator.clone()).with_unreachable_disallow(),
         )));
     }
-    let mut owner = Owner::new(session, options.user_agent.clone());
+    let mut owner = if args.get("userAgent").is_some() {
+        Owner::new(session, options.user_agent.clone())
+    } else {
+        Owner::fallback(session, options.user_agent.clone())
+    };
     owner.pacing = Pacing::new(options.politeness_ms);
     let mut drive = crawl_driver(options, navigator);
     let mut service = owner.serve(receiver, arg_str(args, "itemSelector"));
@@ -550,7 +569,7 @@ async fn batch_owned(
     let agent = user_agent(session, &urls);
     let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
     let navigator = SessionNavigator(sender);
-    let mut owner = Owner::new(session, agent);
+    let mut owner = Owner::fallback(session, agent);
     let mut drive = batch_driver(navigator, urls, concurrency);
     let mut service = owner.serve(receiver, None);
     let records = tokio::select! {

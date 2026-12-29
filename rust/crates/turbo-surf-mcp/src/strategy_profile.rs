@@ -61,30 +61,45 @@ fn same_wire_identity(current: &Profile, baseline: &Profile) -> bool {
         && current.device_memory == baseline.device_memory
 }
 
-fn retain_reason(
+fn classify(
     signals: &Signals,
     lock: Option<&'static str>,
     rate_limited: bool,
-) -> Option<&'static str> {
+    drifted: bool,
+) -> (Action, &'static str) {
     if let Some(reason) = lock {
-        return Some(reason);
+        return (Action::Retained, reason);
     }
     if signals.usable() {
-        return Some("usable-response");
+        return (Action::Retained, "usable-response");
     }
     if rate_limited || signals.status == 429 {
-        return Some("retry-after-or-rate-limit");
+        return (Action::Retained, "retry-after-or-rate-limit");
     }
-    if signals.challenge || signals.denied || matches!(signals.status, 401 | 407 | 451) {
-        return Some("access-control-not-compatibility");
+    // Auth and legal blocks cannot be repaired by a profile swap; retain
+    // identity and let the caller handle credentials or jurisdiction.
+    if matches!(signals.status, 401 | 407 | 451) {
+        return (Action::Retained, "access-control-not-compatibility");
+    }
+    if signals.challenge || signals.denied {
+        // Denial-driven matching: only when the caller has drifted off the
+        // native baseline is there a known, validated alternative to try.
+        return if drifted {
+            (Action::Selected, "denial-with-identity-drift")
+        } else {
+            (Action::Retained, "access-control-not-compatibility")
+        };
     }
     if !signals.vendors.is_empty() {
-        return Some("vendor-evidence-not-identity-proof");
+        return (Action::Retained, "vendor-evidence-not-identity-proof");
     }
     if !(200..300).contains(&signals.status) || signals.scripts == 0 {
-        return Some("ordinary-render-evidence-unavailable");
+        return (Action::Retained, "ordinary-render-evidence-unavailable");
     }
-    None
+    if !drifted {
+        return (Action::Retained, "already-native-baseline");
+    }
+    (Action::Selected, "implicit-profile-mismatch")
 }
 
 pub(super) fn decide(
@@ -96,15 +111,11 @@ pub(super) fn decide(
     let baseline = fingerprint::default_profile();
     // Validate the fixed registry candidate before the caller can stage it.
     turbo_surf_core::browser_profile::resolve_identity(&baseline, None, None)?;
-    let reason = retain_reason(signals, lock, rate_limited)
-        .or_else(|| same_wire_identity(current, &baseline).then_some("already-native-baseline"));
+    let drifted = !same_wire_identity(current, &baseline);
+    let (action, reason) = classify(signals, lock, rate_limited, drifted);
     Ok(Decision {
-        action: if reason.is_some() {
-            Action::Retained
-        } else {
-            Action::Selected
-        },
-        reason: reason.unwrap_or("implicit-profile-mismatch"),
+        action,
+        reason,
         origin: origin(&signals.url)?,
         applied: false,
         committed: false,

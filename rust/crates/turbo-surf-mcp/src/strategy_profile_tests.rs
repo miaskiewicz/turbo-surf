@@ -60,9 +60,12 @@ fn caller_usable_rate_access_control_and_unknown_evidence_never_enable_retries()
     evidence.meaningful_text_chars = 0;
     evidence.vendors.clear();
     assert_eq!(reason(&evidence, None, true), "retry-after-or-rate-limit");
-    for status in [401, 403, 407, 429, 451, 503] {
+    // Auth and legal blocks and rate limits still retain even with drift,
+    // because a profile swap cannot repair credentials, jurisdiction or
+    // Retry-After pacing.
+    for status in [401, 407, 429, 451] {
         evidence.status = status;
-        evidence.denied = matches!(status, 403 | 429 | 503);
+        evidence.denied = false;
         assert_eq!(
             reason(&evidence, None, false),
             if status == 429 {
@@ -72,12 +75,22 @@ fn caller_usable_rate_access_control_and_unknown_evidence_never_enable_retries()
             }
         );
     }
+    // Lock keeps identity for denial too; this is the explicit caller choice
+    // precedence before #649 denial-driven matching takes effect.
+    for status in [403, 503] {
+        evidence.status = status;
+        evidence.denied = true;
+        assert_eq!(
+            reason(&evidence, Some("explicit-user-agent"), false),
+            "explicit-user-agent"
+        );
+    }
     evidence.status = 200;
     evidence.denied = false;
     evidence.challenge = true;
     assert_eq!(
-        reason(&evidence, None, false),
-        "access-control-not-compatibility"
+        reason(&evidence, Some("explicit-user-agent"), false),
+        "explicit-user-agent"
     );
     evidence.challenge = false;
     for vendors in [
@@ -103,6 +116,68 @@ fn caller_usable_rate_access_control_and_unknown_evidence_never_enable_retries()
         reason(&evidence, None, false),
         "ordinary-render-evidence-unavailable"
     );
+}
+
+#[test]
+fn denial_with_identity_drift_selects_native_baseline_once() {
+    let mut evidence = signals();
+    for (status, challenge, denied) in [
+        (403, false, true),
+        (503, false, true),
+        (200, true, false),
+        (429, false, true), // superseded by rate limit
+    ] {
+        evidence.status = status;
+        evidence.challenge = challenge;
+        evidence.denied = denied;
+        let decision = decide(&evidence, &different(), None, false).unwrap();
+        if status == 429 {
+            // 429 stays retry-after, never a profile swap.
+            assert_eq!(decision.action, Action::Retained);
+            assert_eq!(decision.reason, "retry-after-or-rate-limit");
+        } else {
+            assert_eq!(decision.action, Action::Selected);
+            assert_eq!(decision.reason, "denial-with-identity-drift");
+            assert!(!decision.applied && !decision.committed);
+            let json = serde_json::to_value(&decision).unwrap();
+            assert_eq!(json["retryLimit"], 1);
+            assert_eq!(
+                json["registryMajor"],
+                fingerprint::default_profile().chrome_major
+            );
+        }
+    }
+}
+
+#[test]
+fn denial_without_identity_drift_retains_the_baseline() {
+    let mut evidence = signals();
+    evidence.status = 403;
+    evidence.denied = true;
+    let decision = decide(&evidence, &fingerprint::default_profile(), None, false).unwrap();
+    assert_eq!(decision.action, Action::Retained);
+    assert_eq!(decision.reason, "access-control-not-compatibility");
+    evidence.status = 200;
+    evidence.denied = false;
+    evidence.challenge = true;
+    let decision = decide(&evidence, &fingerprint::default_profile(), None, false).unwrap();
+    assert_eq!(decision.action, Action::Retained);
+    assert_eq!(decision.reason, "access-control-not-compatibility");
+}
+
+#[test]
+fn denial_driven_match_defers_to_rate_limit_and_locked_identity() {
+    let mut evidence = signals();
+    evidence.status = 403;
+    evidence.denied = true;
+    // Rate limit beats denial matching.
+    let decision = decide(&evidence, &different(), None, true).unwrap();
+    assert_eq!(decision.action, Action::Retained);
+    assert_eq!(decision.reason, "retry-after-or-rate-limit");
+    // Explicit caller UA retains, even with drift and denial.
+    let decision = decide(&evidence, &different(), Some("explicit-user-agent"), false).unwrap();
+    assert_eq!(decision.action, Action::Retained);
+    assert_eq!(decision.reason, "explicit-user-agent");
 }
 #[test]
 fn exact_origins_reject_invalid_urls_without_echoing_credentials() {

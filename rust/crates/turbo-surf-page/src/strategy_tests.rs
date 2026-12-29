@@ -223,9 +223,11 @@ fn explicit_header_challenges_override_content_and_weak_vendor_order() {
     let fetched = inspect(input).unwrap();
     assert!(fetched.challenge);
     assert_eq!(fetched.vendors, ["cloudflare", "akamai"]);
+    let decision = recommend(&fetched, None);
+    assert_eq!(decision.solver.as_deref(), Some("cloudflare"));
     assert_eq!(
-        recommend(&fetched, None).solver.as_deref(),
-        Some("cloudflare")
+        decision.fingerprint.as_deref(),
+        Some("chrome-native-baseline")
     );
     for value in ["challenge", "CAPTCHA"] {
         let headers = [("X-Amzn-Waf-Action".into(), value.into())];
@@ -233,8 +235,35 @@ fn explicit_header_challenges_override_content_and_weak_vendor_order() {
         input.headers = &headers;
         let fetched = inspect(input).unwrap();
         assert!(fetched.challenge);
-        assert_eq!(recommend(&fetched, None).solver.as_deref(), Some("awswaf"));
+        let decision = recommend(&fetched, None);
+        assert_eq!(decision.solver.as_deref(), Some("awswaf"));
+        assert_eq!(
+            decision.fingerprint.as_deref(),
+            Some("chrome-native-baseline")
+        );
     }
+}
+
+#[test]
+fn blocked_without_known_vendor_offers_no_fingerprint_hint() {
+    // Datadome maps to the browser sidecar, so a datadome asset picks up the
+    // baseline hint...
+    let fetched = signal("<script src='https://geo.captcha-delivery.com/a.js'></script>");
+    let decision = recommend(&fetched, None);
+    assert_eq!(decision.mode, Mode::Blocked);
+    assert_eq!(decision.solver.as_deref(), Some("browser"));
+    assert_eq!(
+        decision.fingerprint.as_deref(),
+        Some("chrome-native-baseline")
+    );
+    // ...while an unmapped vendor leaves fingerprint None so a caller never
+    // reads an invented identity.
+    let mut synthetic = fetched.clone();
+    synthetic.vendors = vec!["unknown-vendor".into()];
+    let decision = recommend(&synthetic, None);
+    assert_eq!(decision.mode, Mode::Blocked);
+    assert_eq!(decision.solver, None);
+    assert_eq!(decision.fingerprint, None);
 }
 
 #[test]

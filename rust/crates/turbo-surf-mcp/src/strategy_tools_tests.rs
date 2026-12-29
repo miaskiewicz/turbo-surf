@@ -634,6 +634,9 @@ async fn real_canvas_capture_limit_is_reported_as_render_failure_without_fake_co
 async fn vendor_denial_with_opt_in_but_no_browser_reports_the_actual_failed_attempt() {
     let server = Server::start().await;
     let mut session = session();
+    // Lock caller identity so the test exercises only the sidecar failure
+    // path; the denial-driven profile swap is covered separately below.
+    session.ua = Some("fixed-test-client".into());
     let result = detect(
         &mut session,
         &json!({"url":format!("{}/vendor-denied",server.base),"allowBrowser":true,"probe":false}),
@@ -681,6 +684,55 @@ async fn vendor_denial_with_opt_in_but_no_browser_reports_the_actual_failed_atte
             .filter(|request| request.starts_with("GET /vendor-denied "))
             .count(),
         1
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn denied_vendor_with_identity_drift_retries_native_baseline_before_render() {
+    let server = ordinary_compatibility_server().await;
+    let mut session = session();
+    let result = detect(
+        &mut session,
+        &json!({"url":format!("{}/vendor-denied",server.base),"allowBrowser":false,"probe":false}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["mode"], "blocked", "{result}");
+    assert_eq!(result["signals"]["initialFetch"]["status"], 403);
+    let selection = &result["profileSelection"];
+    // The implicit profile drifted off the native baseline, so the denial
+    // ladder tried one baseline replay before falling through.
+    let retried = !cfg!(feature = "impersonate");
+    if retried {
+        assert_eq!(selection["action"], "selected");
+        assert_eq!(selection["reason"], "denial-with-identity-drift");
+        assert_eq!(selection["applied"], true);
+        assert_eq!(selection["attemptedCompatibilityRetry"], true);
+        assert_eq!(selection["committed"], false);
+        assert_eq!(selection["rollback"], "access-control-not-compatibility");
+        let attempts = result["attempts"].as_array().unwrap();
+        let retry = attempts
+            .iter()
+            .find(|step| step["via"] == "profile-compatibility-retry")
+            .expect("profile-compatibility-retry step present");
+        assert_eq!(retry["ok"], false);
+        assert_eq!(retry["status"], 403);
+    } else {
+        // With impersonate, the implicit profile already matches the native
+        // baseline, so the swap has nothing to try.
+        assert_eq!(selection["action"], "retained");
+    }
+    assert!(!session.sidecar.configured());
+    assert_eq!(session.jar.size(), 0);
+    assert_eq!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.starts_with("GET /vendor-denied "))
+            .count(),
+        1 + usize::from(retried)
     );
 }
 

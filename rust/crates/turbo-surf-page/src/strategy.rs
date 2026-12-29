@@ -467,9 +467,16 @@ pub fn recommend(fetched: &Signals, rendered: Option<&Signals>) -> Recommendatio
         })
         .flatten()
         .map(str::to_owned);
+    // When the ladder reaches Blocked with a vendor Surf knows how to solve,
+    // name the native-baseline fingerprint so a caller can match it before
+    // retrying. The MCP boundary fills in the actual Chrome version and
+    // coherence evidence on top of this stable identifier.
+    let fingerprint = solver
+        .as_ref()
+        .map(|_| String::from("chrome-native-baseline"));
     Recommendation {
         mode,
-        fingerprint: None,
+        fingerprint,
         solver,
         reason: reason.into(),
         confidence,

@@ -54,21 +54,75 @@ session's fetched HTML and HTTP(S) URL, cookie jar, ordinary partition-zero
 localStorage, and that tab's sessionStorage (#645). It records the fetched response
 metadata and eligible request-header values at diagnostic admission. Later session
 changes do not replace those frozen values. Network authority and offline
-revocation remain active; external classic scripts use the admitted request state.
+revocation remain active; script resources use the admitted request state.
 
-The diagnostic runs in a separate native isolate at that fetched URL. HTML scripts
-stay inert; only the bounded collected classic program runs synchronously. It does
-not import the retained UI's live DOM or drive modules, timers, or asynchronous
-completion. Cookie, Web Storage, and response-side changes in this copy are
-discarded. IndexedDB, Cache Storage, HTTP cache, client pools, and ephemeral storage
-partitions start fresh. No diagnostic storage or cookie write commits back to the
-selected session.
+### Original-document diagnostics
 
-Bounds are 32 classic scripts and 1 MiB of collected source, including source URLs
-and script boundaries; fetched HTML is capped at 4 MiB. Cookie snapshots are
-limited to 8 MiB and 20,000 records. Web Storage copies are limited to 4,096 areas,
-65,536 entries, and 8 MiB. Oversized or unavailable state returns an explicit
-optional-diagnostic error.
+MCP `probe` and the optional `detect_strategy` read diagnostic run the original
+fetched HTML once for the main document in a separate native isolate. They reuse
+normal native script
+preparation, classic execution, module loading, effective `Node.baseURI`, and the
+fetched response/meta CSP. Static dependencies and dynamic imports use the native
+module loader. Classic resource downloads also use that native effective base,
+including an empty or first-of-multiple base element and supported `base-uri`
+admission. No replacement first-base or CSP evaluator runs in MCP.
+
+This path preserves the native support for nonce/hash checks, report-only policy,
+CORS, integrity, response MIME, and redirects. Unsupported native policies stay
+visible. It does not import the retained UI's live DOM. Cookie, Web Storage, and
+response-side effects stay in the diagnostic copy and are discarded. IndexedDB,
+Cache Storage, HTTP cache, client pools, and ephemeral storage partitions start
+fresh; no diagnostic cookie or storage write commits to the selected session.
+
+The observation scope is the main document. Attempted worker or cross-frame/new-
+realm script execution is explicitly refused, not returned as a successful empty
+inventory. Actual form submission is refused before Surf collects submission data
+or starts navigation; a page catching the script error cannot clear the host failure.
+Form-state checks and canceled submit events that never submit remain unaffected.
+These are diagnostic-only boundaries, not claims about normal page-engine support.
+
+Input containing a parsed HTML-namespace `noscript` element is unavailable before
+worker admission or source execution on published turbo-dom 0.8.11. This includes
+such an element inside template content or an HTML integration point. Comments,
+attributes, script strings, and SVG-namespace `noscript` alone do not trigger this
+input check; dynamically created elements are not blanket ancestor-blocked.
+The missing native scripting-enabled initial-document parse mode is tracked in
+[turbo-dom #696 (v0.8.12)](https://github.com/miaskiewicz/turbo-dom/issues/696).
+Its Surf integration and removal of this explicit boundary are deferred to
+[Surf #655 (v0.9.0)](https://github.com/miaskiewicz/turbo-surf/issues/655).
+The diagnostic does not rewrite the input or execute extra parsed noscript scripts
+as a substitute for that native capability.
+
+Rust callers use `probe_document_with_context(DocumentProbeContext { context,
+requests })`. `context.program` must be empty; a nonempty value fails rather than
+being ignored or executed twice. `requests` is an owned
+`diagnostic_request::DiagnosticRequestSnapshot`: eligible base headers and
+origin identity leases are copied at admission, while lease expiry and native
+host authority are checked at each network hop.
+Rust embedders must supply the already-isolated state that MCP constructs;
+passing a shared `BrowserStorage` directly still shares that backing.
+
+The native document path has fixed whole-diagnostic work limits:
+
+| Work | Bound |
+| --- | --- |
+| Admitted classic/module sources | 32 |
+| Decoded script source | 1 MiB aggregate |
+| Charged script network work | 1 MiB aggregate |
+| Raw observed reads | 4,096 |
+| Property name | 512 UTF-16 code units |
+| Owned diagnostic JSON output | 4 MiB |
+
+Before the binding copies prepared script text, a separate conservative allowance
+bounds preparation work to 4 MiB and 65,536 child visits. It is not extra decoded
+source or network capacity. Abandoned partial responses can consume network work;
+current body reservations are reported separately. Ordinary rendering does not
+inherit these diagnostic-only limits. Fatal quota, cancellation, and deadline
+failures return an error instead of a partial-success result.
+
+Fetched HTML remains capped at 4 MiB. Cookie snapshots are limited to 8 MiB and
+20,000 records. Web Storage copies are limited to 4,096 areas, 65,536 entries,
+and 8 MiB. Oversized or unavailable snapshot state fails before diagnostic work.
 
 The selected session supplies an explicit immutable render identity (#646).
 Normal MCP render/evaluation paths also pass that context identity, including
@@ -84,10 +138,45 @@ snapshot, not exhaustive browser equality. `completeScriptExecutionVerified`
 remains false, and the read inventory is observed rather than exhaustive. It is
 not a record of live retained-page execution.
 
-Executable modules, a document with a base element, or CSP response/meta policy
-return an explicit unavailable diagnostic. Module graphs (#642), effective base
-URLs (#643), and CSP diagnostic admission (#644) remain separate work. Normal
-native page rendering keeps its existing module, base-URL, and CSP behavior.
+### Read and source evidence
+
+The document report keeps observed reads separate from compiler accounting:
+
+| Field | Meaning |
+| --- | --- |
+| `accesses`, `shim_needed` | Aggregated observed reads and undefined properties |
+| `reads.records` | Raw native observations, optional source ID, line and column |
+| `reads.sources` | Native callsite IDs and advisory resource/source-URL labels |
+| `sources`, `budget` | Bounded source admission and trusted compile/evaluation ledger |
+| `partial`, `unsupported`, `errors` | Explicit incomplete work and capability limits |
+
+A native callsite is evidence of a read, not source authentication. Resource names
+and `sourceURL` hints remain advisory; they do not prove which admitted source
+compiled or finished. `ledgerSourceId` is populated only by an actual native
+compiler-ID join, with `attribution:"trusted-compile-id"`. Unknown joins remain
+unbound or unattributed. The budget's `identity_sha256` hashes its source identity,
+not the script body; it is not a content-integrity certificate.
+
+Graph readiness is not top-level-await evaluation completion. A Deno module can
+have actual observed reads while its trusted evaluation ledger remains
+uncertified; the report retains that distinction and marks the corresponding
+limit. `completeScriptExecutionVerified` remains false. Clients must inspect
+`partial`, `unsupported`, and `errors` rather than infer complete execution from
+an HTTP success, a source name, or an observed property.
+
+Crawl-strategy summaries cap each `accesses`/`shim_needed` list at 128 records and
+1,024 bytes per record. The separately bounded native read/source metadata keeps
+its joins and actual failure state. Native `base-uri` admission does not certify
+complete base-uri violation reporting or full browser policy parity.
+
+### Supplied classic programs
+
+`probe_globals_with_context(ProbeContext)` keeps its existing synchronous classic
+program behavior: HTML scripts stay inert, and it does not drive a module graph
+or asynchronous document completion. A supplied program has no proven original
+script-admission provenance, so CSP response/meta documents still return an
+explicit unavailable diagnostic on that path. The MCP supplied-program analysis
+path keeps this restriction. Normal native page rendering keeps its own policy.
 
 The per-navigation deadline covers fetch, native work, and opted-in browser work.
 Dropping the call stops owned scheduler work and sidecar processes. Unsupported
@@ -96,10 +185,10 @@ returned.
 
 ## Tracked remaining features
 
-Diagnostic follow-ups cover [module graphs](https://github.com/miaskiewicz/turbo-surf/issues/642),
-[effective base URLs](https://github.com/miaskiewicz/turbo-surf/issues/643), and
-[CSP admission](https://github.com/miaskiewicz/turbo-surf/issues/644).
-These concern the optional read diagnostic, not the normal native page engine.
+The native document path above covers main-document module diagnostics (#642),
+effective-base resolution (#643), and native policy admission (#644), within the
+explicit observation and capability limits above. Scripting-enabled `noscript`
+setup remains deferred to [#655](https://github.com/miaskiewicz/turbo-surf/issues/655).
 
 Automatic evidence-led profile selection/application is
 [#649](https://github.com/miaskiewicz/turbo-surf/issues/649).

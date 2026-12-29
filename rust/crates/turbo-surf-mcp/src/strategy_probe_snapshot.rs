@@ -1,19 +1,15 @@
 //! Owned diagnostic state. No mutable selected-session backing crosses an await.
-use super::{Plan, Source};
 use crate::Session;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
-use turbo_surf_core::{cookies::CookieJar, fingerprint::Profile, request_context::ClientHints};
+use turbo_surf_core::{cookies::CookieJar, request_context::ClientHints};
+use turbo_surf_render::diagnostic_request::{
+    DiagnosticProfileSelection, DiagnosticRequestSnapshot,
+};
 
 const MAX_COOKIES: usize = 8 * 1024 * 1024;
 const MAX_HEADERS: usize = 64 * 1024;
-
-pub(super) struct RequestSeed {
-    pub headers: BTreeMap<String, String>,
-    pub profile: Profile,
-}
 
 pub(super) struct Snapshot {
     pub html: String,
@@ -26,8 +22,7 @@ pub(super) struct Snapshot {
     pub identity: Arc<turbo_surf_render::RenderIdentity>,
     pub options: turbo_surf_render::PageSessionOptions,
     pub deadline: Instant,
-    pub seeds: BTreeMap<String, RequestSeed>,
-    pub requests: Vec<String>,
+    pub requests: DiagnosticRequestSnapshot,
     pub provenance: Value,
 }
 
@@ -65,7 +60,6 @@ fn header_bytes<'a>(
 pub(super) fn capture(
     session: &Session,
     html: String,
-    plan: &Plan,
     deadline: Instant,
 ) -> Result<Snapshot, String> {
     if deadline <= Instant::now() {
@@ -89,22 +83,18 @@ pub(super) fn capture(
     let storage = session.browsing_storage.isolated_snapshot()?;
     let hints = storage.client_hints(session.client_hints.isolated_snapshot()?);
     let admitted_at = crate::sidecar_tools::now_ms();
-    let mut seeds = BTreeMap::new();
-    // Lease values are eligible at admission, with no managed-browser owner retained.
-    for source in &plan.scripts {
-        if let Source::External { url, .. } = source {
-            let mut headers = session.request_headers();
-            headers.extend(session.sidecar.headers_for(url, admitted_at));
-            header_bytes(&headers)?;
-            seeds.insert(
-                url.clone(),
-                RequestSeed {
-                    headers,
-                    profile: session.profile_for(url),
-                },
-            );
-        }
-    }
+    #[cfg(feature = "impersonate")]
+    let profile = DiagnosticProfileSelection::RegistryDefault;
+    #[cfg(not(feature = "impersonate"))]
+    let profile = DiagnosticProfileSelection::HostSelected;
+    let base_headers = session.request_headers();
+    header_bytes(&base_headers)?;
+    let requests = DiagnosticRequestSnapshot::new(
+        base_headers,
+        session.sidecar.diagnostic_header_leases(),
+        profile,
+        admitted_at,
+    )?;
     let provenance = json!({
         "execution":"bounded-classic-program",
         "url":url,
@@ -121,7 +111,7 @@ pub(super) fn capture(
             "cacheStorage":"fresh",
             "httpCache":"cold"
         },
-        "requestHeaders":"eligible values frozen at diagnostic admission",
+        "requestHeaders":"owned session base transport preferences; supplied program sources are fetched outside this diagnostic",
         "responsePolicy":"captured from the fetched document; CSP diagnostic unavailable",
         "liveStateImported":false
     });
@@ -141,8 +131,7 @@ pub(super) fn capture(
         identity,
         options,
         deadline,
-        seeds,
-        requests: Vec::new(),
+        requests,
         provenance,
     })
 }

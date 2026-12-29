@@ -1739,6 +1739,7 @@ mod tests {
             child.clone(),
             "https://deadline.test/endless.js",
             &source,
+            None,
         )
         .expect_err("native deadline must interrupt the actual child script");
         assert!(clock.lock().unwrap().expired);

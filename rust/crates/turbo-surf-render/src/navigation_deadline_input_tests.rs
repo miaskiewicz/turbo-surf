@@ -162,6 +162,7 @@ async fn interrupted_child() {
         child.clone(),
         "https://deadline.test/endless.js",
         &source,
+        None,
     )
     .expect_err("real child script must be interrupted");
     assert!(failure.deferred_interruption);

@@ -118,6 +118,9 @@ fn submit<'s>(
     let Ok(form) = v8::Local::<v8::Object>::try_from(args.get(1)) else {
         return;
     };
+    if reject_diagnostic_submission(scope) {
+        return;
+    }
     let outcome = match collect(scope, context, form, args.get(3)) {
         Ok(Some(submission)) => navigate(scope, context, form, submission),
         Ok(None) => Ok(false),
@@ -131,6 +134,23 @@ fn submit<'s>(
         }
         Err(error) => fail(scope, &error),
     }
+}
+
+// A canceled requestSubmit event never reaches this native submit callback.
+fn reject_diagnostic_submission(scope: &mut v8::PinScope) -> bool {
+    let state = JsRuntime::op_state_from(scope);
+    let Some(seed) = diagnostic::from_state(&state.borrow()) else {
+        return false;
+    };
+    let reason = seed
+        .budget()
+        .fail("Diagnostic document form navigation is unsupported");
+    // Fatal cancellation may already have interrupted allocation; keep its reason.
+    if let Some(text) = v8::String::new(scope, &reason) {
+        let error = v8::Exception::type_error(scope, text);
+        scope.throw_exception(error);
+    }
+    true
 }
 
 /// A submission's form data set and request shape, before its target is chosen.
@@ -928,6 +948,7 @@ impl PageSession {
                 Some(network),
                 auxiliary,
                 legacy_frame_bootstrap,
+                None,
             )
             .await?;
             next.navigation_count = self

@@ -27,6 +27,8 @@ mod crypto_clone;
 mod crypto_hybrid;
 mod csp;
 mod csp_reporting;
+mod diagnostic_budget;
+pub mod diagnostic_request;
 mod dialog_broker;
 mod document_facts;
 mod document_response;
@@ -108,6 +110,7 @@ mod window_named_properties;
 
 pub use context_emulation_handle::ContextEmulationHandle;
 pub use document_response::DocumentResponseMetadata;
+pub use probe::{probe_document_with_context, DocumentProbeContext};
 pub use probe::{probe_globals, probe_page_async, ProbeAccess, ProbeReport};
 pub use probe::{probe_globals_with_context, probe_page_async_with_options, ProbeContext};
 pub use runtime::{

@@ -98,6 +98,12 @@ pub(super) fn op_worker_create<'s>(
         .get_slot::<SharedMemoryCapability>()
         .expect("initialized worker creator has an agent-cluster policy");
     let state = JsRuntime::op_state_from(scope);
+    if let Some(seed) = diagnostic::from_state(&state.borrow()) {
+        return Err(JsErrorBox::generic(
+            seed.budget()
+                .fail("Diagnostic worker execution is not observed"),
+        ));
+    }
     let id = reserve_identity(&mut state.borrow_mut())?;
     let context = v8::Context::new(scope, Default::default());
     turbo_dom_browser_env::mark_worker_context(scope, context)
@@ -341,6 +347,7 @@ fn register_modules(
     let origins = Rc::new(ModuleOrigins::new(window_is_opaque(scope, context), false));
     context.set_slot(origins.clone());
     let loader = NetModuleLoader {
+        diagnostic: diagnostic::from_state(&state),
         network: state.borrow::<ModuleNetworkLog>().clone(),
         max_resource_bytes: state.borrow::<ResourceBudget>().0,
         base: url.to_owned(),

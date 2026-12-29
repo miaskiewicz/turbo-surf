@@ -84,7 +84,13 @@ fn op_run_session_init_scripts<'s>(
 pub(super) fn extension() -> deno_core::Extension {
     deno_core::Extension {
         name: "turbo_surf_session_init",
-        ops: std::borrow::Cow::Owned(vec![op_run_session_init_scripts()]),
+        ops: std::borrow::Cow::Owned(vec![
+            op_run_session_init_scripts(),
+            super::diagnostic_ops::op_diagnostic_enabled(),
+            super::diagnostic_ops::op_diagnostic_begin(),
+            super::diagnostic_ops::op_diagnostic_read(),
+            super::diagnostic_ops::op_diagnostic_fault(),
+        ]),
         ..Default::default()
     }
 }

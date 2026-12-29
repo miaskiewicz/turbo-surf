@@ -1641,3 +1641,6 @@ fn malformed_user_agent_setter_preserves_identity_cache_and_existing_browser_hea
 #[cfg(unix)]
 #[path = "profiled_solver_gap_tests.rs"]
 mod profiled_solver_gap_tests;
+
+#[path = "diagnostic_header_snapshot_tests.rs"]
+mod diagnostic_header_snapshot_tests;

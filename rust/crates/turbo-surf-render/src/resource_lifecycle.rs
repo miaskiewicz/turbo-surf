@@ -196,6 +196,7 @@ pub(super) fn op_prepare_resource_script<'s>(
     if owner != document {
         return Ok(v8::null(scope).into());
     }
+    diagnostic_preparation_bound(scope, element)?;
     let Some(script) = crate::browser_env::prepare_script(scope, element) else {
         return Ok(v8::null(scope).into());
     };
@@ -231,6 +232,14 @@ pub(super) fn op_execute_inline_script<'s>(
     in_shadow_tree: bool,
 ) -> Result<bool, JsErrorBox> {
     let context = owner_context(scope, document)?;
+    let state = JsRuntime::op_state_from(scope);
+    let ticket = diagnostic::inline_ticket(
+        scope,
+        &state.borrow(),
+        code,
+        source_url,
+        crate::diagnostic_budget::SourceKind::Classic,
+    )?;
     let scope = &mut v8::ContextScope::new(scope, context);
     let catcher = std::pin::pin!(v8::TryCatch::new(scope));
     let scope = &mut catcher.init();
@@ -257,11 +266,18 @@ pub(super) fn op_execute_inline_script<'s>(
     let previous = set_current_script(scope, document, current)
         .ok_or_else(|| JsErrorBox::generic("script state unavailable"))?;
     let result = (|| -> Result<bool, JsErrorBox> {
-        if v8::Script::compile(scope, code, Some(&origin))
-            .and_then(|script| script.run(scope))
-            .is_some()
-        {
-            return Ok(true);
+        if let Some(script) = v8::Script::compile(scope, code, Some(&origin)) {
+            if let Some(ticket) = &ticket {
+                ticket
+                    .mark_compiled(script.script_id())
+                    .map_err(JsErrorBox::generic)?;
+            }
+            if script.run(scope).is_some() {
+                if let Some(ticket) = &ticket {
+                    ticket.mark_evaluated().map_err(JsErrorBox::generic)?;
+                }
+                return Ok(true);
+            }
         }
         if scope.is_execution_terminating() {
             return Ok(false);
@@ -273,6 +289,15 @@ pub(super) fn op_execute_inline_script<'s>(
         let metadata = serde_json::json!({"message":message.map(|message| message.get(scope).to_rust_string_lossy(scope)).unwrap_or_else(|| "Uncaught exception".into()),
         "filename":source_url,"lineno":message.and_then(|message|message.get_line_number(scope)).unwrap_or(0),
         "colno":message.map(|message|message.get_start_column()+1).unwrap_or(0)});
+        let shared = JsRuntime::op_state_from(scope);
+        let diagnostic = diagnostic::from_state(&shared.borrow());
+        if let Some(seed) = diagnostic {
+            seed.note_error(
+                metadata["message"]
+                    .as_str()
+                    .unwrap_or("Inline script failed"),
+            );
+        }
         scope.reset();
         let json = v8::String::new(scope, &metadata.to_string())
             .ok_or_else(|| JsErrorBox::generic("script error metadata allocation failed"))?;
@@ -288,3 +313,32 @@ pub(super) fn op_execute_inline_script<'s>(
 #[cfg(test)]
 #[path = "resource_lifecycle/coverage_contracts.rs"]
 mod coverage_contracts;
+
+fn diagnostic_preparation_bound(
+    scope: &mut v8::PinScope,
+    element: v8::Local<v8::Object>,
+) -> Result<(), JsErrorBox> {
+    let state = JsRuntime::op_state_from(scope);
+    let Some(seed) = diagnostic::from_state(&state.borrow()) else {
+        return Ok(());
+    };
+    use turbo_dom_browser_env::host_internals::{enter_document_of, handle_of, with_tree};
+    let _owner = enter_document_of(scope, element);
+    let handle = handle_of(scope, element).ok_or_else(|| {
+        JsErrorBox::generic(
+            seed.budget()
+                .fail("Diagnostic script native handle unavailable"),
+        )
+    })?;
+    with_tree(|tree| diagnostic_preparation::charge(&seed, tree, handle))
+        .ok_or_else(|| {
+            JsErrorBox::generic(
+                seed.budget()
+                    .fail("Diagnostic script native document unavailable"),
+            )
+        })?
+        .map_err(JsErrorBox::generic)
+}
+
+#[path = "diagnostic_preparation.rs"]
+mod diagnostic_preparation;

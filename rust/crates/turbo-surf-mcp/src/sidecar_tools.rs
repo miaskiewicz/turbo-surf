@@ -78,6 +78,24 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// Copy only origin header leases; the diagnostic owns no managed runtime.
+    pub(super) fn diagnostic_header_leases(
+        &self,
+    ) -> BTreeMap<String, turbo_surf_render::diagnostic_request::OriginHeaderLease> {
+        self.headers
+            .iter()
+            .map(|(origin, lease)| {
+                (
+                    origin.clone(),
+                    turbo_surf_render::diagnostic_request::OriginHeaderLease {
+                        headers: lease.headers.clone(),
+                        expires_at_ms: lease.expires_at,
+                    },
+                )
+            })
+            .collect()
+    }
+
     #[cfg(test)]
     pub(super) fn configured(&self) -> bool {
         self.managed.lock().is_ok_and(|value| value.is_some())

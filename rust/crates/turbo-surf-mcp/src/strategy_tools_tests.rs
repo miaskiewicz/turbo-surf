@@ -477,7 +477,7 @@ async fn retained_recon_keeps_live_ui_and_commits_cookie_delta_to_native_owner()
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn unavailable_optional_probe_does_not_mask_actual_native_render_success() {
+async fn native_document_probe_supports_base_while_real_render_supplies_js_content() {
     let server = Server::start().await;
     let mut session = session();
     let selected = format!("{}/probe-base", server.base);
@@ -490,16 +490,26 @@ async fn unavailable_optional_probe_does_not_mask_actual_native_render_success()
         0
     );
     assert_eq!(result["signals"]["js_required"], true);
-    assert!(result["environmentReads"].is_null());
+    assert_eq!(
+        result["environmentReads"]["execution"], "native-document",
+        "{result}"
+    );
+    assert_eq!(
+        result["environmentReadContext"]["snapshot"]["execution"],
+        "native-document"
+    );
+    assert_eq!(
+        result["environmentReadContext"]["samePageOriginAndFingerprint"],
+        true
+    );
+    assert_eq!(
+        result["environmentReadContext"]["completeScriptExecutionVerified"],
+        false
+    );
     let attempts = result["attempts"].as_array().unwrap();
-    let diagnostic = attempts.iter().find(|step| step["via"] == "probe").unwrap();
-    assert_eq!(diagnostic["ok"], false);
     assert!(
-        diagnostic["error"]
-            .as_str()
-            .unwrap()
-            .contains("base element"),
-        "{diagnostic}"
+        attempts.iter().all(|step| step["via"] != "probe"),
+        "successful probe must not become an error step: {attempts:?}"
     );
     let rendered = attempts
         .iter()

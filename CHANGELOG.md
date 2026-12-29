@@ -2,6 +2,21 @@
 
 ## [0.8.11] - Unreleased
 
+- Add original-HTML main-document diagnostics through the native classic/module
+  loader with bounded read/source observations (#642). Preserve unbound module
+  provenance and distinguish graph readiness from top-level-await completion;
+  `completeScriptExecutionVerified` stays false.
+- Use native effective `Node.baseURI` for diagnostic resources and actual classic
+  downloads, including supported `base-uri` admission (#643). Reuse native document
+  CSP/script admission and keep explicit partial/unsupported/error evidence (#644).
+  See [diagnostic context](docs/MCP-CRAWL-STRATEGY.md#diagnostic-context).
+- Refuse unsupported diagnostic worker/cross-realm execution and actual form
+  submission explicitly. HTML-namespace `noscript` input is unavailable pending
+  [turbo-dom #696 (v0.8.12)](https://github.com/miaskiewicz/turbo-dom/issues/696) and
+  [Surf #655 (v0.9.0)](https://github.com/miaskiewicz/turbo-surf/issues/655).
+  Keep diagnostic-only work bounds and the legacy supplied-classic-program API's
+  existing CSP-unavailable boundary.
+
 - Bind bounded classic diagnostics to the selected
   fetched origin and isolated cookie/Web Storage snapshot, with no live writeback
   (#645). See [diagnostic context](docs/MCP-CRAWL-STRATEGY.md#diagnostic-context).

@@ -157,7 +157,7 @@ async fn equal_profile_diagnostics_use_fresh_realms_and_do_not_observe_static_ev
             "{report}"
         );
         assert!(!report.to_string().contains("eval-private"));
-        assert_eq!(report["context"]["execution"], "bounded-classic-program");
+        assert_eq!(report["context"]["execution"], "native-document");
     }
     assert_eq!(
         evaluate(&mut root, "first", "globalThis.__ownerSecret").await,

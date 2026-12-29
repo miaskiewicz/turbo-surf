@@ -230,8 +230,25 @@ fn reads(report: Value) -> Value {
             })
             .collect::<Vec<_>>())
     }
-    json!({"accesses": rows(report.get("accesses")), "shim_needed":rows(report.get("shim_needed")),
-        "bounded":true,"maxRecordsPerList":128,"maxRecordBytes":1024,"context":report.get("context").cloned().unwrap_or(Value::Null)})
+    let mut result = json!({"accesses": rows(report.get("accesses")), "shim_needed":rows(report.get("shim_needed")),
+        "bounded":true,"maxRecordsPerList":128,"maxRecordBytes":1024,"context":report.get("context").cloned().unwrap_or(Value::Null)});
+    // Native metadata already has diagnostic owner/source/output bounds. Keep its
+    // actual failures and source joins rather than converting partial work to success.
+    for key in [
+        "reads",
+        "sources",
+        "budget",
+        "execution",
+        "partial",
+        "unsupported",
+        "errors",
+        "completeScriptExecutionVerified",
+    ] {
+        if let Some(value) = report.get(key) {
+            result[key] = value.clone();
+        }
+    }
+    result
 }
 
 struct Flow {
@@ -390,11 +407,13 @@ fn output(session: &Session, flow: Flow) -> Result<Value, String> {
         .and_then(|report| report.get("context"))
         .cloned()
         .unwrap_or(Value::Null);
-    let bound = context["execution"] == "bounded-classic-program"
-        && context["cookieEffects"] == "isolated-discarded"
+    let bound = matches!(
+        context["execution"].as_str(),
+        Some("bounded-classic-program" | "native-document")
+    ) && context["cookieEffects"] == "isolated-discarded"
         && context["liveStateImported"] == false;
     result["environmentReads"] = flow.env.unwrap_or(Value::Null);
-    result["environmentReadContext"] = json!({"whenPresent":"isolated classic-script diagnostic","completeScriptExecutionVerified":false,"samePageOriginAndFingerprint":bound,"bindingTime":"diagnostic admission","snapshot":context,"readsAreObservedNotExhaustive":true});
+    result["environmentReadContext"] = json!({"whenPresent":"isolated selected-session diagnostic","completeScriptExecutionVerified":false,"samePageOriginAndFingerprint":bound,"bindingTime":"diagnostic admission","snapshot":context,"readsAreObservedNotExhaustive":true});
     result["sidecarOptIn"] = json!(session.strategy.allow_browser);
     if decision.mode == Mode::Blocked {
         result["escalation"] = if session.strategy.allow_browser {
@@ -451,3 +470,7 @@ pub(super) fn after_fetch<'a>(
 #[cfg(test)]
 #[path = "strategy_tools_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "strategy_native_projection_tests.rs"]
+mod native_projection_tests;

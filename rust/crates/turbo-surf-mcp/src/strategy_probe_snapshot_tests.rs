@@ -12,13 +12,7 @@ fn loaded() -> Session {
 
 fn take(session: &Session) -> Result<Snapshot, String> {
     let html = crate::serialize_doc(session.tree()?);
-    let plan = super::super::plan(session.tree()?, &session.url)?;
-    capture(
-        session,
-        html,
-        &plan,
-        Instant::now() + Duration::from_secs(5),
-    )
+    capture(session, html, Instant::now() + Duration::from_secs(5))
 }
 
 #[test]
@@ -38,13 +32,13 @@ fn snapshot_freezes_selected_url_identity_headers_and_cookie_state_without_globa
         snapshot.identity.request_user_agent(),
         Some("SelectedRequestAgent")
     );
-    let seed = snapshot.seeds.get("https://selected.test/app.js").unwrap();
+    let headers = snapshot
+        .requests
+        .initial_headers(&Default::default())
+        .unwrap();
+    assert_eq!(headers.get("x-selected").map(String::as_str), Some("first"));
     assert_eq!(
-        seed.headers.get("x-selected").map(String::as_str),
-        Some("first")
-    );
-    assert_eq!(
-        seed.headers.get("user-agent").map(String::as_str),
+        headers.get("user-agent").map(String::as_str),
         Some("SelectedRequestAgent")
     );
     session.ua = Some("ChangedAgent".into());
@@ -56,7 +50,10 @@ fn snapshot_freezes_selected_url_identity_headers_and_cookie_state_without_globa
     );
     assert_eq!(snapshot.identity.user_agent(), "SelectedNavigatorAgent");
     assert_eq!(
-        snapshot.seeds["https://selected.test/app.js"].headers["x-selected"],
+        snapshot
+            .requests
+            .initial_headers(&Default::default())
+            .unwrap()["x-selected"],
         "first"
     );
     assert!(session
@@ -129,8 +126,7 @@ fn snapshot_rejects_invalid_identity_deadline_and_context_before_state_copy_or_e
         assert!(take(&session).is_err(), "{value}");
     }
     session.fingerprint.clear();
-    let plan = super::super::plan(session.tree().unwrap(), &session.url).unwrap();
-    assert!(capture(&session, String::new(), &plan, Instant::now())
+    assert!(capture(&session, String::new(), Instant::now())
         .err()
         .unwrap()
         .contains("deadline"));

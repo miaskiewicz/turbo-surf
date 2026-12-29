@@ -1,0 +1,269 @@
+[
+  {
+    "name": "original-once",
+    "run": ["inline"],
+    "nativeRun": [],
+    "nativeUnavailable": "noscript",
+    "forbid": ["blocked"],
+    "reads": ["navigator.userAgent"]
+  },
+  {
+    "name": "original-template-once",
+    "run": ["inline"],
+    "forbid": ["blocked"],
+    "reads": ["navigator.userAgent"],
+    "readsAbsent": ["screen.pixelDepth"]
+  },
+  {
+    "name": "noscript-dynamic",
+    "run": ["inline", "dynamicNoscript"],
+    "forbid": [],
+    "reads": ["navigator.userAgent", "navigator.language"]
+  },
+  {
+    "name": "module-graph",
+    "run": ["entry", "dep", "dynamic", "cycleA", "cycleB"],
+    "forbid": [],
+    "reads": [
+      "navigator.platform",
+      "screen.width",
+      "navigator.language",
+      "navigator.vendor",
+      "navigator.hardwareConcurrency"
+    ]
+  },
+  {
+    "name": "base-relative",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-empty-first",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-nohref-first",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-multiple",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-absolute",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-dynamic",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-document-redirect",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-invalid-absolute",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "base-invalid",
+    "run": [],
+    "forbid": ["base"],
+    "readsAbsent": ["screen.height"],
+    "partial": true,
+    "malformedBase": true
+  },
+  {
+    "name": "module-redirect",
+    "run": ["entry", "dep"],
+    "forbid": [],
+    "reads": ["navigator.platform", "screen.width"]
+  },
+  {
+    "name": "csp-none",
+    "run": [],
+    "forbid": ["blocked"],
+    "readsAbsent": ["screen.pixelDepth"]
+  },
+  {
+    "name": "csp-nonce",
+    "run": ["nonce"],
+    "forbid": ["blocked"],
+    "reads": ["navigator.maxTouchPoints"],
+    "readsAbsent": ["screen.pixelDepth"]
+  },
+  {
+    "name": "csp-hash",
+    "run": ["hash"],
+    "forbid": ["blocked"],
+    "reads": ["navigator.deviceMemory"],
+    "readsAbsent": ["screen.pixelDepth"]
+  },
+  {
+    "name": "csp-unsupported-keyword",
+    "run": ["entry"],
+    "forbid": [],
+    "reads": ["navigator.platform"],
+    "unsupportedContains": "script-src: 'wasm-unsafe-eval'"
+  },
+  {
+    "name": "csp-report-only",
+    "run": ["inline", "entry"],
+    "forbid": [],
+    "reads": ["navigator.userAgent", "navigator.platform"]
+  },
+  {
+    "name": "csp-base-none",
+    "run": ["base"],
+    "forbid": [],
+    "reads": ["screen.height"]
+  },
+  {
+    "name": "csp-redirect-deny",
+    "run": [],
+    "forbid": ["blocked"],
+    "readsAbsent": ["screen.pixelDepth"]
+  },
+  {
+    "name": "admission-redirect-deny",
+    "run": ["blocked"],
+    "forbid": [],
+    "nativeForbid": ["blocked"],
+    "admission": true,
+    "partial": true
+  },
+  {
+    "name": "cors-allow",
+    "run": ["entry"],
+    "forbid": [],
+    "reads": ["navigator.platform"]
+  },
+  {
+    "name": "cors-deny",
+    "run": [],
+    "forbid": ["entry"],
+    "readsAbsent": ["navigator.platform"],
+    "partial": true
+  },
+  {
+    "name": "module-mime-deny",
+    "run": [],
+    "forbid": ["entry"],
+    "readsAbsent": ["navigator.platform"],
+    "partial": true
+  },
+  {
+    "name": "sri-allow",
+    "run": ["entry"],
+    "forbid": [],
+    "reads": ["navigator.platform"]
+  },
+  {
+    "name": "sri-deny",
+    "run": [],
+    "forbid": ["entry"],
+    "readsAbsent": ["navigator.platform"],
+    "partial": true
+  },
+  {
+    "name": "module-error",
+    "run": [],
+    "forbid": ["entry"],
+    "partial": true
+  },
+  {
+    "name": "tla-pending",
+    "run": ["tlaBefore"],
+    "forbid": ["tlaAfter"],
+    "reads": ["screen.colorDepth"],
+    "partial": true,
+    "deadlineMs": 800
+  },
+  {
+    "name": "quota-source-count",
+    "run": [
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry",
+      "entry"
+    ],
+    "forbid": [],
+    "quota": true
+  },
+  {
+    "name": "quota-source-bytes",
+    "run": ["entry"],
+    "forbid": [],
+    "quota": true
+  },
+  {
+    "name": "quota-inventory",
+    "run": ["entry"],
+    "forbid": [],
+    "quota": true
+  },
+  {
+    "name": "state-isolation",
+    "run": ["state"],
+    "forbid": [],
+    "reads": ["navigator.languages"]
+  },
+  {
+    "name": "cancel-module",
+    "run": [],
+    "forbid": ["entry"],
+    "cancel": true,
+    "deadlineMs": 30000
+  },
+  {
+    "name": "sourceurl-spoof",
+    "run": ["entry"],
+    "forbid": [],
+    "reads": ["navigator.platform"],
+    "spoof": true
+  }
+]

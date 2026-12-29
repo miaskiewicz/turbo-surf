@@ -65,6 +65,10 @@ async fn admit(
     .map_err(|_| "Diagnostic owners are unavailable".into())
 }
 fn validate(context: &ProbeContext) -> Result<(), String> {
+    validate_common(context)?;
+    csp_guard(context)
+}
+fn validate_common(context: &ProbeContext) -> Result<(), String> {
     let url =
         url::Url::parse(&context.url).map_err(|_| "Diagnostic requires an HTTP(S) page URL")?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
@@ -85,7 +89,6 @@ fn validate(context: &ProbeContext) -> Result<(), String> {
     {
         return Err("Diagnostic cookie snapshot is malformed or exceeds bounds".into());
     }
-    csp_guard(context)?;
     if context.options.identity.is_none() {
         return Err("Diagnostic requires an explicit selected identity".into());
     }
@@ -134,12 +137,13 @@ pub async fn probe_globals_with_context(context: ProbeContext) -> Result<ProbeRe
     let flag = Arc::new(AtomicBool::new(false));
     let _cancel = Cancellation(flag.clone());
     let (sent, received) = tokio::sync::oneshot::channel();
+    let worker_flag = flag.clone();
     let worker = std::thread::Builder::new()
         .name("surf-diagnostic".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
             let _permit = permit;
-            let result = crate::runtime::diagnostic::run(context, &install(), flag);
+            let result = crate::runtime::diagnostic::run(context, &install(), worker_flag);
             let _ = sent.send(result);
         })
         .map_err(|error| format!("Diagnostic owner: {error}"))?;
@@ -148,13 +152,20 @@ pub async fn probe_globals_with_context(context: ProbeContext) -> Result<ProbeRe
         .await
         .map_err(|_| "Diagnostic owner join failed")?
         .map_err(|_| "Diagnostic owner failed")?;
-    report(&result??)
+    if flag.load(Ordering::Acquire) || Instant::now() >= deadline {
+        return Err("Diagnostic canceled or deadline exceeded".into());
+    }
+    let result = report(&result??)?;
+    if flag.load(Ordering::Acquire) || Instant::now() >= deadline {
+        return Err("Diagnostic canceled or deadline exceeded".into());
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn context() -> ProbeContext {
+    pub(super) fn context() -> ProbeContext {
         ProbeContext {
             html: "<body></body>".into(),
             url: "https://origin.test/path/page".into(),
@@ -275,3 +286,7 @@ mod tests {
         assert!(!second.load(Ordering::Acquire));
     }
 }
+
+#[path = "document_probe.rs"]
+mod document;
+pub use document::{probe_document_with_context, DocumentProbeContext};

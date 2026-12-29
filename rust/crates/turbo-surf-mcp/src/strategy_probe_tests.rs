@@ -1,438 +1,434 @@
 use super::*;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct Server {
     base: String,
-    requests: Arc<Mutex<Vec<String>>>,
-    ready: Arc<tokio::sync::Notify>,
-    task: tokio::task::JoinHandle<()>,
+    rows: Arc<Mutex<Vec<String>>>,
+    errors: Arc<Mutex<Vec<String>>>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    task: Option<tokio::task::JoinHandle<()>>,
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }
 impl Server {
     async fn start() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let logged = requests.clone();
-        let ready = Arc::new(tokio::sync::Notify::new());
-        let received = ready.clone();
+        let rows = Arc::new(Mutex::new(Vec::new()));
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let logged = rows.clone();
+        let failed = errors.clone();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let mut children = tokio::task::JoinSet::new();
             loop {
-                let Ok((mut socket, _)) = listener.accept().await else {
-                    break;
-                };
-                let logged = logged.clone();
-                let received = received.clone();
-                children.spawn(async move {
-                    let mut bytes = Vec::new();
-                    let mut chunk = [0; 2048];
-                    while bytes.len() < 16384 && !bytes.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
-                        let Ok(size) = socket.read(&mut chunk).await else { return; };
-                        if size == 0 { return; }
-                        bytes.extend_from_slice(&chunk[..size]);
+                tokio::select! {
+                    _=&mut stopped=>break,
+                    accepted=listener.accept()=>{
+                        let (mut socket,_)=accepted.unwrap();let logged=logged.clone();
+                        children.spawn(async move {
+                            let mut bytes=Vec::new();
+                            while !bytes.ends_with(b"\r\n\r\n") { if bytes.len()>16_384{return Err("fixture head bound".into());}bytes.push(socket.read_u8().await.map_err(|error|error.to_string())?); }
+                            let request=String::from_utf8(bytes).map_err(|error|error.to_string())?;logged.lock().unwrap().push(request.clone());
+                            let (status,mime,extra,body)=response(&request);
+                            let reply=format!("HTTP/1.1 {status} Test\r\nContent-Type: {mime}\r\n{extra}Set-Cookie: from_script=isolated; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+                            socket.write_all(reply.as_bytes()).await.map_err(|error|error.to_string())?;Ok::<_,String>(())
+                        });
                     }
-                    let request = String::from_utf8_lossy(&bytes).to_string();
-                    logged.lock().unwrap().push(request.clone());
-                    received.notify_one();
-                    if request.starts_with("GET /slow ") { tokio::time::sleep(Duration::from_secs(30)).await; }
-                    let (status, mime, body) = response(&request);
-                    let head = format!("HTTP/1.1 {status} Test\r\nContent-Type: {mime}\r\nSet-Cookie: from_script=server; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len());
-                    let _ = socket.write_all(head.as_bytes()).await;
-                    let _ = socket.write_all(&body).await;
-                });
-                while children.try_join_next().is_some() {}
+                }
+            }
+            while let Some(joined) = children.join_next().await {
+                match joined {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => failed.lock().unwrap().push(error),
+                    Err(error) => failed.lock().unwrap().push(error.to_string()),
+                }
             }
         });
         Self {
             base,
-            requests,
-            ready,
-            task,
+            rows,
+            errors,
+            stop: Some(stop),
+            task: Some(task),
         }
     }
+    async fn finish(mut self) {
+        self.stop.take().unwrap().send(()).unwrap();
+        let mut task = self.task.take().unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(5), &mut task).await;
+        if result.is_err() {
+            task.abort();
+            let _ = task.await;
+            panic!("fixture join deadline");
+        }
+        result.unwrap().unwrap();
+        let errors = self.errors.lock().unwrap().clone();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
 }
-fn response(request: &str) -> (u16, &'static str, Vec<u8>) {
-    if request.starts_with("GET /huge ") {
-        return (200, "text/javascript", vec![b'x'; MAX_SOURCE + 100]);
+fn response(request: &str) -> (u16, &'static str, &'static str, &'static str) {
+    let path = request.split_ascii_whitespace().nth(1).unwrap();
+    match path {
+        "/assets/classic.js" | "/nav/classic.js" => (
+            200,
+            "text/javascript",
+            "",
+            "navigator.classicDocumentProof;document.cookie='guest=discarded; Path=/';",
+        ),
+        "/assets/module.js" => (
+            200,
+            "text/javascript",
+            "",
+            "import './dep.js';navigator.entryModuleProof;",
+        ),
+        "/assets/dep.js" => (
+            200,
+            "text/javascript",
+            "",
+            "navigator.importModuleProof;export const value=1;",
+        ),
+        "/bad-mime.js" => (
+            200,
+            "text/plain",
+            "X-Content-Type-Options: nosniff\r\n",
+            "navigator.forbiddenMimeProof;",
+        ),
+        _ => (
+            404,
+            "text/javascript",
+            "",
+            "navigator.forbiddenMissingProof;",
+        ),
     }
-    if request.starts_with("GET /wide ") {
-        let text = format!("//{}", "\u{0800}".repeat(MAX_SOURCE / 3 + 10));
-        let bytes = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        return (200, "text/javascript; charset=utf-16le", bytes);
-    }
-    if request.starts_with("GET /missing ") {
-        return (404, "text/javascript", b"not found".to_vec());
-    }
-    (
-        200,
-        "text/javascript",
-        b"navigator.userAgent;document.cookie='probe_guest=not_imported';".to_vec(),
-    )
 }
 fn loaded(url: &str, html: &str) -> Session {
     let mut session = Session::new();
     session.load(url, html);
     session
 }
-fn fetched(status: u16, mime: &str, headers: Vec<(String, String)>) -> FetchResult {
-    FetchResult {
-        html: String::new(),
-        body_bytes: vec![],
-        headers,
-        final_url: "https://example.test/a.js".into(),
-        status,
-        status_text: String::new(),
-        redirected: false,
-        content_type: mime.into(),
-    }
-}
-
-#[test]
-fn executable_type_filters_keep_data_blocks_inert() {
-    let tree = Tree::parse("<script></script><script type=''></script><script type='text/javascript'></script><script language='JavaScript1.5'></script><script type='application/json' src='/never'></script><script type='importmap'></script><script nomodule src='/never'></script><script language='vbscript'></script><script type='' language=vbscript></script>");
-    let prepared = plan(&tree, "https://example.test/").unwrap();
-    assert_eq!(prepared.scripts.len(), 5);
-    for mime in [
-        "text/javascript",
-        "application/javascript",
-        "application/ecmascript",
-        "text/ecmascript",
-        "application/x-javascript",
-        "application/x-ecmascript",
-        "text/jscript",
-        "text/livescript",
-        "text/javascript1.0",
-        "text/javascript1.1",
-        "text/javascript1.2",
-        "text/javascript1.3",
-        "text/javascript1.4",
-        "text/javascript1.5",
-        "text/x-javascript",
-        "text/x-ecmascript",
-    ] {
-        assert!(javascript_mime(mime), "{mime}");
-    }
-    assert!(javascript_mime(" TEXT/JAVASCRIPT "));
-    assert!(!javascript_mime("application/json"));
-    let module = Tree::parse("<script type='MODULE'>import './a.js';</script>");
-    assert!(plan(&module, "https://example.test/")
-        .unwrap_err()
-        .contains("module"));
-}
-
-#[test]
-fn template_scripts_and_nomodule_never_enter_probe_source() {
-    let tree = Tree::parse("<template><script src='/never'>forbidden()</script><script type=module>export default 1</script></template><script nomodule>forbidden()</script><script>navigator.userAgent</script>");
-    let prepared = plan(&tree, "https://example.test/").unwrap();
-    assert_eq!(prepared.scripts.len(), 1);
-    assert!(matches!(&prepared.scripts[0],Source::Inline(code) if code == "navigator.userAgent"));
-    let depth = format!(
-        "{}<script>1</script>{}",
-        "<div>".repeat(MAX_ANCESTRY + 10),
-        "</div>".repeat(MAX_ANCESTRY + 10)
-    );
-    let deep = Tree::parse(&depth);
-    assert!(plan(&deep, "https://example.test/")
-        .unwrap_err()
-        .contains("ancestor"));
-}
-
-#[test]
-fn planning_reserves_all_inline_bytes_and_boundaries_before_network() {
-    let html = "<script src='/a.js'></script><script>navigator.language</script>";
-    let prepared = plan(&Tree::parse(html), "https://example.test/root").unwrap();
-    let suffix = "\n//# sourceURL=https://example.test/a.js";
-    assert_eq!(
-        prepared.reserved,
-        suffix.len() + "navigator.language".len() + turbo_surf_render::SCRIPT_BOUNDARY.len()
-    );
-    assert_eq!(prepared.scripts.len(), 2);
-    for source in [
-        "",
-        "data:text/javascript,1",
-        "javascript:1",
-        "http://[bad",
-        "https://example.test/",
-    ] {
-        let result = external("invalid base", source);
-        assert_eq!(result.is_ok(), source == "https://example.test/");
-    }
-    assert!(external("https://example.test/", &format!("/{}", "x".repeat(16384))).is_err());
-    let mut bytes = MAX_SOURCE;
-    assert!(reserve(&mut bytes, 1).is_err());
-    assert_eq!(bytes, MAX_SOURCE);
-    let mut overflow = usize::MAX;
-    assert!(reserve(&mut overflow, 1).is_err());
-}
-
-#[test]
-fn response_checks_follow_status_and_nosniff_mime_rules() {
-    for code in [200, 299] {
-        response_allowed(&fetched(code, "text/javascript", vec![])).unwrap();
-    }
-    for code in [199, 300, 404] {
-        assert!(response_allowed(&fetched(code, "text/javascript", vec![])).is_err());
-    }
-    for mime in ["image/png", "audio/wav", "video/mp4", "text/csv"] {
-        assert!(
-            response_allowed(&fetched(200, mime, vec![])).is_err(),
-            "{mime}"
-        );
-    }
-    response_allowed(&fetched(200, "text/plain", vec![])).unwrap();
-    response_allowed(&fetched(
-        200,
-        " TEXT/JAVASCRIPT; charset=utf-8",
-        vec![("X-Content-Type-Options".into(), " NoSniff, extra".into())],
-    ))
-    .unwrap();
-    assert!(response_allowed(&fetched(
-        200,
-        "text/plain",
-        vec![("X-Content-Type-Options".into(), " NoSniff, extra".into())]
-    ))
-    .is_err());
-    response_allowed(&fetched(
-        200,
-        "text/plain",
-        vec![("x-content-type-options".into(), "other, nosniff".into())],
-    ))
-    .unwrap();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn real_external_probe_keeps_headers_cookies_and_diagnostic_guest_state_separate() {
-    let server = Server::start().await;
-    let mut session = loaded(
-        &format!("{}/page", server.base),
-        "<script>navigator.notARealProbeProperty;</script><script src=/ok></script>",
-    );
-    session
-        .headers
-        .insert("x-probe-proof".into(), "same-session".into());
-    session.ua = Some("ScopedProbeAgent".into());
-    session.jar.add("seed", "yes", "127.0.0.1", "/", None);
-    let report = probe(&mut session).await.unwrap();
-    let accesses = report["accesses"].as_array().unwrap();
-    assert!(accesses.contains(&serde_json::json!({"target":"navigator","prop":"userAgent", "kind":"get","defined":true,"count":1})), "{report}");
-    assert!(accesses.contains(&serde_json::json!({"target":"navigator","prop":"notARealProbeProperty", "kind":"get","defined":false,"count":1})), "{report}");
-    assert_eq!(
-        report["shim_needed"],
-        serde_json::json!(["navigator.notARealProbeProperty"]),
-        "{report}"
-    );
-    let rows = server.requests.lock().unwrap();
-    assert_eq!(rows.len(), 1);
-    let headers = rows[0].to_ascii_lowercase();
-    assert!(
-        headers.contains("x-probe-proof: same-session")
-            && headers.contains("user-agent: scopedprobeagent")
-            && headers.contains("seed=yes"),
-        "{headers}"
-    );
-    let cookies = session
-        .jar
-        .cookie_header(&session.url, crate::sidecar_tools::now_ms());
-    assert!(
-        !cookies.contains("from_script=server"),
-        "diagnostic source response cookies must stay isolated"
-    );
-    assert!(!cookies.contains("probe_guest"));
-    assert!(!report.to_string().contains("server") && !report.to_string().contains("seed=yes"));
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn preflight_count_and_inline_limits_stop_before_any_fetch() {
-    let server = Server::start().await;
-    for html in [
-        "<script src='/ok'></script>".repeat(MAX_SCRIPTS + 1),
-        format!(
-            "<script src=/ok></script><script>{}</script>",
-            "x".repeat(MAX_SOURCE + 1)
-        ),
-    ] {
-        let mut session = loaded(&server.base, &html);
-        assert!(probe(&mut session).await.is_err());
-    }
-    assert!(server.requests.lock().unwrap().is_empty());
-    let mut session = loaded(&server.base, &"<script></script>".repeat(MAX_SCRIPTS));
-    let prepared = plan(session.tree().unwrap(), &session.url).unwrap();
-    assert_eq!(prepared.scripts.len(), MAX_SCRIPTS);
-    let mut snapshot = snapshot::capture(
-        &session,
-        crate::serialize_doc(session.tree().unwrap()),
-        &prepared,
-        Instant::now() + Duration::from_secs(5),
-    )
-    .unwrap();
-    let source = program(&mut snapshot, prepared).await.unwrap();
-    assert_eq!(
-        source,
-        turbo_surf_render::SCRIPT_BOUNDARY.repeat(MAX_SCRIPTS - 1)
-    );
-    // Compare two fresh selected-context runs without guest reads.
-    let mut control = loaded(&server.base, "<p>Fresh empty guest control</p>");
-    let bootstrap = probe(&mut control).await.unwrap();
-    let report = probe(&mut session).await.unwrap();
-    assert_eq!(
-        report["accesses"], bootstrap["accesses"],
-        "empty scripts must add no observed reads"
-    );
-    assert_eq!(report["shim_needed"], bootstrap["shim_needed"]);
-    assert_eq!(report["context"]["execution"], "bounded-classic-program");
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn exhausted_remaining_budget_stops_before_next_script_request() {
-    let server = Server::start().await;
-    let suffix_len = format!("\n//# sourceURL={}/ok", server.base).len();
-    let size = MAX_SOURCE - suffix_len - turbo_surf_render::SCRIPT_BOUNDARY.len();
-    let html = format!(
-        "<script>{}</script><script src=/ok></script>",
-        "x".repeat(size)
-    );
-    let mut session = loaded(&server.base, &html);
-    let error = probe(&mut session).await.unwrap_err();
-    assert!(error.contains("before fetch"), "{error}");
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn raw_and_decoded_oversize_scripts_cannot_append_or_fetch_following_source() {
-    let server = Server::start().await;
-    for path in ["/huge", "/wide"] {
-        let html = format!("<script src='{path}'></script><script src='/never'></script>");
-        let mut session = loaded(&server.base, &html);
-        let error = probe(&mut session).await.unwrap_err();
-        assert!(
-            error.contains("maxBytes") || error.contains("aggregate"),
-            "{error}"
-        );
-    }
-    let rows = server.requests.lock().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|row| !row.starts_with("GET /never ")));
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn failed_script_status_is_an_error_instead_of_partial_success() {
-    let server = Server::start().await;
-    let mut session = loaded(
-        &server.base,
-        "<script src='/missing'></script><script src='/never'></script>",
-    );
-    let error = probe(&mut session).await.unwrap_err();
-    assert!(error.contains("HTTP 404"), "{error}");
-    assert_eq!(server.requests.lock().unwrap().len(), 1);
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn domain_and_offline_authority_reject_external_probe_before_network() {
-    let server = Server::start().await;
-    let mut session = loaded(&server.base, "<script src=/ok></script>");
-    crate::network_config::apply(
-        &mut session,
-        &serde_json::json!({"allowedHosts":["allowed.invalid"]}),
-    )
-    .unwrap();
-    let error = probe(&mut session).await.unwrap_err();
-    assert!(error.contains("DOMAIN_NOT_ALLOWED"), "{error}");
-    let mut offline = loaded(&server.base, "<script src=/ok></script>");
-    offline.client_hints.set_offline(true);
-    assert!(probe(&mut offline)
-        .await
-        .unwrap_err()
-        .to_ascii_lowercase()
-        .contains("offline"));
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn timed_out_or_dropped_probe_does_not_start_later_requests() {
-    let server = Server::start().await;
-    let mut session = loaded(
-        &server.base,
-        "<script src=/slow></script><script src=/never></script>",
-    );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(25), probe(&mut session))
-            .await
-            .is_err()
-    );
-    let server = Server::start().await;
-    session.load(
-        &server.base,
-        "<script src=/slow></script><script src=/never></script>",
-    );
-    {
-        let work = probe(&mut session);
-        tokio::pin!(work);
-        tokio::select! {
-            result = &mut work => panic!("Slow script ended early: {result:?}"),
-            () = server.ready.notified() => {}
-        }
-    }
-    tokio::task::yield_now().await;
-    let rows = server.requests.lock().unwrap();
-    assert_eq!(rows.len(), 1);
-    assert!(rows[0].starts_with("GET /slow "));
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn invalid_empty_and_oversize_documents_produce_explicit_diagnostics() {
-    let mut session = Session::new();
-    assert!(probe(&mut session).await.is_err());
-    session.load(
-        "https://example.test/",
-        &format!("<p>{}</p>", "x".repeat(MAX_HTML + 1)),
-    );
-    assert!(probe(&mut session).await.unwrap_err().contains("4 MiB"));
-    session.load("https://example.test/", "<script src=''></script>");
-    assert!(probe(&mut session).await.unwrap_err().contains("nonempty"));
-    session.load(
-        "https://example.test/",
-        "<script type=module>export default 1</script>",
-    );
-    assert!(probe(&mut session).await.unwrap_err().contains("module"));
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn base_elements_never_make_probe_guess_a_different_script_resource() {
-    let server = Server::start().await;
-    for base in [
-        "<base>",
-        "<base href='/assets/'>",
-        "<base href='https://other.invalid/'>",
-    ] {
-        let mut session = loaded(&server.base, &format!("{base}<script src=app.js></script>"));
-        let base_error = probe(&mut session).await.unwrap_err();
-        assert!(base_error.contains("base element"), "{base_error}");
-        assert!(session.requests.is_empty());
-        session.response_headers.push((
-            "Content-Security-Policy".into(),
-            "base-uri 'self'; script-src 'self'".into(),
-        ));
-        let policy_error = probe(&mut session).await.unwrap_err();
-        assert!(policy_error.contains("CSP documents"), "{policy_error}");
-        assert!(session.requests.is_empty());
-    }
-    assert!(server.requests.lock().unwrap().is_empty());
-}
-
 fn has_read(report: &Value, name: &str) -> bool {
     report["accesses"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["target"] == "navigator" && row["prop"] == name && row["kind"] == "get")
+        .any(|row| row["target"] == "navigator" && row["prop"] == name)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn native_document_probes_classic_and_imported_modules_under_effective_base_and_csp() {
+    let server = Server::start().await;
+    let url = format!("{}/nav/page", server.base);
+    let mut session=loaded(&url,"<base href='/assets/'><script src='classic.js'></script><script type=module src='module.js'></script><script>navigator.blockedInlineProof;</script>");
+    session.response_headers.push((
+        "Content-Security-Policy".into(),
+        "base-uri 'self'; script-src 'self'".into(),
+    ));
+    session.headers.insert("x-selected".into(), "owned".into());
+    session.ua = Some("DocumentRequestAgent".into());
+    let cookies = session.jar.storage_state();
+    let html = crate::serialize_doc(session.tree().unwrap());
+    let report = probe(&mut session).await.unwrap();
+    for name in [
+        "classicDocumentProof",
+        "entryModuleProof",
+        "importModuleProof",
+    ] {
+        assert!(has_read(&report, name), "missing {name}: {report}");
+    }
+    assert!(!has_read(&report, "blockedInlineProof"));
+    assert_eq!(report["execution"], "native-document");
+    assert_eq!(report["context"]["execution"], "native-document");
+    assert_eq!(report["completeScriptExecutionVerified"], false);
+    assert!(
+        report["sources"].is_array() && report["reads"].is_object() && report["budget"].is_object(),
+        "{report}"
+    );
+    let rows = server.rows.lock().unwrap().clone();
+    for path in ["/assets/classic.js", "/assets/module.js", "/assets/dep.js"] {
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.starts_with(&format!("GET {path} ")))
+                .count(),
+            1,
+            "{rows:?}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .all(|row| row.to_ascii_lowercase().contains("x-selected: owned")
+                && row
+                    .to_ascii_lowercase()
+                    .contains("user-agent: documentrequestagent")),
+        "{rows:?}"
+    );
+    assert_eq!(session.jar.storage_state(), cookies);
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html);
+    assert_eq!(session.url, url);
+    assert!(session.requests.is_empty());
+    server.finish().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn first_empty_and_relative_bases_use_native_document_urls_without_prefetch_guessing() {
+    let server = Server::start().await;
+    for (base, expected) in [
+        ("<base href=''><base href='/assets/'>", "/nav/classic.js"),
+        ("<base href='../assets/'>", "/assets/classic.js"),
+    ] {
+        let mut session = loaded(
+            &format!("{}/nav/page", server.base),
+            &format!("{base}<script src='classic.js'></script>"),
+        );
+        let report = probe(&mut session).await.unwrap();
+        assert!(has_read(&report, "classicDocumentProof"), "{report}");
+        assert!(server
+            .rows
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|row| row.starts_with(&format!("GET {expected} "))));
+    }
+    assert_eq!(server.rows.lock().unwrap().len(), 2);
+    server.finish().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn enforcing_csp_blocks_reads_and_fetches_while_report_only_keeps_actual_execution() {
+    let server = Server::start().await;
+    let url = format!("{}/page", server.base);
+    let html =
+        "<script>navigator.blockedInlineProof;</script><script src='/assets/classic.js'></script>";
+    let mut denied = loaded(&url, html);
+    denied
+        .response_headers
+        .push(("Content-Security-Policy".into(), "script-src 'none'".into()));
+    let report = probe(&mut denied).await.unwrap();
+    assert!(!has_read(&report, "blockedInlineProof") && !has_read(&report, "classicDocumentProof"));
+    assert!(server.rows.lock().unwrap().is_empty());
+    let mut observed = loaded(&url, html);
+    observed.response_headers.push((
+        "Content-Security-Policy-Report-Only".into(),
+        "script-src 'none'".into(),
+    ));
+    let report = probe(&mut observed).await.unwrap();
+    assert!(
+        has_read(&report, "blockedInlineProof") && has_read(&report, "classicDocumentProof"),
+        "{report}"
+    );
+    assert_eq!(server.rows.lock().unwrap().len(), 1);
+    server.finish().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn module_fetch_and_mime_failures_are_explicit_and_never_report_forbidden_guest_reads() {
+    let server = Server::start().await;
+    for path in ["/missing.js", "/bad-mime.js"] {
+        let mut session = loaded(
+            &format!("{}/page", server.base),
+            &format!("<script type=module src='{path}'></script>"),
+        );
+        match probe(&mut session).await {
+            Ok(report) => {
+                assert_eq!(report["partial"], true, "{report}");
+                assert!(
+                    !has_read(&report, "forbiddenMimeProof")
+                        && !has_read(&report, "forbiddenMissingProof")
+                );
+                assert!(
+                    !report["errors"].as_array().unwrap().is_empty()
+                        || !report["unsupported"].as_array().unwrap().is_empty(),
+                    "{report}"
+                );
+            }
+            Err(error) => assert!(!error.is_empty()),
+        }
+        assert_eq!(session.jar.size(), 0);
+    }
+    assert_eq!(server.rows.lock().unwrap().len(), 2);
+    server.finish().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn admission_and_classic_analysis_guards_keep_explicit_bounds_and_policy_limits() {
+    let mut empty = Session::new();
+    assert!(probe(&mut empty).await.is_err());
+    empty.load("https://bounds.test/", &"x".repeat(MAX_HTML + 1));
+    assert!(probe(&mut empty).await.unwrap_err().contains("4 MiB"));
+    empty.load("https://bounds.test/", "<body></body>");
+    assert!(probe_until(&empty, Instant::now())
+        .await
+        .unwrap_err()
+        .contains("deadline"));
+    assert!(probe_program(&empty, "", &"x".repeat(MAX_SOURCE + 1))
+        .await
+        .unwrap_err()
+        .contains("budget"));
+    assert!(probe_program(&empty, &"x".repeat(MAX_HTML + 1), "")
+        .await
+        .unwrap_err()
+        .contains("budget"));
+    empty
+        .response_headers
+        .push(("Content-Security-Policy".into(), "script-src 'none'".into()));
+    assert!(
+        probe_program(&empty, "<body>Analysis</body>", "navigator.userAgent")
+            .await
+            .unwrap_err()
+            .contains("CSP")
+    );
+    empty.response_headers.clear();
+    empty.load(
+        "https://bounds.test/",
+        "<meta http-equiv=content-security-policy content=\"script-src 'none'\">",
+    );
+    assert!(
+        probe_program(&empty, "<body>Analysis</body>", "navigator.userAgent")
+            .await
+            .unwrap_err()
+            .contains("CSP")
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn supplied_classic_analysis_runs_once_with_selected_context_and_inert_html_scripts() {
+    let server = Server::start().await;
+    let url = format!("{}/account/analysis", server.base);
+    let html = "<body><script>navigator.inertAnalysisHtmlProof;globalThis.htmlExecuted=true;document.cookie='html_write=wrong; Path=/';</script><script src='/assets/classic.js'></script><script type=module src='/assets/module.js'></script></body>";
+    let mut session = loaded(&url, html);
+    session.ua = Some("AnalysisRequestAgent".into());
+    session.fingerprint =
+        r#"{"userAgent":"AnalysisNavigatorAgent","platform":"AnalysisOS"}"#.into();
+    session
+        .headers
+        .insert("x-selected".into(), "unchanged".into());
+    session.jar.set_from_document(
+        &url,
+        "selected=one; Path=/account",
+        crate::sidecar_tools::now_ms(),
+    );
+    let html_before = crate::serialize_doc(session.tree().unwrap());
+    let cookies_before = session.jar.storage_state();
+    let storage_before = session.browsing_storage.local_storage_state().unwrap();
+    let headers_before = session.headers.clone();
+    let source = format!(
+        r#"
+globalThis.analysisRuns=(globalThis.analysisRuns||0)+1;
+if(globalThis.analysisRuns!==1)throw new Error('supplied program ran more than once');
+navigator.suppliedClassicOnceProof;
+if(location.href==={}&&location.origin==={}&&document.URL==={}&&navigator.userAgent==='AnalysisNavigatorAgent'&&navigator.platform==='AnalysisOS'&&document.cookie.includes('selected=one'))navigator.selectedClassicContextProof;
+if(typeof globalThis.htmlExecuted==='undefined')navigator.inertClassicHtmlProof;
+document.cookie='analysis_write=discarded; Path=/';
+localStorage.setItem('analysis-private','discarded');
+"#,
+        serde_json::json!(url),
+        serde_json::json!(server.base),
+        serde_json::json!(url)
+    );
+    let report = probe_program(&session, html, &source).await.unwrap();
+    for prop in [
+        "suppliedClassicOnceProof",
+        "selectedClassicContextProof",
+        "inertClassicHtmlProof",
+    ] {
+        let access = report["accesses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["target"] == "navigator" && row["prop"] == prop)
+            .unwrap_or_else(|| panic!("missing {prop}: {report}"));
+        assert_eq!(access["count"], 1, "{prop}: {report}");
+    }
+    for forbidden in [
+        "inertAnalysisHtmlProof",
+        "classicDocumentProof",
+        "entryModuleProof",
+    ] {
+        assert!(!has_read(&report, forbidden), "{forbidden}: {report}");
+    }
+    assert_eq!(report["context"]["sourceRequests"], 0);
+    assert_eq!(report["context"]["execution"], "bounded-classic-program");
+    assert_eq!(report["context"]["url"], url);
+    assert_eq!(
+        report["context"]["identity"]["effectiveNavigatorUA"],
+        "AnalysisNavigatorAgent"
+    );
+    assert_eq!(report["context"]["liveStateImported"], false);
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html_before);
+    assert_eq!(session.jar.storage_state(), cookies_before);
+    assert_eq!(
+        session.browsing_storage.local_storage_state().unwrap(),
+        storage_before
+    );
+    assert_eq!(session.headers, headers_before);
+    assert_eq!(session.ua.as_deref(), Some("AnalysisRequestAgent"));
+    assert_eq!(session.url, url);
+    assert!(session.requests.is_empty());
+    assert!(server.rows.lock().unwrap().is_empty());
+    server.finish().await;
+}
+
+struct SourcePeer(Option<tokio::task::JoinHandle<()>>);
+impl Drop for SourcePeer {
+    fn drop(&mut self) {
+        if let Some(peer) = self.0.take() {
+            peer.abort();
+        }
+    }
+}
+impl SourcePeer {
+    async fn finish(mut self) {
+        let mut peer = self.0.take().unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(5), &mut peer).await;
+        if result.is_err() {
+            peer.abort();
+            let _ = peer.await;
+            panic!("diagnostic source did not close after cancellation");
+        }
+        result.unwrap().unwrap();
+    }
+}
+#[tokio::test(flavor = "current_thread")]
+async fn dropped_native_document_probe_closes_its_actual_source_while_live_session_stays_owned() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let peer = SourcePeer(Some(tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            assert!(head.len() < 16_384);
+            head.push(socket.read_u8().await.unwrap());
+        }
+        assert!(String::from_utf8(head)
+            .unwrap()
+            .starts_with("GET /held HTTP/1.1\r\n"));
+        entered.send(()).unwrap();
+        let mut byte = [0];
+        assert!(
+            matches!(socket.read(&mut byte).await, Ok(0)),
+            "canceled source did not produce actual EOF"
+        );
+    })));
+    let mut session = loaded(&format!("{base}/page"), "<script src=/held></script>");
+    session.jar.add("seed", "selected", "127.0.0.1", "/", None);
+    let cookies = session.jar.storage_state();
+    let html = crate::serialize_doc(session.tree().unwrap());
+    {
+        let work = probe(&mut session);
+        tokio::pin!(work);
+        tokio::select! {result=&mut work=>panic!("held source ended before cancellation: {result:?}"),result=ready=>result.unwrap(),_=tokio::time::sleep(Duration::from_secs(5))=>panic!("source entry deadline")}
+    }
+    peer.finish().await;
+    assert_eq!(session.jar.storage_state(), cookies);
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html);
+    assert!(session.requests.is_empty());
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -573,142 +569,6 @@ async fn named_probe_dispatch_keeps_two_selected_identities_and_jars_isolated_wh
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn csp_and_identity_admission_fail_before_any_source_request_or_execution() {
-    let server = Server::start().await;
-    for header in [
-        "Content-Security-Policy",
-        "CONTENT-SECURITY-POLICY-REPORT-ONLY",
-    ] {
-        let mut session = loaded(&server.base, "<script src=/ok></script>");
-        session
-            .response_headers
-            .push((header.into(), "script-src 'none'".into()));
-        assert!(probe(&mut session).await.unwrap_err().contains("CSP"));
-    }
-    for equiv in [
-        " content-security-policy ",
-        "CONTENT-SECURITY-POLICY-REPORT-ONLY",
-    ] {
-        let mut session = loaded(&server.base, &format!("<meta http-equiv='{equiv}' content=\"script-src 'none'\"><script src=/ok></script>"));
-        assert!(probe(&mut session).await.unwrap_err().contains("CSP"));
-    }
-    let mut invalid = loaded(&server.base, "<script src=/ok></script>");
-    invalid.fingerprint = r#"{"userAgent":42}"#.into();
-    assert!(probe(&mut invalid).await.is_err());
-    assert!(server.requests.lock().unwrap().is_empty());
-    assert_eq!(invalid.jar.size(), 0);
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn source_snapshot_deadline_and_missing_seed_fail_without_live_or_network_changes() {
-    let server = Server::start().await;
-    let session = loaded(&server.base, "<script src=/ok></script>");
-    let plan = plan(session.tree().unwrap(), &session.url).unwrap();
-    let mut context = snapshot::capture(
-        &session,
-        crate::serialize_doc(session.tree().unwrap()),
-        &plan,
-        Instant::now() + Duration::from_secs(5),
-    )
-    .unwrap();
-    assert!(
-        fetch_script(&mut context, &format!("{}/ok", server.base), 0)
-            .await
-            .unwrap_err()
-            .contains("before fetch")
-    );
-    assert!(
-        fetch_script(&mut context, &format!("{}/unplanned", server.base), 1)
-            .await
-            .unwrap_err()
-            .contains("snapshot")
-    );
-    context.deadline = Instant::now();
-    assert!(
-        fetch_script(&mut context, &format!("{}/ok", server.base), 1)
-            .await
-            .unwrap_err()
-            .contains("deadline")
-    );
-    assert!(probe_until(&session, Instant::now())
-        .await
-        .unwrap_err()
-        .contains("deadline"));
-    assert!(server.requests.lock().unwrap().is_empty());
-    assert!(session.requests.is_empty());
-}
-
-struct SourcePeer(Option<tokio::task::JoinHandle<()>>);
-impl Drop for SourcePeer {
-    fn drop(&mut self) {
-        if let Some(peer) = self.0.take() {
-            peer.abort();
-        }
-    }
-}
-impl SourcePeer {
-    async fn finish(mut self) {
-        let mut peer = self.0.take().unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(5), &mut peer).await;
-        if result.is_err() {
-            peer.abort();
-            let _ = peer.await;
-            panic!("diagnostic source did not close after cancellation");
-        }
-        result.unwrap().unwrap();
-    }
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn dropping_probe_after_real_source_entry_closes_socket_while_selected_session_stays_alive() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let (entered, ready) = tokio::sync::oneshot::channel();
-    let peer = SourcePeer(Some(tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            assert!(head.len() < 16_384);
-            head.push(socket.read_u8().await.unwrap());
-        }
-        let head = String::from_utf8(head).unwrap();
-        assert!(head.starts_with("GET /held HTTP/1.1\r\n"), "{head}");
-        entered.send(()).unwrap();
-        let mut byte = [0];
-        assert!(
-            matches!(socket.read(&mut byte).await, Ok(0)),
-            "source cancellation did not produce clean EOF"
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(50), listener.accept())
-                .await
-                .is_err(),
-            "canceled probe started a later source"
-        );
-    })));
-    let mut session = loaded(
-        &format!("{base}/page"),
-        "<script src=/held></script><script src=/never></script>",
-    );
-    session.jar.add("seed", "selected", "127.0.0.1", "/", None);
-    let cookies = session.jar.storage_state();
-    let html = crate::serialize_doc(session.tree().unwrap());
-    {
-        let work = probe(&mut session);
-        tokio::pin!(work);
-        tokio::select! {
-            result = &mut work => panic!("held source ended before cancellation: {result:?}"),
-            result = ready => result.unwrap(),
-            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("source entry deadline"),
-        }
-    }
-    peer.finish().await;
-    assert_eq!(session.jar.storage_state(), cookies);
-    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html);
-    assert!(session.requests.is_empty());
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn unset_identity_uses_registry_defaults_in_normal_render_and_selected_diagnostic() {
     let expected = turbo_surf_core::fingerprint::default_profile().user_agent;
     let url = "https://registry.test/page";
@@ -736,29 +596,4 @@ async fn unset_identity_uses_registry_defaults_in_normal_render_and_selected_dia
         expected
     );
     assert_eq!(report["context"]["identity"]["globalOverrides"], "excluded");
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn selected_analysis_program_rejects_oversize_and_original_document_policy_before_execution()
-{
-    let mut session = loaded("https://analysis.test/page", "<body></body>");
-    assert!(probe_program(&session, "", &"x".repeat(MAX_SOURCE + 1))
-        .await
-        .unwrap_err()
-        .contains("budget"));
-    assert!(probe_program(&session, &"x".repeat(MAX_HTML + 1), "")
-        .await
-        .unwrap_err()
-        .contains("budget"));
-    session.load(
-        "https://analysis.test/page",
-        "<meta http-equiv=content-security-policy content=\"script-src 'none'\">",
-    );
-    assert!(
-        probe_program(&session, "<body>analysis</body>", "navigator.userAgent")
-            .await
-            .unwrap_err()
-            .contains("CSP")
-    );
-    assert!(session.requests.is_empty());
 }

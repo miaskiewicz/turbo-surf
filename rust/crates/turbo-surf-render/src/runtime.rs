@@ -327,6 +327,7 @@ impl Drop for OwnedRuntime {
 /// ES modules) hydrates. Carries the page base + shared cookie jar so module fetches
 /// are same-origin + session-authenticated like page fetches.
 struct NetModuleLoader {
+    diagnostic: Option<diagnostic::Seed>,
     network: ModuleNetworkLog,
     max_resource_bytes: Option<usize>,
     base: String,
@@ -700,12 +701,35 @@ fn op_csp_base_url(
         return fallback.to_string();
     }
     let Some(url) = resolve(fallback, href) else {
+        let state = JsRuntime::op_state_from(scope);
+        let diagnostic = diagnostic::from_state(&state.borrow()).is_some();
+        if diagnostic
+            && !href.is_empty()
+            && csp_base_admitted(scope, document, href, initial, enforce)
+        {
+            return "about:blank".into();
+        }
         return fallback.to_string();
     };
     if url::Url::parse(&url).is_ok_and(|url| matches!(url.scheme(), "data" | "javascript")) {
         return fallback.to_string();
     }
-    let allowed = !enforce
+    let allowed = csp_base_admitted(scope, document, &url, initial, enforce);
+    if allowed {
+        url
+    } else {
+        fallback.to_string()
+    }
+}
+
+fn csp_base_admitted(
+    scope: &mut v8::PinScope,
+    document: v8::Local<v8::Object>,
+    url: &str,
+    initial: bool,
+    enforce: bool,
+) -> bool {
+    !enforce
         || document
             .get_creation_context(scope)
             .and_then(|context| context.get_slot::<CspHandle>())
@@ -716,15 +740,9 @@ fn op_csp_base_url(
                 } else {
                     policy.current()
                 };
-                policy.allows_request("base-uri", &url, "", false)
-            });
-    if allowed {
-        url
-    } else {
-        fallback.to_string()
-    }
+                policy.allows_request("base-uri", url, "", false)
+            })
 }
-
 #[op2(fast)]
 fn op_csp_finish_parser(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) {
     let Some(context) = document.get_creation_context(scope) else {
@@ -1271,6 +1289,9 @@ fn op_csp_script<'s>(
     } else {
         crate::csp::ScriptInsertion::Script
     };
+    if diagnostic_source_unavailable(scope, element, url) {
+        return false;
+    }
     let trusted_types_required = url.is_empty()
         && insertion == crate::csp::ScriptInsertion::Script
         && (document_policy.current().requires_trusted_types()
@@ -1354,6 +1375,34 @@ fn op_csp_script<'s>(
         }
         allowed
     }
+}
+// A failed external URL is not an inline script or a verified empty inventory.
+fn diagnostic_source_unavailable(
+    scope: &mut v8::PinScope,
+    element: v8::Local<v8::Object>,
+    url: &str,
+) -> bool {
+    if !url.is_empty() {
+        return false;
+    }
+    let state = JsRuntime::op_state_from(scope);
+    let Some(seed) = diagnostic::from_state(&state.borrow()) else {
+        return false;
+    };
+    use turbo_dom_browser_env::host_internals::{enter_document_of, handle_of, with_tree};
+    let _owner = enter_document_of(scope, element);
+    let external = handle_of(scope, element)
+        .and_then(|node| {
+            with_tree(|tree| {
+                tree.get_attribute(node, "src")
+                    .is_some_and(|src| !src.is_empty())
+            })
+        })
+        .unwrap_or(false);
+    if external {
+        seed.note_error("External script URL is unavailable for the effective document base");
+    }
+    external
 }
 fn csp_blocked_url(
     scope: &mut v8::PinScope,
@@ -1997,8 +2046,12 @@ fn op_inline_module<'s>(
         .get_slot::<CspHandle>()
         .ok_or_else(|| JsErrorBox::generic("Native module document owner unavailable"))?
         .id;
-    let code_units = crate::browser_env::string_code_units(scope, code);
-    let code = String::from_utf16_lossy(&code_units);
+    if let Some(seed) = diagnostic::from_state(state) {
+        seed.check_source_identity(base)
+            .map_err(JsErrorBox::generic)?;
+        seed.check_source_identity(&source)
+            .map_err(JsErrorBox::generic)?;
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let specifier = format!(
@@ -2006,6 +2059,15 @@ fn op_inline_module<'s>(
         base.split('#').next().unwrap_or(base),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
+    let _ticket = diagnostic::inline_ticket(
+        scope,
+        state,
+        code,
+        &specifier,
+        crate::diagnostic_budget::SourceKind::Module,
+    )?;
+    let code_units = crate::browser_env::string_code_units(scope, code);
+    let code = String::from_utf16_lossy(&code_units);
     state.borrow::<InlineModules>().0.borrow_mut().insert(
         specifier.clone(),
         InlineModule {
@@ -2078,6 +2140,9 @@ impl ModuleLoader for NetModuleLoader {
         }
         let exception = exception.map(|error| {
             let message = v8::Exception::create_message(scope, error);
+            if let Some(seed) = &self.diagnostic {
+                seed.note_error(&message.get(scope).to_rust_string_lossy(scope));
+            }
             let source = message
                 .get_script_resource_name(scope)
                 .map(|value| value.to_rust_string_lossy(scope))
@@ -2111,6 +2176,14 @@ impl ModuleLoader for NetModuleLoader {
         referrer: &str,
         _kind: ResolutionKind,
     ) -> ModuleResolveResponse {
+        if let Some(seed) = &self.diagnostic {
+            seed.check_source_identity(specifier)
+                .map_err(JsErrorBox::generic)?;
+            seed.check_source_identity(referrer)
+                .map_err(JsErrorBox::generic)?;
+            seed.check_source_identity(&self.base)
+                .map_err(JsErrorBox::generic)?;
+        }
         // Resolve against the referrer; fall back to the page base for the entry module.
         let referrer = if referrer.is_empty() || referrer == "." {
             &self.base
@@ -2125,6 +2198,10 @@ impl ModuleLoader for NetModuleLoader {
             .unwrap_or(referrer);
         let resolved =
             resolve_import(specifier, referrer).map_err(|e| JsErrorBox::generic(e.to_string()))?;
+        if let Some(seed) = &self.diagnostic {
+            seed.check_source_identity(resolved.as_str())
+                .map_err(JsErrorBox::generic)?;
+        }
         if matches!(resolved.scheme(), "http" | "https") {
             turbo_surf_core::network_policy::check_with_access(
                 resolved.as_str(),
@@ -2141,6 +2218,11 @@ impl ModuleLoader for NetModuleLoader {
         maybe_referrer: Option<&ModuleLoadReferrer>,
         _options: ModuleLoadOptions,
     ) -> ModuleLoadResponse {
+        if let Some(seed) = &self.diagnostic {
+            if let Err(error) = seed.check_source_identity(module_specifier.as_str()) {
+                return ModuleLoadResponse::Sync(Err(JsErrorBox::generic(error)));
+            }
+        }
         let url = module_specifier.clone();
         if let Some(inline) = self.inline_module_source(&url) {
             return inline;
@@ -2167,8 +2249,13 @@ impl ModuleLoader for NetModuleLoader {
             .take(url.as_str(), &credentials)
             .unwrap_or_else(|| self.fetch_module(url, credentials.clone()));
         let options = self.credentials.clone();
+        let diagnostic = self.diagnostic.clone();
         ModuleLoadResponse::Async(Box::pin(async move {
-            let mut source = download.await?;
+            let mut source = download.await.inspect_err(|error| {
+                if let Some(seed) = &diagnostic {
+                    seed.note_error(&error.to_string());
+                }
+            })?;
             if let Some(final_url) = source.cheap_copy_module_url_found() {
                 options
                     .0
@@ -2187,6 +2274,12 @@ impl NetModuleLoader {
         url: ModuleSpecifier,
         credentials: ModuleRequest,
     ) -> module_preloads::Download {
+        let diagnostic = self.diagnostic.as_ref().map(|seed| {
+            seed.request(
+                crate::diagnostic_budget::SourceKind::Module,
+                url.to_string(),
+            )
+        });
         let max_resource_bytes = self.max_resource_bytes;
         let jar = self.jar.clone();
         let ua = self.ua.clone();
@@ -2247,21 +2340,24 @@ impl NetModuleLoader {
                     redirected,
                 )
             };
-            let response = crate::script_fetch::fetch(
+            let response = crate::script_fetch::fetch_owned(
                 url.as_str(),
                 context,
                 headers,
                 &client_hints,
                 &mut local,
-                crate::script_fetch::ScriptPolicies {
-                    http_credentials: auth_credentials.as_ref(),
-                    max_bytes: max_resource_bytes,
-                    http_cache: Some(&http_cache),
-                    response_side_effects: Some(storage_effects.as_ref()),
-                    cache_partition: &cache_partition,
-                    request: Some(&allowed),
-                    blob: Some(&|url| blob_store.lookup(url, &blob_key)),
-                    ..Default::default()
+                crate::script_fetch::OwnedPolicies {
+                    diagnostic,
+                    policies: crate::script_fetch::ScriptPolicies {
+                        http_credentials: auth_credentials.as_ref(),
+                        max_bytes: max_resource_bytes,
+                        http_cache: Some(&http_cache),
+                        response_side_effects: Some(storage_effects.as_ref()),
+                        cache_partition: &cache_partition,
+                        request: Some(&allowed),
+                        blob: Some(&|url| blob_store.lookup(url, &blob_key)),
+                        ..Default::default()
+                    },
                 },
                 &credentials.integrity,
             )
@@ -2386,6 +2482,17 @@ fn op_page_diagnostic(
     if context.get_slot::<FrameRetired>().is_some() {
         return;
     }
+    if entry["event"] == "pageerror" {
+        if let Some(seed) = diagnostic::from_state(state) {
+            let message = entry["message"]
+                .as_str()
+                .unwrap_or("Page error report without message");
+            // Reuse the already serialized trusted event; do not touch guest values.
+            let mut reported = String::from("Reported page error: ");
+            reported.extend(message.chars().take(200));
+            seed.note_error(&reported);
+        }
+    }
     entry["context"] = serde_json::json!({"frame":request_frame_metadata(scope, context, None)});
     state.borrow::<NetworkLog>().push(entry);
 }
@@ -2432,6 +2539,7 @@ struct ClassicScriptJob {
     waiter_context: v8::Global<v8::Context>,
     document: v8::Global<v8::Object>,
     muted_errors: bool,
+    diagnostic_ticket: Option<crate::diagnostic_budget::SourceTicket>,
     element: Option<v8::Global<v8::Object>>,
 }
 
@@ -2453,7 +2561,26 @@ fn op_queue_classic_script<'s>(
     muted_errors: bool,
     element: v8::Local<'s, v8::Object>,
     in_shadow_tree: bool,
+    original: v8::Local<'s, v8::String>,
 ) -> Result<v8::Local<'s, v8::Promise>, JsErrorBox> {
+    let diagnostic_ticket = if inline {
+        diagnostic::inline_ticket(
+            scope,
+            state,
+            original,
+            &source,
+            crate::diagnostic_budget::SourceKind::Classic,
+        )?
+    } else if let Some(seed) = diagnostic::from_state(state) {
+        seed.budget().check().map_err(JsErrorBox::generic)?;
+        let source_text = original.to_rust_string_lossy(scope);
+        Some(
+            seed.take_classic(&source, &source_text)
+                .map_err(JsErrorBox::generic)?,
+        )
+    } else {
+        None
+    };
     let code_units = crate::browser_env::string_code_units(scope, code);
     let code = String::from_utf16_lossy(&code_units);
     let context = window
@@ -2519,6 +2646,7 @@ fn op_queue_classic_script<'s>(
         waiter_context: caller,
         document: v8::Global::new(scope, window),
         muted_errors,
+        diagnostic_ticket,
         element,
     });
     Ok(promise)
@@ -4138,6 +4266,13 @@ fn fetch_error_to_out(args: FetchErrorOut<'_>) -> FetchOut {
 }
 
 async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String) -> FetchOut {
+    if sync_xhr::diagnostic_stopped(&state.borrow()) {
+        return FetchOut {
+            aborted: true,
+            final_url: url,
+            ..Default::default()
+        };
+    }
     apply_report_cookies(&mut state.borrow_mut());
     let (base, jar_rc, ua, client_hints) = {
         let s = state.borrow();
@@ -4182,6 +4317,11 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         Some(author_header_order.unwrap_or_else(|| headers.keys().cloned().collect()));
     let source = init.get("source").and_then(|s| s.as_str()).unwrap_or(&base);
     let destination = parse_fetch_destination(&init);
+    let diagnostic_source = if matches!(destination, Destination::Script | Destination::Worker) {
+        diagnostic::from_state(&state.borrow())
+    } else {
+        None
+    };
     let event_context = FetchEventContext::capture(cancel_job.as_ref(), &init, destination);
     let csp = init.get("csp").and_then(|id| id.as_u64()).and_then(|id| {
         state
@@ -4237,19 +4377,24 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         .get("blob_key")
         .and_then(|key| key.as_str())
         .unwrap_or("");
-    if let Some(out) = try_scheme_fetch(TryScheme {
-        state: &state,
-        target: &target,
-        source,
-        init: &init,
-        method: method.as_deref(),
-        headers: &headers,
-        destination,
-        partition: &partition,
-        referrer_policy,
-        iframe,
-        scheme_fetch,
-    }) {
+    if let Some(out) = (diagnostic_source.is_none())
+        .then(|| {
+            try_scheme_fetch(TryScheme {
+                state: &state,
+                target: &target,
+                source,
+                init: &init,
+                method: method.as_deref(),
+                headers: &headers,
+                destination,
+                partition: &partition,
+                referrer_policy,
+                iframe,
+                scheme_fetch,
+            })
+        })
+        .flatten()
+    {
         return out;
     }
     let mode = parse_fetch_request_mode(&init, destination);
@@ -4412,24 +4557,32 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
     let response = {
         let request = async {
             if matches!(destination, Destination::Script | Destination::Worker) {
-                crate::script_fetch::fetch(
+                crate::script_fetch::fetch_owned(
                     &target,
                     context.clone(),
                     opts.headers.clone(),
                     &client_hints,
                     &mut local,
-                    crate::script_fetch::ScriptPolicies {
-                        http_credentials: auth_credentials.as_ref(),
-                        max_bytes: opts.max_bytes,
-                        http_cache: Some(&http_cache),
-                        response_side_effects: Some(storage_effects.as_ref()),
-                        response_observer: Some(&observer),
-                        cache_partition: &cache_partition,
-                        request: Some(&|target, redirected| {
-                            policy.allows_request(directive, target, nonce, redirected)
+                    crate::script_fetch::OwnedPolicies {
+                        diagnostic: diagnostic_source.as_ref().map(|seed| {
+                            seed.request(
+                                crate::diagnostic_budget::SourceKind::Classic,
+                                target.clone(),
+                            )
                         }),
-                        embedder: embedder_policy,
-                        blob: Some(&|url| blob_urls::lookup(&state.borrow(), url, blob_key)),
+                        policies: crate::script_fetch::ScriptPolicies {
+                            http_credentials: auth_credentials.as_ref(),
+                            max_bytes: opts.max_bytes,
+                            http_cache: Some(&http_cache),
+                            response_side_effects: Some(storage_effects.as_ref()),
+                            response_observer: Some(&observer),
+                            cache_partition: &cache_partition,
+                            request: Some(&|target, redirected| {
+                                policy.allows_request(directive, target, nonce, redirected)
+                            }),
+                            embedder: embedder_policy,
+                            blob: Some(&|url| blob_urls::lookup(&state.borrow(), url, blob_key)),
+                        },
                     },
                     integrity,
                 )
@@ -8460,6 +8613,12 @@ fn op_queue_frame_script<'s>(
     response_id: u32,
     script_index: u32,
 ) -> Result<v8::Local<'s, v8::Promise>, JsErrorBox> {
+    if let Some(seed) = diagnostic::from_state(state) {
+        return Err(JsErrorBox::generic(
+            seed.budget()
+                .fail("Diagnostic cross-frame script execution is unsupported"),
+        ));
+    }
     let mut code = crate::browser_env::string_code_units(scope, source);
     let caller = v8::Global::new(scope, scope.get_entered_or_microtask_context());
     let caller_local = v8::Local::new(scope, &caller);
@@ -8545,6 +8704,7 @@ fn op_queue_frame_script<'s>(
     let context = v8::Global::new(scope, context);
     let queue = state.borrow_mut::<ClassicScripts>();
     queue.jobs.push_back(ClassicScriptJob {
+        diagnostic_ticket: None,
         resolver: v8::Global::new(scope, resolver),
         source: source_url,
         code,
@@ -10547,6 +10707,9 @@ if(!ops.op_shared_memory_allowed())delete globalThis.SharedArrayBuffer;
 // The engine namespace (turbo-dom#222): a V8 private on the global, handed to this
 // bootstrap by Rust; page script cannot reach it.
 const __G = __tsNs;
+if(ops.op_diagnostic_enabled()){const factory ="##,
+    include_str!("diagnostic_read_collector.js"),
+    r##" __G.diagnosticReads=factory(ops);}
 __G.remoteHandleRetain = (owner, value) => ops.op_remote_handle_retain(owner, value);
 __G.remoteHandleGet = (id, owner) => ops.op_remote_handle_get(id, owner);
 __G.remoteHandleDispose = id => ops.op_remote_handle_dispose(id);
@@ -14162,20 +14325,24 @@ const __executeResourceScript = async function (el, preparation = null, executio
     }
   }
   if(generation!==__resourceDocumentGeneration)return;
-  let absoluteSource="";
+  let absoluteSource="",sourceURLUnavailable=false;
   try { if(get("src"))absoluteSource=new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href; }
-  catch (_) { __fireScriptEvent(el,"error"); return; }
+  catch (_) {
+    if(!ops.op_diagnostic_enabled()){__fireScriptEvent(el,"error");return;}
+    sourceURLUnavailable=true;
+  }
   const parserScripts=__intrinsicApply(__resourceDocumentQuery,__document,["script"]);
   let parserIndex=-1;
   for(let index=0,count=__intrinsicApply(__resourceListLength,parserScripts,[]);index<count;index++)if(__intrinsicApply(__resourceListItem,parserScripts,[index])===el){parserIndex=index;break;}
   if(!ops.op_csp_script(__document,el,parserIndex<0?4294967295:parserIndex,absoluteSource,prepared.source)){
-    if(absoluteSource)__fireScriptEvent(el,"error");return;
+    if(absoluteSource||sourceURLUnavailable)__fireScriptEvent(el,"error");return;
   }
   // ES modules (`<script type="module">`) run through the Rust module pump (a real
   // module graph + loader), with concurrent graph loading rather than classic eval.
   if (prepared.kind === "module") {
     const src = get("src");
-    const specifier = src ? new URL(src, __baseApply(__resourceBaseURL,__document,[])).href
+    if(src&&!absoluteSource){__fireScriptEvent(el,"error");return;}
+    const specifier = src ? absoluteSource
       : ops.op_inline_module(el, prepared.source, __baseApply(__resourceBaseURL,__document,[]), document.URL);
     ops.op_module_credentials(el,specifier);
     // Graph admission releases script lifecycle independently of import(),
@@ -14202,7 +14369,8 @@ const __executeResourceScript = async function (el, preparation = null, executio
   try {
     let code, sourceURL=__intrinsicApply(__documentURL,__document,[]);
     if (src) {
-      const abs = new URL(src, globalThis.location.href).href;
+      const abs = absoluteSource;
+      if(!abs){__fireScriptEvent(el,"error");return;}
       const start = __resourceNow(globalThis);
       try {
         const cross=get("crossorigin");
@@ -14228,7 +14396,7 @@ const __executeResourceScript = async function (el, preparation = null, executio
     // currentScript makes every chunk look identical and the module graph never
     // resolves. Restore the prior value after (nested injects during eval).
     try {
-      await ops.op_queue_classic_script(__document, code, sourceURL, !src, mutedErrors, el, prepared.inShadowTree);
+      await ops.op_queue_classic_script(__document, code, sourceURL, !src, mutedErrors, el, prepared.inShadowTree, __orig);
     } catch (e) {
       // A genuine ES module? Classic V8 throws a module-syntax SyntaxError at PARSE time —
       // before ANY code runs — so it's safe to re-run through the module pump (a real module
@@ -16971,6 +17139,17 @@ fn make_runtime_with_storage_and_options(
     storage: BrowserStorage,
     options: PageSessionOptions,
 ) -> Result<OwnedRuntime, String> {
+    make_runtime_with_diagnostic(base, cookies, ua, client_hints, storage, options, None)
+}
+fn make_runtime_with_diagnostic(
+    base: &str,
+    cookies: &str,
+    ua: &str,
+    client_hints: ClientHints,
+    storage: BrowserStorage,
+    options: PageSessionOptions,
+    diagnostic: Option<diagnostic::Seed>,
+) -> Result<OwnedRuntime, String> {
     #[cfg(turbo_surf_native_proxy)]
     assert_eq!(v8::V8::get_version(), env!("TURBO_SURF_EXPECTED_NATIVE_V8"), "the exact-engine runtime requires its verified native SDK; use the matching engine build helper");
     let _ = timezone::freeze_startup();
@@ -17035,6 +17214,7 @@ fn make_runtime_with_storage_and_options(
             }
         })),
         module_loader: Some(Rc::new(NetModuleLoader {
+            diagnostic: diagnostic.clone(),
             network: module_network.clone(),
             max_resource_bytes: options.max_resource_bytes,
             base: base.to_string(),
@@ -17103,6 +17283,10 @@ fn make_runtime_with_storage_and_options(
         bootstrapped: false,
     });
     state.put(ResourceBudget(options.max_resource_bytes));
+    if let Some(seed) = diagnostic {
+        diagnostic_ops::attach(&mut state, seed.reads().clone());
+        state.put(seed);
+    }
     let network = module_network.0.borrow().clone();
     state.put(module_network);
     state.put(network.own_world());
@@ -17703,6 +17887,7 @@ fn execute_frame_script(
     context: v8::Global<v8::Context>,
     source_url: &str,
     code: &[u16],
+    diagnostic_ticket: Option<&crate::diagnostic_budget::SourceTicket>,
 ) -> Result<(), ClassicScriptFailure> {
     let scope = std::pin::pin!(v8::HandleScope::new(rt.v8_isolate()));
     let mut scope = scope.init();
@@ -17726,7 +17911,7 @@ fn execute_frame_script(
         }
     };
     let result = async_owner::with_document(&mut scope, context, |scope| {
-        execute_frame_script_active(scope, source_url, code)
+        execute_frame_script_active(scope, source_url, code, diagnostic_ticket)
     })
     .map_err(|error| ClassicScriptFailure::host(&error))
     .and_then(|result| result);
@@ -17759,6 +17944,7 @@ fn execute_frame_script_active(
     scope: &mut v8::PinScope,
     source_url: &str,
     code: &[u16],
+    diagnostic_ticket: Option<&crate::diagnostic_budget::SourceTicket>,
 ) -> Result<(), ClassicScriptFailure> {
     let scope = std::pin::pin!(v8::TryCatch::new(scope));
     let scope = &mut scope.init();
@@ -17780,7 +17966,17 @@ fn execute_frame_script_active(
         None,
     );
     if let Some(script) = v8::Script::compile(scope, source, Some(&origin)) {
+        if let Some(ticket) = diagnostic_ticket {
+            ticket
+                .mark_compiled(script.script_id())
+                .map_err(|error| ClassicScriptFailure::host(&error))?;
+        }
         if script.run(scope).is_some() {
+            if let Some(ticket) = diagnostic_ticket {
+                ticket
+                    .mark_evaluated()
+                    .map_err(|error| ClassicScriptFailure::host(&error))?;
+            }
             return Ok(());
         }
     }
@@ -18199,10 +18395,23 @@ fn run_pending_classic_script(rt: &mut JsRuntime, job: ClassicScriptJob) -> Resu
         waiter_context,
         document,
         muted_errors,
+        diagnostic_ticket,
         element,
     } = job;
     let previous_script = capture_current_script(rt, &script_context, &document, element.as_ref());
-    let result = execute_frame_script(rt, script_context.clone(), &source, &code);
+    let result = execute_frame_script(
+        rt,
+        script_context.clone(),
+        &source,
+        &code,
+        diagnostic_ticket.as_ref(),
+    );
+    if let Err(failure) = &result {
+        let diagnostic = diagnostic::from_state(&rt.op_state().borrow());
+        if let Some(seed) = diagnostic {
+            seed.note_error(&failure.message);
+        }
+    }
     if result
         .as_ref()
         .err()
@@ -20501,6 +20710,7 @@ impl PageSession {
             event_log,
             AuxiliaryHostServices::default(),
             true,
+            None,
         )
         .await?;
         session.follow_form_navigation().await?;
@@ -20546,6 +20756,7 @@ impl PageSession {
             event_log,
             auxiliary,
             false,
+            None,
         )
         .await?;
         session.follow_form_navigation().await?;
@@ -20587,6 +20798,7 @@ impl PageSession {
         event_log: Option<crate::NetworkEventLog>,
         auxiliary: AuxiliaryHostServices,
         legacy_frame_bootstrap: bool,
+        diagnostic_seed: Option<diagnostic::Seed>,
     ) -> Result<Self, String> {
         let options = PageSessionOptions {
             animation_policy: Some(
@@ -20598,13 +20810,14 @@ impl PageSession {
         };
         crate::live_layout_backend::initialize_system_fonts_async().await?;
         session_init::validate_bounds(&options.init_scripts)?;
-        let mut rt = make_runtime_with_storage_and_options(
+        let mut rt = make_runtime_with_diagnostic(
             base,
             cookies,
             ua,
             client_hints,
             storage,
             options.clone(),
+            diagnostic_seed,
         )?;
         host_cancel::install_initial(&mut rt, auxiliary.initial_cancel.clone());
         rt.op_state()
@@ -22239,5 +22452,7 @@ mod fetch_failure_trace_tests;
 
 #[path = "runtime_diagnostic.rs"]
 pub(crate) mod diagnostic;
+#[path = "runtime_diagnostic_ops.rs"]
+pub(crate) mod diagnostic_ops;
 #[path = "storage_snapshot.rs"]
 mod storage_snapshot;

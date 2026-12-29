@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 
 #[path = "probe_context.rs"]
 mod context;
-pub use context::{probe_globals_with_context, ProbeContext};
+pub use context::{
+    probe_document_with_context, probe_globals_with_context, DocumentProbeContext, ProbeContext,
+};
 
 /// What a script touched on the instrumented globals.
 #[derive(Debug, Clone, Serialize, PartialEq)]

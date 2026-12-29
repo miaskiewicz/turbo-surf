@@ -34,6 +34,7 @@ fn post_from_actual_child(page: &mut PageSession) {
         root,
         "https://background-message.test/root-fixture.js",
         &listener.encode_utf16().collect::<Vec<_>>(),
+        None,
     )
     .is_ok());
     assert!(execute_frame_script(
@@ -43,6 +44,7 @@ fn post_from_actual_child(page: &mut PageSession) {
         &"parent.postMessage({n:7}, '*');"
             .encode_utf16()
             .collect::<Vec<_>>(),
+        None,
     )
     .is_ok());
     assert_eq!(

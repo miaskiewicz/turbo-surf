@@ -206,6 +206,52 @@ async fn verify_startup(command: &CommandSpec, expected_version: &str) -> Result
     startup_report(&output.stdout, expected_version)
 }
 
+/// Report whether the session already has a provisioned managed browser, and
+/// what it reports — useful before deciding whether to pay for a new
+/// `provision_browser_sidecar` download. Never starts a download or a task.
+pub(super) fn inspect(session: &Session, args: &Value) -> Result<Value, String> {
+    if !args.is_object() {
+        return Err("inspect_browser_sidecar: arguments must be an object".into());
+    }
+    for key in ["target", "frame", "document_generation", "ref"] {
+        if args.get(key).is_some() {
+            return Err("Browser inspection is session-wide; omit document addresses".into());
+        }
+    }
+    let managed = session
+        .sidecar
+        .managed
+        .lock()
+        .map_err(|_| "Browser registration lock is unavailable")?
+        .clone();
+    let Some(managed) = managed else {
+        return Ok(json!({
+            "provisioned": false,
+            "hardening": {
+                "driver": "patchright",
+                "certifiedProfileParity": false,
+                "manualInjections": false,
+                "nativeMajor": turbo_surf_core::browser::DEFAULT_MAJOR,
+            },
+        }));
+    };
+    Ok(json!({
+        "provisioned": true,
+        "version": managed.browser.version,
+        "path": managed.browser.path,
+        "cached": managed.browser.cached,
+        "archiveSha256": managed.browser.archive_sha256,
+        "provenance": managed.browser.provenance,
+        "headless": managed.headless,
+        "hardening": {
+            "driver": "patchright",
+            "certifiedProfileParity": false,
+            "manualInjections": false,
+            "nativeMajor": turbo_surf_core::browser::DEFAULT_MAJOR,
+        },
+    }))
+}
+
 pub(super) fn provision(
     session: &mut Session,
     args: &Value,
@@ -614,6 +660,8 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
     for (name,description,properties,required) in [
         ("provision_browser_sidecar","Opt into a managed Chrome for Testing download and a pinned browser sidecar. Requires an MCP task; poll tasks/get and tasks/result. Profile parity is reported, never assumed.",
             json!({"channel":{"type":"string","enum":["stable","beta","dev","canary"]},"forceRefresh":{"type":"boolean"},"headless":{"type":"boolean"},"timeoutMs":{"type":"integer","minimum":1,"maximum":900000}}),json!([])),
+        ("inspect_browser_sidecar","Report whether the managed browser sidecar is provisioned for this session and what it reports, without starting a download, a task or a browser.",
+            json!({}),json!([])),
         ("mint_cookie","Navigate the opted-in browser sidecar, import real scoped server cookies, then verify native replay before committing session state.",
             json!({"url":{"type":"string"},"vendor":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":120000},"waitMs":{"type":"integer","minimum":0,"maximum":10000}}),json!([])),
     ] {

@@ -4915,6 +4915,7 @@ fn call_strategy_tools<'a>(
                     sidecar_tools::mint(session, args).await
                 })
             }
+            "inspect_browser_sidecar" => Some(sidecar_tools::inspect(session, args)),
             "provision_browser_sidecar" => Some(Err(
                 "provision_browser_sidecar requires an MCP task-augmented tools/call".into(),
             )),

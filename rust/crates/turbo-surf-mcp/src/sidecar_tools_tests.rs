@@ -527,7 +527,7 @@ fn provision_args_fail_before_task_spawn_and_cache_root_uses_current_environment
 fn schemas_require_provision_task_and_keep_existing_tools() {
     let mut tools = vec![json!({"name":"existing"})];
     schemas(&mut tools);
-    assert_eq!(tools.len(), 3);
+    assert_eq!(tools.len(), 4);
     assert_eq!(tools[0]["name"], "existing");
     let install = &tools[1];
     assert_eq!(install["name"], "provision_browser_sidecar");
@@ -536,7 +536,11 @@ fn schemas_require_provision_task_and_keep_existing_tools() {
         install["inputSchema"]["properties"]["timeoutMs"]["maximum"],
         900000
     );
-    let mint = &tools[2];
+    let inspect = &tools[2];
+    assert_eq!(inspect["name"], "inspect_browser_sidecar");
+    assert!(inspect.get("execution").is_none());
+    assert_eq!(inspect["inputSchema"]["properties"], json!({}));
+    let mint = &tools[3];
     assert_eq!(mint["name"], "mint_cookie");
     assert!(mint.get("execution").is_none());
     assert_eq!(
@@ -577,6 +581,52 @@ fn native_request_headers_honor_origin_and_revert_after_lease_expiry() {
     let expired = session.request_headers_for("https://app.test/");
     assert_eq!(expired.get("user-agent").unwrap(), "native-agent");
     assert!(!expired.contains_key("accept-language"));
+}
+
+#[test]
+fn inspect_reports_not_provisioned_without_touching_network_or_cache() {
+    let session = Session::default();
+    let result = inspect(&session, &json!({})).unwrap();
+    assert_eq!(result["provisioned"], false);
+    assert_eq!(result["hardening"]["driver"], "patchright");
+    assert_eq!(result["hardening"]["certifiedProfileParity"], false);
+    assert_eq!(result["hardening"]["manualInjections"], false);
+    assert_eq!(
+        result["hardening"]["nativeMajor"],
+        turbo_surf_core::browser::DEFAULT_MAJOR
+    );
+    assert!(result.get("version").is_none());
+    assert!(result.get("path").is_none());
+    for args in [
+        json!([]),
+        json!({"target": "root"}),
+        json!({"frame": 1}),
+        json!({"ref": "ref_1"}),
+        json!({"document_generation": 1}),
+    ] {
+        assert!(inspect(&session, &args).is_err(), "{args}");
+    }
+    assert!(!session.sidecar.configured());
+}
+
+#[cfg(unix)]
+#[test]
+fn inspect_reports_installed_version_and_headless_when_provisioned() {
+    let fixture = fixture(&serde_json::Value::Null, false);
+    let mut session = Session::default();
+    managed(&mut session, &fixture);
+    let result = inspect(&session, &json!({})).unwrap();
+    assert_eq!(result["provisioned"], true);
+    assert_eq!(result["version"], "159.0.8154.112");
+    assert_eq!(result["cached"], true);
+    assert_eq!(result["headless"], true);
+    assert_eq!(
+        result["provenance"],
+        "UNIT PROTOCOL FIXTURE; NO REAL BROWSER CLAIM"
+    );
+    assert_eq!(result["archiveSha256"].as_str().unwrap().len(), 64);
+    assert_eq!(result["hardening"]["driver"], "patchright");
+    assert_eq!(result["hardening"]["certifiedProfileParity"], false);
 }
 
 #[tokio::test]

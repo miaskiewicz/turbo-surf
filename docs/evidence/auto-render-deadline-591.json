@@ -1,0 +1,141 @@
+{
+  "baseReleaseCommit": "087a69bfa82bdb53300906461b58d7b08fe6e775",
+  "validatedUTC": "2026-12-29T22:36:45.457099+00:00",
+  "issue": 591,
+  "scope": "Defensive absolute deadline propagation through ordinary automatic page hydration; partial parent-ticket progress only",
+  "changes": [
+    "Private Document render program carries the caller absolute deadline into existing native hydration options.",
+    "Keep caller-bound human opening on the same initial deadline; legacy Script default remains unchanged.",
+    "Check remaining navigation time again before accepting render success."
+  ],
+  "sourceSha256": {
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "7b7ecc6307d7159b443f0c923dc8ffcef0fc0faa30be68a4a642cd3a8d5edae7",
+    "rust/crates/turbo-surf-mcp/src/strategy_tools.rs": "da5833b8e7a70148bd28dbfd32151b4ecdaf5ffd37c30bf7d26b10bfa42b60c3",
+    "rust/crates/turbo-surf-mcp/src/strategy_tools_tests.rs": "459f0e73a63279c846ab622d0b2d6a78504895d310254d5bdb1f88beb71c6bd7"
+  },
+  "red": {
+    "receipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline/red-run-r3/scoped-tests/results.json",
+    "expectedRegressionConfirmed": true,
+    "actualTestsPass": false,
+    "originalDeadlineMs": 100,
+    "boundedGuestCpuMs": 350,
+    "observedLateCookieAndDom": true,
+    "singleObservedElapsedNotBenchmark": "969.122542ms",
+    "expiredControlPass": true
+  },
+  "green": {
+    "backend": "rustls",
+    "unitTests": 18,
+    "cohorts": 12,
+    "receipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline/green-run-r1/scoped-tests/results.json",
+    "coverage": {
+      "coveredLines": 19,
+      "mappedAuthoredLines": 19,
+      "coveredArms": 0,
+      "emittedAuthoredArms": 0
+    },
+    "branchMetric": "LLVM emitted no changed-source branch arms for this delta; no100%branch claim. Native Document/Human/Script paths and success/expired/error controls are executed.",
+    "fullRepositoryClaim": false
+  },
+  "actualMCP": {
+    "backend": "default",
+    "receipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline/actual-mcp-green-r2/PASS.json",
+    "binary": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline/cli-default-green-r1/turbo-surf-mcp",
+    "binarySha256": "105cd680ddbc524c1867f1f22f0ee8d7e643853b57f5c226d14c2260161d631e",
+    "deadlineMs": 100,
+    "documentRequests": 2,
+    "hostFaviconRequests": 1,
+    "jarUnchanged": true,
+    "lateDomAbsent": true,
+    "subsequentRenderSucceeded": true,
+    "serverErrors": [],
+    "cleanProcessExit": true
+  },
+  "checks": {
+    "strictClippy": {
+      "kind": "clippy",
+      "backend": "rustls",
+      "command": [
+        "/opt/homebrew/opt/rustup/bin/cargo",
+        "+1.98.0",
+        "clippy",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--locked",
+        "--offline",
+        "-j2",
+        "-p",
+        "turbo-surf-core",
+        "-p",
+        "turbo-surf-render",
+        "-p",
+        "turbo-surf-mcp",
+        "--no-default-features",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit": 0,
+      "seconds": 125.5075748750096,
+      "sourceUnchanged": true,
+      "externalJSUnchanged": true
+    },
+    "fastChecks": [
+      {
+        "name": "fmt",
+        "command": [
+          "/opt/homebrew/opt/rustup/bin/cargo",
+          "+1.98.0",
+          "fmt",
+          "--manifest-path",
+          "rust/Cargo.toml",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "exit": 0,
+        "seconds": 4.579006625004695
+      },
+      {
+        "name": "cc",
+        "command": [
+          "/Users/grzegorz/.cargo/bin/cc-check",
+          "--max",
+          "15",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/strategy_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/strategy_tools_tests.rs"
+        ],
+        "exit": 0,
+        "seconds": 0.09061912499601021
+      },
+      {
+        "name": "versions",
+        "command": ["python3", "scripts/check-versions.py"],
+        "exit": 0,
+        "seconds": 0.1468518750043586
+      },
+      {
+        "name": "diff",
+        "command": ["git", "diff", "--check"],
+        "exit": 0,
+        "seconds": 0.06865612498950213
+      }
+    ],
+    "review": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline/review/REVIEW.json"
+  },
+  "limitations": [
+    "Existing partial-state behavior for work completed before expiry is unchanged; this is not a new whole-render transaction rollback guarantee.",
+    "This adds no stronger immediate cancellation mechanism or producer API.",
+    "No whole591/592/649 completion claim; automatic bypass/concealment requirements remain unimplemented.",
+    "No cross-platform, full-suite, repository-wide coverage or performance claim."
+  ],
+  "preservedFailures": [
+    "red-run fixtureDNS error",
+    "red-run-r2 warm fixture below usable-text threshold",
+    "actual-mcp-green-r1/INVALIDATED.json incomplete favicon accounting"
+  ],
+  "dependencies": "Published DOM0.8.11 SDK158 and all Cargo manifests/locks unchanged",
+  "persistentEvidence": "/Users/grzegorz/github-flux/turbo-surf/.evidence/remaining-591-592-649-20261229/deadline"
+}

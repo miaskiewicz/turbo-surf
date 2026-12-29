@@ -204,6 +204,9 @@ fn serp_marker(html: &str) -> &'static str {
 // --- generic human-interaction driver (the `human_interact` MCP tool) ----------
 
 enum RenderProgram<'a> {
+    Document {
+        deadline: tokio::time::Instant,
+    },
     Script {
         source: &'a str,
         await_final: bool,
@@ -218,13 +221,14 @@ enum RenderProgram<'a> {
 impl RenderProgram<'_> {
     fn deadline(&self) -> Option<tokio::time::Instant> {
         match self {
-            Self::Human { deadline, .. } => Some(*deadline),
+            Self::Human { deadline, .. } | Self::Document { deadline } => Some(*deadline),
             Self::Script { .. } => None,
         }
     }
 
     async fn run(&self, page: &mut turbo_surf_render::PageSession) -> Result<(), String> {
         let (source, await_final) = match self {
+            Self::Document { .. } => return Ok(()),
             Self::Human {
                 steps,
                 options,
@@ -1387,6 +1391,19 @@ impl Session {
         Ok(())
     }
 
+    async fn render_current_before(
+        &mut self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), String> {
+        let html = self.tree.as_ref().map(serialize_doc).unwrap_or_default();
+        let base = self.url.clone();
+        let hydrated =
+            Box::pin(self.render_program(&html, &base, RenderProgram::Document { deadline }))
+                .await?;
+        self.record_rendered_snapshot(&hydrated);
+        Ok(())
+    }
+
     // A regular factory drops construction storage before the render future is polled.
     fn render_script<'a>(
         &'a mut self,
@@ -1562,6 +1579,9 @@ impl Session {
                     turbo_surf_render::PageSessionOptions {
                         identity: Some(self.render_identity()?),
                         timezone: self.timezone.get(),
+                        initial_hydration_deadline: human_deadline
+                            .map(tokio::time::Instant::into_std),
+                        initial_hydration_budget_ms: human_deadline.map(|_| budget),
                         ..Default::default()
                     },
                 ),

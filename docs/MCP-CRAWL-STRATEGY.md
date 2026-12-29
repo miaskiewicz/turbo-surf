@@ -240,6 +240,9 @@ explicit unavailable diagnostic on that path. The MCP supplied-program analysis
 path keeps this restriction. Normal native page rendering keeps its own policy.
 
 The per-navigation deadline covers fetch, native work, and opted-in browser work.
+Automatic rendering carries that same absolute deadline into initial document
+hydration, including synchronous JavaScript. It checks the deadline again before
+accepting a rendered result; hydration does not get a fresh default render budget.
 Dropping the call stops owned scheduler work and sidecar processes. Unsupported
 page APIs and unsuccessful recovery remain visible; no synthetic clearance is
 returned.

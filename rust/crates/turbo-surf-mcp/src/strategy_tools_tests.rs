@@ -61,6 +61,12 @@ impl Server {
     }
 }
 fn fixture(request: &str) -> (u16, &'static str) {
+    if request.starts_with("GET /deadline-short ") {
+        return (200, DIRECT_SHORT_HTML);
+    }
+    if request.starts_with("GET /deadline-cpu ") {
+        return (200, DIRECT_CPU_HTML);
+    }
     if request.starts_with("GET /probe-base ") {
         return (200, "<base href='/assets/'><body><div id=app></div><script>document.getElementById('app').textContent='The real native script fills this page with useful content even though the optional environment probe cannot certify its base URL.';</script></body>");
     }
@@ -902,4 +908,126 @@ async fn expired_replay_is_rejected_before_navigation_or_http_admission() {
     assert!(server.requests.lock().unwrap().is_empty());
     assert!(collected.steps.is_empty());
     assert!(collected.replayed.is_none());
+}
+
+const DIRECT_SHORT_TEXT: &str =
+    "Actual ordinary short script content was made by the native renderer. This controlled page has enough useful visible text to finish without a second HTTP replay.";
+const DIRECT_SHORT_HTML: &str = r#"<body><main id=app></main><script>
+document.cookie = 'short_control=yes; Path=/';
+document.getElementById('app').textContent = 'Actual ordinary short script content was made by the native renderer. This controlled page has enough useful visible text to finish without a second HTTP replay.';
+</script></body>"#;
+const DIRECT_CPU_HTML: &str = r#"<body><main id=app></main><script>
+const until = performance.now() + 350;
+while (performance.now() < until) {}
+document.cookie = 'late_cpu_write=yes; Path=/';
+document.getElementById('app').textContent = 'Late ordinary CPU content must never commit after the absolute navigation deadline.';
+</script></body>"#;
+
+fn direct_deadline_session(url: &str, html: &str) -> Session {
+    let mut selected = session();
+    selected.ua = Some(turbo_surf_core::fingerprint::default_profile().user_agent);
+    selected.load(url, html);
+    selected
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn ordinary_cpu_render_obeys_absolute_deadline_without_late_cookie_or_dom_commit() {
+    // Prove the same normal render path works and warm cold host setup before the short clock.
+    let server = Server::start().await;
+    let short_url = format!("{}/deadline-short", server.base);
+    let cpu_url = format!("{}/deadline-cpu", server.base);
+    let mut control = direct_deadline_session(&short_url, DIRECT_SHORT_HTML);
+    let mut completed = flow(&control);
+    browserless(
+        &mut control,
+        &mut completed,
+        200,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert!(
+        completed.rendered.as_ref().is_some_and(Signals::usable),
+        "warm control must be usable: steps={:?}; rendered={:?}; html={}",
+        completed.steps,
+        completed.rendered,
+        crate::serialize_doc(control.tree().unwrap())
+    );
+    let tree = control.tree().unwrap();
+    assert_eq!(
+        tree.text_content(tree.query_selector("#app").unwrap()),
+        DIRECT_SHORT_TEXT
+    );
+    assert!(control
+        .jar
+        .cookie_header(&short_url, now_ms())
+        .contains("short_control=yes"));
+    drop(control);
+
+    let mut selected = direct_deadline_session(&cpu_url, DIRECT_CPU_HTML);
+    assert!(!selected.strategy.probe);
+    selected
+        .jar
+        .set_from_response(&cpu_url, &["before=kept; Path=/".into()], now_ms());
+    let before_html = crate::serialize_doc(selected.tree().unwrap());
+    let before_cookies = selected.jar.storage_state();
+    let before_history = selected.dom_history.len();
+    let mut collected = flow(&selected);
+    let started = tokio::time::Instant::now();
+    let outcome = browserless(
+        &mut selected,
+        &mut collected,
+        200,
+        started + Duration::from_millis(100),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    let requests = server.requests.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.starts_with("GET /deadline-short ")
+                || request.starts_with("GET /deadline-cpu ")),
+        "only the owned fixture paths are allowed: {requests:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "ordinary render exceeded the broad hang bound: {elapsed:?}; outcome={outcome:?}"
+    );
+    assert!(outcome.is_err(), "ordinary CPU render exceeded its absolute deadline but returned {outcome:?}; elapsed={elapsed:?}; cookies={}; html={}", selected.jar.storage_state(), crate::serialize_doc(selected.tree().unwrap()));
+    let error = outcome.unwrap_err();
+    assert!(error.contains("deadline"), "{error}");
+    assert_eq!(selected.jar.storage_state(), before_cookies, "{error}");
+    assert_eq!(
+        crate::serialize_doc(selected.tree().unwrap()),
+        before_html,
+        "{error}"
+    );
+    assert_eq!(selected.dom_history.len(), before_history);
+    assert!(collected.rendered.is_none());
+    assert_eq!(selected.url, cpu_url);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn already_expired_ordinary_render_rejects_before_native_entry() {
+    let server = Server::start().await;
+    let cpu_url = format!("{}/deadline-cpu", server.base);
+    let mut selected = direct_deadline_session(&cpu_url, DIRECT_CPU_HTML);
+    let before_html = crate::serialize_doc(selected.tree().unwrap());
+    let before_cookies = selected.jar.storage_state();
+    let mut collected = flow(&selected);
+    let error = browserless(
+        &mut selected,
+        &mut collected,
+        200,
+        tokio::time::Instant::now() - Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("deadline"), "{error}");
+    assert_eq!(selected.jar.storage_state(), before_cookies);
+    assert_eq!(crate::serialize_doc(selected.tree().unwrap()), before_html);
+    assert!(selected.dom_history.is_empty());
+    assert!(collected.rendered.is_none() && collected.steps.is_empty());
+    assert!(server.requests.lock().unwrap().is_empty());
 }

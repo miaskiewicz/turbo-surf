@@ -331,7 +331,8 @@ async fn browserless(
     let before = cookie_stamp(session)?;
     probe(session, flow, deadline).await;
     remaining_ms(deadline)?;
-    let rendered = session.render_current().await;
+    let rendered = session.render_current_before(deadline).await;
+    remaining_ms(deadline)?;
     let status = status(session, original_status);
     match rendered {
         Ok(()) => {

@@ -2,6 +2,10 @@
 
 ## [0.8.11] - Unreleased
 
+- Fix auto navigation to carry its absolute deadline through native page
+  hydration (#591), including synchronous JavaScript. Reject late render success
+  instead of granting hydration a fresh default execution budget.
+
 - Add bounded actual page-main UAData and same-origin UA-CH request observations
   with native per-field compatibility comparisons (#648). Keep physical/native
   version differences visible and `profileMatch`/`certified` false; Sec-CH values

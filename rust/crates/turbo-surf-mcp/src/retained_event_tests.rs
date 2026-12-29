@@ -4,6 +4,7 @@ fn options() -> Open {
     Open {
         init_scripts: vec![],
         timezone: Default::default(),
+        identity: None,
         html: "<script>console.log({payload:'retained'})</script>".into(),
         budget_ms: 5000,
         initial_hydration_budget_ms: None,

@@ -109,6 +109,7 @@ mod window_named_properties;
 pub use context_emulation_handle::ContextEmulationHandle;
 pub use document_response::DocumentResponseMetadata;
 pub use probe::{probe_globals, probe_page_async, ProbeAccess, ProbeReport};
+pub use probe::{probe_globals_with_context, probe_page_async_with_options, ProbeContext};
 pub use runtime::{
     ensure_platform, eval_async, render_capture_cookies_with_browsing_state,
     render_capture_cookies_with_document_response, render_capture_cookies_with_request_state,
@@ -126,6 +127,7 @@ pub use runtime::{
     MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, TimezoneSource,
     TimezoneStatus, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };
+pub use runtime::{eval_async_with_options, render_capture_cookies_with_options, RenderIdentity};
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 
 /// Actual native engine version, independently of navigator's browser identity.

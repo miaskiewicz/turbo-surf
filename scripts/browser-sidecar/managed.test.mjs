@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   LIMITS,
+  applyProfile,
   browserProfile,
   challengePresent,
   cli,
@@ -22,7 +23,10 @@ import {
   httpUrl,
   identity,
   parseArgs,
+  parseProfile,
   parseRequest,
+  profileApplication,
+  profileObservations,
   proxyOptions,
   readInput,
   run,
@@ -40,6 +44,50 @@ const COOKIE = Object.freeze({
   sameSite: "Lax",
   hostOnly: true,
 });
+const PROFILE = Object.freeze({
+  version: 1,
+  native: { chromeMajor: 158, fullVersion: "158.0.8127.108" },
+  userAgent: "Mozilla/5.0 Chrome/158.0.0.0",
+  acceptLanguage: "fr-FR,fr;q=0.9",
+  locale: "fr-FR",
+  platform: "MacIntel",
+  viewport: { width: 800, height: 600 },
+  deviceScaleFactor: 2,
+  userAgentData: {
+    brands: [{ brand: "Chromium", version: "158" }],
+    fullVersionList: [{ brand: "Chromium", version: "158.0.8127.108" }],
+    mobile: false,
+    platform: "macOS",
+    platformVersion: "14.0.0",
+    architecture: "arm",
+    bitness: "64",
+    model: "",
+    wow64: false,
+  },
+  requested: {
+    languages: ["fr-FR", "fr"],
+    vendor: "Google Inc.",
+    hardwareConcurrency: 8,
+    deviceMemory: 8,
+    maxTouchPoints: 0,
+    screen: { width: 1920, height: 1080 },
+    colorDepth: 24,
+    pixelDepth: 24,
+  },
+  unsupported: ["caller.webglVendor"],
+  provenance: { userAgent: "session-header", viewport: "session-context" },
+});
+function observedProfile(patch = {}) {
+  return {
+    userAgent: PROFILE.userAgent,
+    platform: PROFILE.platform,
+    language: PROFILE.locale,
+    ...PROFILE.requested,
+    viewport: PROFILE.viewport,
+    deviceScaleFactor: PROFILE.deviceScaleFactor,
+    ...patch,
+  };
+}
 const CONFIG = Object.freeze({ browser: "/owned/chrome", nativeMajor: 158, headless: true });
 const request = (patch = {}) => parseRequest({ version: 1, url: URL, waitMs: 0, ...patch });
 
@@ -74,6 +122,7 @@ function fixture(options = {}) {
     evaluate: async (callback) => {
       if (callback.name === "browserProfile")
         return { webdriver: false, userAgent: "actual", webgl: null };
+      if (callback.name === "profileObservations") return options.observations ?? observedProfile();
       options.onEvaluate?.(page, response);
       if (options.changeUrl) finalUrl = options.changeUrl;
       return options.html ?? "<main>actual useful page</main>";
@@ -84,6 +133,16 @@ function fixture(options = {}) {
     newPage: async () => {
       calls.push(["newPage"]);
       return page;
+    },
+    newCDPSession: async (target) => {
+      calls.push(["newCDPSession", target]);
+      if (options.newCDPSession) return options.newCDPSession();
+      return {
+        send: async (method, params) => {
+          calls.push(["cdp", method, params]);
+          if (options.cdp) return options.cdp(method, params);
+        },
+      };
     },
     browser: () => ({ version: () => options.version ?? "159.0.8154.112" }),
     cookies: async () => options.cookies ?? [{ ...COOKIE, hostOnly: undefined }],
@@ -1052,4 +1111,344 @@ test("invalid opaque SOCKS proxy hosts reject before any profile or browser is c
     assert.equal(f.calls.length, 0);
     assert.equal(output.stdout, "");
   }
+});
+
+test("shared profile is a bounded strict versioned snapshot with no caller object alias", () => {
+  const parsed = parseProfile(PROFILE);
+  assert.deepEqual(parsed, PROFILE);
+  assert.notEqual(parsed.requested, PROFILE.requested);
+  assert.notEqual(parsed.userAgentData.brands, PROFILE.userAgentData.brands);
+  assert.equal(parseProfile(undefined), undefined);
+  const minimal = structuredClone(PROFILE);
+  delete minimal.locale;
+  delete minimal.viewport;
+  minimal.requested = {};
+  minimal.userAgentData.platformVersion = "";
+  minimal.userAgentData.brands = [];
+  minimal.userAgentData.fullVersionList = [];
+  assert.equal(parseProfile(minimal).viewport, undefined);
+  assert.equal(parseProfile({ ...PROFILE, locale: "fr-fr" }).locale, "fr-fr");
+  assert.equal(parseProfile({ ...PROFILE, platform: "" }).platform, "");
+  const edges = parseProfile({
+    ...PROFILE,
+    deviceScaleFactor: 0.1,
+    viewport: { width: 1, height: 16384 },
+    requested: {
+      hardwareConcurrency: 256,
+      deviceMemory: 0.25,
+      maxTouchPoints: 32,
+      screen: { width: 1, height: 32768 },
+      colorDepth: 1,
+      pixelDepth: 64,
+      vendor: "",
+      languages: [],
+    },
+  });
+  assert.equal(edges.deviceScaleFactor, 0.1);
+});
+
+test("shared profile rejects malformed nested fields before any browser work", async () => {
+  const invalid = [
+    null,
+    [],
+    {},
+    { ...PROFILE, version: 2 },
+    { ...PROFILE, extra: true },
+    { ...PROFILE, native: { ...PROFILE.native, surprise: 1 } },
+    { ...PROFILE, native: { chromeMajor: 158, fullVersion: "159.0.0.0" } },
+    { ...PROFILE, native: { chromeMajor: 0, fullVersion: "0.0.0.0" } },
+    { ...PROFILE, native: { chromeMajor: 158, fullVersion: "Chrome/158" } },
+    { ...PROFILE, userAgent: "é" },
+    { ...PROFILE, userAgent: "x".repeat(1025) },
+    { ...PROFILE, acceptLanguage: "en\r\nx: y" },
+    { ...PROFILE, acceptLanguage: "é" },
+    { ...PROFILE, platform: "x".repeat(257) },
+    { ...PROFILE, deviceScaleFactor: 0 },
+    { ...PROFILE, deviceScaleFactor: 9 },
+    { ...PROFILE, deviceScaleFactor: Infinity },
+    { ...PROFILE, deviceScaleFactor: "2" },
+    { ...PROFILE, locale: "bad_locale" },
+    { ...PROFILE, locale: "fr-" },
+    { ...PROFILE, locale: "" },
+    { ...PROFILE, viewport: { width: 0, height: 20 } },
+    { ...PROFILE, viewport: { width: 1.5, height: 20 } },
+    { ...PROFILE, viewport: { width: 20, height: 16385 } },
+    { ...PROFILE, viewport: { width: 20, height: 20, screen: true } },
+    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, mobile: "false" } },
+    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, wow64: 0 } },
+    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, extra: true } },
+    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, brands: null } },
+    {
+      ...PROFILE,
+      userAgentData: {
+        ...PROFILE.userAgentData,
+        brands: Array(9).fill({ brand: "x", version: "1" }),
+      },
+    },
+    {
+      ...PROFILE,
+      userAgentData: { ...PROFILE.userAgentData, brands: [{ brand: "", version: "1" }] },
+    },
+    {
+      ...PROFILE,
+      userAgentData: {
+        ...PROFILE.userAgentData,
+        brands: [{ brand: "x", version: "1", extra: true }],
+      },
+    },
+    { ...PROFILE, userAgentData: { ...PROFILE.userAgentData, model: null } },
+    { ...PROFILE, requested: { other: "untracked" } },
+    { ...PROFILE, requested: { languages: Array(9).fill("en") } },
+    { ...PROFILE, requested: { languages: [null] } },
+    { ...PROFILE, requested: { hardwareConcurrency: 1.5 } },
+    { ...PROFILE, requested: { hardwareConcurrency: 257 } },
+    { ...PROFILE, requested: { deviceMemory: 0 } },
+    { ...PROFILE, requested: { maxTouchPoints: -1 } },
+    { ...PROFILE, requested: { screen: { width: 32769, height: 1 } } },
+    { ...PROFILE, requested: { colorDepth: 65 } },
+    { ...PROFILE, requested: { pixelDepth: 0 } },
+    { ...PROFILE, unsupported: Array(65).fill("caller.x") },
+    { ...PROFILE, unsupported: [""] },
+    { ...PROFILE, provenance: [] },
+    { ...PROFILE, provenance: { "bad/key": "caller" } },
+    { ...PROFILE, provenance: { constructor: "caller" } },
+    { ...PROFILE, provenance: { field: "" } },
+    {
+      ...PROFILE,
+      provenance: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`field${i}`, "caller"])),
+    },
+    { ...PROFILE, unsupported: Array.from({ length: 64 }, (_, i) => `${i}${"x".repeat(255)}`) },
+  ];
+  const f = fixture();
+  for (const profile of invalid) {
+    assert.throws(() => request({ profile }), /profile/, JSON.stringify(profile));
+  }
+  const { io, output } = ioFixture(
+    JSON.stringify({ version: 1, url: URL, profile: { ...PROFILE, version: 99 } }),
+  );
+  assert.equal(await cli(["--browser", "/owned/chrome"], io, f.deps), 1);
+  assert.equal(f.calls.length, 0);
+  assert.equal(output.stderr, "managed_sidecar: navigation_failed\n");
+});
+
+test("profile authority conflicts fail and absent wire fields inherit the profile", () => {
+  const parsed = request({ profile: PROFILE });
+  assert.equal(parsed.userAgent, PROFILE.userAgent);
+  assert.equal(parsed.headers["accept-language"], PROFILE.acceptLanguage);
+  assert.equal(
+    request({ profile: PROFILE, userAgent: PROFILE.userAgent }).userAgent,
+    PROFILE.userAgent,
+  );
+  assert.equal(
+    request({
+      profile: PROFILE,
+      headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    }).userAgent,
+    PROFILE.userAgent,
+  );
+  assert.throws(
+    () => request({ profile: PROFILE, userAgent: "Chrome/159" }),
+    /conflicting_profile_user_agent/,
+  );
+  assert.throws(
+    () => request({ profile: PROFILE, headers: { "user-agent": "Chrome/159" } }),
+    /conflicting_profile_user_agent/,
+  );
+  assert.throws(
+    () => request({ profile: PROFILE, headers: { "accept-language": "en-US" } }),
+    /conflicting_profile_language/,
+  );
+  assert.throws(
+    () => parseRequest({ version: 1, action: "health", profile: PROFILE }),
+    /invalid_health_request/,
+  );
+});
+
+test("shared profile uses standard launch and CDP settings before navigation", async () => {
+  const f = fixture({
+    headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+  });
+  const result = await run(request({ profile: PROFILE }), CONFIG, f.deps);
+  const launch = f.calls.find(([name]) => name === "launch")[2];
+  assert.deepEqual(launch.viewport, { width: 800, height: 600 });
+  assert.equal(launch.locale, "fr-FR");
+  assert.equal(launch.userAgent, PROFILE.userAgent);
+  assert.equal(launch.extraHTTPHeaders["accept-language"], PROFILE.acceptLanguage);
+  assert.equal(launch.chromiumSandbox, true);
+  const [ua, metrics] = f.calls.filter(([name]) => name === "cdp");
+  assert.equal(ua[1], "Emulation.setUserAgentOverride");
+  assert.deepEqual(ua[2], {
+    userAgent: PROFILE.userAgent,
+    acceptLanguage: PROFILE.acceptLanguage,
+    platform: PROFILE.platform,
+    userAgentMetadata: PROFILE.userAgentData,
+  });
+  assert.deepEqual(metrics.slice(1), [
+    "Emulation.setDeviceMetricsOverride",
+    { width: 800, height: 600, deviceScaleFactor: 2, mobile: false },
+  ]);
+  assert.ok(f.calls.indexOf(metrics) < f.calls.findIndex(([name]) => name === "goto"));
+  const report = result.identity.profileApplication;
+  assert.equal(report.certified, false);
+  assert.equal(result.identity.profileMatch, false);
+  assert.deepEqual(report.mismatched, ["native.chromeMajor", "native.fullVersion"]);
+  assert.equal(report.applied.userAgentData.fullVersionList[0].version, "158.0.8127.108");
+  assert.equal(report.observed.browserVersion, "159.0.8154.112");
+  assert.ok(report.unsupported.includes("hardwareConcurrency"));
+  assert.ok(report.unsupported.includes("caller.webglVendor"));
+  assert.ok(report.unsupported.includes("userAgentData.observation"));
+  assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
+});
+
+test("profile without viewport keeps host window size and separately requests DPR", async () => {
+  const profile = structuredClone(PROFILE);
+  delete profile.viewport;
+  delete profile.locale;
+  profile.requested = {};
+  const f = fixture();
+  const result = await run(request({ profile }), CONFIG, f.deps);
+  const launch = f.calls.find(([name]) => name === "launch")[2];
+  assert.equal(launch.viewport, null);
+  assert.equal(launch.locale, undefined);
+  const metrics = f.calls.find(
+    ([name, method]) => name === "cdp" && method === "Emulation.setDeviceMetricsOverride",
+  )[2];
+  assert.deepEqual(metrics, { width: 0, height: 0, deviceScaleFactor: 2, mobile: false });
+  assert.equal(result.identity.profileApplication.applied.viewport, undefined);
+  assert.equal(result.identity.profileApplication.applied.locale, undefined);
+});
+
+test("profile CDP failures, cancel and deadline preserve owned context cleanup", async () => {
+  for (const stage of [
+    "session",
+    "Emulation.setUserAgentOverride",
+    "Emulation.setDeviceMetricsOverride",
+  ]) {
+    const f = fixture({
+      newCDPSession:
+        stage === "session"
+          ? async () => {
+              throw new Error("CDP unavailable");
+            }
+          : undefined,
+      cdp: async (method) => {
+        if (method === stage) throw new Error("CDP unavailable");
+      },
+    });
+    await assert.rejects(run(request({ profile: PROFILE }), CONFIG, f.deps), /CDP unavailable/);
+    assert.equal(
+      f.calls.some(([name]) => name === "goto"),
+      false,
+    );
+    assert.deepEqual(f.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
+  }
+  const controller = new AbortController();
+  const cancel = fixture({
+    cdp: async () => {
+      controller.abort();
+      return new Promise(() => {});
+    },
+  });
+  await assert.rejects(
+    run(request({ profile: PROFILE }), CONFIG, { ...cancel.deps, signal: controller.signal }),
+    /cancelled/,
+  );
+  assert.deepEqual(cancel.calls.slice(-2), [["close"], ["removeProfile", "/owned/profile/unique"]]);
+  const deadline = fixture({ newCDPSession: async () => new Promise(() => {}) });
+  await assert.rejects(
+    run(request({ profile: PROFILE, timeoutMs: 5 }), CONFIG, deadline.deps),
+    /deadline/,
+  );
+  assert.deepEqual(deadline.calls.slice(-2), [
+    ["close"],
+    ["removeProfile", "/owned/profile/unique"],
+  ]);
+});
+
+test("profile observations are bounded, read-only page facts with explicit absence", () => {
+  assert.equal(profileObservations().userAgent, globalThis.navigator.userAgent);
+  const blank = profileObservations({});
+  assert.equal(blank.userAgent, null);
+  assert.equal(blank.deviceScaleFactor, null);
+  assert.equal(blank.languages, null);
+  const root = {
+    navigator: {
+      ...PROFILE.requested,
+      userAgent: "x".repeat(1100),
+      platform: "MacIntel",
+      language: "fr-FR",
+      languages: Array(12).fill("fr"),
+    },
+    screen: { ...PROFILE.requested.screen, colorDepth: 24, pixelDepth: Infinity },
+    innerWidth: 800,
+    innerHeight: 600,
+    devicePixelRatio: 2,
+  };
+  const observed = profileObservations(root);
+  assert.equal(observed.userAgent.length, 1024);
+  assert.equal(observed.languages.length, 8);
+  assert.equal(observed.pixelDepth, null);
+  assert.deepEqual(observed.viewport, PROFILE.viewport);
+  assert.equal(root.navigator.userAgent.length, 1100);
+});
+
+test("profile report compares actual fields without certifying unavailable or engine identity", async () => {
+  const observed = observedProfile({ userAgent: "other", hardwareConcurrency: 4, vendor: null });
+  const report = profileApplication(
+    parseProfile(PROFILE),
+    observed,
+    { "user-agent": "other", "accept-language": "en-US" },
+    "158.0.8127.108",
+  );
+  assert.deepEqual(report.mismatched, [
+    "userAgent",
+    "hardwareConcurrency",
+    "headers.user-agent",
+    "headers.accept-language",
+  ]);
+  assert.deepEqual(report.unavailable, ["vendor"]);
+  assert.equal(report.certified, false);
+  const absent = profileApplication(parseProfile(PROFILE), {}, {}, "159.0.0.0");
+  assert.ok(absent.unavailable.includes("deviceScaleFactor"));
+  assert.ok(absent.mismatched.includes("headers.user-agent"));
+  const same = profileApplication(
+    parseProfile(PROFILE),
+    observedProfile(),
+    { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    PROFILE.native.fullVersion,
+  );
+  assert.deepEqual(same.mismatched, []);
+  assert.equal(same.certified, false);
+  const partial = profileApplication(
+    parseProfile(PROFILE),
+    observedProfile({ screen: { width: 1, height: null }, viewport: { width: 800 } }),
+    { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    PROFILE.native.fullVersion,
+  );
+  assert.deepEqual(partial.mismatched, ["screen.width"]);
+  assert.deepEqual(partial.unavailable, ["screen.height", "viewport.height"]);
+  await applyProfile({}, {}, undefined, new AbortController().signal);
+});
+
+test("empty native platform applies and locale spelling stays an explicit requested literal", async () => {
+  const profile = { ...PROFILE, platform: "", locale: "fr-fr" };
+  const f = fixture({
+    headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    observations: observedProfile({ platform: "", language: "fr-FR" }),
+  });
+  const result = await run(request({ profile }), CONFIG, f.deps);
+  const report = result.identity.profileApplication;
+  assert.equal(
+    f.calls.find(
+      ([name, method]) => name === "cdp" && method === "Emulation.setUserAgentOverride",
+    )[2].platform,
+    "",
+  );
+  assert.equal(f.calls.find(([name]) => name === "launch")[2].locale, "fr-fr");
+  assert.equal(report.requested.locale, "fr-fr");
+  assert.equal(report.applied.locale, "fr-fr");
+  assert.equal(report.observed.language, "fr-FR");
+  assert.ok(report.mismatched.includes("language"));
+  assert.equal(report.mismatched.includes("platform"), false);
+  assert.equal(result.identity.profileMatch, false);
 });

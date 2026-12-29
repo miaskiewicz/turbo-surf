@@ -299,6 +299,96 @@ fn browser_headers(session: &Session, url: &str) -> Result<BTreeMap<String, Stri
     Ok(headers)
 }
 
+pub(super) fn profile_snapshot(
+    session: &Session,
+    url: &str,
+) -> Result<turbo_surf_core::browser_profile::BrowserProfileV1, String> {
+    origin(url)?;
+    let headers = browser_headers(session, url)?;
+    profile_with_headers(session, url, &headers)
+}
+
+pub(super) struct ManagedProfileSolve {
+    pub solver: turbo_surf_core::challenge::BrowserSolver,
+    pub context: turbo_surf_core::challenge::SolveContext,
+}
+
+/// Only a provisioned host-owned runtime opts into the richer legacy envelope.
+pub(super) fn managed_profile_solver(
+    session: &Session,
+    url: &str,
+) -> Result<Option<ManagedProfileSolve>, String> {
+    let Some(selected_command) = session
+        .solver
+        .as_ref()
+        .and_then(|solver| solver.browser_command())
+    else {
+        return Ok(None);
+    };
+    let managed = session
+        .sidecar
+        .managed
+        .lock()
+        .map_err(|_| "Browser registration lock is unavailable")?
+        .clone();
+    let Some(managed) = managed else {
+        return Ok(None);
+    };
+    let managed_command = managed_browser_command(&managed);
+    if selected_command != managed_command {
+        return Ok(None);
+    }
+    let selected_command = selected_command.to_owned();
+    host_admission(session)?;
+    let profile = profile_snapshot(session, url)?;
+    let context = turbo_surf_core::challenge::SolveContext {
+        user_agent: profile.user_agent.clone(),
+        proxy: std::env::var("TURBO_SURF_PROXY")
+            .ok()
+            .filter(|value| !value.is_empty()),
+    };
+    let solver = turbo_surf_core::challenge::BrowserSolver::with_profile(selected_command, profile)
+        .map_err(|error| error.to_string())?;
+    Ok(Some(ManagedProfileSolve { solver, context }))
+}
+
+fn managed_browser_command(managed: &Managed) -> String {
+    let argv = vec![
+        managed.node.to_string_lossy().into_owned(),
+        managed
+            .script
+            .with_file_name("legacy.mjs")
+            .to_string_lossy()
+            .into_owned(),
+        "--browser".into(),
+        managed.browser.path.to_string_lossy().into_owned(),
+        "--headless".into(),
+        managed.headless.to_string(),
+    ];
+    command_line(&argv, cfg!(windows))
+}
+
+fn profile_with_headers(
+    session: &Session,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+) -> Result<turbo_surf_core::browser_profile::BrowserProfileV1, String> {
+    let registry = session.profile_for(url);
+    let identity = turbo_surf_core::browser_profile::resolve_identity(
+        &registry,
+        session.ua.as_deref(),
+        Some(&session.fingerprint),
+    )?;
+    let locale = session.browsing_storage.identity_locale();
+    turbo_surf_core::browser_profile::BrowserProfileV1::build(
+        &registry,
+        &identity,
+        headers,
+        Some([session.viewport.width, session.viewport.height]),
+        locale.as_deref(),
+    )
+}
+
 fn sidecar_request(session: &Session, args: &Value, url: &str) -> Result<SidecarRequest, String> {
     origin(url)?;
     let timeout_ms = bounded_u64(args, "timeoutMs", 30_000, 1, 120_000)?;
@@ -321,14 +411,15 @@ fn sidecar_request(session: &Session, args: &Value, url: &str) -> Result<Sidecar
         .filter(|value| !value.is_empty());
     request.cookies = request_cookies(session, url, now_ms());
     request.headers = browser_headers(session, url)?;
-    request.user_agent = Some(
-        request
-            .headers
-            .get("user-agent")
-            .cloned()
-            .or_else(|| session.ua.clone())
-            .unwrap_or_else(|| session.profile_for(url).user_agent.clone()),
-    );
+    let profile = profile_with_headers(session, url, &request.headers)?;
+    request
+        .headers
+        .insert("user-agent".into(), profile.user_agent.clone());
+    request
+        .headers
+        .insert("accept-language".into(), profile.accept_language.clone());
+    request.user_agent = Some(profile.user_agent.clone());
+    request.profile = Some(profile);
     request.validate()?;
     Ok(request)
 }

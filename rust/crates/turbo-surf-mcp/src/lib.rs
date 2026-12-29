@@ -379,6 +379,8 @@ pub struct Session {
     /// Render-tier navigator fingerprint overrides (JSON object), applied via
     /// `set_fingerprint`. Empty = the registry default release (browser::DEFAULT_MAJOR).
     fingerprint: String,
+    /// Stable only for this Session. Equal values in another owner get a new Arc.
+    render_identity_cache: std::cell::RefCell<Option<Arc<turbo_surf_render::RenderIdentity>>>,
     /// Layout viewport for `screenshot` (and any future geometry). Defaults to a
     /// common desktop size; overridable via `set_viewport` or per-call args.
     viewport: raster::Viewport,
@@ -794,6 +796,23 @@ impl Session {
         }
     }
 
+    fn render_identity(&self) -> Result<Arc<turbo_surf_render::RenderIdentity>, String> {
+        let identity = turbo_surf_render::RenderIdentity::new(
+            self.ua.as_deref(),
+            (!self.fingerprint.is_empty()).then_some(self.fingerprint.as_str()),
+        )?;
+        let mut cached = self.render_identity_cache.borrow_mut();
+        if let Some(current) = cached
+            .as_ref()
+            .filter(|current| current.as_ref() == &identity)
+        {
+            return Ok(current.clone());
+        }
+        let identity = Arc::new(identity);
+        *cached = Some(identity.clone());
+        Ok(identity)
+    }
+
     // Stable per-host Chrome identity from the seed pool: same host → same
     // profile (so any solver token stays consistent with the fingerprint),
     // distinct hosts spread across the pool.
@@ -1176,6 +1195,41 @@ impl Session {
     // status when it solved, else `None` (no solver / not a challenge / solve
     // failed — the original page stands). Uses the session jar's cookies as the
     // header signal (set-cookie was already ingested into the jar).
+    async fn solve_challenge_token(
+        &mut self,
+        url: &str,
+        challenge: &challenge::Challenge,
+        context: &SolveContext,
+    ) -> Result<challenge::ScopedToken, String> {
+        if self
+            .solver
+            .as_ref()
+            .is_some_and(|solver| solver.name() == "browser")
+        {
+            if let Some(managed) = sidecar_tools::managed_profile_solver(self, url)? {
+                let report = managed
+                    .solver
+                    .solve_profiled(challenge, &managed.context)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if let Some(identity) = report.identity {
+                    self.record_event(
+                        "browser_profile",
+                        self.root_target.clone(),
+                        Some(json!({"identity":identity})),
+                    );
+                }
+                return Ok(report.scoped);
+            }
+        }
+        self.solver
+            .as_ref()
+            .ok_or("No challenge solver selected")?
+            .solve_scoped(challenge, context)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
     async fn try_solve_challenge(
         &mut self,
         url: &str,
@@ -1203,7 +1257,7 @@ impl Session {
                 .ok()
                 .filter(|s| !s.is_empty()),
         };
-        let solved = self.solver.as_ref().unwrap().solve_scoped(&ch, &ctx).await;
+        let solved = self.solve_challenge_token(url, &ch, &ctx).await;
         let scoped = match solved {
             Ok(value) => value,
             Err(_) => return Ok(None), // Leave the challenge page in place.
@@ -1513,6 +1567,7 @@ impl Session {
                     self.response_metadata.clone(),
                     None,
                     turbo_surf_render::PageSessionOptions {
+                        identity: Some(self.render_identity()?),
                         timezone: self.timezone.get(),
                         ..Default::default()
                     },
@@ -1722,6 +1777,7 @@ impl Session {
             &html,
             script,
             turbo_surf_render::PageSessionOptions {
+                identity: Some(self.render_identity()?),
                 timezone: self.timezone.get(),
                 ..Default::default()
             },
@@ -1795,10 +1851,7 @@ impl Session {
     // touched + which reads came back undefined — i.e. what an anti-bot check read
     // and what we still need to shim. Recon, not a render (the page isn't mutated).
     async fn probe(&mut self) -> Result<Value, String> {
-        let html = serialize_doc(self.tree()?);
-        let script = self.page_script().await;
-        let report = turbo_surf_render::probe_globals(&html, &script)?;
-        serde_json::to_value(report).map_err(|e| e.to_string())
+        crate::strategy_probe::probe(self).await
     }
 
     // EXPERIMENTAL: reconstruct an Akamai sensor from the live page. Find the
@@ -1835,10 +1888,14 @@ impl Session {
         }
         let script_hash = format!("{:016x}", fnv_hex(&script_body));
         // What the script reads — the shim surface to satisfy.
-        let probe = turbo_surf_render::probe_globals("<html><body></body></html>", &script_body)
-            .ok()
-            .map(|r| r.shim_needed)
-            .unwrap_or_default();
+        let probe =
+            crate::strategy_probe::probe_program(self, "<html><body></body></html>", &script_body)
+                .await
+                .ok()
+                .and_then(|report| {
+                    serde_json::from_value::<Vec<String>>(report["shim_needed"].clone()).ok()
+                })
+                .unwrap_or_default();
         // A candidate sensor per stored version, seeded by the script hash.
         let input = SensorInput {
             user_agent: self.ua.clone().unwrap_or_default(),
@@ -1954,8 +2011,9 @@ impl Session {
         } else {
             overrides.to_string()
         };
-        turbo_surf_render::set_fingerprint(&json);
+        turbo_surf_render::RenderIdentity::new(self.ua.as_deref(), Some(&json))?;
         self.fingerprint = json.clone();
+        self.sidecar.clear_headers();
         Ok(json!({ "ok": true, "fingerprint": overrides.clone() }))
     }
 
@@ -2708,7 +2766,17 @@ async fn tool_run_playwright(session: &mut Session, args: &Value) -> Result<Valu
         PLAYWRIGHT_PRELUDE,
         script,
     );
-    let out = turbo_surf_render::eval_async(&html, &base, &program).await?;
+    let out = turbo_surf_render::eval_async_with_options(
+        &html,
+        &base,
+        &program,
+        turbo_surf_render::PageSessionOptions {
+            identity: Some(session.render_identity()?),
+            timezone: session.timezone.get(),
+            ..Default::default()
+        },
+    )
+    .await?;
     serde_json::from_str(&out).map_err(|e| format!("run_playwright: bad result ({e}); raw={out}"))
 }
 
@@ -3578,8 +3646,15 @@ async fn probe_mint(url: &str) -> Result<Value, String> {
     let script = tmp.page_script().await;
     let ua = profile.user_agent.clone();
     let (report, storage) =
-        turbo_surf_render::probe_page_async(&res.html, &res.final_url, &ua, "", &script, 8000)
-            .await?;
+        turbo_surf_render::probe_page_async_with_options(
+            &res.html, &res.final_url, &ua, "", &script, 8000,
+            turbo_surf_render::PageSessionOptions {
+                identity: Some(Arc::new(turbo_surf_render::RenderIdentity::new(
+                    Some(&ua), Some(&json!({"chromeMajor": profile.chrome_major, "fullVersion": profile.full_version}).to_string()),
+                )?)),
+                ..Default::default()
+            },
+        ).await?;
     let earned = earned_cookie_names(&storage);
     let minted_enid = earned.iter().any(|n| n == enid::ENID_NAME);
     strace!(
@@ -3677,20 +3752,27 @@ async fn browserless_serp(strategy: &Strategy, home: &str, query: &str) -> Resul
     //    jar), so any in-isolate cookie refresh happens on top of the trusted session.
     //    Push the wire profile's version into the render navigator so userAgentData
     //    (brands + fullVersionList) is coherent with the UA/sec-ch-ua we sent on the wire.
-    turbo_surf_render::set_fingerprint(
-        &json!({ "chromeMajor": profile.chrome_major, "fullVersion": profile.full_version })
-            .to_string(),
-    );
+    let render_identity = Arc::new(turbo_surf_render::RenderIdentity::new(
+        Some(&ua),
+        Some(
+            &json!({ "chromeMajor": profile.chrome_major, "fullVersion": profile.full_version })
+                .to_string(),
+        ),
+    )?);
     let mut tmp = Session::new();
     tmp.load(home, &home_html);
     let script = tmp.page_script().await;
-    let (_report, storage_out) = turbo_surf_render::probe_page_async(
+    let (_report, storage_out) = turbo_surf_render::probe_page_async_with_options(
         &home_html,
         home,
         &ua,
         &jar.storage_state(),
         &script,
         8000,
+        turbo_surf_render::PageSessionOptions {
+            identity: Some(render_identity),
+            ..Default::default()
+        },
     )
     .await?;
     for c in serde_json::from_str::<Vec<enid::EnidCookie>>(&storage_out).unwrap_or_default() {
@@ -4571,7 +4653,14 @@ fn call_sync_session_tool(
 ) -> Option<Result<Value, String>> {
     let out = match name {
         "set_user_agent" => {
-            session.ua = Some(arg_str(args, "value").unwrap_or("").to_string());
+            let user_agent = arg_str(args, "value").unwrap_or("").to_string();
+            if let Err(error) = turbo_surf_render::RenderIdentity::new(
+                Some(&user_agent),
+                (!session.fingerprint.is_empty()).then_some(session.fingerprint.as_str()),
+            ) {
+                return Some(Err(error));
+            }
+            session.ua = Some(user_agent);
             session.sidecar.clear_headers();
             json!({ "ok": true })
         }
@@ -11464,3 +11553,11 @@ mod snapshot_frames_acceptance_tests;
 
 #[cfg(test)]
 mod solver_handoff_tests;
+
+#[cfg(test)]
+#[path = "session_identity_cache_tests.rs"]
+mod session_identity_cache_tests;
+
+#[cfg(test)]
+#[path = "diagnostic_profile_gap_tests.rs"]
+mod diagnostic_profile_gap_tests;

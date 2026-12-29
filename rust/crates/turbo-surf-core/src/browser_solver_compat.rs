@@ -23,8 +23,27 @@ async fn solve_with_limits(
     context: &SolveContext,
     limits: RunLimits,
 ) -> Result<ScopedToken, SolveError> {
+    solve_report_with_limits(solver, challenge, context, limits)
+        .await
+        .map(|report| report.scoped)
+}
+
+pub(super) async fn solve_reported(
+    solver: &BrowserSolver,
+    challenge: &Challenge,
+    context: &SolveContext,
+) -> Result<super::BrowserSolveReport, SolveError> {
+    solve_report_with_limits(solver, challenge, context, RunLimits::default()).await
+}
+
+async fn solve_report_with_limits(
+    solver: &BrowserSolver,
+    challenge: &Challenge,
+    context: &SolveContext,
+    limits: RunLimits,
+) -> Result<super::BrowserSolveReport, SolveError> {
     super::check_host_solver_policy()?;
-    let (request, input) = request(challenge, context)?;
+    let (request, input) = profiled_request(challenge, context, solver.profile.as_ref())?;
     let output = browser_sidecar::run_legacy_raw(&command(&solver.cmd), &input, limits)
         .await
         .map_err(SolveError::Http)?;
@@ -33,7 +52,67 @@ async fn solve_with_limits(
     }
     let response: Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| parse_error("Invalid browser sidecar JSON"))?;
-    parse_response(&response, &request, now_ms(SystemTime::now())?)
+    let scoped = parse_response(&response, &request, now_ms(SystemTime::now())?)?;
+    let identity = profile_report(&response, solver.profile.is_some())?;
+    Ok(super::BrowserSolveReport { scoped, identity })
+}
+
+fn profiled_request(
+    challenge: &Challenge,
+    context: &SolveContext,
+    profile: Option<&crate::browser_profile::BrowserProfileV1>,
+) -> Result<(SidecarRequest, Vec<u8>), SolveError> {
+    let (mut request, bytes) = request(challenge, context)?;
+    let Some(profile) = profile else {
+        return Ok((request, bytes));
+    };
+    let mut input: Value =
+        serde_json::from_slice(&bytes).map_err(|_| parse_error("Invalid base browser request"))?;
+    if request.user_agent.is_none() {
+        request.user_agent = Some(profile.user_agent.clone());
+        input["userAgent"] = json!(profile.user_agent);
+    }
+    request.profile = Some(profile.clone());
+    request.validate().map_err(parse_error)?;
+    input["profile"] =
+        serde_json::to_value(profile).map_err(|_| parse_error("Invalid browser profile"))?;
+    Ok((request, input.to_string().into_bytes()))
+}
+
+fn profile_report(
+    response: &Value,
+    required: bool,
+) -> Result<Option<crate::browser_sidecar::SidecarIdentity>, SolveError> {
+    if !required {
+        return Ok(None);
+    }
+    if response.get("protocol").and_then(Value::as_str) != Some(MANAGED_PROTOCOL) {
+        return Err(parse_error(
+            "Profile-aware browser did not return managed protocol",
+        ));
+    }
+    let identity: crate::browser_sidecar::SidecarIdentity = serde_json::from_value(
+        response
+            .get("identity")
+            .cloned()
+            .ok_or_else(|| parse_error("Missing browser identity report"))?,
+    )
+    .map_err(|_| parse_error("Invalid browser identity report"))?;
+    let application = identity
+        .details
+        .get("profileApplication")
+        .ok_or_else(|| parse_error("Missing browser profile application report"))?;
+    if !application.is_object()
+        || application["version"] != 1
+        || application["certified"] != false
+        || serde_json::to_vec(application)
+            .map_err(|_| parse_error("Invalid browser profile report"))?
+            .len()
+            > 32768
+    {
+        return Err(parse_error("Invalid browser profile application report"));
+    }
+    Ok(Some(identity))
 }
 
 #[cfg(unix)]

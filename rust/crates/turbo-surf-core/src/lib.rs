@@ -85,3 +85,5 @@ mod raw_proxy;
 
 #[cfg(test)]
 mod raw_proxy_test_support;
+
+pub mod browser_profile;

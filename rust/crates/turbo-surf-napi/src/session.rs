@@ -1528,6 +1528,7 @@ impl Task for LiveOpenTask {
                     response.metadata,
                     None,
                     PageSessionOptions {
+                        identity: None,
                         timezone: None,
                         init_scripts: vec![],
                         fetch_favicons,

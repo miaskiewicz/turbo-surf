@@ -2333,6 +2333,15 @@ type Jar = Rc<RefCell<CookieJar>>;
 /// `User-Agent` header. Empty = the engine default. Stored in op state.
 struct Ua(String);
 
+#[path = "render_identity.rs"]
+mod render_identity;
+pub use render_identity::RenderIdentity;
+struct RuntimeIdentity {
+    selected: Option<std::sync::Arc<RenderIdentity>>,
+    initial_locale: Option<String>,
+    bootstrapped: bool,
+}
+
 /// `fetch` result marshaled back to JS as a `Response`-like object.
 #[derive(Default, serde::Serialize)]
 struct FetchOut {
@@ -2538,7 +2547,10 @@ fn op_cookie_get(state: &mut OpState) -> String {
 #[op2]
 #[string]
 fn op_user_agent(state: &mut OpState) -> String {
-    state.borrow::<Ua>().0.clone()
+    match &state.borrow::<RuntimeIdentity>().selected {
+        Some(identity) => identity.request_user_agent().unwrap_or_default().to_owned(),
+        None => state.borrow::<Ua>().0.clone(),
+    }
 }
 
 // Process-global fingerprint overrides (a JSON object). Read by ENV_BOOTSTRAP to
@@ -2561,6 +2573,15 @@ pub fn set_fingerprint(overrides_json: &str) {
 #[op2]
 #[string]
 fn op_fingerprint(state: &mut OpState) -> String {
+    let locale = state.borrow::<BrowserStorage>().emulation().locale;
+    if let Some(identity) = state.borrow::<RuntimeIdentity>().selected.clone() {
+        let applied = state.borrow_mut::<RuntimeIdentity>();
+        if !applied.bootstrapped {
+            applied.initial_locale = locale.clone();
+            applied.bootstrapped = true;
+        }
+        return identity.fingerprint(locale.as_deref());
+    }
     let profile = turbo_surf_core::fingerprint::default_profile();
     let mut defaults = serde_json::json!({
         "fullVersion": profile.full_version,
@@ -2576,7 +2597,7 @@ fn op_fingerprint(state: &mut OpState) -> String {
     {
         defaults.as_object_mut().unwrap().extend(overrides);
     }
-    if let Some(locale) = state.borrow::<BrowserStorage>().emulation().locale {
+    if let Some(locale) = locale {
         defaults["languages"] = serde_json::json!([locale]);
         defaults["locale"] = serde_json::json!(locale);
     }
@@ -5076,6 +5097,9 @@ pub enum WindowTimerMode {
 /// close to the thread stack limit).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageSessionOptions {
+    /// Frozen context identity. Some(default()) excludes legacy global overrides;
+    /// None preserves the standalone API's process-global fingerprint fallback.
+    pub identity: Option<std::sync::Arc<RenderIdentity>>,
     /// Classic user hooks replayed before page scripts in new document realms.
     pub init_scripts: Vec<InitScript>,
     /// Enable browser-style top-level icon requests for this retained Page.
@@ -9057,6 +9081,11 @@ impl BrowserStorage {
         self.with_emulation(|options| options.animations)
     }
 
+    /// The selected context locale used as the final identity overlay.
+    pub fn identity_locale(&self) -> Option<String> {
+        self.with_emulation(|options| options.locale.clone())
+    }
+
     pub fn context_emulation_handle(&self) -> crate::ContextEmulationHandle {
         crate::ContextEmulationHandle::new(self.4.clone())
     }
@@ -10751,7 +10780,7 @@ if (!__G.isFrame && !__G.isAuxiliary) {
 // an authed page skip the refresh and render nothing.
 // Runtime fingerprint overrides (JSON object from op_fingerprint). Every navigator
 // field below has a current configured Chrome release default and is overridable by the matching key —
-// settable per process via `set_fingerprint` (MCP `set_fingerprint` tool).
+// frozen per runtime when selected; standalone callers may use legacy global defaults.
 const __fp = (() => { try { return JSON.parse(ops.op_fingerprint()); } catch (e) { return {}; } })();
 const __pick = (k, d) => (__fp[k] !== undefined ? __fp[k] : d);
 // Locale is a per-context default; leave ICU's process-global locale untouched.
@@ -10882,25 +10911,9 @@ const __navData = {
   // prototype getters and native getHighEntropyValues/toJSON, as in Chrome 156. A
   // `userAgentData` fingerprint override supplies the backing values.
   userAgentData: (() => {
-    const data = __pick("userAgentData", {
-    // Rust owns the same major-seeded GREASE generation used by HTTP headers.
-      brands: __brands,
-      mobile: false,
-      platform: __uaPlatform,
-      getHighEntropyValues: async (hints) => {
-        const values = {
-        architecture: __pick("architecture", "arm"), bitness: "64", model: "", wow64: false,
-        platform: __uaPlatform, platformVersion: __pick("platformVersion", "15.0.0"), uaFullVersion: __fullVersion,
-        mobile: false,
-        brands: __brands,
-        fullVersionList: __fullBrands,
-        formFactors: ["Desktop"],
-        };
-        const result = {brands:values.brands, mobile:values.mobile, platform:values.platform};
-        for (const key of hints) if (Object.prototype.hasOwnProperty.call(values, key)) result[key] = values[key];
-        return result;
-      },
-    });
+"##,
+    include_str!("navigator_user_agent_data.js"),
+    r##"
     const slots = new WeakMap();
     function NavigatorUAData() { throw new TypeError("Failed to construct 'NavigatorUAData': Illegal constructor"); }
     const proto = NavigatorUAData.prototype;
@@ -17084,6 +17097,11 @@ fn make_runtime_with_storage_and_options(
     }
     let state = rt.op_state();
     let mut state = state.borrow_mut();
+    state.put(RuntimeIdentity {
+        selected: options.identity.clone(),
+        initial_locale: None,
+        bootstrapped: false,
+    });
     state.put(ResourceBudget(options.max_resource_bytes));
     let network = module_network.0.borrow().clone();
     state.put(module_network);
@@ -17479,6 +17497,17 @@ struct StaticEval {
     access: Option<turbo_surf_core::network_access::NetworkAccess>,
 }
 
+fn same_identity_owner(
+    previous: &Option<std::sync::Arc<RenderIdentity>>,
+    current: &Option<std::sync::Arc<RenderIdentity>>,
+) -> bool {
+    match (previous, current) {
+        (Some(previous), Some(current)) => std::sync::Arc::ptr_eq(previous, current),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 impl StaticEval {
     fn matches(
         &self,
@@ -17488,6 +17517,7 @@ impl StaticEval {
     ) -> bool {
         self.html == html
             && self.options == *options
+            && same_identity_owner(&self.options.identity, &options.identity)
             && match (&self.access, access) {
                 (Some(previous), Some(current)) => previous.same_authority(current),
                 (None, None) => true,
@@ -18678,33 +18708,6 @@ pub async fn render_page_with_budget(
     out
 }
 
-/// Full async render that ALSO returns the isolate's earned cookies (the shared jar
-/// as a storage_state JSON string). Seeds the jar from `cookies` (storage_state or
-/// "") and the navigator UA from `ua`, runs the page's own scripts to completion
-/// (dynamic `<script>` injection + `op_fetch` + timers), then reads the jar back —
-/// the in-isolate anti-bot recon path (did the page's integrity JS set a session
-/// cookie, e.g. google's `__Secure-ENID`, with no browser?). Cookie read-back
-/// happens even on a budget kill so a partial run's cookies aren't lost.
-pub async fn render_capture_cookies(
-    html: &str,
-    base: &str,
-    ua: &str,
-    cookies: &str,
-    script: &str,
-    budget_ms: u64,
-) -> Result<(String, String), String> {
-    render_capture_cookies_with_request_state(
-        html,
-        base,
-        ua,
-        cookies,
-        script,
-        budget_ms,
-        ClientHints::default(),
-    )
-    .await
-}
-
 /// Hydrate authored HTML under its actual response policy, then run an optional
 /// host tool script. This preserves nonce/module metadata instead of concatenating
 /// fetched page scripts into a second, policy-free program.
@@ -18808,10 +18811,64 @@ pub async fn render_capture_cookies_with_request_state(
     budget_ms: u64,
     client_hints: ClientHints,
 ) -> Result<(String, String), String> {
+    render_capture_cookies_with_request_state_and_options(
+        html,
+        base,
+        ua,
+        cookies,
+        script,
+        budget_ms,
+        client_hints,
+        PageSessionOptions::default(),
+    )
+    .await
+}
+
+/// Existing cookie-capture execution with a frozen context identity.
+pub async fn render_capture_cookies_with_options(
+    html: &str,
+    base: &str,
+    ua: &str,
+    cookies: &str,
+    script: &str,
+    budget_ms: u64,
+    options: PageSessionOptions,
+) -> Result<(String, String), String> {
+    render_capture_cookies_with_request_state_and_options(
+        html,
+        base,
+        ua,
+        cookies,
+        script,
+        budget_ms,
+        ClientHints::default(),
+        options,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn render_capture_cookies_with_request_state_and_options(
+    html: &str,
+    base: &str,
+    ua: &str,
+    cookies: &str,
+    script: &str,
+    budget_ms: u64,
+    client_hints: ClientHints,
+    options: PageSessionOptions,
+) -> Result<(String, String), String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    let mut rt = make_runtime_with_hints(base, cookies, ua, client_hints)?;
+    let mut rt = make_runtime_with_storage_and_options(
+        base,
+        cookies,
+        ua,
+        client_hints,
+        BrowserStorage::default(),
+        options,
+    )?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -19240,9 +19297,26 @@ fn best_effort_on_budget(
 /// tool: the caller frames a program that runs a Playwright-style script and stashes
 /// a JSON result in `__RESULT`. Bounded by [`DEFAULT_RENDER_BUDGET_MS`].
 pub async fn eval_async(html: &str, base: &str, script: &str) -> Result<String, String> {
+    eval_async_with_options(html, base, script, PageSessionOptions::default()).await
+}
+
+/// Evaluate with an explicit context identity while preserving legacy callers.
+pub async fn eval_async_with_options(
+    html: &str,
+    base: &str,
+    script: &str,
+    options: PageSessionOptions,
+) -> Result<String, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    let mut rt = make_runtime(base, "", "")?;
+    let mut rt = make_runtime_with_storage_and_options(
+        base,
+        "",
+        "",
+        ClientHints::default(),
+        BrowserStorage::default(),
+        options,
+    )?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -21551,6 +21625,23 @@ impl PageSession {
 
     /// Host-owned installed response state; guest URL/referrer getters are never read.
     /// The count includes same-URL form commits and initial-script submissions.
+    /// The first environment bootstrap's native identity record. Later realms may use
+    /// newer context preferences; this record does not read guest getters.
+    pub fn identity_provenance(&self) -> Result<Option<serde_json::Value>, String> {
+        if self.closed {
+            return Err("Page session closed".into());
+        }
+        let state = self.rt.op_state();
+        let state = state.borrow();
+        let identity = state.borrow::<RuntimeIdentity>();
+        Ok(identity.selected.as_ref().map(|selected| {
+            let mut provenance =
+                selected.provenance_with_locale(identity.initial_locale.as_deref());
+            provenance["binding"] = serde_json::json!("runtime-first-bootstrap");
+            provenance
+        }))
+    }
+
     pub fn navigation_snapshot(&self) -> (u64, String, crate::DocumentResponseMetadata) {
         let state = self.rt.op_state();
         let state = state.borrow();
@@ -22145,3 +22236,8 @@ mod host_input_registration_tests;
 #[cfg(test)]
 #[path = "fetch_failure_trace_tests.rs"]
 mod fetch_failure_trace_tests;
+
+#[path = "runtime_diagnostic.rs"]
+pub(crate) mod diagnostic;
+#[path = "storage_snapshot.rs"]
+mod storage_snapshot;

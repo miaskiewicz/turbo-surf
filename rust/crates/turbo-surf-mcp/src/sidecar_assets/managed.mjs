@@ -14,6 +14,7 @@ export const LIMITS = Object.freeze({
   timeoutMs: 120000,
   waitMs: 10000,
   closeMs: 2000,
+  profileBytes: 16384,
 });
 const HEADER_NAMES = new Set(["user-agent", "accept", "accept-language"]);
 const REQUEST_KEYS = new Set([
@@ -26,6 +27,7 @@ const REQUEST_KEYS = new Set([
   "waitMs",
   "cookies",
   "headers",
+  "profile",
 ]);
 
 function fail(code) {
@@ -199,6 +201,158 @@ function proxyForTarget(value, url) {
   return proxy;
 }
 
+function profileObject(value, keys) {
+  object(value, "invalid_profile");
+  if (Object.keys(value).some((key) => !keys.includes(key))) fail("invalid_profile");
+  return value;
+}
+
+function profileText(value, max = 256, empty = false) {
+  if (empty && value === "") return value;
+  return text(value, max, "invalid_profile");
+}
+
+function profileNumber(value, min, max, whole = false) {
+  if (!Number.isFinite(value) || value < min || value > max) fail("invalid_profile");
+  if (whole && !Number.isSafeInteger(value)) fail("invalid_profile");
+  return value;
+}
+
+function profileBoolean(value) {
+  if (typeof value !== "boolean") fail("invalid_profile");
+  return value;
+}
+
+function profileList(value, max, validate) {
+  if (!Array.isArray(value) || value.length > max) fail("invalid_profile");
+  return value.map(validate);
+}
+
+function profileDimensions(value, max) {
+  profileObject(value, ["width", "height"]);
+  return {
+    width: profileNumber(value.width, 1, max, true),
+    height: profileNumber(value.height, 1, max, true),
+  };
+}
+
+function profileNative(value) {
+  profileObject(value, ["chromeMajor", "fullVersion"]);
+  const chromeMajor = profileNumber(value.chromeMajor, 1, 10000, true);
+  const fullVersion = profileText(value.fullVersion);
+  if (!/^\d+\.\d+\.\d+\.\d+$/u.test(fullVersion)) fail("invalid_profile");
+  if (Number.parseInt(fullVersion, 10) !== chromeMajor) fail("invalid_profile");
+  return { chromeMajor, fullVersion };
+}
+
+function profileBrands(value) {
+  return profileList(value, 8, (entry) => {
+    profileObject(entry, ["brand", "version"]);
+    return { brand: profileText(entry.brand), version: profileText(entry.version) };
+  });
+}
+
+function profileAgentData(value) {
+  const strings = ["platform", "platformVersion", "architecture", "bitness", "model"];
+  profileObject(value, [...strings, "brands", "fullVersionList", "mobile", "wow64"]);
+  return {
+    ...Object.fromEntries(strings.map((key) => [key, profileText(value[key], 256, true)])),
+    brands: profileBrands(value.brands),
+    fullVersionList: profileBrands(value.fullVersionList),
+    mobile: profileBoolean(value.mobile),
+    wow64: profileBoolean(value.wow64),
+  };
+}
+
+function profileRequested(value) {
+  const validators = {
+    languages: (entry) => profileList(entry, 8, (language) => profileText(language)),
+    vendor: (entry) => profileText(entry, 256, true),
+    hardwareConcurrency: (entry) => profileNumber(entry, 1, 256, true),
+    deviceMemory: (entry) => profileNumber(entry, 0.25, 32),
+    maxTouchPoints: (entry) => profileNumber(entry, 0, 32, true),
+    screen: (entry) => profileDimensions(entry, 32768),
+    colorDepth: (entry) => profileNumber(entry, 1, 64, true),
+    pixelDepth: (entry) => profileNumber(entry, 1, 64, true),
+  };
+  profileObject(value, Object.keys(validators));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, validators[key](entry)]),
+  );
+}
+
+function profileProvenance(value) {
+  object(value, "invalid_profile");
+  const entries = Object.entries(value);
+  if (entries.length > 64) fail("invalid_profile");
+  for (const [key, entry] of entries) {
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/u.test(key)) fail("invalid_profile");
+    if (["constructor", "prototype", "__proto__"].includes(key)) fail("invalid_profile");
+    profileText(entry);
+  }
+  return Object.fromEntries(entries);
+}
+
+function profileLocale(value) {
+  profileText(value);
+  try {
+    Intl.getCanonicalLocales(value);
+    return value;
+  } catch {
+    fail("invalid_profile");
+  }
+}
+
+export function parseProfile(value) {
+  if (value === undefined) return undefined;
+  profileObject(value, [
+    "version",
+    "native",
+    "userAgent",
+    "acceptLanguage",
+    "locale",
+    "platform",
+    "viewport",
+    "deviceScaleFactor",
+    "userAgentData",
+    "requested",
+    "unsupported",
+    "provenance",
+  ]);
+  if (value.version !== 1) fail("unsupported_profile_version");
+  const encoded = JSON.stringify(value);
+  if (Buffer.byteLength(encoded) > LIMITS.profileBytes) fail("profile_too_large");
+  const userAgent = profileText(value.userAgent, 1024);
+  const acceptLanguage = profileText(value.acceptLanguage, 1024);
+  if (!/^[\x20-\x7e]+$/u.test(userAgent + acceptLanguage)) fail("invalid_profile");
+  const result = {
+    version: 1,
+    native: profileNative(value.native),
+    userAgent,
+    acceptLanguage,
+    platform: profileText(value.platform, 256, true),
+    deviceScaleFactor: profileNumber(value.deviceScaleFactor, 0.1, 8),
+    userAgentData: profileAgentData(value.userAgentData),
+    requested: profileRequested(value.requested),
+    unsupported: profileList(value.unsupported, 64, (entry) => profileText(entry)),
+    provenance: profileProvenance(value.provenance),
+  };
+  if (value.locale !== undefined) result.locale = profileLocale(value.locale);
+  if (value.viewport !== undefined) result.viewport = profileDimensions(value.viewport, 16384);
+  return result;
+}
+
+function profileHeaders(profile, requestHeaders, userAgent) {
+  if (!profile) return userAgent;
+  if (userAgent !== undefined && userAgent !== profile.userAgent)
+    fail("conflicting_profile_user_agent");
+  const language = requestHeaders["accept-language"];
+  if (language !== undefined && language !== profile.acceptLanguage)
+    fail("conflicting_profile_language");
+  requestHeaders["accept-language"] = profile.acceptLanguage;
+  return profile.userAgent;
+}
+
 function healthRequest(value) {
   if (Object.keys(value).some((key) => !["version", "action", "timeoutMs"].includes(key)))
     fail("invalid_health_request");
@@ -217,7 +371,7 @@ export function parseRequest(value) {
   if (value.version !== 1) fail("unsupported_version");
   const url = httpUrl(value.url);
   const requestHeaders = headers(value.headers);
-  const userAgent =
+  let userAgent =
     value.userAgent === undefined
       ? requestHeaders["user-agent"]
       : text(value.userAgent, 1024, "invalid_user_agent");
@@ -231,6 +385,8 @@ export function parseRequest(value) {
     requestHeaders["user-agent"] !== userAgent
   )
     fail("conflicting_user_agent");
+  const profile = parseProfile(value.profile);
+  userAgent = profileHeaders(profile, requestHeaders, userAgent);
   if (value.vendor !== undefined) text(value.vendor, 128, "invalid_vendor");
   const cookies = value.cookies ?? [];
   if (!Array.isArray(cookies) || cookies.length > LIMITS.cookies) fail("invalid_cookies");
@@ -239,6 +395,7 @@ export function parseRequest(value) {
     url: url.href,
     vendor: value.vendor,
     userAgent,
+    profile,
     proxy: proxyForTarget(value.proxy, url),
     timeoutMs: integer(value.timeoutMs, 30000, 1, LIMITS.timeoutMs, "invalid_timeout"),
     waitMs: integer(value.waitMs, 500, 0, LIMITS.waitMs, "invalid_wait"),
@@ -372,6 +529,120 @@ export function browserProfile(root = globalThis) {
   };
 }
 
+export function profileObservations(root = globalThis) {
+  function number(value) {
+    return Number.isFinite(value) ? value : null;
+  }
+  function string(value) {
+    return typeof value === "string" ? value.slice(0, 1024) : null;
+  }
+  const nav = root.navigator ?? {};
+  const screen = root.screen ?? {};
+  return {
+    userAgent: string(nav.userAgent),
+    platform: string(nav.platform),
+    language: string(nav.language),
+    languages: Array.isArray(nav.languages) ? nav.languages.slice(0, 8).map(string) : null,
+    vendor: string(nav.vendor),
+    hardwareConcurrency: number(nav.hardwareConcurrency),
+    deviceMemory: number(nav.deviceMemory),
+    maxTouchPoints: number(nav.maxTouchPoints),
+    screen: { width: number(screen.width), height: number(screen.height) },
+    colorDepth: number(screen.colorDepth),
+    pixelDepth: number(screen.pixelDepth),
+    viewport: { width: number(root.innerWidth), height: number(root.innerHeight) },
+    deviceScaleFactor: number(root.devicePixelRatio),
+  };
+}
+
+export async function applyProfile(context, page, profile, signal) {
+  if (!profile) return;
+  // Keep this session attached until its owned context closes.
+  const cdp = await abortable(context.newCDPSession(page), signal);
+  await abortable(
+    cdp.send("Emulation.setUserAgentOverride", {
+      userAgent: profile.userAgent,
+      acceptLanguage: profile.acceptLanguage,
+      platform: profile.platform,
+      userAgentMetadata: profile.userAgentData,
+    }),
+    signal,
+  );
+  await abortable(
+    cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: profile.viewport?.width ?? 0,
+      height: profile.viewport?.height ?? 0,
+      deviceScaleFactor: profile.deviceScaleFactor,
+      mobile: false,
+    }),
+    signal,
+  );
+}
+
+function comparedProfile(profile) {
+  return {
+    userAgent: profile.userAgent,
+    platform: profile.platform,
+    deviceScaleFactor: profile.deviceScaleFactor,
+    ...profile.requested,
+    ...(profile.viewport ? { viewport: profile.viewport } : {}),
+    ...(profile.locale ? { language: profile.locale } : {}),
+  };
+}
+
+function compareProfileValue(expected, actual, field, mismatched, unavailable) {
+  if (actual === undefined || actual === null) {
+    unavailable.push(field);
+  } else if (expected && typeof expected === "object" && !Array.isArray(expected)) {
+    for (const [key, value] of Object.entries(expected))
+      compareProfileValue(value, actual[key], `${field}.${key}`, mismatched, unavailable);
+  } else if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    mismatched.push(field);
+  }
+}
+
+export function profileApplication(profile, observed, requestHeaders, browserVersion) {
+  const compared = comparedProfile(profile);
+  const mismatched = [];
+  const unavailable = [];
+  for (const [key, expected] of Object.entries(compared)) {
+    compareProfileValue(expected, observed[key], key, mismatched, unavailable);
+  }
+  if (requestHeaders["user-agent"] !== profile.userAgent) mismatched.push("headers.user-agent");
+  if (requestHeaders["accept-language"] !== profile.acceptLanguage)
+    mismatched.push("headers.accept-language");
+  if (Number.parseInt(browserVersion, 10) !== profile.native.chromeMajor)
+    mismatched.push("native.chromeMajor");
+  if (browserVersion !== profile.native.fullVersion) mismatched.push("native.fullVersion");
+  const applied = {
+    userAgent: profile.userAgent,
+    acceptLanguage: profile.acceptLanguage,
+    platform: profile.platform,
+    deviceScaleFactor: profile.deviceScaleFactor,
+    userAgentData: profile.userAgentData,
+  };
+  if (profile.viewport) applied.viewport = profile.viewport;
+  if (profile.locale) applied.locale = profile.locale;
+  return {
+    version: 1,
+    certified: false,
+    status: "commands_accepted_unverified",
+    requested: profile,
+    applied,
+    observed: { ...observed, requestHeaders: headers(requestHeaders), browserVersion },
+    unsupported: [
+      ...new Set([
+        ...profile.unsupported,
+        ...Object.keys(profile.requested),
+        "userAgentData.observation",
+      ]),
+    ],
+    mismatched,
+    unavailable,
+    provenance: profile.provenance,
+  };
+}
+
 export async function closeContext(context, timeoutMs = LIMITS.closeMs) {
   if (!context) return;
   let timer;
@@ -413,7 +684,8 @@ function launchOptions(request, config) {
     executablePath: config.browser,
     headless: config.headless,
     timeout: request.timeoutMs,
-    viewport: null,
+    viewport: request.profile?.viewport ?? null,
+    ...(request.profile?.locale ? { locale: request.profile.locale } : {}),
     acceptDownloads: false,
     chromiumSandbox: true,
     handleSIGINT: false,
@@ -441,6 +713,14 @@ async function collect(context, page, response, request, config, signal, diagnos
     Object.entries(requestHeaders).filter(([name]) => HEADER_NAMES.has(name)),
   );
   const browserVersion = context.browser().version();
+  const profile = request.profile
+    ? profileApplication(
+        request.profile,
+        await abortable(page.evaluate(profileObservations), signal),
+        forwarded,
+        browserVersion,
+      )
+    : undefined;
   const result = {
     version: 1,
     status: response.status(),
@@ -455,6 +735,7 @@ async function collect(context, page, response, request, config, signal, diagnos
         config.nativeMajor,
       ),
       diagnostics,
+      ...(profile ? { profileApplication: profile } : {}),
     },
     evidence: {
       navigation: true,
@@ -479,6 +760,7 @@ function sameOrigin(page, url) {
 
 async function navigate(context, request, config, signal) {
   const page = context.pages()[0] ?? (await context.newPage());
+  await applyProfile(context, page, request.profile, signal);
   const diagnostics = await abortable(page.evaluate(browserProfile), signal);
   let latest;
   const observe = (response) => {

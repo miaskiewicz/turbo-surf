@@ -88,10 +88,14 @@ and closes its detached Chrome before it exits. Windows uses a whole-process job
 A completed native drain certifies its owned supervision work; it cannot certify
 an arbitrary custom command that violates that child-ownership contract.
 
-A cancellation reply is not a cleanup acknowledgement. At stdio EOF, Surf drops
-the session, aborts its owned work, and drains sidecar cleanup before the runtime
-exits. The drain has an eight-second bound and reports failure explicitly.
-Embedders that stop their own runtime must first stop new sidecar work and await
+A cancellation reply is not a cleanup acknowledgement. At stdio EOF, the server
+finishes the active accepted request and drains its accepted request queue. It
+then drops the session, aborts remaining owned work, and drains sidecar cleanup
+before the runtime exits. That final drain has an eight-second bound and reports
+failure explicitly; the bound starts after accepted requests finish, not at EOF.
+Active requests retain their own execution deadlines. To cancel a busy request,
+send `notifications/cancelled` before closing stdin. Embedders that stop their
+own runtime must first stop new sidecar work and await
 `turbo_surf_core::browser_sidecar::drain_cleanup()`.
 
 A mint preserves domain, host-only, path, Secure, HttpOnly, SameSite, and real
@@ -138,10 +142,40 @@ auto crawl/batch behavior. Its controlled challenge is not a third-party vendor
 acceptance claim. Validation receipts and recovery paths accompany the release
 handoff; no tag or registry publication follows these checks.
 
+## Versioned profile handoff
+
+The managed request accepts an optional `profile` object with `version:1` (#647).
+The native builder derives it from the selected registry release, explicit session
+identity, eligible HTTP identity headers, context locale, and actual session
+viewport. The envelope is bounded to 16 KiB and includes provenance and unsupported
+fields. Invalid versions, fields, dimensions, or conflicting explicit identity
+headers fail before browser work.
+
+The managed driver passes supported User-Agent, Accept-Language, platform,
+UA metadata, viewport, device scale, and optional locale through its browser
+configuration. Requested hardware, screen, vendor, language-list, and other
+unsupported presentation values are carried as requests and reported; they are
+not silently described as applied. This contract does not certify full UA-CH or
+browser/native equality.
+
+`identity.profileApplication` separates `requested`, `applied`, `observed`,
+`unsupported`, `mismatched`, and `unavailable` values. It reports `version:1`,
+`status:"commands_accepted_unverified"`, and `certified:false`. Basic observations
+include the browser version, navigation request identity headers, selected
+navigator fields, viewport, and device scale. UA metadata observation is marked
+unsupported. A native/browser major or full-version mismatch remains visible.
+Commands being accepted is not proof of the entire requested profile taking effect.
+
+The profile-aware factory runs only when the selected command exactly matches
+the known managed registration. A custom BYO command keeps its chosen command
+and existing legacy contract. Registration alone grants no launch permission;
+quiet automatic mode keeps browser execution disabled.
+
 ## Tracked remaining features
 
-The shared native/caller profile bridge is [#647](https://github.com/miaskiewicz/turbo-surf/issues/647).
-Measured full-profile/UA-CH reconciliation is [#648](https://github.com/miaskiewicz/turbo-surf/issues/648).
+Measured full-profile/UA-CH reconciliation remains
+[#648](https://github.com/miaskiewicz/turbo-surf/issues/648); automatic profile
+selection/application remains [#649](https://github.com/miaskiewicz/turbo-surf/issues/649).
 The current major check is implemented; a native158/browser159 mismatch stays visible.
 
 Shared HTTP/HTTPS and SOCKS4/5 routes use the configured endpoint, including

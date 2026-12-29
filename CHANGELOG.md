@@ -2,6 +2,16 @@
 
 ## [0.8.11] - Unreleased
 
+- Bind bounded classic diagnostics to the selected
+  fetched origin and isolated cookie/Web Storage snapshot, with no live writeback
+  (#645). See [diagnostic context](docs/MCP-CRAWL-STRATEGY.md#diagnostic-context).
+- Pass explicit session render identities through
+  diagnostics and normal MCP render/evaluation paths; isolate static-cache owners
+  (#646). Keep the standalone API's explicit legacy fallback.
+- Add the versioned managed profile envelope with basic
+  observations and explicit unsupported/mismatch reports (#647). Reports retain
+  `certified:false`; custom BYO commands and browser opt-in remain explicit.
+
 - Route native CSP reports and WebSockets through the configured HTTP/HTTPS or
   SOCKS proxy (#651–#653). Keep HTTP reports in forward mode and WebSocket
   upgrades behind CONNECT for HTTP/HTTPS proxies, with separate proxy/target TLS

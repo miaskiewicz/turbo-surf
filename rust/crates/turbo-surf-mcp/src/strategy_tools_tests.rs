@@ -615,3 +615,229 @@ async fn vendor_denial_with_opt_in_but_no_browser_reports_the_actual_failed_atte
         1
     );
 }
+
+fn flow(session: &Session) -> Flow {
+    Flow {
+        fetched: inspect(session, 200).unwrap(),
+        rendered: None,
+        replayed: None,
+        steps: Vec::new(),
+        env: None,
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn actual_probe_context_metadata_survives_strategy_projection_without_claiming_full_execution(
+) {
+    let mut session = session();
+    session.strategy.probe = true;
+    session.ua = Some("ContextRequestAgent".into());
+    session.fingerprint = r#"{"userAgent":"ContextNavigatorAgent"}"#.into();
+    session.load(
+        "https://context.test/final/page",
+        "<script>navigator.userAgent;</script>",
+    );
+    let mut collected = flow(&session);
+    probe(
+        &mut session,
+        &mut collected,
+        tokio::time::Instant::now() + Duration::from_secs(5),
+    )
+    .await;
+    let result = output(&session, collected).unwrap();
+    let context = &result["environmentReadContext"];
+    assert_eq!(context["samePageOriginAndFingerprint"], true, "{result}");
+    assert_eq!(context["completeScriptExecutionVerified"], false);
+    assert_eq!(context["bindingTime"], "diagnostic admission");
+    assert_eq!(context["snapshot"], result["environmentReads"]["context"]);
+    assert_eq!(
+        context["snapshot"]["url"],
+        "https://context.test/final/page"
+    );
+    assert_eq!(
+        context["snapshot"]["identity"]["effectiveNavigatorUA"],
+        "ContextNavigatorAgent"
+    );
+    assert_eq!(
+        context["snapshot"]["identity"]["requestUA"],
+        "ContextRequestAgent"
+    );
+    assert_eq!(result["environmentReads"]["bounded"], true);
+    assert!(result["environmentReads"]["accesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["prop"] == "userAgent"));
+    for metadata in [
+        Value::Null,
+        json!({"execution":"other"}),
+        json!({"execution":"bounded-classic-program","cookieEffects":"imported"}),
+        json!({"execution":"bounded-classic-program","cookieEffects":"isolated-discarded","liveStateImported":true}),
+    ] {
+        let mut partial = flow(&session);
+        partial.env = Some(reads(json!({"context":metadata})));
+        let result = output(&session, partial).unwrap();
+        assert_eq!(
+            result["environmentReadContext"]["samePageOriginAndFingerprint"],
+            false
+        );
+        assert_eq!(result["environmentReadContext"]["snapshot"], metadata);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expired_navigation_deadline_is_not_replaced_with_a_fresh_diagnostic_budget() {
+    let server = Server::start().await;
+    let mut session = session();
+    session.strategy.probe = true;
+    session.strategy.deadline_ms = 120_000;
+    session.load(
+        &format!("{}/selected/page", server.base),
+        "<script src=/never></script>",
+    );
+    let mut collected = flow(&session);
+    probe(
+        &mut session,
+        &mut collected,
+        tokio::time::Instant::now() - Duration::from_secs(1),
+    )
+    .await;
+    assert!(collected.env.is_none());
+    assert_eq!(collected.steps.len(), 1);
+    assert_eq!(collected.steps[0]["via"], "probe");
+    assert_eq!(collected.steps[0]["ok"], false);
+    assert!(collected.steps[0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("deadline"));
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(session.requests.is_empty());
+    assert_eq!(session.jar.size(), 0);
+    assert_eq!(session.strategy.deadline_ms, 120_000);
+}
+
+struct NoLaunchSolver(Arc<std::sync::atomic::AtomicUsize>);
+#[async_trait::async_trait]
+impl turbo_surf_core::challenge::ChallengeSolver for NoLaunchSolver {
+    async fn solve(
+        &self,
+        _challenge: &turbo_surf_core::challenge::Challenge,
+        _context: &turbo_surf_core::challenge::SolveContext,
+    ) -> Result<turbo_surf_core::challenge::SolvedToken, turbo_surf_core::challenge::SolveError>
+    {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(turbo_surf_core::challenge::SolveError::Http(
+            "quiet navigation entered its configured solver".into(),
+        ))
+    }
+    fn name(&self) -> &'static str {
+        "no-launch-control"
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn quiet_navigation_never_enters_the_configured_solver_and_restores_its_registration() {
+    let server = Server::start().await;
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut session = session();
+    session.mode = "secure".into();
+    session.solver = Some(Box::new(NoLaunchSolver(calls.clone())));
+    {
+        let mut quiet = Navigation::enter(&mut session, "no-js", true, None);
+        let response = quiet
+            .goto(&format!("{}/vendor-denied", server.base))
+            .await
+            .unwrap();
+        assert_eq!(response["status"], 403);
+        assert!(quiet.solver.is_none());
+        assert_eq!(quiet.mode, "no-js");
+    }
+    assert_eq!(session.mode, "secure");
+    assert_eq!(session.solver.as_ref().unwrap().name(), "no-launch-control");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!session.sidecar.configured());
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+    assert!(server.requests.lock().unwrap()[0].starts_with("GET /vendor-denied "));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expired_probe_cannot_admit_a_new_native_render_or_cookie_write() {
+    const MARKED:&str="<body><main id=app></main><script>document.cookie='render_entered=yes; Path=/';document.getElementById('app').textContent='This actual native script fills the selected page with usable content and a real visible cookie. The expired path must never run this program.';</script></body>";
+    let server = Server::start().await;
+    let url = format!("{}/admission", server.base);
+    let mut control = session();
+    control.strategy.probe = true;
+    control.load(&url, MARKED);
+    let mut control_flow = flow(&control);
+    browserless(
+        &mut control,
+        &mut control_flow,
+        200,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+    assert!(
+        control
+            .jar
+            .cookie_header(&url, now_ms())
+            .contains("render_entered=yes"),
+        "positive control must really enter native rendering"
+    );
+    assert!(control_flow.rendered.as_ref().is_some_and(Signals::usable));
+    let mut expired = session();
+    expired.strategy.probe = true;
+    expired.load(&url, MARKED);
+    let before_html = crate::serialize_doc(expired.tree().unwrap());
+    let before_cookies = expired.jar.storage_state();
+    let before_history = expired.dom_history.len();
+    let mut collected = flow(&expired);
+    let error = browserless(
+        &mut expired,
+        &mut collected,
+        200,
+        tokio::time::Instant::now() - Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("deadline"), "{error}");
+    assert!(collected.rendered.is_none());
+    assert_eq!(collected.steps.len(), 1);
+    assert_eq!(collected.steps[0]["via"], "probe");
+    assert_eq!(collected.steps[0]["ok"], false);
+    assert!(collected.steps[0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("deadline"));
+    assert_eq!(expired.jar.storage_state(), before_cookies);
+    assert_eq!(crate::serialize_doc(expired.tree().unwrap()), before_html);
+    assert_eq!(expired.dom_history.len(), before_history);
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expired_replay_is_rejected_before_navigation_or_http_admission() {
+    let server = Server::start().await;
+    let mut session = session();
+    session.mode = "auto".into();
+    session.load(
+        &format!("{}/replay", server.base),
+        "<main>Existing selected DOM</main>",
+    );
+    let before = crate::serialize_doc(session.tree().unwrap());
+    let mut collected = flow(&session);
+    let error = plain_replay(
+        &mut session,
+        &mut collected,
+        tokio::time::Instant::now() - Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("deadline"), "{error}");
+    assert_eq!(session.mode, "auto");
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), before);
+    assert!(session.requests.is_empty());
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(collected.steps.is_empty());
+    assert!(collected.replayed.is_none());
+}

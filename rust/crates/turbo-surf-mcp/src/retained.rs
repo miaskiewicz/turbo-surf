@@ -116,6 +116,7 @@ pub(crate) struct Address {
 pub(crate) struct Open {
     pub init_scripts: Vec<turbo_surf_render::InitScript>,
     pub timezone: crate::timezone_tools::Selection,
+    pub identity: Option<Arc<turbo_surf_render::RenderIdentity>>,
     pub html: String,
     pub budget_ms: u64,
     pub initial_hydration_budget_ms: Option<u64>,
@@ -535,6 +536,7 @@ impl Owner {
             PageSessionOptions {
                 init_scripts: options.init_scripts,
                 timezone: options.timezone.get(),
+                identity: options.identity,
                 window_timer_mode: WindowTimerMode::RealTime,
                 initial_hydration_goal: turbo_surf_render::InitialHydrationGoal::Load,
                 initial_hydration_budget_ms: Some(
@@ -1697,6 +1699,7 @@ mod lifecycle_tests {
         Open {
             init_scripts: vec![],
             timezone: Default::default(),
+            identity: None,
             html: "<p>ready</p>".into(),
             budget_ms: 5000,
             initial_hydration_budget_ms: None,
@@ -2247,6 +2250,7 @@ mod lifecycle_tests {
         Open {
             init_scripts: vec![],
             timezone: Default::default(),
+            identity: None,
             html: MOUSE_PAGE.into(),
             ..options()
         }

@@ -1,5 +1,8 @@
 //! Resource-bounded environment-read diagnostics for automatic navigation.
 use crate::Session;
+use std::time::{Duration, Instant};
+#[path = "strategy_probe_snapshot.rs"]
+mod snapshot;
 use serde_json::Value;
 use turbo_dom_parser::rtdom::{tree::Handle, NodeRef, Tree};
 use turbo_surf_core::net::{fetch_html, FetchOptions, FetchResult};
@@ -152,8 +155,29 @@ fn response_allowed(response: &FetchResult) -> Result<(), String> {
     }
     Ok(())
 }
+fn policy_available(tree: &Tree, headers: &[(String, String)]) -> Result<(), String> {
+    let header_policy = headers.iter().any(|(name, _)| {
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "content-security-policy" | "content-security-policy-report-only"
+        )
+    });
+    let meta_policy = tree.query_selector_all("meta").iter().any(|&node| {
+        tree.get_attribute(node, "http-equiv").is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "content-security-policy" | "content-security-policy-report-only"
+            )
+        })
+    });
+    if header_policy || meta_policy {
+        return Err("Automatic environment probe unavailable for CSP documents; native policy diagnostic admission is not certified".into());
+    }
+    Ok(())
+}
+
 async fn fetch_script(
-    session: &mut Session,
+    snapshot: &mut snapshot::Snapshot,
     url: &str,
     remaining: usize,
 ) -> Result<String, String> {
@@ -162,37 +186,48 @@ async fn fetch_script(
             "Automatic environment probe exhausted aggregate script budget before fetch".into(),
         );
     }
-    session.requests.push(url.into());
-    let profile = session.profile_for(url);
-    let effects = session.browsing_storage.response_storage_effects();
-    let headers = session.request_headers_for(url);
+    if snapshot.deadline <= Instant::now() {
+        return Err("Automatic environment probe deadline exceeded before source fetch".into());
+    }
+    let seed = snapshot
+        .seeds
+        .get(url)
+        .ok_or("Automatic environment probe source was not in the admitted snapshot")?;
+    snapshot.requests.push(url.into());
+    let effects = snapshot.storage.response_storage_effects();
+    let headers = snapshot.storage.request_headers(seed.headers.clone());
+    let mut context =
+        RequestContext::resource(&snapshot.url, Destination::Script, RequestMode::NoCors);
+    context.apply_referrer_policy_headers(&snapshot.response_headers);
+    let credentials = snapshot.storage.http_credentials();
     let options = FetchOptions {
         max_bytes: Some(remaining + 1),
         allow_non_html: true,
         response_side_effects: Some(effects.as_ref()),
-        context: Some(RequestContext::resource(
-            &session.url,
-            Destination::Script,
-            RequestMode::NoCors,
-        )),
-        network_access: Some(session.client_hints.network_conditions().access()),
-        client_hints: Some(&session.client_hints),
+        context: Some(context),
+        network_access: Some(snapshot.hints.network_conditions().access()),
+        client_hints: Some(&snapshot.hints),
         headers,
-        jar: Some(&mut session.jar),
-        profile: Some(&profile),
+        jar: Some(&mut snapshot.jar),
+        profile: Some(&seed.profile),
+        http_credentials: credentials.as_ref(),
         now: crate::sidecar_tools::now_ms(),
         ..Default::default()
     };
-    let response = fetch_html(url, options)
-        .await
-        .map_err(|error| error.to_string())?;
+    let response = tokio::time::timeout_at(
+        tokio::time::Instant::from_std(snapshot.deadline),
+        fetch_html(url, options),
+    )
+    .await
+    .map_err(|_| "Automatic environment probe source deadline exceeded")?
+    .map_err(|error| error.to_string())?;
     response_allowed(&response)?;
     if response.html.len() > remaining {
         return Err("Automatic environment probe exceeds 1 MiB aggregate script budget".into());
     }
     Ok(response.html)
 }
-async fn program(session: &mut Session, plan: Plan) -> Result<String, String> {
+async fn program(snapshot: &mut snapshot::Snapshot, plan: Plan) -> Result<String, String> {
     let mut remaining = MAX_SOURCE - plan.reserved;
     let mut output = String::with_capacity(plan.reserved);
     for (index, source) in plan.scripts.into_iter().enumerate() {
@@ -202,7 +237,7 @@ async fn program(session: &mut Session, plan: Plan) -> Result<String, String> {
         match source {
             Source::Inline(text) => output.push_str(&text),
             Source::External { url, suffix } => {
-                let text = fetch_script(session, &url, remaining).await?;
+                let text = fetch_script(snapshot, &url, remaining).await?;
                 remaining -= text.len();
                 output.push_str(&text);
                 output.push_str(&suffix);
@@ -213,14 +248,69 @@ async fn program(session: &mut Session, plan: Plan) -> Result<String, String> {
 }
 
 pub(super) async fn probe(session: &mut Session) -> Result<Value, String> {
-    let html = crate::serialize_doc(session.tree()?);
+    let deadline = Instant::now() + Duration::from_millis(session.strategy.deadline_ms);
+    probe_until(session, deadline).await
+}
+
+pub(super) async fn probe_until(session: &Session, deadline: Instant) -> Result<Value, String> {
+    let tree = session.tree()?;
+    let html = crate::serialize_doc(tree);
     if html.len() > MAX_HTML {
         return Err("Automatic environment probe exceeds 4 MiB document budget".into());
     }
-    let sources = plan(session.tree()?, &session.url)?;
-    let source = program(session, sources).await?;
-    let report = turbo_surf_render::probe_globals(&html, &source)?;
-    serde_json::to_value(report).map_err(|error| error.to_string())
+    policy_available(tree, &session.response_headers)?;
+    let sources = plan(tree, &session.url)?;
+    let mut snapshot = snapshot::capture(session, html, &sources, deadline)?;
+    let source = program(&mut snapshot, sources).await?;
+    execute(snapshot, source).await
+}
+
+/// A fetched analysis program keeps its selected identity without collecting page scripts twice.
+pub(super) async fn probe_program(
+    session: &Session,
+    html: &str,
+    source: &str,
+) -> Result<Value, String> {
+    if html.len() > MAX_HTML || source.len() > MAX_SOURCE {
+        return Err("Automatic environment probe exceeds document or source budget".into());
+    }
+    let tree = Tree::parse(html);
+    policy_available(session.tree()?, &session.response_headers)?;
+    policy_available(&tree, &session.response_headers)?;
+    let deadline = Instant::now() + Duration::from_millis(session.strategy.deadline_ms);
+    let empty = Plan {
+        scripts: Vec::new(),
+        reserved: 0,
+    };
+    let snapshot = snapshot::capture(session, html.to_owned(), &empty, deadline)?;
+    execute(snapshot, source.to_owned()).await
+}
+
+async fn execute(snapshot: snapshot::Snapshot, source: String) -> Result<Value, String> {
+    let mut provenance = snapshot.provenance.clone();
+    provenance["sourceRequests"] = serde_json::json!(snapshot.requests.len());
+    let context = turbo_surf_render::ProbeContext {
+        html: snapshot.html,
+        url: snapshot.url,
+        cookies: snapshot.jar.storage_state(),
+        ua: snapshot
+            .identity
+            .request_user_agent()
+            .unwrap_or_default()
+            .to_owned(),
+        client_hints: snapshot.hints,
+        response_headers: snapshot.response_headers,
+        storage: snapshot.storage,
+        response_metadata: snapshot.response_metadata,
+        options: snapshot.options,
+        deadline: snapshot.deadline,
+        program: source,
+        event_log: None,
+    };
+    let report = turbo_surf_render::probe_globals_with_context(context).await?;
+    let mut report = serde_json::to_value(report).map_err(|error| error.to_string())?;
+    report["context"] = provenance;
+    Ok(report)
 }
 
 #[cfg(test)]

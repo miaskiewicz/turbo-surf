@@ -7,6 +7,28 @@ import { fileURLToPath } from "node:url";
 import { cli, legacyConfig, legacyRequest, legacyResult, readLegacyInput } from "./legacy.mjs";
 import { LIMITS } from "./managed.mjs";
 
+const PROFILE = Object.freeze({
+  version: 1,
+  native: { chromeMajor: 158, fullVersion: "158.0.8127.108" },
+  userAgent: "Chrome/158",
+  acceptLanguage: "en-US",
+  platform: "Linux x86_64",
+  deviceScaleFactor: 1,
+  userAgentData: {
+    brands: [{ brand: "Chromium", version: "158" }],
+    fullVersionList: [{ brand: "Chromium", version: "158.0.8127.108" }],
+    platform: "Linux",
+    platformVersion: "",
+    architecture: "x86",
+    bitness: "64",
+    model: "",
+    mobile: false,
+    wow64: false,
+  },
+  requested: {},
+  unsupported: [],
+  provenance: { userAgent: "session-header" },
+});
 const TARGET = "https://app.example.test/app/page";
 const COOKIE = Object.freeze({
   name: "session",
@@ -240,6 +262,8 @@ test("malformed response, cross-origin final URL and invalid clock fail explicit
 
 function browserFixture(options = {}) {
   const calls = [];
+  const commands = [];
+  const launches = [];
   const page = new EventEmitter();
   const frame = {};
   const navigation = {
@@ -247,7 +271,7 @@ function browserFixture(options = {}) {
     status: () => options.status ?? 200,
     request: () => ({
       isNavigationRequest: () => true,
-      allHeaders: async () => ({ "user-agent": "Chrome/158" }),
+      allHeaders: async () => options.headers ?? { "user-agent": "Chrome/158" },
     }),
   };
   Object.assign(page, {
@@ -258,11 +282,19 @@ function browserFixture(options = {}) {
       page.emit("response", navigation);
       return navigation;
     },
-    evaluate: async (fn) =>
-      fn.name === "browserProfile" ? { webdriver: false } : "<main>Useful page</main>",
+    evaluate: async (fn) => {
+      if (fn.name === "browserProfile") return { webdriver: false };
+      if (fn.name === "profileObservations") return options.observations ?? {};
+      return "<main>Useful page</main>";
+    },
   });
   const context = {
     pages: () => [page],
+    newCDPSession: async () => ({
+      send: async (method, params) => {
+        commands.push([method, params]);
+      },
+    }),
     browser: () => ({ version: () => "159.0.8154.112" }),
     cookies: async () => options.cookies ?? [COOKIE],
     close: async () => {
@@ -276,13 +308,14 @@ function browserFixture(options = {}) {
     },
     libraryVersion: () => "1.59.4",
     chromium: async () => ({
-      launchPersistentContext: async () => {
+      launchPersistentContext: async (_profile, options) => {
         calls.push("launch");
+        launches.push(options);
         return context;
       },
     }),
   };
-  return { calls, deps };
+  return { calls, deps, commands, launches };
 }
 
 function ioFixture(input) {
@@ -452,4 +485,62 @@ test("full legacy records preserve expiry and deletion without minting expired t
     () => legacyResult(response({ cookies: cookies.slice(1) }), TARGET, 1000),
     /no_live_applicable_cookie/,
   );
+});
+
+test("legacy managed adapter passes only an optional validated shared profile", async () => {
+  const parsed = legacyRequest({ url: TARGET, profile: PROFILE });
+  assert.deepEqual(parsed.profile, PROFILE);
+  assert.equal(parsed.userAgent, PROFILE.userAgent);
+  assert.equal(parsed.headers["accept-language"], PROFILE.acceptLanguage);
+  assert.notEqual(parsed.profile.userAgentData, PROFILE.userAgentData);
+  assert.equal(legacyRequest({ url: TARGET, profile: null }).profile, undefined);
+  assert.equal(legacyRequest({ url: TARGET }).profile, undefined);
+  assert.throws(
+    () => legacyRequest({ url: TARGET, profile: PROFILE, userAgent: "Chrome/159" }),
+    /conflicting_profile_user_agent/,
+  );
+  const f = browserFixture();
+  const { io, output } = ioFixture(
+    JSON.stringify({ url: TARGET, profile: { ...PROFILE, version: 99 } }),
+  );
+  const deps = {
+    ...f.deps,
+    makeProfile: async () => {
+      assert.fail("invalid profile started a browser profile");
+    },
+  };
+  assert.equal(await cli(["--browser", "/owned/chrome"], io, deps), 1);
+  assert.equal(output.stdout, "");
+  assert.equal(output.stderr, "legacy_sidecar: navigation_failed\n");
+  assert.equal(f.calls.length, 0);
+});
+
+test("legacy profile reaches managed CDP while its real token envelope is retained", async () => {
+  const f = browserFixture({
+    headers: { "user-agent": PROFILE.userAgent, "accept-language": PROFILE.acceptLanguage },
+    observations: {
+      userAgent: PROFILE.userAgent,
+      platform: PROFILE.platform,
+      deviceScaleFactor: 1,
+    },
+  });
+  const { io, output } = ioFixture(JSON.stringify({ url: TARGET, profile: PROFILE, waitMs: 0 }));
+  assert.equal(await cli(["--browser", "/owned/chrome"], io, f.deps), 0);
+  assert.equal(f.launches[0].userAgent, PROFILE.userAgent);
+  assert.deepEqual(
+    f.commands.map(([method]) => method),
+    ["Emulation.setUserAgentOverride", "Emulation.setDeviceMetricsOverride"],
+  );
+  assert.deepEqual(f.commands[0][1].userAgentMetadata, PROFILE.userAgentData);
+  const value = JSON.parse(output.stdout);
+  assert.equal(value.protocol, "managed-legacy-v1");
+  assert.deepEqual(value.cookies, { session: "issued" });
+  assert.deepEqual(value.cookieRecords, [COOKIE]);
+  assert.equal(value.ttlMs, null);
+  assert.equal(value.identity.profileApplication.requested.native.chromeMajor, 158);
+  assert.equal(value.identity.profileApplication.observed.browserVersion, "159.0.8154.112");
+  assert.equal(value.identity.profileApplication.certified, false);
+  assert.equal(value.identity.profileMatch, false);
+  assert.deepEqual(f.calls, ["launch", "close", "remove"]);
+  assert.equal(output.stderr, "");
 });

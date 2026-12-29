@@ -231,7 +231,7 @@ fn reads(report: Value) -> Value {
             .collect::<Vec<_>>())
     }
     json!({"accesses": rows(report.get("accesses")), "shim_needed":rows(report.get("shim_needed")),
-        "bounded":true,"maxRecordsPerList":128,"maxRecordBytes":1024})
+        "bounded":true,"maxRecordsPerList":128,"maxRecordBytes":1024,"context":report.get("context").cloned().unwrap_or(Value::Null)})
 }
 
 struct Flow {
@@ -261,18 +261,23 @@ impl Flow {
             || self.fetched.usable()
     }
 }
-async fn probe(session: &mut Session, flow: &mut Flow) {
+async fn probe(session: &mut Session, flow: &mut Flow, deadline: tokio::time::Instant) {
     if !session.strategy.probe {
         return;
     }
-    match crate::strategy_probe::probe(session).await {
+    match crate::strategy_probe::probe_until(session, deadline.into_std()).await {
         Ok(report) => flow.env = Some(reads(report)),
         Err(error) => flow
             .steps
             .push(json!({"via":"probe","ok":false,"error":error_text(&error)})),
     }
 }
-async fn plain_replay(session: &mut Session, flow: &mut Flow) -> Result<u16, String> {
+async fn plain_replay(
+    session: &mut Session,
+    flow: &mut Flow,
+    deadline: tokio::time::Instant,
+) -> Result<u16, String> {
+    remaining_ms(deadline)?;
     let target = session.url.clone();
     let mut navigation = Navigation::enter(session, "no-js", true, None);
     let response = navigation.fetch_into(&target, None, None).await?;
@@ -290,12 +295,14 @@ async fn browserless(
     session: &mut Session,
     flow: &mut Flow,
     original_status: u16,
+    deadline: tokio::time::Instant,
 ) -> Result<u16, String> {
     if flow.fetched.scripts == 0 {
         return Ok(original_status);
     }
     let before = cookie_stamp(session)?;
-    probe(session, flow).await;
+    probe(session, flow, deadline).await;
+    remaining_ms(deadline)?;
     let rendered = session.render_current().await;
     let status = status(session, original_status);
     match rendered {
@@ -310,7 +317,7 @@ async fn browserless(
             .push(json!({"via":"render","ok":false,"error":error_text(&error)})),
     }
     if !flow.usable() && cookie_stamp(session)? != before {
-        return plain_replay(session, flow).await;
+        return plain_replay(session, flow, deadline).await;
     }
     Ok(status)
 }
@@ -377,8 +384,17 @@ fn output(session: &Session, flow: Flow) -> Result<Value, String> {
     result["signals"]["initialFetch"] = json!(flow.fetched);
     result["signals"]["nativeReplay"] = json!(flow.replayed);
     result["attempts"] = json!(flow.steps);
+    let context = flow
+        .env
+        .as_ref()
+        .and_then(|report| report.get("context"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let bound = context["execution"] == "bounded-classic-program"
+        && context["cookieEffects"] == "isolated-discarded"
+        && context["liveStateImported"] == false;
     result["environmentReads"] = flow.env.unwrap_or(Value::Null);
-    result["environmentReadContext"] = json!({"whenPresent":"isolated classic-script diagnostic","completeScriptExecutionVerified":false,"samePageOriginAndFingerprint":false,"readsAreObservedNotExhaustive":true});
+    result["environmentReadContext"] = json!({"whenPresent":"isolated classic-script diagnostic","completeScriptExecutionVerified":false,"samePageOriginAndFingerprint":bound,"bindingTime":"diagnostic admission","snapshot":context,"readsAreObservedNotExhaustive":true});
     result["sidecarOptIn"] = json!(session.strategy.allow_browser);
     if decision.mode == Mode::Blocked {
         result["escalation"] = if session.strategy.allow_browser {
@@ -408,7 +424,7 @@ async fn run_after_fetch(
         .push(json!({"via":"fetch","ok":flow.fetched.usable(),"status":initial_status}));
     let mut status = initial_status;
     if !flow.usable() {
-        status = browserless(session, &mut flow, initial_status).await?;
+        status = browserless(session, &mut flow, initial_status, deadline).await?;
     }
     if !flow.usable() && flow.decision().mode == Mode::Blocked {
         status = sidecar(session, &mut flow, deadline, status).await?;

@@ -134,6 +134,8 @@ pub struct SidecarRequest {
     pub cookies: Vec<SidecarCookie>,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::browser_profile::BrowserProfileV1>,
 }
 
 fn default_timeout() -> u64 {
@@ -155,6 +157,7 @@ impl SidecarRequest {
             wait_ms: default_wait(),
             cookies: Vec::new(),
             headers: BTreeMap::new(),
+            profile: None,
         }
     }
 
@@ -172,14 +175,43 @@ impl SidecarRequest {
         if let Some(value) = &self.vendor {
             printable(value, 128, "vendor")?;
         }
+        self.validate_proxy_target(&url)?;
+        validate_headers(&self.headers, false)?;
+        self.validate_profile()?;
+        convert_cookies(&url, &self.cookies)?;
+        Ok(())
+    }
+    fn validate_proxy_target(&self, url: &Url) -> Result<(), String> {
         if let Some(value) = &self.proxy {
             let proxy = validate_proxy(value)?;
             if proxy.scheme() == "socks4" && matches!(url.host(), Some(url::Host::Ipv6(_))) {
                 return Err("sidecar: SOCKS4 requires an IPv4 target".into());
             }
         }
-        validate_headers(&self.headers, false)?;
-        convert_cookies(&url, &self.cookies)?;
+        Ok(())
+    }
+
+    fn validate_profile(&self) -> Result<(), String> {
+        if let Some(profile) = &self.profile {
+            profile.validate()?;
+            if self
+                .user_agent
+                .as_ref()
+                .is_some_and(|ua| ua != &profile.user_agent)
+            {
+                return Err("sidecar: profile conflicts with legacy userAgent".into());
+            }
+            for (name, value) in &self.headers {
+                let expected = match name.to_ascii_lowercase().as_str() {
+                    "user-agent" => Some(&profile.user_agent),
+                    "accept-language" => Some(&profile.accept_language),
+                    _ => None,
+                };
+                if expected.is_some_and(|expected| expected != value) {
+                    return Err("sidecar: profile conflicts with identity header".into());
+                }
+            }
+        }
         Ok(())
     }
 }

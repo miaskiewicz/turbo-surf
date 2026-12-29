@@ -14,7 +14,16 @@ import {
   run,
 } from "./managed.mjs";
 
-const KEYS = new Set(["version", "url", "vendor", "userAgent", "proxy", "timeoutMs", "waitMs"]);
+const KEYS = new Set([
+  "version",
+  "url",
+  "vendor",
+  "userAgent",
+  "proxy",
+  "timeoutMs",
+  "waitMs",
+  "profile",
+]);
 
 function fail(code) {
   throw new Error(`legacy_sidecar: ${code}`);
@@ -24,7 +33,7 @@ export function legacyRequest(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("invalid_request");
   if (Object.keys(value).some((key) => !KEYS.has(key))) fail("unknown_request_field");
   const modern = { version: value.version === undefined ? 1 : value.version, url: value.url };
-  for (const key of ["vendor", "userAgent", "proxy", "timeoutMs", "waitMs"]) {
+  for (const key of ["vendor", "userAgent", "proxy", "timeoutMs", "waitMs", "profile"]) {
     if (value[key] !== undefined && value[key] !== null) modern[key] = value[key];
   }
   return parseRequest(modern);

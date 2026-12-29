@@ -157,6 +157,10 @@ pub trait ChallengeSolver: Send + Sync {
         })
     }
     fn name(&self) -> &'static str;
+    /// Exact selected browser command; other providers grant no capability.
+    fn browser_command(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Runs a challenge's *own* JavaScript and returns the answer it computes — the
@@ -596,11 +600,38 @@ impl ChallengeSolver for HyperSolver {
 /// token's IP/JA3 binding holds on replay.
 pub struct BrowserSolver {
     cmd: String,
+    profile: Option<crate::browser_profile::BrowserProfileV1>,
+}
+
+/// A profile-aware managed solve retains its per-call observation report.
+pub struct BrowserSolveReport {
+    pub scoped: ScopedToken,
+    pub identity: Option<crate::browser_sidecar::SidecarIdentity>,
 }
 
 impl BrowserSolver {
     pub fn new(cmd: String) -> Self {
-        Self { cmd }
+        Self { cmd, profile: None }
+    }
+
+    /// Explicit host opt-in; arbitrary BYO commands retain the old envelope.
+    pub fn with_profile(
+        cmd: String,
+        profile: crate::browser_profile::BrowserProfileV1,
+    ) -> Result<Self, SolveError> {
+        profile.validate().map_err(SolveError::Parse)?;
+        Ok(Self {
+            cmd,
+            profile: Some(profile),
+        })
+    }
+
+    pub async fn solve_profiled(
+        &self,
+        ch: &Challenge,
+        ctx: &SolveContext,
+    ) -> Result<BrowserSolveReport, SolveError> {
+        browser_solver_compat::solve_reported(self, ch, ctx).await
     }
 }
 
@@ -608,6 +639,10 @@ impl BrowserSolver {
 impl ChallengeSolver for BrowserSolver {
     fn name(&self) -> &'static str {
         "browser"
+    }
+
+    fn browser_command(&self) -> Option<&str> {
+        Some(&self.cmd)
     }
 
     async fn solve(&self, ch: &Challenge, ctx: &SolveContext) -> Result<SolvedToken, SolveError> {

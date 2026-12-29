@@ -240,7 +240,10 @@ async fn real_external_probe_keeps_headers_cookies_and_diagnostic_guest_state_se
     let cookies = session
         .jar
         .cookie_header(&session.url, crate::sidecar_tools::now_ms());
-    assert!(cookies.contains("from_script=server"));
+    assert!(
+        !cookies.contains("from_script=server"),
+        "diagnostic source response cookies must stay isolated"
+    );
     assert!(!cookies.contains("probe_guest"));
     assert!(!report.to_string().contains("server") && !report.to_string().contains("seed=yes"));
 }
@@ -262,29 +265,28 @@ async fn preflight_count_and_inline_limits_stop_before_any_fetch() {
     let mut session = loaded(&server.base, &"<script></script>".repeat(MAX_SCRIPTS));
     let prepared = plan(session.tree().unwrap(), &session.url).unwrap();
     assert_eq!(prepared.scripts.len(), MAX_SCRIPTS);
-    let source = program(&mut session, prepared).await.unwrap();
+    let mut snapshot = snapshot::capture(
+        &session,
+        crate::serialize_doc(session.tree().unwrap()),
+        &prepared,
+        Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap();
+    let source = program(&mut snapshot, prepared).await.unwrap();
     assert_eq!(
         source,
         turbo_surf_render::SCRIPT_BOUNDARY.repeat(MAX_SCRIPTS - 1)
     );
-    // PROBE_INSTALL records its own setup. A separate document gives a fresh
-    // bootstrap-only control rather than rewrapping the cached probe runtime.
-    let bootstrap = serde_json::to_value(
-        turbo_surf_render::probe_globals("<p>Fresh empty guest control</p>", "").unwrap(),
-    )
-    .unwrap();
-    assert!(bootstrap["accesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| row["target"] == "Proxy"
-            && row["kind"] == "construct"
-            && row["count"].as_u64().is_some_and(|count| count > 0)));
+    // Compare two fresh selected-context runs without guest reads.
+    let mut control = loaded(&server.base, "<p>Fresh empty guest control</p>");
+    let bootstrap = probe(&mut control).await.unwrap();
     let report = probe(&mut session).await.unwrap();
     assert_eq!(
-        report, bootstrap,
-        "empty guest scripts must add no reads to bootstrap activity"
+        report["accesses"], bootstrap["accesses"],
+        "empty scripts must add no observed reads"
     );
+    assert_eq!(report["shim_needed"], bootstrap["shim_needed"]);
+    assert_eq!(report["context"]["execution"], "bounded-classic-program");
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
@@ -411,13 +413,352 @@ async fn base_elements_never_make_probe_guess_a_different_script_resource() {
         "<base href='https://other.invalid/'>",
     ] {
         let mut session = loaded(&server.base, &format!("{base}<script src=app.js></script>"));
+        let base_error = probe(&mut session).await.unwrap_err();
+        assert!(base_error.contains("base element"), "{base_error}");
+        assert!(session.requests.is_empty());
         session.response_headers.push((
             "Content-Security-Policy".into(),
             "base-uri 'self'; script-src 'self'".into(),
         ));
-        let error = probe(&mut session).await.unwrap_err();
-        assert!(error.contains("base") && error.contains("CSP"), "{error}");
+        let policy_error = probe(&mut session).await.unwrap_err();
+        assert!(policy_error.contains("CSP documents"), "{policy_error}");
         assert!(session.requests.is_empty());
     }
     assert!(server.requests.lock().unwrap().is_empty());
+}
+
+fn has_read(report: &Value, name: &str) -> bool {
+    report["accesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["target"] == "navigator" && row["prop"] == name && row["kind"] == "get")
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn actual_origin_cookie_storage_and_identity_match_normal_render_without_importing_probe_writes(
+) {
+    let server = Server::start().await;
+    let url = format!("{}/account/page", server.base);
+    let mut session = loaded(&url, "<body></body>");
+    session.ua = Some("SelectedRequestAgent".into());
+    session.fingerprint = r#"{"userAgent":"SelectedNavigatorAgent","platform":"SnapshotOS","languages":["fr-FR"],"locale":"fr-FR"}"#.into();
+    session
+        .browsing_storage
+        .configure_emulation(r#"{"locale":"de-DE"}"#)
+        .unwrap();
+    session.jar.set_from_response(
+        &url,
+        &[
+            "visible=one; Path=/account".into(),
+            "hidden=private-secret; HttpOnly; Path=/".into(),
+            "wrong_path=private-path; Path=/elsewhere".into(),
+            "expired=old; Max-Age=0; Path=/".into(),
+        ],
+        crate::sidecar_tools::now_ms(),
+    );
+    session
+        .jar
+        .add("foreign", "private-foreign", "other.test", "/", None);
+    let normal = session.render_script("<body></body>", &url,
+        "localStorage.setItem('local','selected');sessionStorage.setItem('tab','selected');document.body.setAttribute('data-ua',navigator.userAgent);document.body.setAttribute('data-platform',navigator.platform);document.body.setAttribute('data-language',navigator.language);document.body.setAttribute('data-cookie',document.cookie);").await.unwrap();
+    assert!(
+        normal.contains("data-ua=\"SelectedNavigatorAgent\"")
+            && normal.contains("data-platform=\"SnapshotOS\"")
+            && normal.contains("data-language=\"de-DE\""),
+        "{normal}"
+    );
+    assert!(
+        normal.contains("visible=one")
+            && !normal.contains("private-secret")
+            && !normal.contains("private-path")
+            && !normal.contains("private-foreign"),
+        "{normal}"
+    );
+    let script = format!(
+        r#"<body><script>
+if(location.href==={}&&location.origin==={}&&document.URL==={}&&document.cookie.includes('visible=one')&&!document.cookie.includes('hidden=')&&!document.cookie.includes('wrong_path=')&&!document.cookie.includes('expired=')&&!document.cookie.includes('foreign='))navigator.selectedOriginCookieProof;
+if(localStorage.getItem('local')==='selected'&&sessionStorage.getItem('tab')==='selected')navigator.selectedStorageProof;
+if(navigator.userAgent==='SelectedNavigatorAgent'&&navigator.platform==='SnapshotOS'&&navigator.language==='de-DE'&&navigator.languages[0]==='de-DE')navigator.selectedIdentityProof;
+document.cookie='probe_write=discarded; Path=/';localStorage.setItem('local','diagnostic');sessionStorage.setItem('tab','diagnostic');
+</script></body>"#,
+        serde_json::json!(url),
+        serde_json::json!(server.base),
+        serde_json::json!(url)
+    );
+    session.load(&url, &script);
+    let cookie_before = session.jar.storage_state();
+    let storage_before = session.browsing_storage.local_storage_state().unwrap();
+    let html_before = crate::serialize_doc(session.tree().unwrap());
+    let report = probe(&mut session).await.unwrap();
+    for name in [
+        "selectedOriginCookieProof",
+        "selectedStorageProof",
+        "selectedIdentityProof",
+    ] {
+        assert!(has_read(&report, name), "missing {name}: {report}");
+    }
+    assert_eq!(session.jar.storage_state(), cookie_before);
+    assert_eq!(
+        session.browsing_storage.local_storage_state().unwrap(),
+        storage_before
+    );
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html_before);
+    assert_eq!(session.url, url);
+    assert_eq!(report["context"]["url"], url);
+    assert_eq!(report["context"]["cookieEffects"], "isolated-discarded");
+    assert_eq!(
+        report["context"]["identity"]["fieldSources"]["languages"],
+        "context-locale"
+    );
+    assert!(!report.to_string().contains("private-secret"));
+    let after = session.render_script("<body></body>", &url, "document.body.setAttribute('data-tab',sessionStorage.getItem('tab'));document.body.setAttribute('data-local',localStorage.getItem('local'));").await.unwrap();
+    assert!(
+        after.contains("data-tab=\"selected\"") && after.contains("data-local=\"selected\""),
+        "{after}"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn named_probe_dispatch_keeps_two_selected_identities_and_jars_isolated_when_interleaved() {
+    let mut root = Session::new();
+    for (name, ua, navigator_ua) in [
+        ("first", "RequestOne", "NavigatorOne"),
+        ("second", "RequestTwo", "NavigatorTwo"),
+    ] {
+        let url = format!("https://{name}.test/account/page");
+        let html = format!(
+            "<script>if(navigator.userAgent==={}&&document.cookie==={})navigator.{}Proof;</script>",
+            serde_json::json!(navigator_ua),
+            serde_json::json!(format!("selected={name}")),
+            name
+        );
+        let mut session = loaded(&url, &html);
+        session.ua = Some(ua.into());
+        session.fingerprint = serde_json::json!({"userAgent":navigator_ua}).to_string();
+        session
+            .jar
+            .add("selected", name, &format!("{name}.test"), "/", None);
+        let normal = session
+            .render_script(
+                "<body></body>",
+                &url,
+                "document.body.setAttribute('data-ua',navigator.userAgent)",
+            )
+            .await
+            .unwrap();
+        assert!(
+            normal.contains(&format!("data-ua=\"{navigator_ua}\"")),
+            "{normal}"
+        );
+        root.named_sessions.insert(name.into(), session);
+    }
+    for name in ["first", "second", "first"] {
+        let report = crate::call_tool(
+            &mut root,
+            "probe",
+            &serde_json::json!({"session_name":name}),
+        )
+        .await
+        .unwrap();
+        assert!(has_read(&report, &format!("{name}Proof")), "{report}");
+        let other = if name == "first" { "second" } else { "first" };
+        assert!(!has_read(&report, &format!("{other}Proof")), "{report}");
+        assert_eq!(
+            report["context"]["url"],
+            format!("https://{name}.test/account/page")
+        );
+    }
+    assert!(root.tree.is_none() && root.jar.size() == 0);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn csp_and_identity_admission_fail_before_any_source_request_or_execution() {
+    let server = Server::start().await;
+    for header in [
+        "Content-Security-Policy",
+        "CONTENT-SECURITY-POLICY-REPORT-ONLY",
+    ] {
+        let mut session = loaded(&server.base, "<script src=/ok></script>");
+        session
+            .response_headers
+            .push((header.into(), "script-src 'none'".into()));
+        assert!(probe(&mut session).await.unwrap_err().contains("CSP"));
+    }
+    for equiv in [
+        " content-security-policy ",
+        "CONTENT-SECURITY-POLICY-REPORT-ONLY",
+    ] {
+        let mut session = loaded(&server.base, &format!("<meta http-equiv='{equiv}' content=\"script-src 'none'\"><script src=/ok></script>"));
+        assert!(probe(&mut session).await.unwrap_err().contains("CSP"));
+    }
+    let mut invalid = loaded(&server.base, "<script src=/ok></script>");
+    invalid.fingerprint = r#"{"userAgent":42}"#.into();
+    assert!(probe(&mut invalid).await.is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(invalid.jar.size(), 0);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn source_snapshot_deadline_and_missing_seed_fail_without_live_or_network_changes() {
+    let server = Server::start().await;
+    let session = loaded(&server.base, "<script src=/ok></script>");
+    let plan = plan(session.tree().unwrap(), &session.url).unwrap();
+    let mut context = snapshot::capture(
+        &session,
+        crate::serialize_doc(session.tree().unwrap()),
+        &plan,
+        Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap();
+    assert!(
+        fetch_script(&mut context, &format!("{}/ok", server.base), 0)
+            .await
+            .unwrap_err()
+            .contains("before fetch")
+    );
+    assert!(
+        fetch_script(&mut context, &format!("{}/unplanned", server.base), 1)
+            .await
+            .unwrap_err()
+            .contains("snapshot")
+    );
+    context.deadline = Instant::now();
+    assert!(
+        fetch_script(&mut context, &format!("{}/ok", server.base), 1)
+            .await
+            .unwrap_err()
+            .contains("deadline")
+    );
+    assert!(probe_until(&session, Instant::now())
+        .await
+        .unwrap_err()
+        .contains("deadline"));
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(session.requests.is_empty());
+}
+
+struct SourcePeer(Option<tokio::task::JoinHandle<()>>);
+impl Drop for SourcePeer {
+    fn drop(&mut self) {
+        if let Some(peer) = self.0.take() {
+            peer.abort();
+        }
+    }
+}
+impl SourcePeer {
+    async fn finish(mut self) {
+        let mut peer = self.0.take().unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(5), &mut peer).await;
+        if result.is_err() {
+            peer.abort();
+            let _ = peer.await;
+            panic!("diagnostic source did not close after cancellation");
+        }
+        result.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn dropping_probe_after_real_source_entry_closes_socket_while_selected_session_stays_alive() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let peer = SourcePeer(Some(tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            assert!(head.len() < 16_384);
+            head.push(socket.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap();
+        assert!(head.starts_with("GET /held HTTP/1.1\r\n"), "{head}");
+        entered.send(()).unwrap();
+        let mut byte = [0];
+        assert!(
+            matches!(socket.read(&mut byte).await, Ok(0)),
+            "source cancellation did not produce clean EOF"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err(),
+            "canceled probe started a later source"
+        );
+    })));
+    let mut session = loaded(
+        &format!("{base}/page"),
+        "<script src=/held></script><script src=/never></script>",
+    );
+    session.jar.add("seed", "selected", "127.0.0.1", "/", None);
+    let cookies = session.jar.storage_state();
+    let html = crate::serialize_doc(session.tree().unwrap());
+    {
+        let work = probe(&mut session);
+        tokio::pin!(work);
+        tokio::select! {
+            result = &mut work => panic!("held source ended before cancellation: {result:?}"),
+            result = ready => result.unwrap(),
+            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("source entry deadline"),
+        }
+    }
+    peer.finish().await;
+    assert_eq!(session.jar.storage_state(), cookies);
+    assert_eq!(crate::serialize_doc(session.tree().unwrap()), html);
+    assert!(session.requests.is_empty());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn unset_identity_uses_registry_defaults_in_normal_render_and_selected_diagnostic() {
+    let expected = turbo_surf_core::fingerprint::default_profile().user_agent;
+    let url = "https://registry.test/page";
+    let html = format!(
+        "<script>if(navigator.userAgent==={})navigator.registryIdentityProof;</script>",
+        serde_json::json!(expected)
+    );
+    let mut session = loaded(url, &html);
+    let normal = session
+        .render_script(
+            "<body></body>",
+            url,
+            "document.body.setAttribute('data-ua',navigator.userAgent)",
+        )
+        .await
+        .unwrap();
+    assert!(
+        normal.contains(&format!("data-ua=\"{expected}\"")),
+        "{normal}"
+    );
+    let report = probe(&mut session).await.unwrap();
+    assert!(has_read(&report, "registryIdentityProof"), "{report}");
+    assert_eq!(
+        report["context"]["identity"]["effectiveNavigatorUA"],
+        expected
+    );
+    assert_eq!(report["context"]["identity"]["globalOverrides"], "excluded");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn selected_analysis_program_rejects_oversize_and_original_document_policy_before_execution()
+{
+    let mut session = loaded("https://analysis.test/page", "<body></body>");
+    assert!(probe_program(&session, "", &"x".repeat(MAX_SOURCE + 1))
+        .await
+        .unwrap_err()
+        .contains("budget"));
+    assert!(probe_program(&session, &"x".repeat(MAX_HTML + 1), "")
+        .await
+        .unwrap_err()
+        .contains("budget"));
+    session.load(
+        "https://analysis.test/page",
+        "<meta http-equiv=content-security-policy content=\"script-src 'none'\">",
+    );
+    assert!(
+        probe_program(&session, "<body>analysis</body>", "navigator.userAgent")
+            .await
+            .unwrap_err()
+            .contains("CSP")
+    );
+    assert!(session.requests.is_empty());
 }

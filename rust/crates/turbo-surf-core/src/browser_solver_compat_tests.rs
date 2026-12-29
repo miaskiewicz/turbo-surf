@@ -1,4 +1,95 @@
 use super::*;
+
+fn registry_profile() -> crate::browser_profile::BrowserProfileV1 {
+    let base = crate::fingerprint::default_profile();
+    let identity = crate::browser_profile::resolve_identity(&base, None, None).unwrap();
+    crate::browser_profile::BrowserProfileV1::build(
+        &base,
+        &identity,
+        &std::collections::BTreeMap::new(),
+        None,
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn explicit_profile_capability_preserves_byo_envelope_and_validates_before_spawn() {
+    let challenge = Challenge::new(super::super::Vendor::Cloudflare, URL);
+    let context = SolveContext {
+        user_agent: String::new(),
+        proxy: None,
+    };
+    let (legacy, bytes) = profiled_request(&challenge, &context, None).unwrap();
+    assert!(legacy.profile.is_none());
+    let old: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(old.get("profile").is_none());
+    assert!(old.get("userAgent").is_none());
+    let p = registry_profile();
+    let solver = BrowserSolver::with_profile("not executed".into(), p.clone()).unwrap();
+    assert!(solver.profile.is_some());
+    assert_eq!(solver.browser_command(), Some("not executed"));
+    assert_eq!(LegacyOnly.browser_command(), None);
+    let (request, bytes) = profiled_request(&challenge, &context, Some(&p)).unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["profile"]["version"], 1);
+    assert_eq!(request.user_agent.as_deref(), Some(p.user_agent.as_str()));
+    assert_eq!(value["userAgent"], p.user_agent);
+    let mut invalid = p.clone();
+    invalid.version = 2;
+    assert!(BrowserSolver::with_profile("not executed".into(), invalid).is_err());
+    let conflict = SolveContext {
+        user_agent: "conflicting".into(),
+        proxy: None,
+    };
+    assert!(profiled_request(&challenge, &conflict, Some(&p)).is_err());
+    assert!(BrowserSolver::new("not executed".into()).profile.is_none());
+}
+
+#[test]
+fn managed_profile_report_is_owned_per_call_and_never_certifies_whole_parity() {
+    let mut response = managed_response();
+    response["identity"]["profileApplication"] = json!({"version":1,"certified":false,
+        "requested":{"userAgent":"requested"},"applied":{"userAgent":"requested"},"observed":{"userAgent":"requested"},
+        "unsupported":["deviceMemory"],"mismatched":[],"unavailable":["userAgentData.highEntropy"]});
+    assert!(profile_report(&response, false).unwrap().is_none());
+    let report = profile_report(&response, true).unwrap().unwrap();
+    assert_eq!(report.browser_major, 159);
+    assert_eq!(report.native_major, 158);
+    assert!(!report.profile_match);
+    assert_eq!(report.details["profileApplication"]["certified"], false);
+    for change in [
+        "legacy",
+        "missing",
+        "version",
+        "certified",
+        "not-object",
+        "identity",
+        "large",
+    ] {
+        let mut bad = response.clone();
+        match change {
+            "legacy" => {
+                bad.as_object_mut().unwrap().remove("protocol");
+            }
+            "missing" => {
+                bad["identity"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("profileApplication");
+            }
+            "version" => bad["identity"]["profileApplication"]["version"] = json!(2),
+            "certified" => bad["identity"]["profileApplication"]["certified"] = json!(true),
+            "not-object" => bad["identity"]["profileApplication"] = json!(["not a field report"]),
+            "identity" => bad["identity"]["browserMajor"] = json!("not a number"),
+            _ => bad["identity"]["profileApplication"]["oversize"] = json!("x".repeat(32769)),
+        }
+        assert!(profile_report(&bad, true).is_err(), "{change}");
+    }
+    let mut noidentity = response;
+    noidentity.as_object_mut().unwrap().remove("identity");
+    assert!(profile_report(&noidentity, true).is_err());
+}
 use crate::challenge::{ChallengeSolver, FallbackSolver, Vendor};
 use crate::cookies::Cookie;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -652,6 +743,53 @@ async fn one_managed_legacy_call_keeps_scope_and_sends_original_contract() {
         .unwrap();
     assert_eq!(scoped.cookie_records.unwrap()[0].path, "/account");
     assert!(scoped.token.ttl <= Duration::from_secs(120));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn explicit_managed_process_receives_profile_and_returns_owned_observations() {
+    // Protocol fixture only. This is not browser acceptance.
+    let dir = FixtureDir::new();
+    let input = dir.file("profile-input");
+    let profile = registry_profile();
+    let mut response = managed_response();
+    response["cookieRecords"][0]["expires"] = json!(4_102_444_800.125_f64);
+    response["headers"]["user-agent"] = json!(profile.user_agent);
+    response["identity"]["profileApplication"] = json!({
+        "version":1,"certified":false,"requested":{"userAgent":profile.user_agent},
+        "applied":{"userAgent":profile.user_agent},"observed":{"userAgent":profile.user_agent},
+        "unsupported":[],"mismatched":[],"unavailable":["userAgentData.highEntropy"]
+    });
+    let cmd = format!(
+        "cat > {}; printf '%s' {}",
+        quoted(input.to_str().unwrap()),
+        quoted(&response.to_string())
+    );
+    let report = BrowserSolver::with_profile(cmd, profile.clone())
+        .unwrap()
+        .solve_profiled(
+            &Challenge::new(Vendor::DataDome, URL),
+            &SolveContext::default(),
+        )
+        .await
+        .unwrap();
+    let wire: Value = serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
+    assert_eq!(wire["profile"], serde_json::to_value(&profile).unwrap());
+    assert_eq!(wire["userAgent"], profile.user_agent);
+    assert!(wire.get("version").is_none());
+    assert_eq!(
+        report.scoped.cookie_records.unwrap()[0].expires_at,
+        4_102_444_800_125.0
+    );
+    let identity = report.identity.unwrap();
+    assert_eq!(identity.browser_major, 159);
+    assert_eq!(identity.native_major, 158);
+    assert!(!identity.profile_match);
+    assert_eq!(identity.details["profileApplication"]["certified"], false);
+    assert_eq!(
+        identity.details["profileApplication"]["observed"]["userAgent"],
+        profile.user_agent
+    );
 }
 
 #[cfg(unix)]

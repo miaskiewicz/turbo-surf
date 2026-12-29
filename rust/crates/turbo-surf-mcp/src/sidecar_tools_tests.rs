@@ -1,5 +1,180 @@
 //! Protocol fixtures prove host orchestration, not real-browser acceptance.
 use super::*;
+
+#[cfg(unix)]
+#[test]
+fn provisioned_managed_solver_owns_a_fresh_profile_and_leaves_byo_absence_alone() {
+    let url = "https://app.test/";
+    let mut session = Session::default();
+    assert!(managed_profile_solver(&session, url).unwrap().is_none());
+    let fixture = fixture(&response(url), false);
+    managed(&mut session, &fixture);
+    assert!(managed_profile_solver(&session, url).unwrap().is_none());
+    let command =
+        managed_browser_command(session.sidecar.managed.lock().unwrap().as_ref().unwrap());
+    session.solver = Some(Box::new(turbo_surf_core::challenge::BrowserSolver::new(
+        command.clone(),
+    )));
+    session.ua = Some("owned-agent".into());
+    session.fingerprint = r#"{"hardwareConcurrency":12}"#.into();
+    let before = session.fingerprint.clone();
+    let call = managed_profile_solver(&session, url).unwrap().unwrap();
+    assert_eq!(call.context.user_agent, "owned-agent");
+    assert_eq!(
+        turbo_surf_core::challenge::ChallengeSolver::browser_command(&call.solver),
+        Some(command.as_str())
+    );
+    assert_eq!(
+        turbo_surf_core::challenge::ChallengeSolver::name(&call.solver),
+        "browser"
+    );
+    assert_eq!(session.fingerprint, before);
+    assert!(!fixture.request.exists());
+    session.fingerprint = r#"{"userAgent":"conflict"}"#.into();
+    assert!(managed_profile_solver(&session, url).is_err());
+    assert!(!fixture.request.exists());
+}
+
+#[test]
+fn managed_profile_uses_selected_fingerprint_and_actual_viewport_without_global_reads() {
+    let mut session = Session {
+        ua: Some("selected-wire".into()),
+        fingerprint: r#"{"hardwareConcurrency":16,"deviceMemory":4,"screen":{"width":2560}}"#
+            .into(),
+        ..Default::default()
+    };
+    session.viewport.width = 900;
+    session.viewport.height = 700;
+    let request = sidecar_request(&session, &json!({}), "https://app.test/").unwrap();
+    let profile = request.profile.unwrap();
+    assert_eq!(profile.user_agent, "selected-wire");
+    assert_eq!(profile.requested.hardware_concurrency, Some(16));
+    assert_eq!(profile.requested.device_memory, Some(4.0));
+    assert_eq!(
+        profile.viewport,
+        Some(turbo_surf_core::browser_profile::Viewport {
+            width: 900,
+            height: 700
+        })
+    );
+    assert_eq!(profile.requested.screen.unwrap().width, 2560);
+    assert_eq!(request.headers.get("user-agent").unwrap(), "selected-wire");
+    assert_eq!(request.user_agent.as_deref(), Some("selected-wire"));
+    let sibling = Session::default();
+    let other = sidecar_request(&sibling, &json!({}), "https://app.test/").unwrap();
+    assert_ne!(
+        other.profile.unwrap().requested.hardware_concurrency,
+        Some(16)
+    );
+}
+
+#[test]
+fn profile_bridge_rejects_explicit_wire_fp_conflict_and_accepts_one_fp_ua_choice() {
+    let mut session = Session {
+        fingerprint: r#"{"userAgent":"fingerprint-agent"}"#.into(),
+        ..Default::default()
+    };
+    assert!(sidecar_request(&session, &json!({}), "https://app.test/")
+        .err()
+        .unwrap()
+        .contains("conflicts"));
+    session.ua = Some("wire-agent".into());
+    assert!(sidecar_request(&session, &json!({}), "https://app.test/")
+        .err()
+        .unwrap()
+        .contains("conflicts"));
+    session.ua = Some("fingerprint-agent".into());
+    assert!(sidecar_request(&session, &json!({}), "https://app.test/").is_ok());
+}
+
+#[test]
+fn current_header_lease_is_authoritative_and_expired_or_cleared_lease_is_not() {
+    let mut session = Session {
+        ua: Some("selected-agent".into()),
+        ..Default::default()
+    };
+    session.sidecar.headers.insert(
+        "https://app.test".into(),
+        HeaderLease {
+            headers: BTreeMap::from([
+                ("user-agent".into(), "leased-agent".into()),
+                ("accept-language".into(), "de-DE".into()),
+            ]),
+            expires_at: now_ms() + 60000.0,
+        },
+    );
+    let request = sidecar_request(&session, &json!({}), "https://app.test/").unwrap();
+    let profile = request.profile.unwrap();
+    assert_eq!(profile.user_agent, "leased-agent");
+    assert_eq!(profile.accept_language, "de-DE");
+    assert_eq!(profile.provenance["requestUA"], "native-request-headers");
+    session
+        .sidecar
+        .headers
+        .get_mut("https://app.test")
+        .unwrap()
+        .expires_at = 1.0;
+    assert_eq!(
+        sidecar_request(&session, &json!({}), "https://app.test/")
+            .unwrap()
+            .user_agent
+            .as_deref(),
+        Some("selected-agent")
+    );
+    session.sidecar.clear_headers();
+    assert!(session.sidecar.headers.is_empty());
+}
+
+#[test]
+fn context_locale_is_final_for_navigator_but_explicit_wire_language_stays_separate() {
+    let mut session = Session {
+        fingerprint: r#"{"languages":["de-DE"],"locale":"de-DE"}"#.into(),
+        ..Default::default()
+    };
+    session
+        .browsing_storage
+        .configure_emulation(r#"{"locale":"fr-FR"}"#)
+        .unwrap();
+    let request = sidecar_request(&session, &json!({}), "https://app.test/").unwrap();
+    let profile = request.profile.unwrap();
+    assert_eq!(profile.locale.as_deref(), Some("fr-FR"));
+    assert_eq!(profile.requested.languages, Some(vec!["fr-FR".into()]));
+    assert_eq!(
+        profile.accept_language,
+        session.profile_for("https://app.test/").accept_language
+    );
+    assert_eq!(
+        profile.provenance["acceptLanguage"],
+        "registry-wire-default"
+    );
+    session
+        .headers
+        .insert("accept-language".into(), "en-GB".into());
+    assert_eq!(
+        sidecar_request(&session, &json!({}), "https://app.test/")
+            .unwrap()
+            .profile
+            .unwrap()
+            .accept_language,
+        "en-GB"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn malformed_selected_profile_fails_before_configured_protocol_process() {
+    let url = "http://127.0.0.1:1/never-contact";
+    let fixture = fixture(&response(url), false);
+    let mut session = Session::default();
+    seed(&mut session, url);
+    managed(&mut session, &fixture);
+    session.fingerprint = r#"{"hardwareConcurrency":0}"#.into();
+    let before = session.jar.storage_state();
+    assert!(mint(&mut session, &json!({"url":url})).await.is_err());
+    assert!(!fixture.request.exists());
+    assert!(session.requests.is_empty());
+    assert_eq!(session.jar.storage_state(), before);
+}
 #[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use turbo_surf_core::cookies::Cookie;
@@ -1281,3 +1456,188 @@ fn safe_browser_headers_use_http_case_rules_and_the_effective_user_agent() {
         .unwrap()
         .contains("custom session headers"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn provisioned_managed_runtime_never_grants_a_missing_solver_launch_permission() {
+    let url = "https://app.test/";
+    let fixture = fixture(&response(url), false);
+    let mut session = Session::default();
+    managed(&mut session, &fixture);
+    session.solver = None;
+    let before = session.jar.storage_state();
+    let wall = "<div>/cdn-cgi/challenge-platform/</div>";
+    assert!(turbo_surf_core::challenge::detect(url, 403, &[], wall).is_some());
+    let outcome = session.try_solve_challenge(url, 403, wall).await.unwrap();
+    assert!(outcome.is_none());
+    assert!(session.solver.is_none());
+    assert!(!fixture.request.exists());
+    assert_eq!(session.jar.storage_state(), before);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn managed_profile_wire_defaults_match_actual_native_localhost_headers() {
+    for explicit in [false, true] {
+        let (url, seen) = server("200 OK", "", "<main>Native headers.</main>").await;
+        let mut session = Session {
+            fingerprint: r#"{"locale":"fr-FR","languages":["fr-FR"]}"#.into(),
+            ..Default::default()
+        };
+        session
+            .browsing_storage
+            .configure_emulation(r#"{"locale":"fr-FR"}"#)
+            .unwrap();
+        if explicit {
+            session.ua = Some("explicit-wire-agent".into());
+            session
+                .headers
+                .insert("accept-language".into(), "de-DE".into());
+        }
+        let profile = profile_snapshot(&session, &url).unwrap();
+        let registry = session.profile_for(&url);
+        let opts = turbo_surf_core::net::FetchOptions {
+            headers: session.request_headers_for(&url),
+            profile: Some(&registry),
+            max_redirects: Some(0),
+            ..Default::default()
+        };
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            turbo_surf_core::net::fetch_html(&url, opts),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let wire = seen.await.unwrap();
+        let header = |name: &str| {
+            wire.lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case(name)
+                        .then(|| value.trim().to_owned())
+                })
+                .unwrap()
+        };
+        assert_eq!(header("user-agent"), profile.user_agent);
+        assert_eq!(header("accept-language"), profile.accept_language);
+        assert_eq!(profile.locale.as_deref(), Some("fr-FR"));
+        if !explicit {
+            assert_eq!(profile.user_agent, registry.user_agent);
+            assert_eq!(profile.accept_language, registry.accept_language);
+            assert_ne!(profile.accept_language, "fr-FR");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn explicit_custom_browser_solver_is_not_replaced_by_managed_registration() {
+    let url = "https://app.test/";
+    let managed_fixture = fixture(&response(url), false);
+    let custom_fixture = fixture(&json!({"cookies":{"custom":"issued"},"headers":{}}), false);
+    let mut session = Session::default();
+    managed(&mut session, &managed_fixture);
+    let command = command_line(
+        &[
+            "python3".into(),
+            custom_fixture.script.to_string_lossy().into_owned(),
+        ],
+        cfg!(windows),
+    );
+    session.solver = Some(Box::new(turbo_surf_core::challenge::BrowserSolver::new(
+        command.clone(),
+    )));
+    // Reject replacement before profile validation or process launch.
+    session.fingerprint = r#"{"hardwareConcurrency":0}"#.into();
+    assert!(managed_profile_solver(&session, url).unwrap().is_none());
+    let context = turbo_surf_core::challenge::SolveContext {
+        user_agent: "custom-wire".into(),
+        proxy: None,
+    };
+    let challenge = turbo_surf_core::challenge::Challenge::new(
+        turbo_surf_core::challenge::Vendor::Cloudflare,
+        url,
+    );
+    let scoped = session
+        .solve_challenge_token(url, &challenge, &context)
+        .await
+        .unwrap();
+    assert_eq!(
+        scoped.token.cookies,
+        vec![("custom".into(), "issued".into())]
+    );
+    let request: Value =
+        serde_json::from_slice(&std::fs::read(&custom_fixture.request).unwrap()).unwrap();
+    assert_eq!(
+        request,
+        json!({"url":url,"vendor":"cloudflare","userAgent":"custom-wire","proxy":null})
+    );
+    assert!(!managed_fixture.request.exists());
+    assert_eq!(
+        session.solver.as_ref().unwrap().browser_command(),
+        Some(command.as_str())
+    );
+}
+
+#[test]
+fn malformed_user_agent_setter_preserves_identity_cache_and_existing_browser_headers() {
+    let mut session = Session {
+        ua: Some("valid-native-agent".into()),
+        fingerprint: r#"{"platform":"Win32"}"#.into(),
+        ..Default::default()
+    };
+    session.sidecar.headers.insert(
+        "https://app.test".into(),
+        HeaderLease {
+            headers: BTreeMap::from([("user-agent".into(), "owned-browser-agent".into())]),
+            expires_at: f64::INFINITY,
+        },
+    );
+    let before = session.render_identity().unwrap();
+    for value in [
+        "bad\r\nUA".to_owned(),
+        "bad\0UA".to_owned(),
+        "é".into(),
+        "x".repeat(1025),
+    ] {
+        assert!(crate::call_sync_session_tool(
+            &mut session,
+            "set_user_agent",
+            &json!({"value":value})
+        )
+        .unwrap()
+        .is_err());
+        assert_eq!(session.ua.as_deref(), Some("valid-native-agent"));
+        assert_eq!(session.fingerprint, r#"{"platform":"Win32"}"#);
+        assert_eq!(
+            session.sidecar.headers_for("https://app.test/", 0.0)["user-agent"],
+            "owned-browser-agent"
+        );
+        assert!(Arc::ptr_eq(&before, &session.render_identity().unwrap()));
+    }
+    crate::call_sync_session_tool(
+        &mut session,
+        "set_user_agent",
+        &json!({"value":"next-native-agent"}),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(session.ua.as_deref(), Some("next-native-agent"));
+    assert!(session
+        .sidecar
+        .headers_for("https://app.test/", 0.0)
+        .is_empty());
+    assert!(!Arc::ptr_eq(&before, &session.render_identity().unwrap()));
+    crate::call_sync_session_tool(&mut session, "set_user_agent", &json!({"value":""}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        session.render_identity().unwrap().request_user_agent(),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[path = "profiled_solver_gap_tests.rs"]
+mod profiled_solver_gap_tests;

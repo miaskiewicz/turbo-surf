@@ -1321,3 +1321,6 @@ mod configured_transport_tests {
         assert_eq!(format!("{stock:?}"), "ClientHints { .. }");
     }
 }
+
+#[path = "request_context_snapshot.rs"]
+mod diagnostic_snapshot;

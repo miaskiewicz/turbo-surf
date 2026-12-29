@@ -299,6 +299,7 @@ async fn open_page(session: &mut Session, args: &Value) -> Result<(LiveActor, Va
         Open {
             init_scripts: session.init_scripts.scripts()?,
             timezone: session.timezone.clone(),
+            identity: Some(session.render_identity()?),
             html,
             budget_ms,
             initial_hydration_budget_ms,

@@ -1,5 +1,71 @@
 use super::*;
 
+#[test]
+fn optional_profile_keeps_legacy_absence_and_validates_version_before_process() {
+    let mut request = SidecarRequest::new("https://www.example.test/");
+    assert!(serde_json::to_value(&request)
+        .unwrap()
+        .get("profile")
+        .is_none());
+    let base = crate::fingerprint::default_profile();
+    let identity = crate::browser_profile::resolve_identity(&base, None, None).unwrap();
+    let profile = crate::browser_profile::BrowserProfileV1::build(
+        &base,
+        &identity,
+        &BTreeMap::new(),
+        None,
+        None,
+    )
+    .unwrap();
+    request.user_agent = Some(profile.user_agent.clone());
+    request
+        .headers
+        .insert("accept-language".into(), profile.accept_language.clone());
+    request.profile = Some(profile);
+    request.validate().unwrap();
+    let value = serde_json::to_value(&request).unwrap();
+    assert_eq!(value["profile"]["version"], 1);
+    let mut bad = value;
+    bad["profile"]["unknown"] = serde_json::json!(1);
+    assert!(serde_json::from_value::<SidecarRequest>(bad).is_err());
+    request.profile.as_mut().unwrap().version = 2;
+    assert!(request.validate().is_err());
+}
+
+#[test]
+fn profile_must_agree_with_each_existing_legacy_identity_authority() {
+    let base = crate::fingerprint::default_profile();
+    let identity = crate::browser_profile::resolve_identity(&base, None, None).unwrap();
+    let profile = crate::browser_profile::BrowserProfileV1::build(
+        &base,
+        &identity,
+        &BTreeMap::new(),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut request = SidecarRequest::new("https://www.example.test/");
+    request.profile = Some(profile.clone());
+    request.user_agent = Some("contradictory".into());
+    assert!(request.validate().unwrap_err().contains("legacy userAgent"));
+    request.user_agent = None;
+    for (key, value) in [
+        ("user-agent", "contradictory"),
+        ("User-Agent", "contradictory"),
+        ("accept-language", "de-DE"),
+        ("Accept-Language", "de-DE"),
+    ] {
+        request.headers = BTreeMap::from([(key.into(), value.into())]);
+        assert!(request.validate().unwrap_err().contains("identity header"));
+    }
+    request.headers = BTreeMap::from([
+        ("user-agent".into(), profile.user_agent),
+        ("accept-language".into(), profile.accept_language),
+        ("accept".into(), "text/html".into()),
+    ]);
+    request.validate().unwrap();
+}
+
 fn cookie() -> SidecarCookie {
     SidecarCookie {
         name: "session".into(),

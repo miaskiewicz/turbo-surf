@@ -90,6 +90,19 @@ async fn read(session: &mut Session, args: &Value) -> String {
         .to_owned()
 }
 
+/// Like [`read`] but a transient "Retained document initialization timed out"
+/// surfaces as `None` so the caller's own poll loop can retry. Any other
+/// `text` error still panics. Used by replacement/navigation polling tests
+/// whose per-call `timeout_ms` is intentionally tight.
+async fn try_read(session: &mut Session, args: &Value) -> Option<String> {
+    output_sources::begin(session, args);
+    match crate::call_tool(session, "text", args).await {
+        Ok(value) => Some(value.as_str().unwrap().to_owned()),
+        Err(error) if error.contains("Retained document initialization timed out") => None,
+        Err(error) => panic!("text call failed: {error}"),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn child_selected_frame_label_and_named_session_use_actual_host_origins() {
     let server = Server::open(None).await;
@@ -186,7 +199,13 @@ async fn replacement_text_cannot_keep_only_the_pre_progress_origin() {
     let read_replacement = async {
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
-                let text = read(&mut session, &args).await;
+                // A per-call init timeout is a "page still progressing" signal while
+                // the replacement navigation is in flight; let the outer poll retry
+                // instead of panicking on the tight `timeout_ms:500` budget.
+                let Some(text) = try_read(&mut session, &args).await else {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    continue;
+                };
                 if text.contains("Replacement B") {
                     includes(
                         output_sources::finish(&session, "text", &args),

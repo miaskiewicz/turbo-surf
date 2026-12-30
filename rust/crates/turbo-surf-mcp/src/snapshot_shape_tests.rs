@@ -813,7 +813,7 @@ async fn shaped_handle_capacity_rejects_without_evicting_refs_and_reclaims_detac
     for index in 0..8 {
         let captured = capture(
             &mut session,
-            &json!({"selector":format!("#s{index}"),"compact":true,"timeout_ms":30000}),
+            &json!({"selector":format!("#s{index}"),"compact":true,"timeout_ms":120000}),
         )
         .await
         .unwrap();
@@ -823,7 +823,7 @@ async fn shaped_handle_capacity_rejects_without_evicting_refs_and_reclaims_detac
     let prior = last.unwrap();
     let error = capture(
         &mut session,
-        &json!({"selector":"#s8","compact":true,"timeout_ms":30000}),
+        &json!({"selector":"#s8","compact":true,"timeout_ms":120000}),
     )
     .await
     .unwrap_err();

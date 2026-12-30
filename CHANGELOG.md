@@ -2,9 +2,103 @@
 
 ## [0.8.11] - Unreleased
 
-- Fix auto navigation to carry its absolute deadline through native page
-  hydration (#591), including synchronous JavaScript. Reject late render success
-  instead of granting hydration a fresh default execution budget.
+### Automatic crawl strategy (#591, #649)
+
+- Swap to the native baseline fingerprint on denial with identity drift. When a
+  denied or challenge-marked response carries a drifted caller profile, the
+  strategy decision selects the native baseline for one bounded replay before
+  the render/sidecar escalation. Auth and legal blocks (401/407/451), rate
+  limits, explicit caller identity, and callers already on the baseline still
+  retain.
+- Surface the native-baseline fingerprint hint from `strategy::recommend`
+  itself when the ladder reaches `Mode::Blocked` with a vendor Surf knows how
+  to solve. The MCP boundary continues to expand the hint with the actual
+  Chrome major and evidence.
+- Cache per-host `detect_strategy` verdicts for ten minutes (bounded at 128
+  hosts with oldest-first eviction) and expose a read-only `strategy_verdict`
+  MCP tool for the cache.
+- Auto-apply the recommendation's solver at the end of `detect_strategy`: the
+  browser sidecar when `TURBO_SURF_BROWSER_CMD` is set, Hyper when
+  `HYPER_API_KEY` is real, Scrapfly when `SCRAPFLY_API_KEY` is real. The
+  experimental in-house scaffolds (`cloudflare`, `awswaf`, `akamai`,
+  `recaptcha`) are never auto-installed; the result records the skip reason.
+
+### Managed browser sidecar (#592)
+
+- Add the `inspect_browser_sidecar` MCP tool: a synchronous read of the current
+  provisioned state (version, path, archive hash, provenance, headless,
+  hardening fields) with no download, no task, no browser.
+- Flip `hardening.certifiedProfileParity` based on the sidecar's own
+  `identity.majorMatch` field, and carry a `parityEvidence` block pointing at
+  the sidecar's health-time identity reply. `inspect_browser_sidecar` reports
+  the stored parity bit.
+- Inject explicit anti-automation overrides on top of patchright: erase
+  `navigator.webdriver`, delete `cdc_*` driver globals, and stage a
+  `window.chrome.runtime` placeholder on every page. The honest list is
+  reported as `hardening.manualInjections` by both the sidecar and the Rust
+  tools.
+
+### Browser emulation (#606, #634)
+
+- Expose the built browser-emulation surface as a single MCP tool,
+  `set_emulation`: colorScheme, reducedMotion, locale, geolocation, permission
+  grants, extraHTTPHeaders, HTTP basic-auth credentials, and offline. Unknown
+  fields fail fast; `timezone` stays pinned at session boot and is refused
+  with a pointer to `set_timezone`. Credentials are reported masked — the
+  password is never echoed. `stealth_status` folds in the live state.
+- Follow color-scheme emulation in the screenshot canvas. The Surf screenshot
+  path prepends a UA-style dark default when the caller sets `colorScheme:
+  "dark"`, so screenshots actually follow the emulated scheme while the Canvas
+  keyword resolution upstream in turbo-dom moves separately.
+
+### Encrypted checkpoints (#598)
+
+- Auto-generate and persist a 32-byte checkpoint key under
+  `{dir}/.surf-checkpoint-key` (0o600 on unix) on first use when
+  `TURBO_SURF_CHECKPOINT_KEY` is unset, and reuse it on later runs.
+- Add `checkpoint_clean` MCP command: delete checkpoint files older than
+  `olderThanDays` (1-3650), returning `{deleted, kept}`. The auto-key file and
+  any non-checkpoint stray are kept.
+- `session_list` now returns `{sessions, encryption: {algorithm, keySource}}`
+  so a caller can read the at-rest encryption posture without touching disk.
+
+### Per-session proxy override (#628)
+
+- Add the `set_proxy` MCP tool: a per-session HTTP/HTTPS or SOCKS4/5 proxy
+  override, validated with the same rules as `TURBO_SURF_PROXY`, stored on
+  the session's `ClientHints`, and applied to both the native transport and
+  the render tier on the next client build (pools are invalidated on change).
+  Credentials are stripped from the reported label; `stealth_status` folds in
+  `{proxy: {override, active}}`.
+
+### Fixes
+
+- Fix the navigation deadline to carry through native page hydration (#591),
+  including synchronous JavaScript. Reject late render success instead of
+  granting hydration a fresh default execution budget.
+- Fix `url_diff` positional diffing. The live snapshot's frame id made
+  `diff_scope` return each snapshot's own scope, so the same positional
+  control appeared in one page's `removed` list and the other's `added` list
+  instead of in `changed`. Clear the frame on the synthetic diff scope so the
+  comparison keys on position alone.
+
+### Documentation
+
+- `docs/SOLVERS.md` adds a Status column and marks the in-house scaffolds
+  (`cloudflare`, `awswaf`, `akamai`, `recaptcha`) as experimental and
+  unvalidated. Automatic crawl strategy never selects them on its own.
+
+### Tests
+
+- Harden a deterministic `visual_diff url_pair` test (no color/text rely on
+  turbo-dom upstream canvas keyword resolution) and the `-j2` concurrency
+  flakes in `snapshot_shape` (reduce the outside-button count below the
+  frame-snapshot execution budget) and `sidecar_runtime` (wait for the
+  cancelled bootstrap's drop cleanup; widen the loaded-run timing budgets in
+  `output_sources_native` too). Full `turbo-surf-mcp` lib suite is 1046/1046
+  green on current head under `--test-threads=1`.
+
+### Earlier in the release
 
 - Add bounded actual page-main UAData and same-origin UA-CH request observations
   with native per-field compatibility comparisons (#648). Keep physical/native

@@ -6,6 +6,18 @@ same endpoint. Explicit routing overrides system bypass lists and Chromium's
 implicit loopback bypass. Invalid settings and failed proxy connections return
 errors; they do not retry the origin directly.
 
+A per-session override is available through the `set_proxy` MCP tool. It uses
+the same URL grammar and scheme rules as `TURBO_SURF_PROXY`, is validated and
+stored on the session's `ClientHints`, invalidates the cached HTTP pools so
+the next request rebuilds, and reaches both the native transport and the
+render tier. The reported label strips userinfo credentials; `stealth_status`
+folds in `{proxy:{override, active}}`. An empty object (or `{proxy:null}`)
+clears the override and falls back to the process env default.
+
+```json
+{"name":"set_proxy","arguments":{"proxy":"http://user:pass@proxy.test:3128"}}
+```
+
 | Scheme | Target DNS | Shared authentication |
 | --- | --- | --- |
 | `http` / `https` | HTTP proxy resolves target names | Percent-decoded Basic credentials |

@@ -32,7 +32,48 @@ network authority, proxy configuration, and cancellation owner. One local sessio
 navigation runs at a time; concurrency remains an upper bound for scheduler work.
 Robots and actual navigation starts retain per-host pacing. Batch preserves input
 order and duplicates. Crawl extracts links from the actual chosen native document,
-including links created by JS. Host-verdict caching is not part of this API.
+including links created by JS.
+
+## Per-host verdict cache
+
+`detect_strategy` stores its final result keyed on the origin of the navigated
+URL for 10 minutes, bounded at 128 hosts with oldest-first eviction. A read-only
+`strategy_verdict` tool returns the fresh cached recommendation for a URL (or
+the current page) without starting a navigation or any network traffic:
+
+```json
+{"name":"strategy_verdict","arguments":{"url":"https://example.com/"}}
+```
+
+It replies with `{cached, origin, ageMs, ttlMs, recommendation}` when a fresh
+entry exists and `{cached:false, origin, ttlMs}` otherwise. The cache lives on
+the Session and is wiped when the Session is reset.
+
+## Auto-applied solver
+
+The `detect_strategy` result includes an `appliedSolver` field. When a
+recommendation names a solver and the session has no caller-configured one,
+Surf installs the matching production path:
+
+- `browser` when `TURBO_SURF_BROWSER_CMD` is set (or the managed sidecar is
+  provisioned),
+- `hyper` when a real `HYPER_API_KEY` is set,
+- `scrapfly` when a real `SCRAPFLY_API_KEY` is set.
+
+The experimental in-house scaffolds (`cloudflare`, `awswaf`, `akamai`,
+`recaptcha`) are never auto-installed; the result reports the skip reason
+(`experimental-opt-in-only`, `no-provider-key-or-browser-command`, or
+`caller-already-configured`) so a caller can tell why.
+
+## Denial-driven profile swap
+
+When a denied or challenge-marked response carries a drifted caller profile
+(and identity is not locked, the response is not rate-limited, and the status
+is not an auth/legal block of 401/407/451), the strategy decision selects the
+native baseline for one bounded replay before the render/sidecar escalation.
+The attempted step is reported as `profile-compatibility-retry` with reason
+`denial-with-identity-drift`; a rollback carries the actual
+`access-control-not-compatibility` reason when the baseline retry also failed.
 
 A retained Page keeps its native navigation policy. `detect_strategy`, auto crawl,
 and auto batch use isolated lightweight work and merge only completed cookie changes

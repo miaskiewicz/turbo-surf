@@ -45,8 +45,24 @@ The result includes version, executable path, safely quoted legacy `command`,
 `commandArgv`, cache/provenance evidence, raw package version, and actual startup
 diagnostics. Npm's `v1.59.4` spelling and `1.59.4` are the same accepted pinned
 version; other versions fail. Browser engine version and native profile version
-are reported separately. A successful startup is not fingerprint-parity or
-real-vendor clearance certification.
+are reported separately. A successful startup is not real-vendor clearance
+certification.
+
+The `hardening` block carries the honest driver report plus two new fields:
+
+- `certifiedProfileParity` is `true` when the sidecar's own health-time
+  `identity.majorMatch` holds — that is, the launched Chrome's major matches
+  the native wire profile Surf targets. The provision result also carries a
+  `parityEvidence` block pointing at the sidecar's identity reply.
+- `manualInjections` lists the exact anti-automation overrides the sidecar
+  runs as the first script on every page, on top of Patchright's own masking:
+  `navigator.webdriver=undefined`, removal of `cdc_*` driver globals and a
+  `window.chrome.runtime` placeholder.
+
+A second read-only MCP tool, `inspect_browser_sidecar`, reports the current
+provisioned state (version, path, archive hash, provenance, headless, the
+hardening fields above) without starting a download, a task or a browser —
+useful before deciding whether to pay for another provision.
 
 `TURBO_SURF_BROWSER_CACHE` selects a persistent managed cache. Otherwise use
 `XDG_CACHE_HOME`/the user's cache directory, or Windows `LOCALAPPDATA`.

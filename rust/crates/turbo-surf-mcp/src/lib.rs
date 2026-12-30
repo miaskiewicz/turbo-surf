@@ -2191,7 +2191,16 @@ impl Session {
         } else {
             Vec::new()
         };
-        let css: String = sheets.iter().map(|(_, body)| format!("{body}\n")).collect();
+        let mut css: String = sheets.iter().map(|(_, body)| format!("{body}\n")).collect();
+        // #634: turbo-dom-layout does not yet resolve the UA Canvas/CanvasText
+        // keywords against color-scheme, so a page that leaves the root bg to
+        // the UA always paints white. Prepend a UA-style default when the
+        // caller requested dark emulation so the screenshot background and
+        // the computed root style actually follow the scheme. Author styles
+        // still win on specificity.
+        if self.browsing_storage.emulation_snapshot()["colorScheme"].as_str() == Some("dark") {
+            css = format!("html{{background:#121212;color:#ffffff;}}\n{css}");
+        }
         // `<img>` + `background-image` bytes, fetched over the session client
         // (impersonation + cookies apply), unless `{ images: false }`.
         let want_images = args.get("images").and_then(Value::as_bool).unwrap_or(true);
@@ -11604,6 +11613,58 @@ mod session_tool_tests {
             std::env::temp_dir().join(format!("surf-trace-{}.json", std::process::id())),
         );
         FORCE_TRACE.with(|f| f.set(false));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn color_scheme_emulation_applies_to_the_screenshot_canvas() {
+        let mut session = Session::new();
+        session.load(
+            "https://example.test/",
+            "<html><body style='margin:0'><p>page</p></body></html>",
+        );
+        let light = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        let light_svg = light["svg"].as_str().unwrap().to_owned();
+        assert!(
+            !light_svg.contains("#121212"),
+            "light screenshot must not inject the dark canvas default"
+        );
+        call(
+            &mut session,
+            "set_emulation",
+            json!({"colorScheme": "dark"}),
+        )
+        .await
+        .unwrap();
+        let dark = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        let dark_svg = dark["svg"].as_str().unwrap();
+        assert!(
+            dark_svg.contains("#121212") || dark_svg.contains("rgb(18,18,18)"),
+            "dark screenshot must carry the dark canvas default: {dark_svg}"
+        );
+        // Reset: a cleared emulation goes back to the light default.
+        call(&mut session, "set_emulation", json!({}))
+            .await
+            .unwrap();
+        let reset = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reset["svg"].as_str().unwrap(), light_svg);
     }
 
     #[tokio::test(flavor = "current_thread")]

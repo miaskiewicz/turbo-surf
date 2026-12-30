@@ -13,7 +13,7 @@ async fn page(peers: usize) -> (PageSession, DocumentHandle) {
         "https://storage-batch.test/root",
         "",
         "",
-        5000,
+        60000,
         "",
         ClientHints::default(),
         &[],

@@ -139,9 +139,23 @@ jobs:
           workspaces: rust
           key: build
           save-if: false
-      - name: Rust tests (workspace)
+      # Split to keep peak target/ under the runner's free disk. turbo-surf-render
+      # alone produces ~100 integration-test binaries; building them together with
+      # the rest of the workspace has hit "No space left on device" on ubuntu-latest.
+      - name: Rust tests (workspace, excluding render)
         working-directory: rust
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude turbo-surf-render
+      - name: Reclaim disk before render test binaries
+        working-directory: rust
+        run: |
+          df -h /
+          # Drop every workspace artifact that is not still needed for the next step
+          # (renderer test binaries recompile most of their deps anyway).
+          cargo clean -p turbo-surf-mcp -p turbo-surf-view -p turbo-surf-page -p turbo-surf-core -p turbo-surf-transform
+          df -h /
+      - name: Rust tests (turbo-surf-render)
+        working-directory: rust
+        run: cargo test -p turbo-surf-render
       - name: rustls backend tests
         working-directory: rust
         run: cargo test -p turbo-surf-core --no-default-features

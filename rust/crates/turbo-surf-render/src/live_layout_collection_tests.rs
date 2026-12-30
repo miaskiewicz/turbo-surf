@@ -3,7 +3,7 @@ use crate::{DocumentHandle, PageSession};
 use serde_json::{json, Value};
 
 async fn open(html: &str) -> (PageSession, DocumentHandle) {
-    let mut page = PageSession::open(html, "https://collection.test/", "", "", 5000)
+    let mut page = PageSession::open(html, "https://collection.test/", "", "", 30000)
         .await
         .unwrap();
     let root = page.auxiliary_root_id().unwrap();

@@ -4472,9 +4472,20 @@ pub fn tools() -> Value {
         ("network_policy", "Configure immutable session host rules and independent default-off tracker blocking"),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
-        ("session_list", "List named sessions"),
+        (
+            "session_list",
+            "List named sessions and report the at-rest encryption posture \
+             (algorithm, whether the key came from the host env var or was \
+             auto-generated on first use)",
+        ),
         ("session_checkpoint", "Save encrypted checkpoint for explicit origins"),
         ("session_restore", "Restore verified checkpoint into named session"),
+        (
+            "checkpoint_clean",
+            "Delete checkpoint files older than `olderThanDays` (1-3650). \
+             Keeps the auto-generated key file. Returns the deleted and kept \
+             counts",
+        ),
         ("checkpoint_delete", "Delete encrypted checkpoint"),
         ("set_cookie", "Add a cookie to the jar"),
         ("set_extra_headers", "Set extra request headers"),

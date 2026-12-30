@@ -48,11 +48,12 @@ async fn session_control_dispatch_keeps_early_host_routes() {
     assert!(call_session_control(&mut session, "ping", &json!({}))
         .await
         .is_none());
-    let names = call_session_control(&mut session, "session_list", &json!({}))
+    let listing = call_session_control(&mut session, "session_list", &json!({}))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(names, json!([]));
+    assert_eq!(listing["sessions"], json!([]));
+    assert!(listing["encryption"].is_object());
     let dialog = call_session_control(&mut session, "dialog_pending", &json!({}))
         .await
         .unwrap()

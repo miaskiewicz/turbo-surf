@@ -4615,6 +4615,7 @@ pub fn tools() -> Value {
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
     sidecar_tools::schemas(&mut list);
     list.push(json!({"name":"detect_strategy","description":"Probe this session with a native fetch and bounded real JS render. Browser mint requires explicit allowBrowser opt-in and an already provisioned sidecar.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"allowBrowser":{"type":"boolean","default":false},"probe":{"type":"boolean","default":true},"deadlineMs":{"type":"integer","minimum":1,"maximum":120000}}}}));
+    list.push(json!({"name":"strategy_verdict","description":"Return the last cached per-host detect_strategy verdict for a URL (defaults to the current page). Read-only: no navigation, no probing, no network traffic.","inputSchema":{"type":"object","properties":{"url":{"type":"string"}}}}));
     network_config::schemas(&mut list);
     list.push(timezone_tools::schema());
     list.push(layer_stack_tools::schema());
@@ -4916,6 +4917,7 @@ fn call_strategy_tools<'a>(
                 })
             }
             "inspect_browser_sidecar" => Some(sidecar_tools::inspect(session, args)),
+            "strategy_verdict" => Some(strategy_tools::verdict(session, args)),
             "provision_browser_sidecar" => Some(Err(
                 "provision_browser_sidecar requires an MCP task-augmented tools/call".into(),
             )),

@@ -23,16 +23,24 @@ changing configuration.
 
 `TURBO_SURF_SOLVER` is case-insensitive. These are the implemented selections:
 
-| Value | Requirements and current boundary |
-| --- | --- |
-| `hyper` | `HYPER_API_KEY`; the adapter implements Hyper's Akamai sensor-generation and submission flow. Other detected vendors return unsupported. |
-| `scrapfly` | `SCRAPFLY_API_KEY`; requests ASP with JS rendering and imports returned cookies. Provider acceptance is external to turbo-surf. |
-| `browser` | Nonblank `TURBO_SURF_BROWSER_CMD`; invokes the challenge sidecar described below. |
-| `akamai` | No provider key. Experimental native sensor construction; not a general live Akamai guarantee. |
-| `cloudflare` | No provider key. Parses recognized challenge parameters, optionally computes extracted inline challenge JS in V8, and submits for `cf_clearance`. Structural answer fallback remains when computation is unavailable. This is not universal managed-challenge or interactive Turnstile support. |
-| `awswaf` or `aws` | No provider key. Extracts inline challenge JS for a V8 token; otherwise returns a structural placeholder token. CAPTCHA-tier pages return unsupported. Live edge acceptance is not established by local fixtures. |
-| `recaptcha` | No provider key. MCP injects the V8 token-flow engine. Visual image-grid challenges return an error; producing a token does not establish server acceptance or a sufficient score. |
-| Empty, unset, or any other value | Selects the first usable provider key: Hyper, then Scrapfly; otherwise no solver. An unknown value does not disable solving when keys exist. |
+| Value | Status | Requirements and current boundary |
+| --- | --- | --- |
+| `hyper` | Production (keyed) | `HYPER_API_KEY`; the adapter implements Hyper's Akamai sensor-generation and submission flow. Other detected vendors return unsupported. |
+| `scrapfly` | Production (keyed) | `SCRAPFLY_API_KEY`; requests ASP with JS rendering and imports returned cookies. Provider acceptance is external to turbo-surf. |
+| `browser` | Production (opt-in) | Nonblank `TURBO_SURF_BROWSER_CMD`; invokes the challenge sidecar described below. The managed Chrome provisioned via `provision_browser_sidecar` is the reliable production path. |
+| `akamai` | **Experimental, unvalidated** | No provider key. Native `sensor_data` scaffold; `generate_sensor` is not completed and the module is not validated against live Akamai edges. Do not use for a production crawl without a live validation set. |
+| `cloudflare` | **Experimental, unvalidated** | No provider key. Parses recognized challenge parameters, optionally computes extracted inline challenge JS in V8, and submits for `cf_clearance`. Structural answer fallback remains when computation is unavailable. This is not universal managed-challenge or interactive Turnstile support; not validated against live Cloudflare edges. |
+| `awswaf` or `aws` | **Experimental, unvalidated** | No provider key. Extracts inline challenge JS for a V8 token; otherwise returns a structural placeholder token. CAPTCHA-tier pages return unsupported. Live edge acceptance is not established by local fixtures. |
+| `recaptcha` | **Experimental, unvalidated** | No provider key. MCP injects the V8 token-flow engine. Visual image-grid challenges return an error; producing a token does not establish server acceptance or a sufficient score. |
+| Empty, unset, or any other value | Production default | Selects the first usable provider key: Hyper, then Scrapfly; otherwise no solver. An unknown value does not disable solving when keys exist. |
+
+> **In-house solver status.** The four in-house selections above (`akamai`,
+> `cloudflare`, `awswaf`, `recaptcha`) are opt-in experimental paths. Their
+> scaffolds parse vendor-specific payloads and route PoW/token work through the
+> V8 isolate, but none has been validated against production edges. Callers
+> must opt in by setting `TURBO_SURF_SOLVER` explicitly; automatic crawl
+> strategy (`set_mode auto`) never selects them on its own, and will prefer the
+> browser sidecar and third-party keyed solvers.
 
 Only `HYPER_API_KEY` and `SCRAPFLY_API_KEY` are provider-key inputs. Empty keys,
 keys beginning `your_`, and keys containing `_here` count as unset. An explicit

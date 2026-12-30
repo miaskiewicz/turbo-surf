@@ -1083,3 +1083,82 @@ async fn already_expired_ordinary_render_rejects_before_native_entry() {
     assert!(collected.rendered.is_none() && collected.steps.is_empty());
     assert!(server.requests.lock().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn verdict_cache_records_per_host_and_rejects_expired_or_invalid_targets() {
+    let server = ordinary_compatibility_server().await;
+    let mut session = session();
+    let url = format!("{}/vendor-denied", server.base);
+    let fresh = verdict(&session, &json!({"url": &url})).unwrap();
+    assert_eq!(fresh["cached"], false);
+    let detected = detect(
+        &mut session,
+        &json!({"url": &url, "allowBrowser": false, "probe": false}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(detected["mode"], "blocked");
+    let cached = verdict(&session, &json!({})).unwrap();
+    assert_eq!(cached["cached"], true);
+    assert!(cached["ageMs"].as_u64().unwrap() <= cached["ttlMs"].as_u64().unwrap());
+    assert_eq!(cached["origin"].as_str().unwrap(), {
+        let parsed = url::Url::parse(&url).unwrap();
+        parsed.origin().ascii_serialization()
+    });
+    assert_eq!(cached["recommendation"]["mode"], "blocked");
+    let other = verdict(
+        &session,
+        &json!({"url": "https://nowhere.test/different-host"}),
+    )
+    .unwrap();
+    assert_eq!(other["cached"], false);
+    // Rejects document addresses and non-HTTP(S) URLs.
+    for args in [
+        json!({"url": "file:///etc/passwd"}),
+        json!({"url": "https://user:pw@h.test/"}),
+        json!({"target": "root"}),
+        json!({"url": 2}),
+        json!([]),
+    ] {
+        assert!(verdict(&session, &args).is_err(), "{args}");
+    }
+}
+
+#[test]
+fn verdict_cache_evicts_expired_entries_and_caps_capacity() {
+    let mut state = State::default();
+    // Expired entry is dropped on rewrite via the retain pass in store_verdict.
+    state.verdicts.insert(
+        "https://stale.test".into(),
+        Verdict {
+            captured_at: tokio::time::Instant::now()
+                .into_std()
+                .checked_sub(VERDICT_TTL + Duration::from_secs(1))
+                .unwrap(),
+            recommendation: json!({}),
+        },
+    );
+    store_verdict(
+        &mut state,
+        "https://fresh.test".into(),
+        json!({"mode": "fetch"}),
+    );
+    assert!(!state.verdicts.contains_key("https://stale.test"));
+    assert!(state.verdicts.contains_key("https://fresh.test"));
+    // Capacity evicts the oldest live entry when the cache is full.
+    for i in 0..VERDICT_CAPACITY {
+        store_verdict(
+            &mut state,
+            format!("https://host{i}.test"),
+            json!({"mode": "fetch", "i": i}),
+        );
+    }
+    assert_eq!(state.verdicts.len(), VERDICT_CAPACITY);
+    store_verdict(
+        &mut state,
+        "https://overflow.test".into(),
+        json!({"mode": "fetch"}),
+    );
+    assert_eq!(state.verdicts.len(), VERDICT_CAPACITY);
+    assert!(state.verdicts.contains_key("https://overflow.test"));
+}

@@ -2,13 +2,25 @@
 use crate::strategy_profile::{self, Action};
 use crate::Session;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use turbo_surf_core::challenge::ChallengeSolver;
 use turbo_surf_page::strategy::{self, Mode, Recommendation, Signals};
 #[path = "strategy_profile_apply.rs"]
 mod profile_apply;
+
+/// A per-host verdict stays fresh for 10 minutes; a fresh denial on the same
+/// host or an explicit `detect_strategy` call evicts and rewrites it.
+pub(super) const VERDICT_TTL: Duration = Duration::from_secs(600);
+/// Keep the cache small so one session cannot grow it unbounded.
+pub(super) const VERDICT_CAPACITY: usize = 128;
+
+#[derive(Clone)]
+pub(super) struct Verdict {
+    pub captured_at: Instant,
+    pub recommendation: Value,
+}
 
 #[derive(Clone)]
 pub(super) struct State {
@@ -18,6 +30,7 @@ pub(super) struct State {
     pub last: Option<Value>,
     pub profiles: crate::session_profiles::ProfileOverrides,
     pub profile_stage_allowed: bool,
+    pub verdicts: HashMap<String, Verdict>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -28,8 +41,47 @@ impl Default for State {
             last: None,
             profiles: Default::default(),
             profile_stage_allowed: true,
+            verdicts: HashMap::new(),
         }
     }
+}
+
+/// Origin of an HTTP(S) URL (`https://host:port`), rejecting creds and junk.
+/// Verdicts are keyed per-origin so two paths on the same host share a decision.
+pub(super) fn verdict_origin(target: &str) -> Option<String> {
+    let parsed = url::Url::parse(target).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    Some(parsed.origin().ascii_serialization())
+}
+
+fn store_verdict(state: &mut State, origin: String, recommendation: Value) {
+    // Drop expired first so a steady stream of hosts never grows the cache.
+    state
+        .verdicts
+        .retain(|_, verdict| verdict.captured_at.elapsed() < VERDICT_TTL);
+    if state.verdicts.len() >= VERDICT_CAPACITY && !state.verdicts.contains_key(&origin) {
+        if let Some(oldest) = state
+            .verdicts
+            .iter()
+            .min_by_key(|entry| entry.1.captured_at)
+            .map(|entry| entry.0.clone())
+        {
+            state.verdicts.remove(&oldest);
+        }
+    }
+    state.verdicts.insert(
+        origin,
+        Verdict {
+            captured_at: Instant::now(),
+            recommendation,
+        },
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +203,46 @@ fn url(session: &Session, args: &Value) -> Result<String, String> {
     }
     Ok(parsed.to_string())
 }
+/// Read-only lookup of the per-host verdict cache. Returns the most recent
+/// `detect_strategy` recommendation for the host of `url` (or the current page
+/// URL) when it is still fresh; otherwise returns `{ cached: false }`. No
+/// network traffic, no navigation, no probing.
+pub(super) fn verdict(session: &Session, args: &Value) -> Result<Value, String> {
+    if !args.is_object() {
+        return Err("strategy_verdict: arguments must be an object".into());
+    }
+    for key in ["target", "frame", "document_generation", "ref"] {
+        if args.get(key).is_some() {
+            return Err("strategy_verdict: session-wide cache; omit document addresses".into());
+        }
+    }
+    let target = match args.get("url") {
+        Some(value) => value
+            .as_str()
+            .ok_or("strategy_verdict: url must be a string")?,
+        None => session.url.as_str(),
+    };
+    let origin =
+        verdict_origin(target).ok_or("strategy_verdict: url must be a valid HTTP(S) URL")?;
+    if let Some(verdict) = session.strategy.verdicts.get(&origin) {
+        let age_ms = verdict.captured_at.elapsed().as_millis() as u64;
+        if verdict.captured_at.elapsed() < VERDICT_TTL {
+            return Ok(json!({
+                "cached": true,
+                "origin": origin,
+                "ageMs": age_ms,
+                "ttlMs": VERDICT_TTL.as_millis() as u64,
+                "recommendation": verdict.recommendation,
+            }));
+        }
+    }
+    Ok(json!({
+        "cached": false,
+        "origin": origin,
+        "ttlMs": VERDICT_TTL.as_millis() as u64,
+    }))
+}
+
 /// Explicit recon changes the loaded page, but not the caller's persistent mode.
 pub(super) async fn detect(session: &mut Session, args: &Value) -> Result<Value, String> {
     if session.live.is_some() {
@@ -631,6 +723,47 @@ async fn run_after_fetch(
     result["profileSelection"] = json!(decision);
     Ok((status, result))
 }
+/// The in-house solver scaffolds (`cloudflare`, `awswaf`, `akamai`, `recaptcha`)
+/// are experimental and stay opt-in via `TURBO_SURF_SOLVER`. Auto-apply picks
+/// only the reliable production paths: the managed browser sidecar when a
+/// browser command is configured, and keyed third-party providers when their
+/// API keys are set.
+fn maybe_install_solver(session: &mut Session, recommended: &str) -> Option<&'static str> {
+    if session.solver.is_some() {
+        return None;
+    }
+    match recommended {
+        "browser" => {
+            let cmd = std::env::var("TURBO_SURF_BROWSER_CMD")
+                .ok()
+                .filter(|value| !value.trim().is_empty())?;
+            session.solver = Some(Box::new(turbo_surf_core::challenge::BrowserSolver::new(
+                cmd,
+            )));
+            Some("browser")
+        }
+        "hyper" => {
+            let key = std::env::var("HYPER_API_KEY").ok().filter(|value| {
+                !value.is_empty() && !value.starts_with("your_") && !value.contains("_here")
+            })?;
+            session.solver = Some(Box::new(turbo_surf_core::challenge::HyperSolver::new(key)));
+            Some("hyper")
+        }
+        "scrapfly" => {
+            let key = std::env::var("SCRAPFLY_API_KEY").ok().filter(|value| {
+                !value.is_empty() && !value.starts_with("your_") && !value.contains("_here")
+            })?;
+            session.solver = Some(Box::new(turbo_surf_core::challenge::ScrapflySolver::new(
+                key,
+            )));
+            Some("scrapfly")
+        }
+        // `cloudflare`, `awswaf`, `akamai`, `recaptcha` are experimental and
+        // never auto-installed. The caller opts in via TURBO_SURF_SOLVER.
+        _ => None,
+    }
+}
+
 /// The initial fetch is already in the session. Apply only bounded, evidence-led work.
 pub(super) fn after_fetch<'a>(
     session: &'a mut Session,
@@ -640,11 +773,46 @@ pub(super) fn after_fetch<'a>(
         session.strategy.last = None;
         let deadline =
             tokio::time::Instant::now() + Duration::from_millis(session.strategy.deadline_ms);
-        let result = tokio::time::timeout_at(deadline, run_after_fetch(session, status, deadline))
-            .await
-            .map_err(|_| "detect_strategy: navigation deadline exceeded")??;
-        session.strategy.last = Some(result.1.clone());
-        Ok(result)
+        let (status, mut result) =
+            tokio::time::timeout_at(deadline, run_after_fetch(session, status, deadline))
+                .await
+                .map_err(|_| "detect_strategy: navigation deadline exceeded")??;
+        if let Some(recommended) = result["solver"].as_str().map(str::to_owned) {
+            if let Some(installed) = maybe_install_solver(session, &recommended) {
+                result["appliedSolver"] = json!({
+                    "name": installed,
+                    "scope": "session",
+                    "sourcedFrom": if installed == "browser" {
+                        "TURBO_SURF_BROWSER_CMD"
+                    } else if installed == "hyper" {
+                        "HYPER_API_KEY"
+                    } else {
+                        "SCRAPFLY_API_KEY"
+                    },
+                });
+            } else {
+                let experimental = matches!(
+                    recommended.as_str(),
+                    "cloudflare" | "awswaf" | "aws" | "akamai" | "recaptcha"
+                );
+                result["appliedSolver"] = json!({
+                    "name": Value::Null,
+                    "recommended": recommended,
+                    "skipped": if experimental {
+                        "experimental-opt-in-only"
+                    } else if session.solver.is_some() {
+                        "caller-already-configured"
+                    } else {
+                        "no-provider-key-or-browser-command"
+                    },
+                });
+            }
+        }
+        if let Some(origin) = verdict_origin(&session.url) {
+            store_verdict(&mut session.strategy, origin, result.clone());
+        }
+        session.strategy.last = Some(result.clone());
+        Ok((status, result))
     })
 }
 

@@ -252,19 +252,23 @@ impl PageSession {
                 }),
             )
             .await;
-            // Cancellation (close_actor, host cancel flag, watchdog) and budget
-            // expiry are distinct stops: report the cancel first so callers can
-            // tell a human-triggered interrupt from a deadline bust.
-            let was_interrupted = execution.interrupted();
-            let was_expired = execution.expired();
+            // The supervisor's `exceeded` flag flips for both budget expiry
+            // and a host cancel signal. Re-read the cancel flag directly to
+            // distinguish a close_actor/cancel-flag interrupt from a plain
+            // deadline bust: callers (notably opening_stdio close tests) need
+            // the cancel path to say so.
+            let was_interrupted = execution.interrupted() || execution.expired();
+            let host_canceled =
+                host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
             drop(execution);
             self.rt.v8_isolate().cancel_terminate_execution();
             auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
             if was_interrupted {
-                return Err("Document evaluation was interrupted".into());
-            }
-            if was_expired {
-                return Err("Document evaluation exceeded its execution budget".into());
+                return Err(if host_canceled {
+                    "Document evaluation was interrupted".into()
+                } else {
+                    "Document evaluation exceeded its execution budget".into()
+                });
             }
             self.finish_history_command(
                 value.unwrap_or_else(|_| Err("Document evaluation timed out".into())),

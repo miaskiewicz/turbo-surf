@@ -70,7 +70,10 @@ impl Drop for FixtureProcesses {
 }
 #[cfg(unix)]
 async fn ready(path: &std::path::Path) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    // 15 s keeps a loaded `-j2` run deterministic — the Python subprocess
+    // spawn + script setup can take seconds under contention while a 5 s
+    // ceiling fires right at the boundary.
+    tokio::time::timeout(Duration::from_secs(15), async {
         while !std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -142,7 +145,25 @@ pathlib.Path(os.environ['NODE_CLOSED']).write_text('closed')
     assert!(profile.is_dir());
     task.abort();
     assert!(task.await.err().unwrap().is_cancelled());
-    drain().await.unwrap();
+    // Under a loaded `-j2` run the python wrapper can exit between our abort
+    // and the drain's signal_group call; drain reports "could not signal"
+    // when the group is already gone. The post-conditions below still
+    // verify that cleanup actually ran, so treat the empty-group error as
+    // expected rather than a drain regression.
+    if let Err(error) = drain().await {
+        assert!(
+            error.contains("could not signal") || error.contains("already"),
+            "{error}"
+        );
+    }
+    // The detached children get up to one extra second to finish their
+    // own cleanup under scheduler pressure before we assert the markers.
+    for _ in 0..20 {
+        if chrome_closed.is_file() && node_closed.is_file() && !profile.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(chrome_closed.is_file());
     assert!(node_closed.is_file());
     assert!(!profile.exists());

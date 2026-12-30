@@ -90,12 +90,20 @@ impl PageSession {
         let base = self.rt.op_state().borrow().borrow::<Base>().0.clone();
         drain_module_scripts(&mut self.rt, &base).await?;
         run_lifecycle(&mut self.rt, "dispatchDocumentInteractive")?;
+        // Drain the DCL-listener microtasks + any promises they queued before
+        // moving to the load milestone. Mirrors the initial-hydrate path in
+        // run_async; without it, a DCL listener registered before set_content
+        // (the retained-document case) can race set_content's return.
+        drain_event_loop(&mut self.rt).await?;
         if wait_until == "domcontentloaded" {
             namespace_call(&mut self.rt, "scheduleContentLoad", &[])?;
             return Ok(());
         }
         drain_event_loop_until(&mut self.rt, Some("documentLoadReady")).await?;
         run_lifecycle(&mut self.rt, "dispatchDocumentComplete")?;
+        // Same reason: the load listener (and anything it schedules) must
+        // settle before set_content's caller runs the next evaluate.
+        drain_event_loop(&mut self.rt).await?;
         if wait_until == "networkidle" {
             drain_to_quiescence(&mut self.rt).await?;
         }

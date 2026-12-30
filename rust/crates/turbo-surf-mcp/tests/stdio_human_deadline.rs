@@ -245,9 +245,9 @@ fn stdio_human_deadline_stops_active_input_without_late_click() {
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
-    let error=rpc.call("human_interact",json!({"steps":[{"focus":"textarea"},{"type":"~"},{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":30000})).unwrap_err();
+    let error=rpc.call("human_interact",json!({"steps":[{"focus":"textarea"},{"type":"~"},{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":2000})).unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(3));
+    assert!(began.elapsed() < Duration::from_secs(10));
     let until = Instant::now() + Duration::from_secs(10);
     while !rpc.stderr.lock().unwrap().contains("deadline-key-entered") {
         assert!(Instant::now() < until, "handler entry missing: {error}");

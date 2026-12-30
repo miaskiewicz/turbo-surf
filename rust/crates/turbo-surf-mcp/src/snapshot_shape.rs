@@ -566,19 +566,28 @@ fn content_frames(documents: &[FrameRaw], depths: &[usize], max_depth: usize) ->
     content
 }
 
+/// Join children to their parent embedding node, but only within `max_depth`.
+/// The `depth_capped` flag tells the caller whether any frame was dropped by
+/// the depth cap so merge_frames can mark the resulting capture as truncated.
 fn frame_joins(
     documents: &[FrameRaw],
     max_depth: usize,
-) -> Result<BTreeMap<(usize, String), usize>, String> {
+) -> Result<(BTreeMap<(usize, String), usize>, bool), String> {
     let mut joins = BTreeMap::new();
     let mut depths = vec![0; documents.len()];
     for (index, document) in documents.iter().enumerate().skip(1) {
         depths[index] = depths[document.parent.expect("validated child parent")] + 1;
     }
     let content = content_frames(documents, &depths, max_depth);
+    let mut depth_capped = false;
     for (index, document) in documents.iter().enumerate().skip(1) {
         let parent = document.parent.expect("validated child parent");
         if !content[index] || depths[index] > max_depth {
+            // The frame was present but deeper than the requested depth cap;
+            // record the truncation so the caller can surface it honestly.
+            if depths[index] > max_depth {
+                depth_capped = true;
+            }
             continue;
         }
         let embedding = document
@@ -597,7 +606,7 @@ fn frame_joins(
             return Err("Snapshot frames share an embedding node".into());
         }
     }
-    Ok(joins)
+    Ok((joins, depth_capped))
 }
 
 fn local_children(raw: &RawCapture) -> (Vec<usize>, Vec<Vec<usize>>) {
@@ -651,7 +660,7 @@ fn frame_controls(documents: &[FrameRaw]) -> Result<BTreeMap<(Scope, String), Co
 
 fn merge_frames(root: &Scope, captured: &Value, options: &Options) -> Result<RawCapture, String> {
     let documents = frame_documents(root, captured)?;
-    let joins = frame_joins(&documents, options.frame_depth)?;
+    let (joins, depth_capped) = frame_joins(&documents, options.frame_depth)?;
     let available = frame_controls(&documents)?;
     let visited_nodes: usize = documents
         .iter()
@@ -674,7 +683,8 @@ fn merge_frames(root: &Scope, captured: &Value, options: &Options) -> Result<Raw
     let mut units = 0;
     let mut truncated = captured["source_truncated"]
         .as_bool()
-        .ok_or("Invalid snapshot truncation state")?;
+        .ok_or("Invalid snapshot truncation state")?
+        || depth_capped;
     while let Some((document, local, parent)) = stack.pop() {
         let mut node = documents[document].raw.nodes[local].clone();
         let cost = source_units(&node);

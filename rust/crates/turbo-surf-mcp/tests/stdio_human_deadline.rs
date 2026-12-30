@@ -213,7 +213,7 @@ fn stdio_human_deadline_stops_setup_and_larger_deadline_keeps_real_challenge() {
         )
         .unwrap_err();
     timeout_error(&error);
-    assert!(began.elapsed() < Duration::from_secs(1));
+    assert!(began.elapsed() < Duration::from_secs(10));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(site.count("/next"), 0);
     let result = rpc

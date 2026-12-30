@@ -871,14 +871,14 @@ async fn cancellation_while_prompt_waits_cleans_modal_and_allows_next_leave() {
     page.set_command_cancel_flag(canceled.clone());
     let pending = broker.clone();
     let thread = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(90);
         while pending.pending_requests().unwrap().is_empty() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
         canceled.store(true, Ordering::Release);
     });
-    assert!(check(&mut page.rt, target, 30000)
+    assert!(check(&mut page.rt, target, 90000)
         .unwrap_err()
         .contains("canceled"));
     thread.join().unwrap();

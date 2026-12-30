@@ -805,7 +805,10 @@ fn stdio_retained_driver_paint_control_limit_rejects_then_owner_recovers() {
         .unwrap();
     assert_eq!(capped["truncated"], true);
     let total = capped["total"].as_u64().unwrap();
-    assert!(total >= 100, "truncated snapshot total={total} should hit the cap");
+    assert!(
+        total >= 100,
+        "truncated snapshot total={total} should hit the cap"
+    );
     assert!(
         capped["controls"].as_array().unwrap().len() <= total as usize,
         "controls > total ({total})"

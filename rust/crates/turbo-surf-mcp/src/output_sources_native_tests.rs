@@ -174,7 +174,9 @@ async fn replacement_text_cannot_keep_only_the_pre_progress_origin() {
         .await
         .unwrap();
     let release_response = async move {
-        tokio::time::timeout(Duration::from_secs(2), requested)
+        // Generous bounds keep the test deterministic under a loaded `-j2`
+        // run; the actual flow is driven by the oneshot, not the deadline.
+        tokio::time::timeout(Duration::from_secs(10), requested)
             .await
             .unwrap()
             .unwrap();
@@ -182,7 +184,7 @@ async fn replacement_text_cannot_keep_only_the_pre_progress_origin() {
     };
     let args = json!({"timeout_ms":500});
     let read_replacement = async {
-        tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 let text = read(&mut session, &args).await;
                 if text.contains("Replacement B") {

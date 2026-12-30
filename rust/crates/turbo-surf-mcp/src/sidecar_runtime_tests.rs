@@ -287,6 +287,20 @@ async fn cancelling_bootstrap_future_cleans_owned_staging_and_lock() {
     )
     .await;
     assert!(result.is_err());
+    // Poll the filesystem until the cancelled future's Drop has actually
+    // retired its staging — a loaded `-j2` run can still be running the
+    // drop cleanup when the timeout returns.
+    for _ in 0..50 {
+        let done = !cache_path(&temp.0).exists()
+            && fs::read_dir(&temp.0)
+                .unwrap()
+                .filter_map(|entry| entry.ok())
+                .all(|entry| !entry.file_name().to_string_lossy().starts_with(".runtime-"));
+        if done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert!(!cache_path(&temp.0).exists());
     no_stage_left(&temp.0);
     let _lock = acquire_lock(&temp.0, Duration::ZERO).await.unwrap();

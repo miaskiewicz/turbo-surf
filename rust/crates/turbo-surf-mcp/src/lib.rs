@@ -2043,6 +2043,34 @@ impl Session {
         Ok(json!({ "viewport": { "width": self.viewport.width, "height": self.viewport.height } }))
     }
 
+    /// Set or clear a per-session proxy override (#628). The URL is validated
+    /// with the same rules as `TURBO_SURF_PROXY` (http/https/socks4/socks5/
+    /// socks5h, host present, no query/fragment/userinfo in path). Enforcement
+    /// reaches both the native transport and the render tier because every
+    /// HTTP client flows through the session's `ClientHints`. An empty object
+    /// or `{"proxy": null}` clears the override and falls back to the process
+    /// env default.
+    fn set_proxy(&mut self, args: &Value) -> Result<Value, String> {
+        if !args.is_object() {
+            return Err("set_proxy: arguments must be an object".into());
+        }
+        let value = match args.get("proxy") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(url)) if url.is_empty() => None,
+            Some(Value::String(url)) => Some(url.as_str()),
+            Some(_) => {
+                return Err("set_proxy: proxy must be a string or null".into());
+            }
+        };
+        self.client_hints
+            .set_proxy_override(value)
+            .map_err(|error| format!("set_proxy: {error}"))?;
+        Ok(json!({
+            "proxy": self.client_hints.proxy_override_label(),
+            "active": self.client_hints.proxy_override_label().is_some(),
+        }))
+    }
+
     /// Wire the already-built browser-emulation surface to a single MCP tool.
     /// Timezone is pinned at session boot (and moved by `set_timezone`); every
     /// other knob flows through `BrowserStorage::configure_emulation`.
@@ -2416,6 +2444,10 @@ impl Session {
                 serde_json::from_str(&self.fingerprint).unwrap_or(json!({}))
             },
             "emulation": self.emulation_status(),
+            "proxy": {
+                "override": self.client_hints.proxy_override_label(),
+                "active": self.client_hints.proxy_override_label().is_some(),
+            },
         })
     }
 
@@ -4427,6 +4459,16 @@ pub fn tools() -> Value {
             "Set the default layout viewport (width/height px) used by screenshot",
         ),
         (
+            "set_proxy",
+            "Set or clear a per-session proxy override. Accepts http://, \
+             https://, socks4://, socks5:// or socks5h:// URLs with optional \
+             basic-auth userinfo (SOCKS proxy auth is unsupported). Call with \
+             `{}` or `{\"proxy\":null}` to clear and fall back to the process \
+             `TURBO_SURF_PROXY` default. Enforcement reaches both the native \
+             transport and the render tier. Reported (credentials stripped) \
+             in `stealth_status`.",
+        ),
+        (
             "set_emulation",
             "Wire the built browser-emulation surface: colorScheme \
              (light|dark|no-preference), reducedMotion (reduce|no-preference), \
@@ -5161,6 +5203,7 @@ async fn call_async_tool(session: &mut Session, name: &str, args: &Value) -> Res
         "screenshot" => session.screenshot(args).await,
         "set_viewport" => session.set_viewport(args),
         "set_emulation" => session.set_emulation(args),
+        "set_proxy" => session.set_proxy(args),
         "run_playwright" => tool_run_playwright(session, args).await,
         // --- session / network / bulk ---
         _ => call_network_or_read_tool(session, name, args).await,
@@ -11676,6 +11719,57 @@ mod session_tool_tests {
         .await
         .unwrap();
         assert_eq!(reset["svg"].as_str().unwrap(), light_svg);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn set_proxy_stores_override_and_strips_credentials_in_status() {
+        let mut session = Session::new();
+        let initial = call(&mut session, "set_proxy", json!({})).await.unwrap();
+        assert_eq!(initial["active"], false);
+        assert_eq!(initial["proxy"], Value::Null);
+        // Valid proxy with basic-auth: stored and enforced.
+        let applied = call(
+            &mut session,
+            "set_proxy",
+            json!({"proxy": "http://alice:secret@proxy.test:3128"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(applied["active"], true);
+        let label = applied["proxy"].as_str().unwrap();
+        // Credentials must not appear in the reported label.
+        assert!(!label.contains("alice"));
+        assert!(!label.contains("secret"));
+        assert!(label.contains("proxy.test:3128"));
+        // stealth_status folds the same label in.
+        let status = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(status["proxy"]["active"], true);
+        assert_eq!(status["proxy"]["override"].as_str().unwrap(), label);
+        // Invalid URLs fail fast without changing state.
+        for bad in [
+            json!({"proxy": "ftp://proxy.test"}),
+            json!({"proxy": "socks5://user:pass@socks.test"}),
+            json!({"proxy": "not a url"}),
+            json!({"proxy": 1}),
+        ] {
+            assert!(
+                call_tool(&mut session, "set_proxy", &bad).await.is_err(),
+                "{bad}"
+            );
+        }
+        // Still holds the previous override after a rejected call.
+        let still = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(still["proxy"]["override"].as_str().unwrap(), label);
+        // Clear restores the fallback and invalidates the stored label.
+        let cleared = call(&mut session, "set_proxy", json!({"proxy": null}))
+            .await
+            .unwrap();
+        assert_eq!(cleared["active"], false);
+        assert_eq!(cleared["proxy"], Value::Null);
     }
 
     #[tokio::test(flavor = "current_thread")]

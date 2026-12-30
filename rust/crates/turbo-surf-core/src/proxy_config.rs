@@ -13,7 +13,7 @@ const SOCKS_AUTH: &str = "SOCKS proxy authentication is unsupported by the manag
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Clone, Copy, Debug)]
-enum ConfigError {
+pub(crate) enum ConfigError {
     Invalid,
     Unsupported,
     SocksAuth,
@@ -29,13 +29,13 @@ impl ConfigError {
     }
 }
 
-enum Setting {
+pub(crate) enum Setting {
     Absent,
     Configured(Box<NativeProxy>),
     Invalid(ConfigError),
 }
 
-struct NativeProxy {
+pub(crate) struct NativeProxy {
     proxy: http::Proxy,
     socks4: bool,
     route: RawRoute,
@@ -127,12 +127,36 @@ pub(crate) fn validate_value(value: &str) -> Result<(), &'static str> {
     parse_proxy(value).map(|_| ()).map_err(ConfigError::message)
 }
 
+/// Parse `value` into a `Setting::Configured` for a per-session override. The
+/// caller validates via `validate_value` first (so the invalid-reject path
+/// cannot be reached through the override). Returned via `apply_setting` /
+/// `standard_setting`.
+pub(crate) fn parsed_setting(value: &str) -> Result<Setting, &'static str> {
+    parse_proxy(value)
+        .map(|proxy| Setting::Configured(Box::new(proxy)))
+        .map_err(ConfigError::message)
+}
+
 pub(crate) fn apply(builder: http::ClientBuilder) -> http::ClientBuilder {
     current().apply(builder)
 }
 
+pub(crate) fn apply_setting(
+    builder: http::ClientBuilder,
+    setting: &Setting,
+) -> http::ClientBuilder {
+    setting.apply(builder)
+}
+
 pub(crate) fn standard(builder: http::ClientBuilder) -> http::ClientBuilder {
     current().standard(builder)
+}
+
+pub(crate) fn standard_setting(
+    builder: http::ClientBuilder,
+    setting: &Setting,
+) -> http::ClientBuilder {
+    setting.standard(builder)
 }
 
 pub(crate) fn request(builder: http::RequestBuilder) -> Result<http::RequestBuilder, &'static str> {

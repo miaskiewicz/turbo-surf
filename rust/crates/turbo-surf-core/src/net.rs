@@ -1112,6 +1112,37 @@ pub(crate) fn build_browser_client() -> http::Client {
     .expect("browser HTTP client build (TLS backend init)")
 }
 
+/// Same as `build_browser_client`, but routes through an explicit per-session
+/// proxy setting (#628). Keeps every other default; a caller that wants the
+/// process-wide `TURBO_SURF_PROXY` default uses `build_browser_client`.
+pub(crate) fn build_browser_client_with_proxy(
+    setting: &crate::proxy_config::Setting,
+) -> http::Client {
+    crate::proxy_config::standard_setting(
+        emulate(
+            http::Client::builder()
+                .redirect(http::redirect::Policy::none())
+                .pool_idle_timeout(std::time::Duration::from_secs(90)),
+        ),
+        setting,
+    )
+    .build()
+    .expect("browser HTTP client build (TLS backend init)")
+}
+
+/// Mirror of `client_builder` with an optional per-session proxy override.
+/// Used by upload-path construction when no custom client builder is set.
+pub(crate) fn client_builder_with_optional_proxy(
+    setting: Option<&crate::proxy_config::Setting>,
+) -> http::ClientBuilder {
+    match setting {
+        Some(setting) => {
+            crate::proxy_config::standard_setting(emulate(http::Client::builder()), setting)
+        }
+        None => crate::proxy_config::standard(emulate(http::Client::builder())),
+    }
+}
+
 // Final URL of a settled response, across backends: reqwest exposes `url() -> &Url`,
 // wreq `uri() -> &Uri`. Both reflect the post-redirect URL on the auto-follow path.
 fn final_url(res: &http::Response) -> String {

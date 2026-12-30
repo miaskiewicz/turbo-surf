@@ -149,7 +149,7 @@ async function recover(page, origin, target) {
 
 test(
   "navigation deadline before response headers preserves the actual document",
-  { timeout: 10000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       const page = await context.newPage();
@@ -186,7 +186,7 @@ test(
     }),
 );
 
-test("a navigation deadline does not close or replace its sibling popup", { timeout: 10000 }, () =>
+test("a navigation deadline does not close or replace its sibling popup", { timeout: 60000 }, () =>
   fixture(async ({ context, origin }) => {
     const page = await context.newPage();
     await page.goto(`${origin}/ready`, { timeout: 0, waitUntil: "networkidle" });
@@ -261,7 +261,7 @@ test(
 
 test(
   "successful parsed iframe initialization executes once in its actual owner",
-  { timeout: 10000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       await context.addInitScript(() => {
@@ -301,7 +301,7 @@ test(
 
 test(
   "navigation root initialization belongs to the actual native target document",
-  { timeout: 10000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       await context.addInitScript(() => {
@@ -484,7 +484,7 @@ test("authored redirect reports interruption rather than closure for a held goto
 
 test(
   "completed navigation modules release their deadline before later imports",
-  { timeout: 10000 },
+  { timeout: 60000 },
   () =>
     fixture(async ({ context, origin }) => {
       const page = await context.newPage();

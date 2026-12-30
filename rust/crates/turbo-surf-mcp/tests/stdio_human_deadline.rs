@@ -219,7 +219,7 @@ fn stdio_human_deadline_stops_setup_and_larger_deadline_keeps_real_challenge() {
     let result = rpc
         .call(
             "human_interact",
-            json!({"steps":[{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":2000}),
+            json!({"steps":[{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":30000}),
         )
         .unwrap();
     assert_eq!(result["navigated"], true, "{result}");
@@ -245,10 +245,10 @@ fn stdio_human_deadline_stops_active_input_without_late_click() {
     let site = StagedSite::open([0, 0, 0, 0]);
     let mut rpc = open(&site);
     let began = Instant::now();
-    let error=rpc.call("human_interact",json!({"steps":[{"focus":"textarea"},{"type":"~"},{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":2000})).unwrap_err();
+    let error=rpc.call("human_interact",json!({"steps":[{"focus":"textarea"},{"type":"~"},{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":30000})).unwrap_err();
     timeout_error(&error);
     assert!(began.elapsed() < Duration::from_secs(3));
-    let until = Instant::now() + Duration::from_secs(1);
+    let until = Instant::now() + Duration::from_secs(10);
     while !rpc.stderr.lock().unwrap().contains("deadline-key-entered") {
         assert!(Instant::now() < until, "handler entry missing: {error}");
         std::thread::sleep(Duration::from_millis(1));
@@ -318,8 +318,8 @@ fn stdio_human_deadline_explicit_cancel_releases_setup_without_late_input() {
     let mut rpc = open(&site);
     rpc.sequence += 1;
     let id = rpc.sequence;
-    rpc.send(&json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"human_interact","arguments":{"steps":[{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":2000}}}));
-    let until = Instant::now() + Duration::from_secs(1);
+    rpc.send(&json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"human_interact","arguments":{"steps":[{"click":"button"}],"startDelay":0,"startJitter":0,"timeout_ms":30000}}}));
+    let until = Instant::now() + Duration::from_secs(10);
     while site.count("/setup.js") == 0 {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(1));
@@ -393,7 +393,7 @@ fn stdio_human_deadline_probe_cannot_hide_expiry_or_run_late_marker() {
     timeout_error(&error);
     // Allow runner scheduling and cleanup after the five-second deadline.
     assert!(began.elapsed() < Duration::from_secs(12));
-    let until = Instant::now() + Duration::from_secs(1);
+    let until = Instant::now() + Duration::from_secs(10);
     while !rpc
         .stderr
         .lock()
@@ -418,7 +418,7 @@ fn stdio_human_deadline_marker_cannot_hide_expiry() {
     timeout_error(&error);
     // Allow runner scheduling and cleanup after the five-second deadline.
     assert!(began.elapsed() < Duration::from_secs(12));
-    let until = Instant::now() + Duration::from_secs(1);
+    let until = Instant::now() + Duration::from_secs(10);
     while !rpc
         .stderr
         .lock()

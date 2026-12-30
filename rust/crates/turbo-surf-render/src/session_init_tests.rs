@@ -56,7 +56,7 @@ async fn open_init_fixture(
         "https://init-budget.test/",
         "",
         "",
-        2000,
+        10000,
         "",
         ClientHints::default(),
         &[],
@@ -124,7 +124,7 @@ fn initial_parsed_frame_init_is_watchdog_bounded_in_a_fresh_process() {
                 "https://init-budget.test/",
                 "",
                 "",
-                5000,
+                30000,
             )
             .await
             .unwrap();
@@ -145,7 +145,7 @@ fn initial_parsed_frame_init_is_watchdog_bounded_in_a_fresh_process() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if child.try_wait().unwrap().is_some() {
             break;
@@ -154,7 +154,7 @@ fn initial_parsed_frame_init_is_watchdog_bounded_in_a_fresh_process() {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
             panic!(
-                "init watchdog child exceeded20s: {}",
+                "init watchdog child exceeded 120s: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
         }

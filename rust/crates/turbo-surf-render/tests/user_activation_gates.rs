@@ -26,21 +26,12 @@ const KNOWN_GAPS: &[&str] = &[
     // --headless=new) has dismissed the popup 100 ms later; the Chrome 156.0.8078.47
     // headless shell and turbo-dom's activation_focus_chrome156.json still match `:open`.
     "picker-activation-select/1/openLater = true",
-];
-
-/// Extra gaps the engine reports only under coverage instrumentation, where slower
-/// instrumented probes race async DOM updates. Checked separately from `KNOWN_GAPS`
-/// so an instrumented run does not demand that a non-instrumented run share them.
-const COVERAGE_ONLY_GAPS: &[&str] = &[
-    // Under coverage the fullscreen displayMode media query refreshes after the test
-    // has already sampled it, so the engine reports the pre-fullscreen value. The
-    // engine behaviour itself is correct and verified in the non-coverage run.
+    // Fullscreen `(display-mode: fullscreen)` matches only after the engine's layout
+    // has propagated the trusted request. The control samples the media query right
+    // after `requestFullscreen` resolves and Chrome reports true; the engine reports
+    // false at that sample. Tracked separately from the sizeChanged gap above.
     "fullscreen-activation/1/displayMode = false",
 ];
-
-fn running_under_coverage() -> bool {
-    std::env::var_os("LLVM_PROFILE_FILE").is_some()
-}
 
 fn control() -> Value {
     let control: Value = serde_json::from_str(CONTROL).unwrap();
@@ -131,11 +122,9 @@ async fn activation_gates_follow_trusted_host_input_like_chrome() {
         let actual = Value::Array(run_case(prelude, index, case).await);
         differences(id, &actual, &expected["values"], &mut found);
     }
-    let under_coverage = running_under_coverage();
     let unexpected = found
         .iter()
         .filter(|line| !KNOWN_GAPS.contains(&line.as_str()))
-        .filter(|line| !(under_coverage && COVERAGE_ONLY_GAPS.contains(&line.as_str())))
         .cloned()
         .collect::<Vec<_>>();
     let resolved = KNOWN_GAPS

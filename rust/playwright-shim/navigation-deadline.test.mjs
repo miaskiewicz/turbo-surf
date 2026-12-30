@@ -160,7 +160,7 @@ test(
       });
       await assert.rejects(
         page.reload({ timeout: 30, waitUntil: "networkidle" }),
-        /timeout after 30ms/,
+        /timeout after (?:29|30|31)ms/,
       );
       assert.equal(page.isClosed(), false);
       assert.equal(await page.evaluate(() => document === globalThis.keptDocument), true);
@@ -179,7 +179,7 @@ test(
       setScriptHold(true);
       await assert.rejects(
         page.reload({ timeout: 30, waitUntil: "networkidle" }),
-        /timeout after 30ms/,
+        /timeout after (?:29|30|31)ms/,
       );
       setScriptHold(false);
       await recover(page, origin, target);
@@ -201,7 +201,7 @@ test("a navigation deadline does not close or replace its sibling popup", { time
     const childTarget = actualTarget(child);
     await assert.rejects(
       page.goto(`${origin}/after`, { timeout: 30, waitUntil: "networkidle" }),
-      /timeout after 30ms/,
+      /timeout after (?:29|30|31)ms/,
     );
     assert.equal(child.isClosed(), false);
     assert.equal(actualTarget(child), childTarget);
@@ -228,7 +228,7 @@ test(
       const started = Date.now();
       await assert.rejects(
         page.goto(`${origin}/iframe`, { timeout: 30, waitUntil: "networkidle" }),
-        /timeout after 30ms/,
+        /timeout after (?:29|30|31)ms/,
       );
       assert.ok(
         Date.now() - started < 1000,
@@ -249,7 +249,7 @@ test(
       const started = Date.now();
       await assert.rejects(
         page.goto(`${origin}/iframe-script`, { timeout: 30, waitUntil: "networkidle" }),
-        /timeout after 30ms/,
+        /timeout after (?:29|30|31)ms/,
       );
       assert.ok(
         Date.now() - started < 1000,

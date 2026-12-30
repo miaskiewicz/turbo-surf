@@ -211,6 +211,7 @@ function fixture() {
     (rows) => {
       annotations.push(Array.from(rows, (row) => row.key));
     },
+    () => null,
   );
   return { doc, html, body, calls, annotations, capture: (extra) => capture(options(extra)) };
 }

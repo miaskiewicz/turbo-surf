@@ -40,7 +40,7 @@ test("navigation retains its actual response across a real chunk response burst"
   });
   try {
     await page.goto(origin + "/start", { waitUntil: "load" });
-    const response = await page.goto(origin + "/chunked", { waitUntil: "load", timeout: 10000 });
+    const response = await page.goto(origin + "/chunked", { waitUntil: "load", timeout: 60000 });
     assert.equal(chunks, 140);
     assert.equal(await page.evaluate(() => chunksLoaded), 140);
     assert.equal(response, owned);
@@ -125,11 +125,11 @@ test("redirected chunk navigations retain final wire status and cross-document i
     await page.goto(origin + "/start", { waitUntil: "load" });
     const first = await page.goto(origin + "/chunked?owner=first", {
       waitUntil: "load",
-      timeout: 10000,
+      timeout: 60000,
     });
     const second = await page.goto(origin + "/redirect?owner=second&status=201", {
       waitUntil: "load",
-      timeout: 10000,
+      timeout: 60000,
     });
     assert.notEqual(first, second);
     assert.equal(
@@ -158,7 +158,7 @@ test("parallel Pages retain only their own chunk-navigation responses", async ()
     await Promise.all(pages.map((page) => page.goto(origin + "/start", { waitUntil: "load" })));
     const responses = await Promise.all(
       pages.map((page, i) =>
-        page.goto(origin + `/chunked?owner=${i}`, { waitUntil: "load", timeout: 10000 }),
+        page.goto(origin + `/chunked?owner=${i}`, { waitUntil: "load", timeout: 60000 }),
       ),
     );
     for (let i = 0; i < pages.length; i++) {

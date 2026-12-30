@@ -252,11 +252,18 @@ impl PageSession {
                 }),
             )
             .await;
-            let interrupted = execution.interrupted() || execution.expired();
+            // Cancellation (close_actor, host cancel flag, watchdog) and budget
+            // expiry are distinct stops: report the cancel first so callers can
+            // tell a human-triggered interrupt from a deadline bust.
+            let was_interrupted = execution.interrupted();
+            let was_expired = execution.expired();
             drop(execution);
             self.rt.v8_isolate().cancel_terminate_execution();
             auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
-            if interrupted {
+            if was_interrupted {
+                return Err("Document evaluation was interrupted".into());
+            }
+            if was_expired {
                 return Err("Document evaluation exceeded its execution budget".into());
             }
             self.finish_history_command(

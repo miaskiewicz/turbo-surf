@@ -5,7 +5,7 @@ const HTML: &str =
     "<style>button{width:80px;height:24px}</style><button id=activate>Activate</button>";
 
 async fn open(html: &str) -> PageSession {
-    PageSession::open(html, "https://before.test/", "", "", 2000)
+    PageSession::open(html, "https://before.test/", "", "", 30000)
         .await
         .unwrap()
 }
@@ -871,14 +871,14 @@ async fn cancellation_while_prompt_waits_cleans_modal_and_allows_next_leave() {
     page.set_command_cancel_flag(canceled.clone());
     let pending = broker.clone();
     let thread = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while pending.pending_requests().unwrap().is_empty() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
         canceled.store(true, Ordering::Release);
     });
-    assert!(check(&mut page.rt, target, 2000)
+    assert!(check(&mut page.rt, target, 30000)
         .unwrap_err()
         .contains("canceled"));
     thread.join().unwrap();

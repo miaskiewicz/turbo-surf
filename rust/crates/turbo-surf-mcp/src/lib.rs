@@ -2043,6 +2043,64 @@ impl Session {
         Ok(json!({ "viewport": { "width": self.viewport.width, "height": self.viewport.height } }))
     }
 
+    /// Wire the already-built browser-emulation surface to a single MCP tool.
+    /// Timezone is pinned at session boot (and moved by `set_timezone`); every
+    /// other knob flows through `BrowserStorage::configure_emulation`.
+    fn set_emulation(&mut self, args: &Value) -> Result<Value, String> {
+        if !args.is_object() {
+            return Err("set_emulation: arguments must be an object".into());
+        }
+        if args.get("timezone").is_some() {
+            return Err(
+                "set_emulation: timezone is pinned at session boot; use set_timezone".into(),
+            );
+        }
+        // The render-side BrowserEmulation is a strict schema: forward only
+        // the fields it knows so an invalid key fails fast instead of being
+        // silently dropped.
+        let known = [
+            "colorScheme",
+            "reducedMotion",
+            "forcedColors",
+            "locale",
+            "geolocation",
+            "permissions",
+            "extraHTTPHeaders",
+            "httpCredentials",
+            "animations",
+        ];
+        let mut emulation = serde_json::Map::new();
+        for (key, value) in args.as_object().unwrap() {
+            if key == "offline" {
+                continue;
+            }
+            if !known.contains(&key.as_str()) {
+                return Err(format!("set_emulation: unknown field '{key}'"));
+            }
+            emulation.insert(key.clone(), value.clone());
+        }
+        let payload = Value::Object(emulation).to_string();
+        self.browsing_storage
+            .configure_emulation(&payload)
+            .map_err(|error| format!("set_emulation: {error}"))?;
+        if let Some(offline) = args.get("offline") {
+            let offline = offline
+                .as_bool()
+                .ok_or("set_emulation: offline must be a boolean")?;
+            self.client_hints.network_conditions().set_offline(offline);
+        }
+        Ok(self.emulation_status())
+    }
+
+    /// Report the currently applied emulation state. HTTP credentials are
+    /// reported as a masked object by the render-tier snapshot — the password
+    /// is not echoed.
+    fn emulation_status(&self) -> Value {
+        let mut snapshot = self.browsing_storage.emulation_snapshot();
+        snapshot["offline"] = json!(self.client_hints.network_conditions().is_offline());
+        snapshot
+    }
+
     // Render an HTML snapshot into an image (no browser). `snapshot` selects a
     // hydration-trail entry (index into the rendered-DOM history); omitted =
     // the current page. `format` is "png" (default) or "svg". `width`/`height`
@@ -2348,6 +2406,7 @@ impl Session {
             } else {
                 serde_json::from_str(&self.fingerprint).unwrap_or(json!({}))
             },
+            "emulation": self.emulation_status(),
         })
     }
 
@@ -4359,6 +4418,17 @@ pub fn tools() -> Value {
             "Set the default layout viewport (width/height px) used by screenshot",
         ),
         (
+            "set_emulation",
+            "Wire the built browser-emulation surface: colorScheme \
+             (light|dark|no-preference), reducedMotion (reduce|no-preference), \
+             locale (sets Accept-Language and navigator.language), geolocation \
+             {latitude, longitude, accuracy?}, permissions [{origin?, \
+             permissions:[]}], extraHTTPHeaders {name:value}, httpCredentials \
+             {username,password,origin?}, and offline (bool). Any omitted field \
+             clears that preference. Timezone is pinned at session boot and \
+             changed by set_timezone, not here. Returns the resulting state.",
+        ),
+        (
             "set_bypass_consent",
             "Toggle consent-wall bypass (google/youtube 'before you continue' \
              interstitial). On by default: seeds the consent cookie so the real \
@@ -5070,6 +5140,7 @@ async fn call_async_tool(session: &mut Session, name: &str, args: &Value) -> Res
         "human_interact" => session.human_interact(args).await,
         "screenshot" => session.screenshot(args).await,
         "set_viewport" => session.set_viewport(args),
+        "set_emulation" => session.set_emulation(args),
         "run_playwright" => tool_run_playwright(session, args).await,
         // --- session / network / bulk ---
         _ => call_network_or_read_tool(session, name, args).await,
@@ -11533,6 +11604,64 @@ mod session_tool_tests {
             std::env::temp_dir().join(format!("surf-trace-{}.json", std::process::id())),
         );
         FORCE_TRACE.with(|f| f.set(false));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn set_emulation_wires_the_surface_and_reports_status() {
+        let mut session = Session::new();
+        let result = call(
+            &mut session,
+            "set_emulation",
+            json!({
+                "colorScheme": "dark",
+                "reducedMotion": "reduce",
+                "locale": "fr-FR",
+                "geolocation": {"latitude": 41.0, "longitude": -73.0, "accuracy": 7},
+                "permissions": [{"permissions": ["geolocation"]}],
+                "extraHTTPHeaders": {"X-Probe": "set"},
+                "httpCredentials": {"username": "alice", "password": "s3cret"},
+                "offline": true,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["colorScheme"], "dark");
+        assert_eq!(result["reducedMotion"], "reduce");
+        assert_eq!(result["locale"], "fr-FR");
+        assert_eq!(result["geolocation"]["latitude"], 41.0);
+        assert_eq!(result["extraHTTPHeaders"]["X-Probe"], "set");
+        // Credentials are reported masked — username only, no password echo.
+        assert_eq!(result["httpCredentials"]["configured"], true);
+        assert_eq!(result["httpCredentials"]["username"], "alice");
+        assert!(result["httpCredentials"].get("password").is_none());
+        assert_eq!(result["offline"], true);
+        // stealth_status now folds the same shape in.
+        let status = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(status["emulation"]["colorScheme"], "dark");
+        assert_eq!(status["emulation"]["offline"], true);
+        // Unknown field fails fast.
+        assert!(
+            call_tool(&mut session, "set_emulation", &json!({"bogusField": 1}))
+                .await
+                .is_err()
+        );
+        // Timezone is pinned at session boot and is a different tool.
+        assert!(
+            call_tool(&mut session, "set_emulation", &json!({"timezone": "UTC"}))
+                .await
+                .is_err()
+        );
+        // Clearing every known field returns the fields to their unset state;
+        // offline still toggles back to false.
+        let cleared = call(&mut session, "set_emulation", json!({"offline": false}))
+            .await
+            .unwrap();
+        assert_eq!(cleared["colorScheme"], Value::Null);
+        assert_eq!(cleared["reducedMotion"], Value::Null);
+        assert_eq!(cleared["locale"], Value::Null);
+        assert_eq!(cleared["offline"], false);
     }
 }
 

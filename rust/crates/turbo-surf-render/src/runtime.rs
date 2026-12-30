@@ -9281,6 +9281,30 @@ impl BrowserStorage {
     pub fn http_credentials(&self) -> Option<turbo_surf_core::http_auth::Credentials> {
         self.with_emulation(|options| options.http_credentials.clone())
     }
+    /// A read-only JSON snapshot of the context's full emulation state for
+    /// callers that only want to report it (status tools, diagnostics).
+    /// HTTP credentials are reported as a masked object; the password is not
+    /// echoed.
+    pub fn emulation_snapshot(&self) -> serde_json::Value {
+        self.with_emulation(|options| {
+            let credentials = options.http_credentials.as_ref().map(|credentials| {
+                serde_json::json!({
+                    "configured": true,
+                    "username": credentials.username,
+                    "origin": credentials.origin,
+                })
+            });
+            serde_json::json!({
+                "colorScheme": options.color_scheme,
+                "reducedMotion": options.reduced_motion,
+                "locale": options.locale,
+                "geolocation": options.geolocation,
+                "permissions": options.permissions,
+                "extraHTTPHeaders": options.extra_http_headers,
+                "httpCredentials": credentials,
+            })
+        })
+    }
     pub fn request_headers(
         &self,
         authored: std::collections::BTreeMap<String, String>,

@@ -20084,7 +20084,7 @@ use execution_budget::PollExecutionBudget;
 mod async_entry_budget;
 #[path = "runtime/target_quiescence.rs"]
 mod target_quiescence;
-use async_entry_budget::AsyncEntryBudget;
+use async_entry_budget::{AsyncEntryBudget, EntryOutcome};
 
 // The V8 watchdog interrupts synchronous work; an opted-in async deadline also
 // wakes a session awaiting a timer or native I/O beyond that same budget.
@@ -21460,10 +21460,24 @@ impl PageSession {
             )
             .await;
         let outcome = execution.finish();
+        // A host cancel flag (set via set_command_cancel_flag before input
+        // ran) propagates through the supervisor watchdog as an "interrupt"
+        // which the generic outcome.error() can't tell apart from a budget
+        // bust. Re-read the cancel flag here so the surfaced error names the
+        // actual cause: callers observing cancellation need a "canceled" error.
+        let host_canceled =
+            host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
         self.rt.v8_isolate().cancel_terminate_execution();
         auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
+        let describe = |outcome: &EntryOutcome| -> String {
+            if host_canceled {
+                "Host input was canceled".into()
+            } else {
+                outcome.error("Host input exceeded the session execution budget".into())
+            }
+        };
         let result = if outcome.exceeded {
-            Err(outcome.error("Host input exceeded the session execution budget".into()))
+            Err(describe(&outcome))
         } else {
             result
         };
@@ -21474,7 +21488,7 @@ impl PageSession {
         input_runs::finish(&mut self.rt, run.key, result.is_err());
         let result = self.finish_history_command(result);
         if outcome.interrupted {
-            Err(outcome.error("Host input exceeded the session execution budget".into()))
+            Err(describe(&outcome))
         } else {
             result
         }

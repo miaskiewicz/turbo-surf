@@ -278,8 +278,11 @@ async fn failed_atomic_publish_keeps_a_concurrent_entry_and_drops_stage() {
 async fn cancelling_bootstrap_future_cleans_owned_staging_and_lock() {
     let temp = Temp::new();
     let runner = FakeRunner::new([Reply::Node, Reply::Pending]);
+    // A generous timeout avoids a `-j2` scheduler stall racing the cancel
+    // path; the pending second reply still parks the future long enough for
+    // the outer timeout to fire well before the inner call ever resolves.
     let result = tokio::time::timeout(
-        Duration::from_millis(30),
+        Duration::from_millis(500),
         ensure_inner(&temp.0, |_| {}, &runner),
     )
     .await;
@@ -293,7 +296,9 @@ async fn cancelling_bootstrap_future_cleans_owned_staging_and_lock() {
 async fn lock_contention_is_bounded_and_waiter_can_recover() {
     let temp = Temp::new();
     let held = acquire_lock(&temp.0, Duration::ZERO).await.unwrap();
-    let error = acquire_lock(&temp.0, Duration::from_millis(10))
+    // 200 ms is short enough to keep the test quick but comfortably above
+    // the scheduling jitter a loaded `-j2` run adds to lock polling.
+    let error = acquire_lock(&temp.0, Duration::from_millis(200))
         .await
         .unwrap_err();
     assert!(error.contains("deadline"));

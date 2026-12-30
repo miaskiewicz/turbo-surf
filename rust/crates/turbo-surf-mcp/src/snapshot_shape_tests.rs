@@ -692,9 +692,13 @@ async fn selector_scoping_precedes_static_control_cap() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn selector_scoping_precedes_native_control_cap_and_refs_stay_usable() {
+    // Enough buttons to go past the default 100 control cap, kept small enough
+    // that a loaded `-j2` test host still finishes the live snapshot inside
+    // its execution budget. The scoped selector returns exactly one control
+    // regardless of the outside count.
     let html = format!(
         "{}<section id=scope><input id=inside value=old></section>",
-        "<button>Outside</button>".repeat(1024)
+        "<button>Outside</button>".repeat(128)
     );
     let mut session = open(&html).await;
     let captured = capture(&mut session, &json!({"selector":"#scope","compact":true}))

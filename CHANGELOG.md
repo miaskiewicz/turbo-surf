@@ -98,7 +98,7 @@
   `output_sources_native` too). Full `turbo-surf-mcp` lib suite is 1046/1046
   green on current head under `--test-threads=1`.
 
-### Earlier in the release
+### Diagnostic environment reads
 
 - Add bounded actual page-main UAData and same-origin UA-CH request observations
   with native per-field compatibility comparisons (#648). Keep physical/native

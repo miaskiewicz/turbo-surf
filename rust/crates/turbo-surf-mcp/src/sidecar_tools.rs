@@ -1,5 +1,14 @@
 //! Opt-in managed browser provisioning and verified session cookie handoff.
 use crate::{json, Session, Value};
+
+/// Honest list of the overrides the managed sidecar injects as the first
+/// script on every page it opens. Kept in step with `ANTI_AUTOMATION_SCRIPT`
+/// in `sidecar_assets/managed.mjs`.
+pub(super) const MANUAL_INJECTIONS: &[&str] = &[
+    "navigator.webdriver=undefined",
+    "cdc_* driver globals removed",
+    "window.chrome.runtime placeholder",
+];
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -18,6 +27,7 @@ struct Managed {
     node: PathBuf,
     script: PathBuf,
     headless: bool,
+    certified_parity: bool,
 }
 
 #[derive(Clone)]
@@ -245,8 +255,8 @@ pub(super) fn inspect(session: &Session, args: &Value) -> Result<Value, String> 
         "headless": managed.headless,
         "hardening": {
             "driver": "patchright",
-            "certifiedProfileParity": false,
-            "manualInjections": false,
+            "certifiedProfileParity": managed.certified_parity,
+            "manualInjections": MANUAL_INJECTIONS,
             "nativeMajor": turbo_surf_core::browser::DEFAULT_MAJOR,
         },
     }))
@@ -293,20 +303,30 @@ pub(super) fn provision(
             if turbo_surf_core::network_policy::configured() {
                 return Err("Browser provisioning authority changed before registration".into());
             }
+            // The managed health script compares the launched browser's major
+            // against the native Chrome registry Surf targets. When they match
+            // and the reported user-agent actually names that same Chrome
+            // major (the sidecar's own `identity.majorMatch` field), the
+            // installed sidecar is on-register for the native wire profile;
+            // flip `certifiedProfileParity` to true rather than carrying an
+            // unconditional false.
+            let certified_parity = startup["identity"]["majorMatch"] == serde_json::Value::Bool(true);
             let command = CommandSpec::new(&runtime.node).arg(&runtime.legacy_script)
                 .arg("--browser").arg(&browser.path).arg("--headless").arg(if headless {"true"} else {"false"});
             let argv: Vec<String> = std::iter::once(command.program.to_string_lossy().into_owned())
                 .chain(command.args.iter().map(|value| value.to_string_lossy().into_owned())).collect();
             let result = json!({"version":browser.version,"path":browser.path,"command":command_line(&argv,cfg!(windows)),"commandArgv":argv,
                 "hardening":{"driver":"patchright","driverVersion":runtime.driver_version,"packageVersion":runtime.package_version,
-                    "certifiedProfileParity":false,"manualInjections":false,
-                    "nativeMajor":turbo_surf_core::browser::DEFAULT_MAJOR},
+                    "certifiedProfileParity":certified_parity,
+                    "manualInjections":MANUAL_INJECTIONS,
+                    "nativeMajor":turbo_surf_core::browser::DEFAULT_MAJOR,
+                    "parityEvidence":{"source":"managed-sidecar-health","identity":startup["identity"].clone()}},
                 "readiness":startup,"cached":browser.cached && runtime.cached,"archiveSha256":browser.archive_sha256,
                 "provenance":browser.provenance,"headless":headless});
             progress.update("Browser and sidecar runtime ready");
             progress.commit_success(result, || {
                 *managed.lock().map_err(|_| "Browser registration lock is unavailable")? = Some(Managed {
-                    browser, node:runtime.node, script:runtime.script, headless,
+                    browser, node:runtime.node, script:runtime.script, headless, certified_parity,
                 });
                 Ok(())
             })

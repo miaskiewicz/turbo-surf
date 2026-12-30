@@ -627,6 +627,27 @@ fn inspect_reports_installed_version_and_headless_when_provisioned() {
     assert_eq!(result["archiveSha256"].as_str().unwrap().len(), 64);
     assert_eq!(result["hardening"]["driver"], "patchright");
     assert_eq!(result["hardening"]["certifiedProfileParity"], false);
+    let injections = result["hardening"]["manualInjections"].as_array().unwrap();
+    assert!(!injections.is_empty());
+    assert!(injections
+        .iter()
+        .any(|entry| entry.as_str() == Some("navigator.webdriver=undefined")));
+}
+
+#[cfg(unix)]
+#[test]
+fn inspect_surfaces_certified_profile_parity_from_the_managed_record() {
+    let fixture = fixture(&serde_json::Value::Null, false);
+    let mut session = Session::default();
+    managed(&mut session, &fixture);
+    // Flip parity on the stored registration directly (what a real startup
+    // health check whose majorMatch is true commits into Managed).
+    if let Some(entry) = session.sidecar.managed.lock().unwrap().as_mut() {
+        entry.certified_parity = true;
+    }
+    let result = inspect(&session, &json!({})).unwrap();
+    assert_eq!(result["provisioned"], true);
+    assert_eq!(result["hardening"]["certifiedProfileParity"], true);
 }
 
 #[tokio::test]
@@ -723,6 +744,7 @@ fn managed(session: &mut Session, fixture: &Fixture) {
         node: PathBuf::from("python3"),
         script: fixture.script.clone(),
         headless: true,
+        certified_parity: false,
     });
 }
 

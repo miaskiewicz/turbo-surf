@@ -18,6 +18,33 @@ export const LIMITS = Object.freeze({
   profileBytes: 16384,
   profileApplicationBytes: 32768,
 });
+
+// The patchright driver already masks the obvious automation leaks, but a few
+// anti-bot vendors look for extras the driver does not touch. Inject them as
+// the first script every page sees — plain overrides, no behavioral spoofing.
+// `MANUAL_INJECTIONS` is the honest list the hardening report carries.
+export const MANUAL_INJECTIONS = Object.freeze([
+  "navigator.webdriver=undefined",
+  "cdc_* driver globals removed",
+  "window.chrome.runtime placeholder",
+]);
+export const ANTI_AUTOMATION_SCRIPT = `
+try {
+  Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => undefined, configurable: true });
+} catch (_) { /* best-effort */ }
+try {
+  for (const key of Object.getOwnPropertyNames(window)) {
+    if (/^cdc_/.test(key)) delete window[key];
+  }
+} catch (_) { /* best-effort */ }
+try {
+  if (!window.chrome || typeof window.chrome !== 'object') {
+    Object.defineProperty(window, 'chrome', { value: { runtime: {} }, configurable: true, writable: false });
+  } else if (!window.chrome.runtime) {
+    try { window.chrome.runtime = {}; } catch (_) { /* best-effort */ }
+  }
+} catch (_) { /* best-effort */ }
+`;
 const HEADER_NAMES = new Set(["user-agent", "accept", "accept-language"]);
 const CLIENT_HINT_NAMES = new Set([
   "sec-ch-ua",
@@ -893,7 +920,7 @@ async function collect(context, page, response, request, config, signal, diagnos
         library: "patchright",
         version: "1.59.4",
         packageVersion: config.packageVersion,
-        manualInjections: false,
+        manualInjections: MANUAL_INJECTIONS,
         clearanceCertified: false,
       },
     },
@@ -980,6 +1007,7 @@ async function withContext(request, config, supplied, operation) {
     if (!["1.59.4", "v1.59.4"].includes(packageVersion)) fail("unsupported_library_version");
     launch = chromium.launchPersistentContext(profile, launchOptions(request, config));
     context = await abortable(launch, controller.signal);
+    await abortable(context.addInitScript({ content: ANTI_AUTOMATION_SCRIPT }), controller.signal);
     if (request.cookies.length)
       await abortable(context.addCookies(request.cookies.map(seedCookie)), controller.signal);
     return await operation(context, request, { ...config, packageVersion }, controller.signal);

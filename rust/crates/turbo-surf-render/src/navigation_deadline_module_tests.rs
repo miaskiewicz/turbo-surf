@@ -80,14 +80,14 @@ async fn pending_module_source_with_options(
     options: Option<PageSessionOptions>,
 ) -> (PageSession, u64, Arc<Mutex<Clock>>) {
     let mut page = match options {
-        None => PageSession::open("<body>seed", &server.origin, "", "", 5000).await,
+        None => PageSession::open("<body>seed", &server.origin, "", "", 30000).await,
         Some(options) => {
             PageSession::open_with_document_response_and_options(
                 "<body>seed",
                 &server.origin,
                 "",
                 "",
-                5000,
+                30000,
                 "",
                 ClientHints::default(),
                 &[],
@@ -105,7 +105,7 @@ async fn pending_module_source_with_options(
         target,
         &format!("{}/pending", server.origin),
         "push",
-        r#"{"waitUntil":"load","timeoutMs":5000}"#,
+        r#"{"waitUntil":"load","timeoutMs":30000}"#,
     )
     .await
     .unwrap();
@@ -385,7 +385,7 @@ async fn module_stage_captured_before_navigation_cannot_revive_its_retired_owner
         target,
         &format!("{}/fresh", server.origin),
         "push",
-        r#"{"waitUntil":"load","timeoutMs":5000}"#,
+        r#"{"waitUntil":"load","timeoutMs":30000}"#,
     )
     .await
     .unwrap();

@@ -256,8 +256,13 @@ fn semantic(before: &Value, after: &Value) -> Result<Value, String> {
     let mut store = crate::snapshot_views::SnapshotStore::default();
     let mut ids = Vec::new();
     for snapshot in [before, after] {
-        let scope = serde_json::from_value(snapshot["scope"].clone())
-            .map_err(|e| format!("Invalid diff scope: {e}"))?;
+        let mut scope: crate::snapshot_views::Scope =
+            serde_json::from_value(snapshot["scope"].clone())
+                .map_err(|e| format!("Invalid diff scope: {e}"))?;
+        // Independent native documents are matched by control position, not by
+        // frame or target. Clear the frame so the diff keys on position alone
+        // across two unrelated pages.
+        scope.frame = None;
         let entries = snapshot["controls"]
             .as_array()
             .ok_or("Missing diff controls")?;

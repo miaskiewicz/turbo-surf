@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import coverage from "./js-coverage.cjs";
 import completeness from "./js-test-completeness.cjs";
+import { localAddon } from "./local-addon.mjs";
 
 const root = fs.realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 const directory = path.resolve(root, process.argv[2] || "coverage/js");
@@ -46,10 +47,15 @@ async function main() {
     ...completeness.testInventory(root),
     commands: [],
   };
+  // Detection and shim tests that call requireFooterAddon / requireLayoutAddon
+  // need both the absolute addon path and its sha256 to verify a fresh build.
+  const addon = localAddon(root);
   const env = {
     ...process.env,
     NODE_V8_COVERAGE: raw,
     TURBO_SURF_JS_COVERAGE_TAP: "1",
+    TURBO_SURF_NAPI_PATH: addon.path,
+    TURBO_SURF_NAPI_SHA256: addon.artifactSha256,
   };
   record.executionInputs = completeness.executionInputs(root, env);
   for (const [name, args] of [

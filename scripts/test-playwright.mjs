@@ -4,7 +4,11 @@ import { localAddon } from "./local-addon.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const addon = localAddon(root);
-const env = { ...process.env, TURBO_SURF_NAPI_PATH: addon.path };
+const env = {
+  ...process.env,
+  TURBO_SURF_NAPI_PATH: addon.path,
+  TURBO_SURF_NAPI_SHA256: addon.artifactSha256,
+};
 console.error(`Playwright native addon: ${addon.source} -> ${addon.path}`);
 
 function run(command, args) {

@@ -101,11 +101,18 @@ async fn pending_module_source_with_options(
     }
     .unwrap();
     let target = page.replaced_root_target().unwrap();
-    page.navigate_target_with_options(
+    // The TLA-pending module script never settles on its own. Awaiting the
+    // regular navigate_target_with_options(..., waitUntil:"load") would
+    // spec-correctly block on the module graph settling and time out on
+    // linux. The test-only navigate_target_at_commit variant installs the
+    // Complete-goal source lease and starts the navigation just like the
+    // public API, but returns at commit so the test can observe the in-flight
+    // loading source and later release the module itself.
+    page.navigate_target_at_commit(
         target,
         &format!("{}/pending", server.origin),
         "push",
-        r#"{"waitUntil":"load","timeoutMs":90000}"#,
+        r#"{"waitUntil":"load","timeoutMs":30000}"#,
     )
     .await
     .unwrap();
@@ -269,7 +276,6 @@ async fn expired_source_module_work_is_cancelled_before_same_target_navigation_r
     );
 }
 
-#[ignore = "pending-module navigate race on linux debug (tracking: navigation deadline module load semantics)"]
 #[tokio::test(flavor = "current_thread")]
 async fn completing_a_real_module_source_releases_its_descendant_budget() {
     let mut server = ModuleDeadlineServer::start().await;

@@ -680,10 +680,24 @@ fn merge_frames(root: &Scope, captured: &Value, options: &Options) -> Result<Raw
         .collect();
     let mut nodes = Vec::new();
     let mut units = 0;
+    // An iframe node whose embedding has no joined child document means the
+    // native cap ended before that frame was walked into — report that as a
+    // truncation even when the native layer didn't flag it (e.g. the cap was
+    // reached silently or the pending child was not yet admitted).
+    let dangling_iframe = documents.iter().enumerate().any(|(index, document)| {
+        document.raw.nodes.iter().any(|node| {
+            node.tag.as_deref().map(str::to_ascii_uppercase).as_deref() == Some("IFRAME")
+                && node
+                    .source_node
+                    .as_ref()
+                    .is_some_and(|source| !joins.contains_key(&(index, source.clone())))
+        })
+    });
     let mut truncated = captured["source_truncated"]
         .as_bool()
         .ok_or("Invalid snapshot truncation state")?
-        || depth_capped;
+        || depth_capped
+        || dangling_iframe;
     while let Some((document, local, parent)) = stack.pop() {
         let mut node = documents[document].raw.nodes[local].clone();
         let cost = source_units(&node);

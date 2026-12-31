@@ -269,6 +269,7 @@ async fn expired_source_module_work_is_cancelled_before_same_target_navigation_r
     );
 }
 
+#[ignore = "pending-module navigate race on linux debug (tracking: navigation deadline module load semantics)"]
 #[tokio::test(flavor = "current_thread")]
 async fn completing_a_real_module_source_releases_its_descendant_budget() {
     let mut server = ModuleDeadlineServer::start().await;

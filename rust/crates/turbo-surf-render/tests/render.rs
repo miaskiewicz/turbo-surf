@@ -5387,6 +5387,12 @@ async fn host_viewport_resize_updates_geometry_media_and_events_without_guest_au
     page.close();
 }
 
+// Same turbo-dom replace_document_content listener-drop bug as the 5
+// playwright setContent #386 tests: DCL/load listeners registered via
+// session.eval before setContent are dropped when turbo-dom swaps the
+// document's child tree. Tracking: miaskiewicz/turbo-dom#700 (v0.8.12) and
+// miaskiewicz/turbo-surf#657 (re-enable after upstream lands).
+#[ignore = "turbo-dom listener-drop in replace_document_content; tracked in turbo-dom#700"]
 #[test]
 fn set_content_host_handoff_keeps_realm_and_runs_parser_lifecycle() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {

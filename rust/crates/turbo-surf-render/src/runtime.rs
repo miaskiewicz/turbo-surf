@@ -21369,6 +21369,21 @@ impl PageSession {
         }
     }
 
+    /// Observe the host cancel flag once and consume it if set, so a follow-up
+    /// command (a diagnostic eval of the canceled command's state, say) can
+    /// start with a fresh supervisor instead of inheriting the already-handled
+    /// cancellation.
+    fn consume_input_host_cancel(&mut self) -> bool {
+        let signal = host_cancel::signal(self.rt.v8_isolate());
+        let canceled = host_cancel::canceled(&signal);
+        if canceled {
+            if let Some(flag) = &signal {
+                flag.store(false, std::sync::atomic::Ordering::Release);
+            }
+        }
+        canceled
+    }
+
     /// Deliver embedder input through a private native dispatch capability.
     /// Guest dispatchEvent still creates untrusted input; this entry point is
     /// available only to the Rust session owner. Supports the harness step schema.
@@ -21460,12 +21475,7 @@ impl PageSession {
             )
             .await;
         let outcome = execution.finish();
-        // A host cancel flag (set via set_command_cancel_flag before input
-        // ran) propagates through the supervisor watchdog as an "interrupt"
-        // which the generic outcome.error() can't tell apart from a budget
-        // bust. Re-read the cancel flag here so the surfaced error names the
-        // actual cause: callers observing cancellation need a "canceled" error.
-        let host_canceled = host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
+        let host_canceled = self.consume_input_host_cancel();
         self.rt.v8_isolate().cancel_terminate_execution();
         auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
         let describe = |outcome: &EntryOutcome| -> String {

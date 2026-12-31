@@ -1143,7 +1143,45 @@ impl PageSession {
         owner: Option<u64>,
         waiter: Option<u64>,
     ) -> Result<(), String> {
-        let budget = self.budget_ms;
+        // One service turn must not outlive the caller's navigation deadline:
+        // otherwise an iframe init `while(true)` runs the session's 10s guard
+        // even though the outer `page.goto({timeout:30})` only budgeted 30ms
+        // (playwright-shim navigation-deadline.test.mjs explicitly asserts
+        // this). Cap PollExecutionBudget at the deadline remaining for the
+        // waiter's generation when we know it.
+        let deadline = waiter.and_then(|generation| {
+            owner.and_then(|target| {
+                let shared = self.rt.op_state();
+                let state = shared.borrow();
+                state.try_borrow::<State>().and_then(|state| {
+                    state
+                        .jobs
+                        .get(&target)
+                        .filter(|job| job.generation == generation)
+                        .map(|job| job.deadline)
+                        .or_else(|| {
+                            state
+                                .pending_init
+                                .get(&target)
+                                .filter(|init| init.job.generation == generation)
+                                .map(|init| init.job.deadline)
+                        })
+                        .or_else(|| {
+                            state
+                                .loading
+                                .get(&target)
+                                .filter(|load| load.generation == generation)
+                                .map(|load| load.deadline)
+                        })
+                })
+            })
+        });
+        let budget = deadline.map_or(self.budget_ms, |deadline| {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            self.budget_ms
+                .min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX))
+                .max(1)
+        });
         let execution = PollExecutionBudget::new(self.rt.v8_isolate(), budget);
         let deadline_exceeded = std::sync::atomic::AtomicBool::new(false);
         let key = self.rt.activation_key();

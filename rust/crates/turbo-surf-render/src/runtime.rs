@@ -21465,8 +21465,7 @@ impl PageSession {
         // which the generic outcome.error() can't tell apart from a budget
         // bust. Re-read the cancel flag here so the surfaced error names the
         // actual cause: callers observing cancellation need a "canceled" error.
-        let host_canceled =
-            host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
+        let host_canceled = host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
         self.rt.v8_isolate().cancel_terminate_execution();
         auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
         let describe = |outcome: &EntryOutcome| -> String {

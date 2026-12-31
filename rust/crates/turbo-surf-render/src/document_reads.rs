@@ -258,8 +258,7 @@ impl PageSession {
             // deadline bust: callers (notably opening_stdio close tests) need
             // the cancel path to say so.
             let was_interrupted = execution.interrupted() || execution.expired();
-            let host_canceled =
-                host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
+            let host_canceled = host_cancel::canceled(&host_cancel::signal(self.rt.v8_isolate()));
             drop(execution);
             self.rt.v8_isolate().cancel_terminate_execution();
             auxiliary_navigation::retire_interrupted_frames(&mut self.rt);

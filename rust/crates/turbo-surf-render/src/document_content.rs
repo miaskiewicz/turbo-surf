@@ -71,6 +71,13 @@ impl PageSession {
     }
 
     async fn set_content_active(&mut self, html: &str, wait_until: &str) -> Result<(), String> {
+        self.apply_set_content_html(html).await?;
+        self.finish_set_content(wait_until).await
+    }
+
+    /// Replace the document body and drive the parser + initial hydrate + any
+    /// module scripts through to DOMContentLoaded-ready state.
+    async fn apply_set_content_html(&mut self, html: &str) -> Result<(), String> {
         let content = {
             deno_core::scope!(scope, self.rt);
             let value: v8::Local<v8::Value> = v8::String::new(scope, html)
@@ -88,12 +95,15 @@ impl PageSession {
         namespace_call(&mut self.rt, "startInitialHydrate", &[])?;
         drain_event_loop_until(&mut self.rt, Some("initialHydrateDone")).await?;
         let base = self.rt.op_state().borrow().borrow::<Base>().0.clone();
-        drain_module_scripts(&mut self.rt, &base).await?;
+        drain_module_scripts(&mut self.rt, &base).await
+    }
+
+    /// Dispatch DOMContentLoaded + load as the chosen waitUntil requires. A
+    /// drain after each lifecycle dispatch lets DCL/load listeners (and any
+    /// promises they queue) settle before set_content's caller continues;
+    /// mirrors the initial-hydrate run_async path.
+    async fn finish_set_content(&mut self, wait_until: &str) -> Result<(), String> {
         run_lifecycle(&mut self.rt, "dispatchDocumentInteractive")?;
-        // Drain the DCL-listener microtasks + any promises they queued before
-        // moving to the load milestone. Mirrors the initial-hydrate path in
-        // run_async; without it, a DCL listener registered before set_content
-        // (the retained-document case) can race set_content's return.
         drain_event_loop(&mut self.rt).await?;
         if wait_until == "domcontentloaded" {
             namespace_call(&mut self.rt, "scheduleContentLoad", &[])?;
@@ -101,8 +111,6 @@ impl PageSession {
         }
         drain_event_loop_until(&mut self.rt, Some("documentLoadReady")).await?;
         run_lifecycle(&mut self.rt, "dispatchDocumentComplete")?;
-        // Same reason: the load listener (and anything it schedules) must
-        // settle before set_content's caller runs the next evaluate.
         drain_event_loop(&mut self.rt).await?;
         if wait_until == "networkidle" {
             drain_to_quiescence(&mut self.rt).await?;

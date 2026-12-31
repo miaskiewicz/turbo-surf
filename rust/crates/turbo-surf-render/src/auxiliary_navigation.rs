@@ -1182,7 +1182,17 @@ impl PageSession {
                 .min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX))
                 .max(1)
         });
-        let execution = PollExecutionBudget::new(self.rt.v8_isolate(), budget);
+        // When the caller is driving a canceled operation forward (waiter is
+        // None — a one-shot poll, not a navigate wait) the host cancel flag
+        // is signaling the canceled op, not this service turn. Honoring it
+        // would terminate the drain before the canceled op observed the
+        // flag and reported "canceled", surfacing as "Execution interrupted
+        // by the session execution budget" from this path instead.
+        let execution = if waiter.is_some() {
+            PollExecutionBudget::new(self.rt.v8_isolate(), budget)
+        } else {
+            PollExecutionBudget::without_cancellation(self.rt.v8_isolate(), budget)
+        };
         let deadline_exceeded = std::sync::atomic::AtomicBool::new(false);
         let key = self.rt.activation_key();
         let result = key

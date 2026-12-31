@@ -107,7 +107,13 @@ impl PageSession {
         key.during(async {
             input_documents::resolve(&mut self.rt, handle)?;
             let budget = self.budget_ms;
-            let execution = PollExecutionBudget::new(self.rt.v8_isolate(), budget);
+            // The caller may have just set the host cancel flag to true to
+            // cancel a different in-flight operation whose propagation this
+            // poll is meant to drive. The Watchdog's default cancel-flag
+            // honor would otherwise fire terminate_execution and this poll
+            // would return "Document progress exceeded its execution
+            // budget" before the canceled op observed the flag.
+            let execution = PollExecutionBudget::without_cancellation(self.rt.v8_isolate(), budget);
             let outcome = tokio::time::timeout(
                 std::time::Duration::from_millis(budget),
                 execution.run(poll_driver_turn(&mut self.rt)),

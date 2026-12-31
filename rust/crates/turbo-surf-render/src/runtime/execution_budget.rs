@@ -158,12 +158,27 @@ pub(super) struct PollExecutionBudget {
 }
 impl PollExecutionBudget {
     pub(super) fn new(isolate: &mut v8::Isolate, budget_ms: u64) -> Self {
+        Self::start(isolate, budget_ms, true)
+    }
+
+    /// Like [`Self::new`] but ignores the current host cancel flag. Use when
+    /// the budget is driving work *for* a canceled operation (e.g.
+    /// `poll_document_work` propagating a cancellation that the caller
+    /// signaled by setting the host cancel flag): the Watchdog's default
+    /// behaviour of terminating on flag=true would turn the poll itself
+    /// into "Document progress exceeded its execution budget" before the
+    /// canceled operation got a chance to observe the flag.
+    pub(super) fn without_cancellation(isolate: &mut v8::Isolate, budget_ms: u64) -> Self {
+        Self::start(isolate, budget_ms, false)
+    }
+
+    fn start(isolate: &mut v8::Isolate, budget_ms: u64, honor_cancel: bool) -> Self {
         let active = Arc::new(AtomicBool::new(false));
         if isolate.get_slot::<ActiveWatchdogs>().is_none() {
             isolate.set_slot(ActiveWatchdogs::default());
         }
         let handle = isolate.thread_safe_handle();
-        let cancellation = host_cancel::signal(isolate);
+        let cancellation = honor_cancel.then(|| host_cancel::signal(isolate)).flatten();
         let supervisor = Supervisor::start_with_cancel(
             Duration::from_millis(budget_ms),
             cancellation,

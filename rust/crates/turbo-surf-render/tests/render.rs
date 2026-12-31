@@ -5387,10 +5387,10 @@ async fn host_viewport_resize_updates_geometry_media_and_events_without_guest_au
     page.close();
 }
 
-// Same turbo-dom replace_document_content listener-drop bug as the 5
+// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as the 5
 // playwright setContent #386 tests: DCL/load listeners registered via
 // session.eval before setContent are dropped when turbo-dom swaps the
-// document's child tree. Tracking: miaskiewicz/turbo-dom#700 (v0.8.12) and
+// document's child tree. Tracking: miaskiewicz/turbo-surf#658 (v0.8.12) and
 // miaskiewicz/turbo-surf#657 (re-enable after upstream lands).
 #[ignore = "turbo-dom listener-drop in replace_document_content; tracked in turbo-dom#700"]
 #[test]

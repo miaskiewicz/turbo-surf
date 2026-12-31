@@ -13,11 +13,10 @@ try {
 }
 const { newPage } = shim;
 
-// turbo-dom-browser-env::replace_document_content drops document-level event
-// listeners when swapping the document's child tree; blocked on upstream fix
-// in turbo-dom v0.8.12 (tracking issue to be filed). turbo-surf follow-up
-// ticket will re-enable this test and the four below once the upstream change
-// lands and turbo-surf picks up the new DOM crate.
+// turbo-surf setContent lifecycle dispatch doesn't reach pre-registered
+// document/window listeners (DCL/load + custom events); tracked in
+// miaskiewicz/turbo-surf#658. Re-enable (this and the four below) via
+// miaskiewicz/turbo-surf#657 once the dispatch gap is fixed.
 test.skip("setContent preserves the live realm and upgrades attached custom elements (#386)", async () => {
   const page = newPage();
   const calls = [];
@@ -106,7 +105,7 @@ test.skip("setContent preserves the live realm and upgrades attached custom elem
   }
 });
 
-// Same turbo-dom replace_document_content listener-drop bug as test 754 above.
+// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
 test.skip("setContent uses parser CSP resource ordering and load completion (#386)", async () => {
   const seen = [];
   const server = createServer((req, res) => {
@@ -156,7 +155,7 @@ test.skip("setContent uses parser CSP resource ordering and load completion (#38
   }
 });
 
-// Same turbo-dom replace_document_content listener-drop bug as test 754 above.
+// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
 test.skip("setContent domcontentloaded returns before load resources and later completes (#386)", async () => {
   let response;
   let background;
@@ -342,7 +341,7 @@ test("setContent clears old intrinsic metadata before same-URL image reloads (#3
   }
 });
 
-// Same turbo-dom replace_document_content listener-drop bug as test 754 above.
+// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
 test.skip("setContent retires old resources while activating replacement frames and resources (#386)", async () => {
   const held = [],
     seen = [];
@@ -440,7 +439,7 @@ test("setContent activates imported srcdoc frames and retires replaced children 
   }
 });
 
-// Same turbo-dom replace_document_content listener-drop bug as test 754 above.
+// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
 test.skip("replacement parser preparation stays ordered beside custom-element dynamic scripts (#386)", async () => {
   const seen = [];
   const server = createServer((req, res) => {

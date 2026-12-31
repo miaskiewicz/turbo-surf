@@ -241,9 +241,13 @@ pub(super) fn check_scope<'s>(
     if dispatching(root) || simple_dialogs_blocked(scope) {
         return Ok(false);
     }
+    // Observe a pre-set cancel flag before any expensive documents() /
+    // enter() work so slow CI runners can't deadline-bust an already-canceled
+    // check. The subsequent loop still re-checks on every dispatch boundary.
+    let canceled = input_runs::command_cancel_flag(&JsRuntime::op_state_from(scope).borrow());
+    interrupted(scope, deadline, &canceled)?;
     let leases = documents(scope, root)?;
     let _guard = enter(&leases)?;
-    let canceled = input_runs::command_cancel_flag(&JsRuntime::op_state_from(scope).borrow());
     let mut shown = false;
     let mut allowed = true;
     for (index, lease) in leases.iter().enumerate() {

@@ -331,6 +331,16 @@ pub(super) fn check_until(
     })();
     let exceeded = watchdog.exceeded.clone();
     drop(watchdog);
+    // check_scope's own cancel/deadline detection runs with the current flag
+    // state, so keep its error whenever it reported one. Only fall back to the
+    // watchdog's own "exceeded" when check_scope returned Ok but the watchdog
+    // had already tripped (a healthy path that ran past the deadline).
+    if let Err(error) = &result {
+        if exceeded.load(Ordering::Relaxed) && !Watchdog::any_active(rt.v8_isolate()) {
+            rt.v8_isolate().cancel_terminate_execution();
+        }
+        return Err(error.clone());
+    }
     if exceeded.load(Ordering::Relaxed) {
         if !Watchdog::any_active(rt.v8_isolate()) {
             rt.v8_isolate().cancel_terminate_execution();

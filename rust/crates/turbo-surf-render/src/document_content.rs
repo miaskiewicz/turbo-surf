@@ -98,19 +98,26 @@ impl PageSession {
         drain_module_scripts(&mut self.rt, &base).await
     }
 
-    /// Dispatch DOMContentLoaded + load as the chosen waitUntil requires. A
-    /// drain after each lifecycle dispatch lets DCL/load listeners (and any
-    /// promises they queue) settle before set_content's caller continues;
-    /// mirrors the initial-hydrate run_async path.
+    /// Dispatch DOMContentLoaded + load as the chosen waitUntil requires.
+    /// For `load`/`networkidle` the follow-up drain drives the full event
+    /// loop (DCL-listener microtasks, document resources, load listeners).
+    /// For `domcontentloaded` we intentionally return without running a
+    /// full drain: unrelated `<script async src>` resources are allowed to
+    /// stay in flight, and the sync DOM listeners that
+    /// dispatchDocumentInteractive invokes have already pushed their side
+    /// effects during the lifecycle call itself.
     async fn finish_set_content(&mut self, wait_until: &str) -> Result<(), String> {
         run_lifecycle(&mut self.rt, "dispatchDocumentInteractive")?;
-        drain_event_loop(&mut self.rt).await?;
         if wait_until == "domcontentloaded" {
             namespace_call(&mut self.rt, "scheduleContentLoad", &[])?;
             return Ok(());
         }
         drain_event_loop_until(&mut self.rt, Some("documentLoadReady")).await?;
         run_lifecycle(&mut self.rt, "dispatchDocumentComplete")?;
+        // Give load-listener microtasks (and anything they queue) a chance
+        // to settle before the caller observes side effects; the drain is
+        // safe on this branch because the "load" milestone implies every
+        // blocking resource has already completed.
         drain_event_loop(&mut self.rt).await?;
         if wait_until == "networkidle" {
             drain_to_quiescence(&mut self.rt).await?;

@@ -179,6 +179,14 @@ impl PageSession {
         shape: bool,
     ) -> Result<String, String> {
         let _activation = self.rt.activation_key().enter();
+        // A cancel flag the previous command set does not carry into a fresh
+        // read: the Watchdog consults host_cancel::signal on every tick, so
+        // leaving a leftover flag true would terminate the read before it
+        // starts. Clear it now; a new cancel for this command can be
+        // installed via set_command_cancel_flag.
+        if let Some(flag) = host_cancel::signal(self.rt.v8_isolate()) {
+            flag.store(false, std::sync::atomic::Ordering::Release);
+        }
         let watchdog = Watchdog::start(self.rt.v8_isolate(), self.budget_ms);
         let value = if shape {
             execute_collection(&mut self.rt, handle, source)

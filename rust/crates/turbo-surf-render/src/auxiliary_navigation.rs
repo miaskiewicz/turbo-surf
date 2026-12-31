@@ -1807,6 +1807,26 @@ impl PageSession {
                 return Ok(receipt.to_string());
             }
             if !self.has_pending_auxiliary_work_for(Some(target)) {
+                // The lifecycle event (DOMContentLoaded / load) already
+                // dispatched and the loading-state machine already tore
+                // down, but deno-core's ModuleMap can still report
+                // pending_work true for a residual tick after a TLA
+                // module's eval record resolves. Treat a dispatched goal
+                // in this state as settled — the navigation is done, only
+                // the module-map residue is holding driver_goal_reached
+                // false. A truly stuck page never dispatches the goal so
+                // this branch does not fire and the outer timeout_at still
+                // catches it.
+                if navigation_deadline::force_settle_dispatched_goal(
+                    &mut self.rt,
+                    target,
+                    generation,
+                    goal,
+                )
+                .map_err(NavigationWaitError::Driver)?
+                {
+                    return Ok(receipt.to_string());
+                }
                 return Err(NavigationWaitError::Driver(
                     "Navigation ended before its requested lifecycle goal".into(),
                 ));

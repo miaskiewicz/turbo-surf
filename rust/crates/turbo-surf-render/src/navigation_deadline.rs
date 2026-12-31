@@ -745,6 +745,37 @@ pub(super) fn driver_goal_reached(
     Ok(source_goal_settled(scope, context, &source))
 }
 
+/// Force-settle the source lease when the driver has dispatched the goal
+/// but deno-core's residual ModuleMap state is keeping
+/// [`driver_goal_reached`] false. Used as the last resort in
+/// `await_navigation_goal`'s no-pending-work branch: the lifecycle event
+/// already fired and the loading-state machine already tore down, so it's
+/// safe to treat the navigation as settled.
+pub(super) fn force_settle_dispatched_goal(
+    rt: &mut JsRuntime,
+    target: u64,
+    generation: u64,
+    goal: ExecutionGoal,
+) -> Result<bool, String> {
+    deno_core::scope!(scope, rt);
+    let context = auxiliary_pages::context(scope, AuxiliaryContextId(target))?;
+    let source = context
+        .get_slot::<SourceLease>()
+        .ok_or("Navigation lifecycle owner is unavailable")?;
+    if source.target != target
+        || source.generation != generation
+        || source.goal != goal
+        || !same_document(scope, context, &source.document)
+    {
+        return Err("Navigation lifecycle owner was superseded".into());
+    }
+    if !source.goal_reached.get() {
+        return Ok(false);
+    }
+    source.settled.store(true, Ordering::Release);
+    Ok(true)
+}
+
 #[derive(Clone)]
 struct FrameExecutionSource {
     token: v8::Weak<v8::Object>,

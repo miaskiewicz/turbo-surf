@@ -105,7 +105,10 @@ impl DialogBroker {
         publish: impl FnOnce(DialogRequest),
     ) -> Result<DialogReply, String> {
         let deadline = deadline.into();
-        let Some(receiver) = self.begin_request(&mut request)? else {
+        // begin_request registers the pending dialog AND publishes the event
+        // under the same state lock so observers (dialog_pending callers and
+        // events_read) never see a pending dialog without the matching event.
+        let Some(receiver) = self.begin_request(&mut request, publish)? else {
             return Ok(DialogReply {
                 accepted: request.kind == DialogKind::BeforeUnload,
                 prompt_text: None,
@@ -115,7 +118,6 @@ impl DialogBroker {
             broker: self.clone(),
             id: request.id,
         };
-        publish(request);
         loop {
             if cancelled() {
                 return Err("Dialog execution cancelled".into());
@@ -135,7 +137,11 @@ impl DialogBroker {
             }
         }
     }
-    fn begin_request(&self, request: &mut DialogRequest) -> Result<Option<ReplyReceiver>, String> {
+    fn begin_request(
+        &self,
+        request: &mut DialogRequest,
+        publish: impl FnOnce(DialogRequest),
+    ) -> Result<Option<ReplyReceiver>, String> {
         let mut state = self.state()?;
         if state.closed
             || (request.primary && state.primary_closed)
@@ -176,6 +182,10 @@ impl DialogBroker {
                 reply,
             },
         );
+        // Emit the dialog event under the same lock so a concurrent
+        // dialog_pending observer never sees the pending entry without the
+        // corresponding event row landing first.
+        publish(request.clone());
         Ok(Some(receiver))
     }
     pub fn respond(&self, owner: &str, id: u64, reply: DialogReply) -> Result<(), String> {

@@ -566,13 +566,15 @@ fn content_frames(documents: &[FrameRaw], depths: &[usize], max_depth: usize) ->
     content
 }
 
+type FrameJoinMap = BTreeMap<(usize, String), usize>;
+
 /// Join children to their parent embedding node, but only within `max_depth`.
 /// The `depth_capped` flag tells the caller whether any frame was dropped by
 /// the depth cap so merge_frames can mark the resulting capture as truncated.
 fn frame_joins(
     documents: &[FrameRaw],
     max_depth: usize,
-) -> Result<(BTreeMap<(usize, String), usize>, bool), String> {
+) -> Result<(FrameJoinMap, bool), String> {
     let mut joins = BTreeMap::new();
     let mut depths = vec![0; documents.len()];
     for (index, document) in documents.iter().enumerate().skip(1) {

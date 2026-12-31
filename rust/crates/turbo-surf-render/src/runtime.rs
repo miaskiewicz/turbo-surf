@@ -13949,7 +13949,12 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __orderedDynamicScripts=__initialDynamicScriptGate;
   __replacingDocumentContent=true;
   try{
-    __beforeUnloadApply(__beforeUnloadNativeOpen, __document, []);
+    // Spec document.open() clears document-level listeners (step 5); we need
+    // the parser retire + child swap + fresh parser semantics without that
+    // listener clear. op_replace_document_content (turbo-dom-browser-env)
+    // retires the parser, swaps children, and installs a fresh parser while
+    // preserving document identity, host policies, and existing listeners,
+    // so open() is redundant and harmful here (turbo-surf#658).
     __beforeUnloadHost.reset();
     scripts=ops.op_replace_document_content(__document,html);
     __beforeUnloadHost.reset();

@@ -13,11 +13,7 @@ try {
 }
 const { newPage } = shim;
 
-// turbo-surf setContent lifecycle dispatch doesn't reach pre-registered
-// document/window listeners (DCL/load + custom events); tracked in
-// miaskiewicz/turbo-surf#658. Re-enable (this and the four below) via
-// miaskiewicz/turbo-surf#657 once the dispatch gap is fixed.
-test.skip("setContent preserves the live realm and upgrades attached custom elements (#386)", async () => {
+test("setContent preserves the live realm and upgrades attached custom elements (#386)", async () => {
   const page = newPage();
   const calls = [];
   try {
@@ -105,8 +101,7 @@ test.skip("setContent preserves the live realm and upgrades attached custom elem
   }
 });
 
-// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
-test.skip("setContent uses parser CSP resource ordering and load completion (#386)", async () => {
+test("setContent uses parser CSP resource ordering and load completion (#386)", async () => {
   const seen = [];
   const server = createServer((req, res) => {
     seen.push(req.url);
@@ -155,8 +150,7 @@ test.skip("setContent uses parser CSP resource ordering and load completion (#38
   }
 });
 
-// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
-test.skip("setContent domcontentloaded returns before load resources and later completes (#386)", async () => {
+test("setContent domcontentloaded returns before load resources and later completes (#386)", async () => {
   let response;
   let background;
   let requested;
@@ -341,8 +335,7 @@ test("setContent clears old intrinsic metadata before same-URL image reloads (#3
   }
 });
 
-// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
-test.skip("setContent retires old resources while activating replacement frames and resources (#386)", async () => {
+test("setContent retires old resources while activating replacement frames and resources (#386)", async () => {
   const held = [],
     seen = [];
   const server = createServer((req, res) => {
@@ -439,8 +432,7 @@ test("setContent activates imported srcdoc frames and retires replaced children 
   }
 });
 
-// Same turbo-surf setContent lifecycle dispatch gap (turbo-surf#658) as test 754 above.
-test.skip("replacement parser preparation stays ordered beside custom-element dynamic scripts (#386)", async () => {
+test("replacement parser preparation stays ordered beside custom-element dynamic scripts (#386)", async () => {
   const seen = [];
   const server = createServer((req, res) => {
     seen.push(req.url);

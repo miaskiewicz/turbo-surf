@@ -1019,7 +1019,8 @@ async fn object_handler_is_retained_and_never_invoked_as_a_function() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn set_content_clears_old_native_listeners_and_activates_new_inline_before_guest_script() {
+async fn set_content_clears_native_beforeunload_handler_and_activates_new_inline_before_guest_script(
+) {
     let mut page = open(HTML).await;
     let target = root(&mut page);
     page.eval_expression("window.oldBefore=0;window.oldCustom=0;onbeforeunload=()=>{oldBefore++};addEventListener('custom',()=>{oldCustom++});void 0").await.unwrap();
@@ -1028,9 +1029,12 @@ async fn set_content_clears_old_native_listeners_and_activates_new_inline_before
     let reply = answer(page.network_event_log().dialogs(), false);
     assert!(!check(&mut page.rt, target, 1000).unwrap());
     reply.join().unwrap();
+    // setContent preserves the live realm (turbo-surf#658): the window's own
+    // addEventListener-registered listeners (oldCustom) survive across replacement,
+    // while the native beforeunload-handler slot is reset by the before-unload host.
     assert_eq!(
         value(&mut page, "[oldBefore,oldCustom,order]").await,
-        json!([0, 0, ["new-inline", "later"]])
+        json!([0, 1, ["new-inline", "later"]])
     );
     page.close();
 }

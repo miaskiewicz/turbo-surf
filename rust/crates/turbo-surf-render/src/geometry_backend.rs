@@ -125,6 +125,8 @@ deno_core::extension!(
         op_capture_view_transition_host,
         op_register_dom_exception,
         crate::live_layout_backend::op_live_media_match,
+        crate::live_layout_backend::op_live_media_provider,
+        crate::live_layout_backend::op_capture_media_defaults,
         crate::live_layout_backend::op_live_frame_dimension,
         crate::live_layout_supports::op_native_css_supports,
         op_live_geometry_brand,

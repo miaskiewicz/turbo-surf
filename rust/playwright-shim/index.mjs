@@ -32,6 +32,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { closeScreenshotScene, paintScreenshotScene } from "./screenshot-scene.mjs";
+import {
+  configurePageMedia,
+  screenshotMediaOptions,
+  validateMediaOptions,
+} from "./screenshot-media.mjs";
 import { captureCanvasSnapshot } from "./screenshot-canvas.mjs";
 import { historyUrl, syncHistory, traverseLive } from "./history-navigation.mjs";
 import {
@@ -769,6 +774,17 @@ const clickOrFillReadySource = `function(element, options) {
 class InteractionTargetMissing extends Error {
   constructor() {
     super("turbo-surf: locator matched no elements");
+  }
+}
+
+function followStaticClickIntent(locator) {
+  const n = locator._node();
+  if (n != null) {
+    const baseURL = locator._needsQuery()
+      ? (locator._queryBaseURL ?? locator._page._url)
+      : locator._page._url;
+    const intent = JSON.parse(native.clickNode(locator._html, n, baseURL));
+    if (intent.action === "navigate") return locator._page._followIntent(intent);
   }
 }
 
@@ -1579,14 +1595,7 @@ class Locator {
       // events, validation and cancellation. For a JS button (Inert
       // intent) or a handled click (PREVENTED) the dispatch already did the work.
       if (this._page._url === urlBefore && r !== "PREVENTED" && r !== "NATIVE_DEFAULT") {
-        const n = this._node();
-        if (n != null) {
-          const baseURL = this._needsQuery()
-            ? (this._queryBaseURL ?? this._page._url)
-            : this._page._url;
-          const intent = JSON.parse(native.clickNode(this._html, n, baseURL));
-          if (intent.action === "navigate") return this._page._followIntent(intent);
-        }
+        return followStaticClickIntent(this);
       }
       return;
     }
@@ -2712,6 +2721,21 @@ const NETWORK_EVENTS = [
 ];
 const supersededInitialHydrationErrors = new WeakSet();
 
+function hostRouteBody(value, aborted, status) {
+  return aborted || [204, 205, 304].includes(status)
+    ? Buffer.alloc(0)
+    : Buffer.from(value.bodyBytes ?? []);
+}
+
+function ownedNavigationResponse(receipt, responseOwner) {
+  if (receipt.sameDocument === true) return null;
+  if (receipt.requestId == null && /^about:/i.test(receipt.finalUrl)) return null;
+  const response = responseOwner.responses.get(String(receipt.requestId));
+  if (!response)
+    throw new Error("Native navigation completed without an owned navigation response");
+  return response;
+}
+
 class Page {
   constructor(context) {
     this._html = "";
@@ -2933,10 +2957,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     ) {
       const value = decision.fulfilled;
       const status = aborted ? 0 : (value.status ?? 200);
-      const body =
-        aborted || [204, 205, 304].includes(status)
-          ? Buffer.alloc(0)
-          : Buffer.from(value.bodyBytes ?? []);
+      const body = hostRouteBody(value, aborted, status);
       native.liveNetworkLogPublishIntercepted(
         session,
         JSON.stringify({
@@ -4274,12 +4295,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
           new Error(`Target navigation timeout after ${this._navigationTimeoutFor(opts)}ms`),
           { name: "TimeoutError" },
         );
-      if (receipt.sameDocument === true) return null;
-      if (receipt.requestId == null && /^about:/i.test(receipt.finalUrl)) return null;
-      const response = responseOwner.responses.get(String(receipt.requestId));
-      if (!response)
-        throw new Error("Native navigation completed without an owned navigation response");
-      return response;
+      return ownedNavigationResponse(receipt, responseOwner);
     } catch (error) {
       if (error.message === "Native history acknowledgement wait timed out")
         throw Object.assign(
@@ -5396,7 +5412,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     native.requestStateConfigure(
       this._requestState,
       JSON.stringify({
-        colorScheme: this._media?.colorScheme ?? this._context._colorScheme,
+        ...screenshotMediaOptions(this._context, this._media),
         animations: this._context._animations,
         reducedMotion: this._media?.reducedMotion ?? this._context._reducedMotion,
         locale: this._context._locale,
@@ -5408,8 +5424,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     );
   }
   async emulateMedia(options = {}) {
-    this._media = { ...this._media, ...options };
-    this._configureNative();
+    configurePageMedia(this, options);
     if (this._live) await this._redrain();
   }
   async bringToFront() {}
@@ -5548,6 +5563,7 @@ return String(globalThis.__RESULT ?? ""); })()`,
     const type = screenshotEncoding(opts);
     const asSvg = type === "svg";
     const optionsJson = JSON.stringify({
+      ...screenshotMediaOptions(this._context, this._media),
       fullPage: opts.fullPage === true,
       canvasOps,
       deviceScale,
@@ -5866,43 +5882,15 @@ function makeMouse(page) {
   return { move, down, up, click, dblclick, wheel };
 }
 
-// page.touchscreen — single-touch tap at (x, y): pointerdown/touchstart →
-// pointerup/touchend → click on elementFromPoint, so JS tap handlers fire (#227).
+// A tap uses the same native actor and frame routing as other host input.
 function makeTouchscreen(page) {
   return {
     async tap(x, y) {
-      if (!page._live) return;
-      const xi = Math.round(x);
-      const yi = Math.round(y);
-      const result = await page._sessionEval(`(() => {
-        const t = (document.elementFromPoint(${xi}, ${yi}) || document.documentElement || document.body);
-        if (!t) return;
-        const common = { bubbles: true, cancelable: true, view: globalThis, clientX: ${xi}, clientY: ${yi}, screenX: ${xi}, screenY: ${yi} };
-        let touch, start, end;
-        try {
-          touch = new Touch({ identifier: 1, target: t, clientX: ${xi}, clientY: ${yi}, screenX: ${xi}, screenY: ${yi}, pageX: ${xi}, pageY: ${yi} });
-          start = new TouchEvent("touchstart", { ...common, touches: [touch], targetTouches: [touch], changedTouches: [touch] });
-          end = new TouchEvent("touchend", { ...common, touches: [], targetTouches: [], changedTouches: [touch] });
-          if (start.touches?.length !== 1 || start.changedTouches?.length !== 1 || end.touches?.length !== 0 || end.changedTouches?.length !== 1) throw new Error("missing touch lists");
-        } catch {
-          globalThis.__RESULT = "TOUCH_UNAVAILABLE";
-          return;
-        }
-        const PE = globalThis.PointerEvent || globalThis.MouseEvent;
-        t.dispatchEvent(new PE("pointerdown", { ...common, pointerId: 1, isPrimary: true, pointerType: 'touch' }));
-        const accepted = t.dispatchEvent(start);
-        t.dispatchEvent(new PE("pointerup", { ...common, pointerId: 1, isPrimary: true, pointerType: 'touch' }));
-        const ended = t.dispatchEvent(end);
-        if (accepted && ended) {
-          for (const type of ["mousedown", "mouseup", "click"])
-            t.dispatchEvent(new MouseEvent(type, { ...common, button: 0, detail: 1 }));
-        }
-        globalThis.__RESULT = "OK";
-      })();`);
-      if (result === "TOUCH_UNAVAILABLE")
-        throw new Error(
-          "turbo-surf: touchscreen.tap unavailable — native Touch/TouchEvent payloads unsupported",
-        );
+      if (!page._live || page._session == null) return;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0)
+        throw new Error("Native touch requires finite nonnegative coordinates");
+      await native.liveTouchTap(page._session, x, y);
+      await page._afterNativeInput();
     },
   };
 }
@@ -6144,6 +6132,7 @@ function hasContextPreferences(context) {
   return (
     context._animations === "disabled" ||
     context._colorScheme ||
+    context._forcedColors ||
     context._reducedMotion ||
     context._locale ||
     Object.keys(context._headers).length ||
@@ -6154,6 +6143,7 @@ function hasContextPreferences(context) {
 }
 
 function initializeContextRendering(context, merged) {
+  validateMediaOptions(merged);
   validateArtifactOptions(merged);
   context._animations = animationPolicy(merged.animations);
   context._deviceScaleFactor = merged.deviceScaleFactor ?? 1;
@@ -6206,6 +6196,7 @@ function initializeContextPreferences(context, merged, permissionGrant, geolocat
   context._httpCredentials = merged.httpCredentials ?? null;
   context._ignoreHTTPSErrors = merged.ignoreHTTPSErrors ?? false;
   context._colorScheme = merged.colorScheme ?? null;
+  context._forcedColors = merged.forcedColors ?? null;
   context._reducedMotion = merged.reducedMotion ?? null;
   context._permissions = merged.permissions ?? [];
   context._geolocation = geolocation;
@@ -6302,6 +6293,7 @@ class BrowserContext {
       this._requestState,
       JSON.stringify({
         colorScheme: this._colorScheme,
+        forcedColors: this._forcedColors,
         animations: this._animations,
         reducedMotion: this._reducedMotion,
         locale: this._locale,

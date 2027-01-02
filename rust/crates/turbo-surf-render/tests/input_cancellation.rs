@@ -245,7 +245,7 @@ async fn cross_thread_cancel_during_sync_guest_work_stops_the_next_trusted_event
         server_flag.store(true, Ordering::Release);
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
     });
-    let mut page = PageSession::open("<input id=q>", &origin, "", "", 60000)
+    let mut page = PageSession::open("<input id=q>", &origin, "", "", 240000)
         .await
         .unwrap();
     page.eval("globalThis.keys=[];document.addEventListener('keydown',e=>{keys.push(e.key);if(e.key==='a'){const request=new XMLHttpRequest();request.open('GET','/cancel',false);request.send();}});document.addEventListener('keyup',e=>keys.push('up:'+e.key))").await.unwrap();

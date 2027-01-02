@@ -16,6 +16,7 @@ pub struct DocumentHandle {
     url: Option<String>,
     origin: Option<String>,
     host_box: Option<[f64; 4]>,
+    embedding_source: Option<String>,
 }
 impl DocumentHandle {
     pub fn token(&self) -> u64 {
@@ -33,6 +34,10 @@ impl DocumentHandle {
     /// px; `None` for the main frame or a host element with no admitted layout box.
     pub fn host_box(&self) -> Option<[f64; 4]> {
         self.host_box
+    }
+    /// Native source ID of the actual embedding node in its parent document.
+    pub fn embedding_source_id(&self) -> Option<&str> {
+        self.embedding_source.as_deref()
     }
     pub fn page_id(&self) -> u64 {
         self.page
@@ -56,6 +61,19 @@ pub(super) fn describe<'s>(
     context: v8::Local<'s, v8::Context>,
     page: u64,
 ) -> Result<DocumentHandle, String> {
+    describe_with_geometry(scope, context, page, true, 0)
+}
+
+fn describe_with_geometry<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    page: u64,
+    include_host_box: bool,
+    depth: usize,
+) -> Result<DocumentHandle, String> {
+    if !include_host_box && depth > 64 {
+        return Err("Layer frame ancestry exceeds metadata budget".into());
+    }
     let document = context
         .get_slot::<ActiveDocument>()
         .and_then(|active| active.0.to_local(scope))
@@ -77,7 +95,10 @@ pub(super) fn describe<'s>(
     let parent = context
         .get_slot::<FrameParent>()
         .and_then(|parent| parent.0.to_local(scope))
-        .map(|parent| describe(scope, parent, page).map(|handle| handle.token))
+        .map(|parent| {
+            describe_with_geometry(scope, parent, page, include_host_box, depth + 1)
+                .map(|handle| handle.token)
+        })
         .transpose()?;
     // Cross-origin DOM stays unreadable; this is only the frame's own metadata,
     // taken from host-set state (the Location seed, the security token, and the
@@ -87,11 +108,20 @@ pub(super) fn describe<'s>(
         origin if origin == "null" => None,
         origin => Some(origin),
     };
-    let host_box = context
+    let embedding_source = context
         .get_slot::<FrameHost>()
         .and_then(|host| host.0.to_local(scope))
-        .and_then(|host| crate::live_layout_backend::element_border_box(scope, host))
-        .map(|bounds| bounds.map(f64::from));
+        .map(|host| crate::remote_handles::native_source_id(scope, host))
+        .transpose()?;
+    let host_box = if include_host_box {
+        context
+            .get_slot::<FrameHost>()
+            .and_then(|host| host.0.to_local(scope))
+            .and_then(|host| crate::live_layout_backend::element_border_box(scope, host))
+            .map(|bounds| bounds.map(f64::from))
+    } else {
+        None
+    };
     Ok(DocumentHandle {
         token,
         page,
@@ -104,6 +134,7 @@ pub(super) fn describe<'s>(
         url,
         origin,
         host_box,
+        embedding_source,
     })
 }
 
@@ -111,6 +142,25 @@ pub(super) fn resolve(
     rt: &mut JsRuntime,
     handle: &DocumentHandle,
 ) -> Result<v8::Global<v8::Context>, String> {
+    resolve_with_geometry(rt, handle, true)
+}
+
+/// A physical-owner check that never measures an embedding node.
+pub(super) fn resolve_layer(
+    rt: &mut JsRuntime,
+    handle: &DocumentHandle,
+) -> Result<v8::Global<v8::Context>, String> {
+    resolve_with_geometry(rt, handle, false)
+}
+
+fn resolve_with_geometry(
+    rt: &mut JsRuntime,
+    handle: &DocumentHandle,
+    include_host_box: bool,
+) -> Result<v8::Global<v8::Context>, String> {
+    if !include_host_box {
+        snapshot_context_count(rt)?;
+    }
     deno_core::scope!(scope, rt);
     let owner = auxiliary_pages::context(
         scope,
@@ -136,7 +186,7 @@ pub(super) fn resolve(
         if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) != Some(handle.page) {
             break;
         }
-        let current = describe(scope, context, handle.page)?;
+        let current = describe_with_geometry(scope, context, handle.page, include_host_box, 0)?;
         // Defensive mismatch: a token's installed Document never changes.
         // First stock install precedes issuance; later installs rotate realms.
         // document.open keeps the Document. See the same outcome proof.
@@ -148,31 +198,117 @@ pub(super) fn resolve(
     Err("Document handle is stale, detached, or belongs to another session".into())
 }
 
-impl PageSession {
-    /// List actual live document owners, without URL matching or copied frame content.
-    pub fn documents(&mut self, target: u64) -> Result<Vec<DocumentHandle>, String> {
-        let _activation = self.rt.activation_key().enter();
-        deno_core::scope!(scope, self.rt);
+pub(super) fn list(rt: &mut JsRuntime, target: u64) -> Result<Vec<DocumentHandle>, String> {
+    deno_core::scope!(scope, rt);
+    let owner = auxiliary_pages::context(
+        scope,
+        turbo_dom_browser_env::host_internals::AuxiliaryContextId(target),
+    )?;
+    let mut result = vec![describe(scope, owner, target)?];
+    let contexts = JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<FrameContexts>()
+        .contexts
+        .clone();
+    for stored in contexts {
+        let context = v8::Local::new(scope, stored);
+        if context.get_slot::<FrameRetired>().is_some() {
+            continue;
+        }
+        if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target) {
+            result.push(describe(scope, context, target)?);
+        }
+    }
+    Ok(result)
+}
+
+/// Snapshot metadata never clones an unbounded frame registry.
+pub(super) fn snapshot_capacity(contexts: usize) -> Result<(), String> {
+    if contexts >= 1024 {
+        return Err("Frame snapshot metadata exceeds its frame budget".into());
+    }
+    Ok(())
+}
+pub(super) fn snapshot_context_count(rt: &JsRuntime) -> Result<usize, String> {
+    let count = rt
+        .op_state()
+        .borrow()
+        .borrow::<FrameContexts>()
+        .contexts
+        .len();
+    snapshot_capacity(count)?;
+    Ok(count)
+}
+pub(super) fn snapshot_documents(
+    rt: &mut JsRuntime,
+    target: u64,
+    check: &mut impl FnMut(&mut JsRuntime) -> Result<(), String>,
+) -> Result<Vec<DocumentHandle>, String> {
+    snapshot_documents_with_geometry(rt, target, check, true)
+}
+
+/// Bounded physical frame metadata, without lazy geometry or parent layout.
+pub(super) fn snapshot_layer_documents(
+    rt: &mut JsRuntime,
+    target: u64,
+    check: &mut impl FnMut(&mut JsRuntime) -> Result<(), String>,
+) -> Result<Vec<DocumentHandle>, String> {
+    snapshot_documents_with_geometry(rt, target, check, false)
+}
+
+fn snapshot_documents_with_geometry(
+    rt: &mut JsRuntime,
+    target: u64,
+    check: &mut impl FnMut(&mut JsRuntime) -> Result<(), String>,
+    include_host_box: bool,
+) -> Result<Vec<DocumentHandle>, String> {
+    check(rt)?;
+    let count = snapshot_context_count(rt)?;
+    let root = {
+        deno_core::scope!(scope, rt);
         let owner = auxiliary_pages::context(
             scope,
             turbo_dom_browser_env::host_internals::AuxiliaryContextId(target),
         )?;
-        let mut result = vec![describe(scope, owner, target)?];
-        let contexts = JsRuntime::op_state_from(scope)
+        describe_with_geometry(scope, owner, target, include_host_box, 0)?
+    };
+    let mut result = vec![root];
+    for index in 0..count {
+        check(rt)?;
+        let stored = rt
+            .op_state()
             .borrow()
             .borrow::<FrameContexts>()
             .contexts
-            .clone();
-        for stored in contexts {
-            let context = v8::Local::new(scope, stored);
-            if context.get_slot::<FrameRetired>().is_some() {
-                continue;
-            }
-            if auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target) {
-                result.push(describe(scope, context, target)?);
-            }
+            .get(index)
+            .cloned()
+            .ok_or("Frame registry changed during snapshot metadata")?;
+        deno_core::scope!(scope, rt);
+        let context = v8::Local::new(scope, stored);
+        if context.get_slot::<FrameRetired>().is_none()
+            && auxiliary_pages::top_level_identity(scope, context).map(|id| id.0) == Some(target)
+        {
+            result.push(describe_with_geometry(
+                scope,
+                context,
+                target,
+                include_host_box,
+                0,
+            )?);
         }
-        Ok(result)
+    }
+    check(rt)?;
+    if snapshot_context_count(rt)? != count {
+        return Err("Frame registry changed during snapshot metadata".into());
+    }
+    Ok(result)
+}
+
+impl PageSession {
+    /// List actual live document owners, without URL matching or copied frame content.
+    pub fn documents(&mut self, target: u64) -> Result<Vec<DocumentHandle>, String> {
+        let _activation = self.rt.activation_key().enter();
+        list(&mut self.rt, target)
     }
 
     /// Deliver input only to the physical document named by a host-issued reference,
@@ -488,3 +624,7 @@ pub(super) fn initialize_root_cursor(scope: &mut v8::PinScope) -> Result<(), Str
 #[cfg(test)]
 #[path = "input_documents_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "layer_capture_metadata_tests.rs"]
+mod layer_metadata_tests;

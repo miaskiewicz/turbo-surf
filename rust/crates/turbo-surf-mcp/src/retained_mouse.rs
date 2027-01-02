@@ -288,7 +288,7 @@ fn step_schema() -> Value {
         "x":{"type":"number","description":"Destination viewport CSS x pixel (move/click)."},
         "y":{"type":"number","description":"Destination viewport CSS y pixel (move/click)."},
         "button":{"enum":["left","middle","right"],"default":"left","description":"Pressed button (down/up/click)."},
-        "click_count":{"type":"integer","minimum":1,"maximum":3,"default":1,"description":"Press ordinal 1-3 (down/up/click)."},
+        "click_count":{"type":"integer","minimum":1,"maximum":3,"default":1,"description":"For click, send 1-3 complete clicks with increasing detail; 2 emits trusted dblclick. For down/up, the press ordinal."},
         "steps":{"type":"integer","minimum":1,"maximum":1000,"default":1,"description":"Interpolated motion samples (move/click)."},
         "delay_ms":{"type":"integer","minimum":0,"maximum":10000,"default":0,"description":"Hold between press and release (click)."},
         "delta_x":{"type":"number","description":"Horizontal wheel delta in CSS pixels (wheel)."},
@@ -477,6 +477,10 @@ mod tests {
                 "string"
             );
         }
+        let count = &list[0]["inputSchema"]["properties"]["click_count"];
+        assert_eq!(count["minimum"], 1);
+        assert_eq!(count["maximum"], 3);
+        assert!(count["description"].as_str().unwrap().contains("dblclick"));
         assert_eq!(list[0]["inputSchema"]["required"], json!(["action"]));
         assert_eq!(list[1]["inputSchema"]["required"], json!(["actions"]));
         assert_eq!(list[2]["inputSchema"]["required"], json!(["source"]));

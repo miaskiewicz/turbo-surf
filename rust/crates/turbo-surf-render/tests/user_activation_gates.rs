@@ -26,6 +26,11 @@ const KNOWN_GAPS: &[&str] = &[
     // --headless=new) has dismissed the popup 100 ms later; the Chrome 156.0.8078.47
     // headless shell and turbo-dom's activation_focus_chrome156.json still match `:open`.
     "picker-activation-select/1/openLater = true",
+    // Fullscreen `(display-mode: fullscreen)` matches only after the engine's layout
+    // has propagated the trusted request. The control samples the media query right
+    // after `requestFullscreen` resolves and Chrome reports true; the engine reports
+    // false at that sample. Tracked separately from the sizeChanged gap above.
+    "fullscreen-activation/1/displayMode = false",
 ];
 
 fn control() -> Value {

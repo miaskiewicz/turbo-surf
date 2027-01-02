@@ -1,0 +1,81 @@
+{
+  "browser": "Chrome/158.0.8127.88",
+  "v8": "15.8.62.31",
+  "casesSha256": "60adf74689b2ebb1accdff601478e12bdf288794facf62d9fa28955485e023d0",
+  "probeSha256": "16ff52f4b4326f60d0e3d460f070e8591a8c155e12b93e09b7502b14ed3c884c",
+  "collectorSha256": "4e61b029135dacd18fdb68e4194fea875766edc7f203f7560bd3b826ad6aa0cb",
+  "flags": [
+    "--remote-debugging-port=0",
+    "--user-data-dir=<fresh-profile>",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "about:blank"
+  ],
+  "errors": [],
+  "result": [
+    {
+      "id": "detached-ownership",
+      "result": [
+        {
+          "name": "detachedAttribute",
+          "result": {
+            "connected": false,
+            "handlerBefore": "function",
+            "first": {
+              "calls": ["attribute"],
+              "canceled": true,
+              "returnValue": "stay"
+            },
+            "bodyHandler": "function",
+            "handlerAfter": "function",
+            "second": {
+              "calls": ["attribute"],
+              "canceled": true,
+              "returnValue": "stay"
+            }
+          }
+        },
+        {
+          "name": "detachedProperty",
+          "result": {
+            "connected": false,
+            "handlerBefore": "function",
+            "first": {
+              "calls": ["property"],
+              "canceled": true,
+              "returnValue": "stay"
+            },
+            "bodyHandler": "function",
+            "handlerAfter": "function",
+            "second": {
+              "calls": ["property"],
+              "canceled": true,
+              "returnValue": "stay"
+            }
+          }
+        },
+        {
+          "name": "connectedAttribute",
+          "result": {
+            "connected": true,
+            "handlerBefore": "function",
+            "first": {
+              "calls": ["attribute"],
+              "canceled": true,
+              "returnValue": "stay"
+            },
+            "bodyHandler": "function",
+            "handlerAfter": "function",
+            "second": {
+              "calls": ["attribute"],
+              "canceled": true,
+              "returnValue": "stay"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

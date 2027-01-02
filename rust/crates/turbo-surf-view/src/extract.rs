@@ -88,9 +88,22 @@ fn to_record(tree: &Tree, h: Handle, i: usize, base: &str, check_visible: bool) 
 /// `check_visible` runs the cascade visibility pass; `false` skips it (every
 /// record reported `visible: true`).
 pub fn interactive_elements(tree: &Tree, base: &str, check_visible: bool) -> Vec<Interactive> {
+    interactive_elements_where(tree, base, check_visible, |_| true)
+}
+
+/// Filter native nodes before their semantic/visibility metadata is computed.
+pub fn interactive_elements_where(
+    tree: &Tree,
+    base: &str,
+    check_visible: bool,
+    mut include: impl FnMut(Handle) -> bool,
+) -> Vec<Interactive> {
     let nodes = tree.query_selector_all(INTERACTIVE_SELECTOR);
     let mut out = Vec::with_capacity(nodes.len());
     for &h in nodes.iter() {
+        if !include(h) {
+            continue;
+        }
         let i = out.len();
         out.push(to_record(tree, h, i, base, check_visible));
     }
@@ -119,6 +132,21 @@ mod tests {
     use super::*;
 
     const BASE: &str = "https://x.test/";
+
+    #[test]
+    fn scoped_metadata_filter_keeps_native_labels_values_and_returned_indices() {
+        let tree = Tree::parse(
+            "<button>Outside</button><label for=inside>Label</label><input id=inside value=live>",
+        );
+        let inside = tree.query_selector("#inside").unwrap();
+        let selected = interactive_elements_where(&tree, BASE, true, |node| node == inside);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].node, inside);
+        assert_eq!(selected[0].i, 0);
+        assert_eq!(selected[0].name, "Label");
+        assert_eq!(selected[0].value.as_deref(), Some("live"));
+        assert!(interactive_elements_where(&tree, BASE, true, |_| false).is_empty());
+    }
 
     #[test]
     fn indexes_interactive_elements() {

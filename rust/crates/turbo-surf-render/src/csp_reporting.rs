@@ -272,6 +272,10 @@ impl Reporter {
         std::mem::take(&mut jobs.cookies)
     }
     pub(crate) fn send(&self, job: ReportJob) {
+        self.send_with_timeout(job, std::time::Duration::from_secs(30));
+    }
+    fn send_with_timeout(&self, job: ReportJob, timeout: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + timeout;
         let ReportJob {
             endpoint,
             mut context,
@@ -321,7 +325,10 @@ impl Reporter {
             permit,
         };
         tokio::spawn(async move {
-            tokio::select! {_ = delivery.run(body)=>{},_ = canceled.changed()=>{}}
+            tokio::select! {
+                _ = tokio::time::timeout_at(deadline, delivery.run(body)) => {},
+                _ = canceled.changed() => {},
+            }
         });
     }
     /// Reserves queue capacity (4096 jobs, 64MiB) for a job of `bytes`.
@@ -663,5 +670,154 @@ mod tests {
         // A high surrogate without its pair is encoded alone, not merged with the next unit.
         assert_eq!(sample_json(&[0xd83d, 0x41]), b"\"\xed\xa0\xbdA\"");
         assert_eq!(sample_json(&[0xd83d]), b"\"\xed\xa0\xbd\"");
+    }
+}
+
+#[cfg(test)]
+mod delivery_lifetime_tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use turbo_surf_core::request_context::{Destination, RequestMode};
+
+    struct Peer(Option<tokio::task::JoinHandle<()>>);
+    impl Drop for Peer {
+        fn drop(&mut self) {
+            if let Some(task) = self.0.take() {
+                task.abort();
+            }
+        }
+    }
+    impl Peer {
+        async fn finish(mut self) {
+            let mut task = self.0.take().unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(5), &mut task).await;
+            if result.is_err() {
+                task.abort();
+                let _ = task.await;
+                panic!("report owner fixture deadline");
+            }
+            result.unwrap().unwrap();
+        }
+    }
+
+    async fn held_report(
+        listener: tokio::net::TcpListener,
+        accepted: tokio::sync::oneshot::Sender<String>,
+    ) {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            assert!(head.len() < 16_384);
+            head.push(socket.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap();
+        let size = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map_or(0, |(_, value)| value.trim().parse::<usize>().unwrap());
+        assert!(size <= 65_536);
+        let mut body = vec![0; size];
+        socket.read_exact(&mut body).await.unwrap();
+        accepted.send(head).unwrap();
+        let mut byte = [0];
+        assert!(
+            matches!(socket.read(&mut byte).await, Ok(0)),
+            "report sent more bytes after the held request"
+        );
+        let _ = socket.shutdown().await;
+    }
+
+    async fn run(modern: bool, preflight: bool, owner_cancel: bool) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/report", listener.local_addr().unwrap());
+        let (accepted, request) = tokio::sync::oneshot::channel();
+        let server = Peer(Some(tokio::spawn(held_report(listener, accepted))));
+        let reporter = Reporter::with_client(turbo_surf_core::net::build_report_client());
+        let jobs = reporter.0.jobs.clone();
+        let source = if preflight {
+            "https://source.test"
+        } else {
+            &url
+        };
+        let context = RequestContext::resource(source, Destination::Report, RequestMode::Cors);
+        let timeout = if owner_cancel {
+            Duration::from_secs(30)
+        } else {
+            Duration::from_millis(500)
+        };
+        let job = ReportJob {
+            endpoint: Endpoint {
+                url,
+                modern,
+                credentials: false,
+            },
+            context,
+            jar: Default::default(),
+            target: 0,
+            client_hints: Default::default(),
+            body: b"[{\"type\":\"csp-violation\"}]".to_vec(),
+            response_effects: None,
+        };
+        if owner_cancel {
+            reporter.send(job);
+        } else {
+            reporter.send_with_timeout(job, timeout);
+        }
+        let head = tokio::time::timeout(Duration::from_secs(5), request)
+            .await
+            .unwrap()
+            .unwrap();
+        let method = if preflight { "OPTIONS" } else { "POST" };
+        assert!(
+            head.starts_with(&format!("{method} /report HTTP/1.1\r\n")),
+            "{head}"
+        );
+        if owner_cancel {
+            let last_owner = reporter.clone();
+            drop(reporter);
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            assert_eq!(
+                jobs.lock().unwrap().count,
+                1,
+                "one profile clone still owns delivery"
+            );
+            drop(last_owner);
+        }
+        server.finish().await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                {
+                    let jobs = jobs.lock().unwrap();
+                    if jobs.count == 0 {
+                        assert_eq!(jobs.bytes, 0);
+                        break;
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("report delivery permit was retained");
+    }
+
+    #[tokio::test]
+    async fn one_delivery_deadline_closes_stalled_legacy_and_modern_uploads() {
+        for modern in [false, true] {
+            run(modern, false, false).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn last_profile_owner_closes_stalled_legacy_and_modern_uploads() {
+        for modern in [false, true] {
+            run(modern, false, true).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn whole_delivery_deadline_also_covers_the_modern_cors_preflight() {
+        run(true, true, false).await;
     }
 }

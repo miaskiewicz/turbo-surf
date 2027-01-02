@@ -1,0 +1,801 @@
+{
+  "schema": "surf-storage-output-0811-v1",
+  "base": "89e385606ebd54f8e7853e62dfdc94726f81091b",
+  "issues": [607, 596],
+  "producer": {
+    "version": "0.8.11",
+    "releaseSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "sourceUnchanged": true,
+    "cargoLockSha256": "ea4d5128f0ce711d95fad90225ef67beb3b5bbaa18e04da6846b166d5d55982b"
+  },
+  "sourceSha256": {
+    "rust/Cargo.lock": "ea4d5128f0ce711d95fad90225ef67beb3b5bbaa18e04da6846b166d5d55982b",
+    "rust/crates/turbo-surf-mcp/src/dialog_tools.rs": "7945a9d3d875b18480ab35eab30eaee6f0163ac34b86e9acb5771179b9860b3c",
+    "rust/crates/turbo-surf-mcp/src/event_access.rs": "6910e1dd3f263bee487c76bad2ad8992f0099e189c4df0577cc37a8352cd842f",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "9a893d0a751daba1f70cdd3a5d2a597a3d49471026d6a18d6a8233fd5b9523af",
+    "rust/crates/turbo-surf-mcp/src/main.rs": "cb470e35968f0790836c3872e064f3f9b3a211291c2d593a28dac471cd854b47",
+    "rust/crates/turbo-surf-mcp/src/opening_control.rs": "72956cf4b6bedf5a2d0a5d294a279bde3f9f1d71fa4519fb2147275570df89fa",
+    "rust/crates/turbo-surf-mcp/src/output_policy.rs": "c012e89a2889ef6e574a05015246434756dfe5f3d5e54d0098b547b4475dd43d",
+    "rust/crates/turbo-surf-mcp/src/output_policy_tests.rs": "b6d2bf296e93027c921717f184709fb34434e806071b9544294eaccdf45235de",
+    "rust/crates/turbo-surf-mcp/src/output_policy_workflow_tests.rs": "0a6dd7a01f7482507375ee87ef02309949352c19e9a8e173fb355714db4cfe53",
+    "rust/crates/turbo-surf-mcp/src/output_sources.rs": "30490d01f6f6dd2ffbb52326035235b15f766b90b00f6922492204ea8d1adff0",
+    "rust/crates/turbo-surf-mcp/src/output_sources_native_tests.rs": "5921c5f76fba86a13813e9e4050d1c9b83779e66da82cdc7ad5cb2a6f99b8ea0",
+    "rust/crates/turbo-surf-mcp/src/output_sources_tests.rs": "7c43f4e1ec72becc5240ca75d17aa4cf438019f965839ed91d16fceec5f81fb8",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "aa2aacf6d5c306d5fa1a4cf5f647b693836cd1c4b7d6eaf6d199c77dcdc44365",
+    "rust/crates/turbo-surf-mcp/src/stdio_server.rs": "75aef67da641bfe4bf5a147811d5b7a33a965c27f92b8ccd707c9c4172e90544",
+    "rust/crates/turbo-surf-mcp/src/storage_acceptance_tests.rs": "dfd01586afbfd665278a5002e6f0682db431f7340d108e6e918f01b9b45da879",
+    "rust/crates/turbo-surf-mcp/src/storage_dispatch.rs": "c27379380538d491c30861411043b4cbbc3b59af6307ecbcf53c0a73f3f21eeb",
+    "rust/crates/turbo-surf-mcp/src/storage_tools.rs": "e66ea02d3b0b38768311f72710d5e0db9acdcaca286515ff28f9eaf233af7f95",
+    "rust/crates/turbo-surf-mcp/src/storage_tools_tests.rs": "485f8ef2484c067ea1d0608bdb2ee1155dbd672b000ab14b77bd23aaf9d9d428",
+    "rust/crates/turbo-surf-mcp/src/target_address.rs": "95373375bafc951a0d53d33959dd551bcce68f34613f28fa24064d2dd303d4ff",
+    "rust/crates/turbo-surf-render/src/document_reads.rs": "4e2435004aa0bc2aac35a882bfb931664d192e7198cab3d71daafb2eea5958f4",
+    "rust/crates/turbo-surf-render/src/indexeddb.js": "681730bfaab6a10c27bd71892e4b208574ef1a640b7bf200a2b9545c017b5cc4",
+    "rust/crates/turbo-surf-render/src/indexeddb_store.rs": "5c55bc027cccb0da0822587070b9298a7f87004692b0b94e66b2924aced1d804",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "e24e425ee57e79ca93ba53ae6575bb1740a896d229fdaed74852ad18e70c255c",
+    "rust/crates/turbo-surf-render/src/storage_bridge.js": "fdaf599f5d67b1f351c5b3725cdc051401846ee2e7c032847c8125595ccc7e44",
+    "rust/crates/turbo-surf-render/src/storage_bridge.rs": "c8ba3618df6d8600bd8b3e19360aa226e5a9fcbd4b14a09a2e80d9c7adf500c6",
+    "rust/crates/turbo-surf-render/src/storage_bridge_command.rs": "eae0e41179419c84c88e31c9f0e9ce13d01e4602c2a6209a9bfee11210889e0b",
+    "rust/crates/turbo-surf-render/src/storage_bridge_command_tests.rs": "cd67cd74dd0272338bf8e94bb0f62c0a7dfbd21bc8eb31ff1d19e516d96cab71",
+    "rust/crates/turbo-surf-render/src/storage_command_deadline.rs": "02d4247dac9eee9f05577827fbd53735d77f76020915dc0497f86092de3bdd80",
+    "rust/crates/turbo-surf-render/src/storage_events.rs": "797ee07169c40ea52f67b4c427664ed6a378495eef0e025891eb97bb5d22448c",
+    "rust/crates/turbo-surf-render/src/storage_events_batch_tests.rs": "324bf3b55bd30ddb7f737a861fdbcf457575f8a1a406f19da37508de040e75c4",
+    "rust/crates/turbo-surf-render/src/storage_inbox.rs": "185397f47b4fea72742bf8ab1c5d95fd432d4fb0da43b0866e4ee0aff4384084",
+    "rust/crates/turbo-surf-render/src/storage_inbox_batch_tests.rs": "815164e791843811182f238a1fa98a11701f0d51366b14974c52f7f16ddad417",
+    "rust/crates/turbo-surf-render/tests/storage_batch_events.rs": "5a35d4f7c7943c647da14370ae027a3eebe5442f6e583e56b1583438315b659b",
+    "rust/crates/turbo-surf-render/tests/storage_commands.rs": "ee20227426d0c51159fb141303ad7be09899837fba69fd0bdc316fc447c67ffc",
+    "rust/crates/turbo-surf-render/tests/storage_edges.rs": "f33f8bb8ce1273bb0927d773243a0227ae371e533ef55edbc842ac5aa883bd9e",
+    "rust/crates/turbo-surf-render/tests/storage_host.rs": "946fbd5398fee363a7ecf9c5a27ebab73513f0f90c103a2b6396b74abeb4aa24",
+    "rust/crates/turbo-surf-render/tests/storage_undefined.rs": "ef4949d153c414a99f8909596c6aa3cb2a9cb6e9ff952328b9e410268b5e22a0",
+    "package.json": "1aadce972bacdfd95c70a3b58cf90cc24462a9bcc65db49345ab133831f09455",
+    "README.md": "283768b09e28359796fab3eb4ba1d437ceafa5b1f0525da703262fdf4fc24759",
+    "CHANGELOG.md": "b7d925ee2814f03f15180155b39a68a014fc062976df5733b021f942a11ddcaf",
+    "docs/MCP-STORAGE.md": "d35bd1b8dc0507bb98afa62cf3bc9fb616f0f4afdc4170cc09680147aaa45d8f",
+    "docs/MCP-OUTPUT-POLICY.md": "915cce0785e2a3dac3081439caa9cf15edc79c9a56597171ff67eb74054055f8",
+    "harness/mcp/output-policy-0811.py": "4bd4a329fe3120a5920820fe46d5b608123d6324b9530b406f6dccdf95da1a9a"
+  },
+  "tests": {
+    "selectedUniqueRustTests": 75,
+    "failed": 0,
+    "ignored": 0,
+    "cohorts": [
+      {
+        "id": "policy",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "output_policy::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "output_policy::tests::configuration_parses_defaults_aliases_ranges_and_errors_without_env_mutation",
+          "output_policy::tests::entropy_is_required_only_when_enabled_and_has_no_predictable_fallback",
+          "output_policy::tests::final_encoded_envelope_exact_cap_and_escape_expansion_are_measured",
+          "output_policy::tests::guarded_oversize_and_large_origin_fallback_remain_valid_and_bounded",
+          "output_policy::tests::injected_environment_errors_and_impossible_tiny_budget_fail_closed",
+          "output_policy::tests::json_data_cannot_overwrite_nonce_or_host_origin",
+          "output_policy::tests::limited_writer_never_retains_partial_write_and_flushes",
+          "output_policy::tests::off_under_cap_preserves_plain_string_json_and_tool_errors",
+          "output_policy::tests::origin_metadata_is_bounded_canonical_host_input",
+          "output_policy::tests::strings_are_framed_and_spoofed_markers_stay_in_the_payload"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.018879792000007,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "policy-embedded",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "output_policy_workflow_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "output_policy_workflow_tests::embedded_busy_controls_report_invalid_policy_without_tool_content"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.02161295899986726,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "sources",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "output_sources::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "output_sources::tests::canceled_old_jobs_cannot_label_the_next_call_and_exhaustion_is_explicit",
+          "output_sources::tests::native_source_collection_is_bounded_deduplicated_and_reset_per_call",
+          "output_sources::tests::static_origin_uses_selected_host_document_and_never_page_output",
+          "output_sources::tests::unavailable_collection_never_falls_back_to_a_previous_host"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.02833124999961001,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "storage-admission",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "storage_tools::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "storage_tools::tests::every_command_admits_only_its_own_fields_and_real_storage_area",
+          "storage_tools::tests::fixed_tool_names_and_unknown_arguments_never_reach_native_execution",
+          "storage_tools::tests::idb_commands_preserve_empty_names_empty_array_keys_optional_keys_and_null_values",
+          "storage_tools::tests::idb_names_keys_numbers_and_structured_data_reject_bad_admission",
+          "storage_tools::tests::import_is_bounded_unique_and_never_a_clear_then_loop_script",
+          "storage_tools::tests::import_total_units_are_counted_after_true_utf16_decode",
+          "storage_tools::tests::malformed_utf16_containers_and_units_reject_without_lossy_coercion",
+          "storage_tools::tests::native_export_projection_decodes_each_key_and_value_and_rejects_bad_records",
+          "storage_tools::tests::native_get_projection_keeps_scope_and_missing_distinct_from_stored_null",
+          "storage_tools::tests::native_write_projection_requires_real_commit_and_bound_json_generated_key",
+          "storage_tools::tests::output_ceiling_and_counting_writer_never_accept_a_short_or_oversized_result",
+          "storage_tools::tests::owner_scope_and_time_budget_are_strict_but_not_forwarded_as_guest_authority",
+          "storage_tools::tests::schemas_advertise_all_tools_exact_required_fields_and_scoped_real_limits",
+          "storage_tools::tests::supported_write_receipts_never_expand_after_native_precommit_budget_check",
+          "storage_tools::tests::utf16_scalars_roundtrip_normal_non_bmp_and_isolated_surrogates_exactly"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.07162304099983885,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "storage-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "storage_acceptance_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "storage_acceptance_tests::mcp_dropped_storage_reply_aborts_owned_work_and_keeps_actor_reusable",
+          "storage_acceptance_tests::mcp_existing_indexeddb_put_get_clear_and_generated_keys_commit_real_transactions",
+          "storage_acceptance_tests::mcp_indexeddb_constraint_abort_rolls_back_and_next_owned_transaction_succeeds",
+          "storage_acceptance_tests::mcp_invalid_duplicate_and_oversize_imports_never_change_native_area",
+          "storage_acceptance_tests::mcp_named_label_child_default_and_stale_storage_addresses_stay_isolated",
+          "storage_acceptance_tests::mcp_web_storage_unicode_utf16_merge_replace_export_import_and_clear_are_real"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 2.704925957999876,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "sources-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "output_sources_native_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "output_sources_native_tests::a_new_call_or_failed_address_never_reuses_the_last_native_origin",
+          "output_sources_native_tests::child_selected_frame_label_and_named_session_use_actual_host_origins",
+          "output_sources_native_tests::replacement_text_cannot_keep_only_the_pre_progress_origin"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 1.6800016249999317,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "guard",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-6b886527ac97d916",
+          "storage_bridge::deadline::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "runtime::storage_bridge::deadline::tests::commit_checks_exact_monotonic_deadline_and_explicit_retirement",
+          "runtime::storage_bridge::deadline::tests::lease_drop_cancels_old_work_without_canceling_a_new_command",
+          "runtime::storage_bridge::deadline::tests::staging_cancellation_is_observed_without_waiting_for_future_drop"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.014935334000256262,
+        "binarySha256": "c5970359364f9442587e2258cd452c1e3369972d6cc4ad20a7ebeee6eed06f27"
+      },
+      {
+        "id": "storage-deadline-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_commands-cd2bd36e047ee27d",
+          "",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "canceled_blocked_open_cannot_create_a_database_later_or_poison_a_new_command",
+          "expired_host_storage_budget_cleans_pending_open_and_allows_later_command",
+          "fixed_storage_cleanup_preserves_cancel_signal_and_does_not_run_queued_authored_work",
+          "native_host_storage_keeps_commit_and_results_under_guest_prototype_replacement"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 1.390251249999892,
+        "binarySha256": "b5139815c7e280985a5fea46313cbab385935f411cc0b8a5e55066ebad0a89c3"
+      },
+      {
+        "id": "storage-command-inputs",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-6b886527ac97d916",
+          "storage_bridge::command::tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "runtime::storage_bridge::command::tests::idb_native_actions_distinguish_missing_null_and_real_key_types",
+          "runtime::storage_bridge::command::tests::idb_native_arguments_require_existing_names_and_reject_web_fields",
+          "runtime::storage_bridge::command::tests::idb_native_depth_and_node_limits_cover_keys_arrays_and_objects",
+          "runtime::storage_bridge::command::tests::idb_native_json_byte_ceiling_is_exact_for_keys_and_values",
+          "runtime::storage_bridge::command::tests::idb_native_numeric_admission_rejects_lossy_integers_and_overflow",
+          "runtime::storage_bridge::command::tests::native_command_envelope_rejects_malformed_unknown_and_oversized_input",
+          "runtime::storage_bridge::command::tests::native_import_checks_individual_and_total_utf16_bounds",
+          "runtime::storage_bridge::command::tests::native_import_modes_counts_and_decoded_duplicates_are_checked_before_staging",
+          "runtime::storage_bridge::command::tests::native_output_budget_accepts_exact_bounds_and_preserves_default",
+          "runtime::storage_bridge::command::tests::native_web_scalars_preserve_lone_surrogates_and_reject_wrong_shapes",
+          "runtime::storage_bridge::command::tests::web_area_and_backend_arguments_cannot_cross_native_tool_boundaries"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.14416954099942814,
+        "binarySha256": "c5970359364f9442587e2258cd452c1e3369972d6cc4ad20a7ebeee6eed06f27"
+      },
+      {
+        "id": "storage-inbox-batch",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-6b886527ac97d916",
+          "storage_inbox::batch_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "storage_inbox::batch_tests::batch_bytes_are_aggregated_before_publish",
+          "storage_inbox::batch_tests::batch_delivery_deduplicates_peers_keeps_order_and_filters_owner_and_retired",
+          "storage_inbox::batch_tests::batch_event_overflow_preserves_all_peers_and_backing_then_exact_fit_succeeds",
+          "storage_inbox::batch_tests::batch_poisoned_peer_never_commits_and_releases_other_peer_locks",
+          "storage_inbox::batch_tests::batch_recipient_budget_rejects_before_apply_and_empty_batch_can_commit",
+          "storage_inbox::batch_tests::canceled_apply_preserves_waiter_and_backing_then_success_returns_one_wake"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.030736582999452366,
+        "binarySha256": "c5970359364f9442587e2258cd452c1e3369972d6cc4ad20a7ebeee6eed06f27"
+      },
+      {
+        "id": "storage-events-batch",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-6b886527ac97d916",
+          "storage_events::batch_tests::",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "runtime::storage_events::batch_tests::batch_excludes_own_inbox_and_does_not_charge_absent_local_recipients",
+          "runtime::storage_events::batch_tests::batch_without_local_queue_can_commit_and_failure_never_publishes_to_peers"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.009046458000739221,
+        "binarySha256": "c5970359364f9442587e2258cd452c1e3369972d6cc4ad20a7ebeee6eed06f27"
+      },
+      {
+        "id": "storage-edge-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_edges-96626184fc77bf51",
+          "",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "native_opaque_storage_and_non_json_indexeddb_records_reject_honestly",
+          "native_quota_failure_and_existing_entry_cap_are_atomic",
+          "native_read_output_and_export_limits_do_not_change_backing"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 1.6232872079999652,
+        "binarySha256": "e7eba7efa62235eeb00c285c792bf9362fd0ee77dea228f2b32884b9ad5aba97"
+      },
+      {
+        "id": "storage-events-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_batch_events-ff301ab80b509ad7",
+          "",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "native_batch_import_notifies_each_peer_in_order_and_excludes_writer",
+          "native_batch_peer_task_overflow_rejects_all_backing_and_event_changes"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 8.277866209000422,
+        "binarySha256": "69c3ff0f0812f4667658a0d862ff96a070658015340a4a2839a04fe339798252"
+      },
+      {
+        "id": "storage-undefined-native",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_undefined-257ca6ab4c9790f1",
+          "",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "stored_undefined_rejects_without_becoming_missing_or_changing_the_store"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.6137208749996717,
+        "binarySha256": "04cf680219a5a58bfbb295f3c71275d8f1f325be9ba8141d4d3e65a5a3417e22"
+      },
+      {
+        "id": "related-input-cleanup",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "lost_reply_during_held_mouse_input_cleans_device_state",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "retained::lifecycle_tests::lost_reply_during_held_mouse_input_cleans_device_state"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 0.5676474580004651,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "id": "related-read-deadlines",
+        "command": [
+          "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+          "native_read_errors_and_absolute_deadlines_leave_the_owner_reusable",
+          "--test-threads=1"
+        ],
+        "selectedTests": [
+          "retained::lifecycle_tests::native_read_errors_and_absolute_deadlines_leave_the_owner_reusable"
+        ],
+        "exit": 0,
+        "pass": true,
+        "seconds": 2.4561189579999336,
+        "binarySha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      }
+    ],
+    "stdio": {
+      "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/turbo-surf-mcp",
+      "sha256": "f63f41011788e719decaf081930320243db769a712e7de3be6b52a81042220c6",
+      "checks": [
+        "off byte shape",
+        "text/JSON framed",
+        "one process nonce",
+        "known host origin",
+        "tool errors",
+        "busy dialog",
+        "busy events",
+        "busy opening",
+        "encoded UTF8/escaping ceiling",
+        "oversize side effect warning",
+        "invalid startup config"
+      ],
+      "pass": true
+    },
+    "stdioHarness": "harness/mcp/output-policy-0811.py",
+    "stdioHarnessSha256": "4bd4a329fe3120a5920820fe46d5b608123d6324b9530b406f6dccdf95da1a9a",
+    "stdioCommand": [
+      "python3",
+      "harness/mcp/output-policy-0811.py",
+      "/path/to/turbo-surf-mcp",
+      "/new/evidence/directory"
+    ],
+    "scope": "Unit and selected native/localhost tests plus real stdio controls; not full suite.",
+    "additionalNativeHostControls": {
+      "command": [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_host-1a9e9449eae830fe",
+        "--test-threads=1"
+      ],
+      "exit": 0,
+      "pass": true,
+      "tests": 2,
+      "binarySha256": "487255eecc8daa44c25f9eb9e937a37673bb5a46a4428896e9f01cebf9e57fce"
+    }
+  },
+  "coverage": {
+    "scope": "Changed production Rust lines and emitted arms against base; test code excluded. All emitted object maps retained. Unit/native/stdio profiles combined. EmbeddedJS coverage is not inferred from Rust mappings. Measurement used the 73 core selected tests and stdio controls. Two additional authored host tests passed afterward and are recorded separately; their later profiles are not used in this frozen percentage.",
+    "counts": {
+      "coveredLines": 1478,
+      "mappedAuthoredLines": 1507,
+      "coveredArms": 307,
+      "emittedAuthoredArms": 330
+    },
+    "linePercent": 98.07564698075647,
+    "branchArmPercent": 93.03030303030303,
+    "remainingGaps": [
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/output_sources.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [21, 32, 21, 48],
+            "arm": "false"
+          },
+          {
+            "range": [143, 37, 143, 59],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+        "lines": [931, 1276],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/storage_tools.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [167, 37, 167, 62],
+            "arm": "false"
+          },
+          {
+            "range": [217, 30, 217, 47],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+        "lines": [8207],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/storage_bridge.rs",
+        "lines": [
+          120, 138, 154, 155, 156, 157, 202, 203, 214, 217, 218, 219, 227, 268, 279, 296, 297, 298,
+          299, 300, 301, 302, 303, 327, 342, 427
+        ],
+        "arms": [
+          {
+            "range": [137, 8, 137, 22],
+            "arm": "true"
+          },
+          {
+            "range": [213, 8, 213, 59],
+            "arm": "true"
+          },
+          {
+            "range": [216, 8, 216, 40],
+            "arm": "true"
+          },
+          {
+            "range": [226, 8, 226, 41],
+            "arm": "true"
+          },
+          {
+            "range": [226, 45, 226, 73],
+            "arm": "true"
+          },
+          {
+            "range": [234, 12, 234, 29],
+            "arm": "false"
+          },
+          {
+            "range": [235, 12, 235, 32],
+            "arm": "false"
+          },
+          {
+            "range": [267, 12, 267, 44],
+            "arm": "true"
+          },
+          {
+            "range": [278, 12, 278, 27],
+            "arm": "true"
+          },
+          {
+            "range": [298, 20, 298, 36],
+            "arm": "true"
+          },
+          {
+            "range": [298, 20, 298, 36],
+            "arm": "false"
+          },
+          {
+            "range": [326, 8, 326, 59],
+            "arm": "true"
+          },
+          {
+            "range": [341, 8, 341, 40],
+            "arm": "true"
+          },
+          {
+            "range": [341, 44, 341, 87],
+            "arm": "true"
+          },
+          {
+            "range": [426, 8, 426, 16],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/storage_bridge_command.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [216, 29, 216, 47],
+            "arm": "true"
+          },
+          {
+            "range": [217, 12, 219, 66],
+            "arm": "true"
+          },
+          {
+            "range": [220, 12, 220, 64],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/storage_events.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [255, 12, 255, 64],
+            "arm": "true"
+          }
+        ]
+      }
+    ],
+    "tools": {
+      "merger": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.98.0-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata",
+        "sha256": "8219cc21b846b087e2f7d2dd6ded6b8aec62f9390209d50eebb4fa3e00370ecf",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.8-rust-1.98.0-stable\n  Optimized build.\n"
+      },
+      "reader": {
+        "path": "/Users/grzegorz/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-cov",
+        "sha256": "8d9a94c64410b5337b4cb1edb3bf4278ea41b7d479cd3adf7ba8c1d7653ac136",
+        "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.1-rust-1.99.1-stable\n  Optimized build.\n"
+      }
+    },
+    "objects": [
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-99ed315b44e1f0f2",
+        "sha256": "cb7c727ab0ea606ee87dc6f40eebf8ef47c2aeebe3ad8fac84f3d7b640a996df"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-6b886527ac97d916",
+        "sha256": "c5970359364f9442587e2258cd452c1e3369972d6cc4ad20a7ebeee6eed06f27"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_batch_events-ff301ab80b509ad7",
+        "sha256": "69c3ff0f0812f4667658a0d862ff96a070658015340a4a2839a04fe339798252"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_undefined-257ca6ab4c9790f1",
+        "sha256": "04cf680219a5a58bfbb295f3c71275d8f1f325be9ba8141d4d3e65a5a3417e22"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_edges-96626184fc77bf51",
+        "sha256": "e7eba7efa62235eeb00c285c792bf9362fd0ee77dea228f2b32884b9ad5aba97"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/storage_commands-cd2bd36e047ee27d",
+        "sha256": "b5139815c7e280985a5fea46313cbab385935f411cc0b8a5e55066ebad0a89c3"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-1d1208052f1d39fb",
+        "sha256": "1b343ce059e16d6720c5a15cc964cd9ceede3bf2c32e00e2c9340686d9c73397"
+      },
+      {
+        "path": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/turbo-surf-mcp",
+        "sha256": "f63f41011788e719decaf081930320243db769a712e7de3be6b52a81042220c6"
+      }
+    ],
+    "artifactSha256": {
+      "llvmExport": "84e3fcab8d68310c2a1b17017ab32e1f38e9e3de2671871232760757f1aa8b50",
+      "lcov": "d39c930590d6f927c94f0968c0a1dc6e4db5f3e2c2777bd2e1f42160f35b3cd4",
+      "tests": "9fa1988f75a5c4d8cdf2eee1d0ad76dc45110bf97a521fd36c1e8d4883ca3314"
+    },
+    "limits": [
+      "Scoped authored Rust mappings only; no fullrepo/percrate floor claim.",
+      "LLVM22 merger matches actual rustc; LLVM23 reader avoids historical exporter crash.",
+      "EmbeddedJS coverage not inferred from Rust mappings."
+    ]
+  },
+  "checks": {
+    "fast": [
+      {
+        "id": "rust-fmt",
+        "command": [
+          "/opt/homebrew/bin/rustup",
+          "run",
+          "1.98.0",
+          "rustfmt",
+          "--edition",
+          "2021",
+          "--check",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/event_access.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/main.rs",
+          "rust/crates/turbo-surf-mcp/src/opening_control.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy_workflow_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources_native_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/retained.rs",
+          "rust/crates/turbo-surf-mcp/src/stdio_server.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_acceptance_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_dispatch.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_tools_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/target_address.rs",
+          "rust/crates/turbo-surf-render/src/document_reads.rs",
+          "rust/crates/turbo-surf-render/src/indexeddb_store.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge_command.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge_command_tests.rs",
+          "rust/crates/turbo-surf-render/src/storage_command_deadline.rs",
+          "rust/crates/turbo-surf-render/src/storage_events.rs",
+          "rust/crates/turbo-surf-render/src/storage_events_batch_tests.rs",
+          "rust/crates/turbo-surf-render/src/storage_inbox.rs",
+          "rust/crates/turbo-surf-render/src/storage_inbox_batch_tests.rs",
+          "rust/crates/turbo-surf-render/tests/storage_batch_events.rs",
+          "rust/crates/turbo-surf-render/tests/storage_commands.rs",
+          "rust/crates/turbo-surf-render/tests/storage_edges.rs",
+          "rust/crates/turbo-surf-render/tests/storage_host.rs",
+          "rust/crates/turbo-surf-render/tests/storage_undefined.rs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "rust-cc",
+        "command": [
+          "/Users/grzegorz/.cargo/bin/cc-check",
+          "--max",
+          "15",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/event_access.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/main.rs",
+          "rust/crates/turbo-surf-mcp/src/opening_control.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_policy_workflow_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources_native_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/output_sources_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/retained.rs",
+          "rust/crates/turbo-surf-mcp/src/stdio_server.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_acceptance_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_dispatch.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/storage_tools_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/target_address.rs",
+          "rust/crates/turbo-surf-render/src/document_reads.rs",
+          "rust/crates/turbo-surf-render/src/indexeddb_store.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge_command.rs",
+          "rust/crates/turbo-surf-render/src/storage_bridge_command_tests.rs",
+          "rust/crates/turbo-surf-render/src/storage_command_deadline.rs",
+          "rust/crates/turbo-surf-render/src/storage_events.rs",
+          "rust/crates/turbo-surf-render/src/storage_events_batch_tests.rs",
+          "rust/crates/turbo-surf-render/src/storage_inbox.rs",
+          "rust/crates/turbo-surf-render/src/storage_inbox_batch_tests.rs",
+          "rust/crates/turbo-surf-render/tests/storage_batch_events.rs",
+          "rust/crates/turbo-surf-render/tests/storage_commands.rs",
+          "rust/crates/turbo-surf-render/tests/storage_edges.rs",
+          "rust/crates/turbo-surf-render/tests/storage_host.rs",
+          "rust/crates/turbo-surf-render/tests/storage_undefined.rs"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "js-cc",
+        "command": [
+          "/Users/grzegorz/.npm/_npx/7c17a7f9f130f6db/node_modules/.bin/oxlint",
+          "-c",
+          ".oxlintrc.complexity.json",
+          "rust/crates/turbo-surf-render/src/indexeddb.js",
+          "rust/crates/turbo-surf-render/src/storage_bridge.js"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "js-lint",
+        "command": [
+          "node_modules/.bin/oxlint",
+          "rust/crates/turbo-surf-render/src/indexeddb.js",
+          "rust/crates/turbo-surf-render/src/storage_bridge.js"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "biome",
+        "command": [
+          "node_modules/.bin/biome",
+          "format",
+          "rust/crates/turbo-surf-render/src/indexeddb.js",
+          "rust/crates/turbo-surf-render/src/storage_bridge.js",
+          "package.json"
+        ],
+        "exit": 0
+      },
+      {
+        "id": "versions",
+        "command": ["python3", "scripts/check-versions.py"],
+        "exit": 0
+      },
+      {
+        "id": "whitespace",
+        "command": ["git", "diff", "--check"],
+        "exit": 0
+      }
+    ],
+    "allTouchedTargetClippy": {
+      "exit": 0,
+      "logSha256": "44e2276785c0a6e551aa8b32169186be7b561d21dd15c59397e00eecfa78e194",
+      "command": [
+        "cargo",
+        "+1.98.0",
+        "clippy",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--jobs",
+        "2",
+        "--keep-going",
+        "-p",
+        "turbo-surf-render",
+        "-p",
+        "turbo-surf-mcp",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ]
+    },
+    "finalRouterClippy": {
+      "exit": 0,
+      "command": [
+        "cargo",
+        "+1.98.0",
+        "clippy",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--jobs",
+        "2",
+        "-p",
+        "turbo-surf-mcp",
+        "--lib",
+        "--",
+        "-D",
+        "warnings"
+      ]
+    },
+    "singleV8": {
+      "exit": 0,
+      "logSha256": "88456f7c9b441865646651b60370f0f6df7970671fb3a58d29b8fcb732d98152"
+    },
+    "review": {
+      "note": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/storage-boundaries-607-596-20261223/final-adversarial-review.md",
+      "sha256": "df0ce12c472a6c2aee90ded9af18eb0ad90718f674de49f26b44f11f4e485e64",
+      "disposition": "Scoped review clear including final cleanup, presence and router deltas."
+    }
+  },
+  "limits": [
+    "IndexedDB tools use existing databases/stores and JSON-subset values/keys; unsupported stored undefined and other clone types reject explicitly. No schema creation or full IndexedDB parity claim.",
+    "Storage commands use actual addressed native origin/partition and real transaction completion. A commit completed before cancellation cannot be undone.",
+    "Output ceilings apply after tool execution; oversized errors do not mean rollback or safe automatic retry. Default cap is1MiB, boundaries off by default.",
+    "Historical/multi-source/busy outputs have explicit unavailable or multiple origin metadata; markers are defense in depth and require orchestrator handling.",
+    "Mapped source gaps are retained, including private receiver/retirement defenses and upstream-type-impossible arms; no floors, exclusions or limits lowered.",
+    "Coverage-only debug binary emits ld compact-unwind __eh_frame>16MiB warning; no performance claim. Clippy authored-source checks are warning-free.",
+    "LLVM22 merger matches rustc1.98; LLVM23 reader works around the historical LLVM22 exporter crash.",
+    "No full-suite/full-repository coverage gate, remote CI dispatch, PR, tag or publication."
+  ],
+  "evidenceDirectory": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/storage-boundaries-607-596-20261223",
+  "recoveryDirectory": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/storage-output-607-596-20261223"
+}

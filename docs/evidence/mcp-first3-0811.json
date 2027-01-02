@@ -1,0 +1,565 @@
+{
+  "issues": [609, 611, 613],
+  "productVersion": "0.8.11",
+  "recordedUtc": "2026-12-18T05:29:54.093455+00:00",
+  "sourceBase": "a972ebc86d6a61e7b116618b618e4f22463bd3ee",
+  "testedFiles": {
+    "rust/crates/turbo-surf-mcp/src/capture_tools.rs": "c3cab45ac2de10650773d6e49112f22d92839f0e1dd473e114e40b3c9580fdaa",
+    "rust/crates/turbo-surf-mcp/src/capture_tools_tests.rs": "87930b5a582c91155a6620b1c3cab3117dcfaf58346db569e3dcd93adca2e11d",
+    "rust/crates/turbo-surf-mcp/src/dialog_stdio_tests.rs": "eaaccd15dd5f96785048230b06e33461b868990450709d0b4204be54a0df5abb",
+    "rust/crates/turbo-surf-mcp/src/dialog_tools.rs": "565d4b465f463aacbc10d2b222757aecc6d86ce185ed91fa6d8865bd0c027501",
+    "rust/crates/turbo-surf-mcp/src/dialog_tools_tests.rs": "bbf3063a2d9b80df1e6b122c361bcd5474e4cc1af94897a8acbf9955b3958a53",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "2f199938bfbfe8ea879317375f15c4d386c90670391a2ac48e8740ccc264185e",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "8c9a5b4d17df78bc84340aa3deefbfcb4cb9df507eaae21fa105c03a28020ab5",
+    "rust/crates/turbo-surf-mcp/src/retained_tools.rs": "4ae62e4545a05c836775ed1208174225ed2c47fb07dcf2366f9a1c4cbb66ad53",
+    "rust/crates/turbo-surf-mcp/src/scan_affordances.rs": "c3f7b19ef4405dd7ce7917825167e10c51b4b9e7ddcbd4167a06dd8edde1754b",
+    "rust/crates/turbo-surf-mcp/src/stdio_server.rs": "4030c511f45e49e679e2a387a5007e50ffdbaa4ce70d80e90334e6c756f019cd",
+    "rust/crates/turbo-surf-mcp/src/wait_tools.rs": "2c183902bdb3f3b36afdf7439acad4b44f24333970902492cfba50a60ea8867e",
+    "rust/crates/turbo-surf-mcp/src/wait_tools_tests.rs": "448751b99174ee33d776793254299141694fd7df6e0476f31d25521f993092e2",
+    "rust/crates/turbo-surf-render/src/auxiliary_host.rs": "f1739ce5d2633bb42f16d8bc7be3ebe85b85f58891a3c713d7bb8ea24eb2bbc7",
+    "rust/crates/turbo-surf-render/src/auxiliary_navigation.rs": "df35225a2ea2271b5d9146073e6cbc06bb3a2ff9b5b10ba5f03a0d2e9847d20a",
+    "rust/crates/turbo-surf-render/src/auxiliary_pages.rs": "0f4ee622e5e37dfbab9cd391d11a2da58d1b8b4f047865b2de125473a088631b",
+    "rust/crates/turbo-surf-render/src/before_unload.js": "04edda3a0005210afd6e71f24ff7f8d8e3e47f8db2e22f831ab2097a7f3179b1",
+    "rust/crates/turbo-surf-render/src/before_unload.rs": "cf05a07aea5e098d164f6593ce4de3d0ea7491471f9963091816f969bc9eea3d",
+    "rust/crates/turbo-surf-render/src/before_unload_install.js": "3274e7aa57c3b6e05474ec54cc838abd6ef6b4490507fa8cc61f08e306214c5d",
+    "rust/crates/turbo-surf-render/src/before_unload_tests.rs": "dbb2286d59f58d3c7cf9d95480e22973357accc8b421f31bc062de9f03f88926",
+    "rust/crates/turbo-surf-render/src/canvas_image.rs": "ddf3afe80bbd95cadb9abc95b15ae12ef64246a8656cba6f065d866e4c2ad8df",
+    "rust/crates/turbo-surf-render/src/canvas_snapshot.js": "1aa790d261ad8034d3a0f98df7b89c21339637637e58c3e6a6e875c2b21e4b47",
+    "rust/crates/turbo-surf-render/src/dialog_broker.rs": "ac4cd71993178d26db03d4a6b42a41acbae2bc04413bcfe38108e6d802ef1a8a",
+    "rust/crates/turbo-surf-render/src/dialog_broker_tests.rs": "e796f1f7d216fd3101e2b2f3eecce000add0571311328688560240e4d57c9ee3",
+    "rust/crates/turbo-surf-render/src/dialog_ops.rs": "22991589e9f02560e84a1fac1824b9182d1aed607251bbfc60c8140d1327b224",
+    "rust/crates/turbo-surf-render/src/dialog_pending.rs": "7163b496c890e9d41a45e2ac86b9dbb0d928ca25418d9ef63f2d4cca5ff7aa34",
+    "rust/crates/turbo-surf-render/src/document_content.rs": "efaaf6ba64d186aad122f226de2b364dce26c00636c416d010b5a3ca0f39588d",
+    "rust/crates/turbo-surf-render/src/document_navigation.rs": "7d9e2816d2bb79aa19c0900d960ce63d9995d37c5d5c9a1de6efbe8aead10cae",
+    "rust/crates/turbo-surf-render/src/document_navigation_contract_tests.rs": "743f1a01578a95f49213aee2623e89717cfad853471f5340a6ccf77bab843e52",
+    "rust/crates/turbo-surf-render/src/exact_canvas_assets.js": "2e937a218385e3a211b4ae4da43804bf72da39bac10e41eb8999816c0c4f760e",
+    "rust/crates/turbo-surf-render/src/form_submission.rs": "7e72c066de9c4447d84335c8bed76a9d872d11cda09f265253b8d4c568b8c74c",
+    "rust/crates/turbo-surf-render/src/frame_location.rs": "36545c30482fd8bec0390d3fbedafad68f11ddbd9c3d512bd8986a5d097d0a07",
+    "rust/crates/turbo-surf-render/src/initial_hydration.rs": "811e808d1ed29fe9bd662e0d727e3bdd4bf0773d30a76005bfae9848a536db97",
+    "rust/crates/turbo-surf-render/src/resident_image_assets.rs": "e96772eaaf43054579339550416213f1009a65cad4340052df718fe64159af20",
+    "rust/crates/turbo-surf-render/src/resident_image_output.rs": "b8683e8fe1c6ac7eda8eb93ca2ff197029a7921b0c3bfaa0cc557a7cb9585af5",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "e1f77039406f6493b7e58d738c7ee4c8aa185aaebe2634ed0c5c38f560469e9b",
+    "rust/crates/turbo-surf-render/src/runtime/execution_budget.rs": "138e943ffd90a3c056cc9cd4181861710b8522f7f15e0f132163c0b485258d5a",
+    "rust/crates/turbo-surf-render/src/script_coverage_tests.rs": "25430af5b278a0b5ee2535501bdd72ecdf197a54b0a8dab1761ea26bf1dad84f",
+    "rust/crates/turbo-surf-render/src/script_inventory.rs": "8d383a5ce83b07d81176848fb530ce5fc77fc2084335b625c8bc3f5800534dc9",
+    "rust/crates/turbo-surf-render/src/window_proxy.rs": "b4a5a10a5869e1d28802b90f2a03363a0bbfd8f87b1063f104fe9b0662451c54"
+  },
+  "tests": {
+    "passed": 198,
+    "failed": 0,
+    "cohorts": 26,
+    "fullSuitePass": "notrun",
+    "receipt": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/targeted-final-all/targeted-tests.json",
+    "receiptSha256": "1dcbe8bf98bcedebf3fb3dfbfabb764ce20e994b851f8986750d583394ac42d8",
+    "commands": [
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "dialog_tools::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "capture_tools::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "wait_tools::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "before_unload::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "dialog_broker::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "dialog_broker::pending_metadata::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "script_inventory::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "watchdog_cancellation_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "execution_budget::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/initial_cooperative_execution_budget-45cd82b6bad201bf",
+        "",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/set_content_lifecycle-852b2cef6877759b",
+        "",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "resident_image_assets::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "canvas_image::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "retained::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "retained::lifecycle_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "retained::transfer_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-e365101cf29af5b7",
+        "stdio_server::dialog_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "canvas_capture_tests::canvas_history_reads_keep_current_refs_and_never_restore_old_document_scope",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "canvas_capture_tests::named_canvas_histories_and_semantic_generations_stay_with_their_owner",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "scan_affordances::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "runtime::auxiliary_navigation::tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "runtime::form_submission::admission_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "runtime::document_navigation::contract_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "runtime::auxiliary_pages::lifecycle_tests::",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "runtime::auxiliary_host::before_unload_tests",
+        "--test-threads=1"
+      ],
+      [
+        "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "tests::unsupported_screenshot_format_preserves_session_and_artifacts",
+        "--test-threads=1"
+      ]
+    ],
+    "binaries": {
+      "turbo_surf_view": {
+        "crate": "turbo_surf_view",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_view-71f1dd04b4bab36f",
+        "sha256": "6603479e61e34e177f8daed582933385e6b9b9b9b0ecdddeab06b6692f64a4b4"
+      },
+      "turbo-surf-mcp": {
+        "crate": "turbo-surf-mcp",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-e365101cf29af5b7",
+        "sha256": "23411f9e4d1b1147971a1cbaf95d0806b155a2938a4538d7a40f00062776523d"
+      },
+      "turbo_surf_render": {
+        "crate": "turbo_surf_render",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_render-144c3669460e8296",
+        "sha256": "27dbdb35b8d693338769a04487d1e386de08bc0f6aac52e2aa44112acea27000"
+      },
+      "turbo_surf_mcp": {
+        "crate": "turbo_surf_mcp",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/turbo_surf_mcp-98dbeb81d2c8ebe9",
+        "sha256": "4702cb5078cec47bca1e4e0bacff364b0ccc8310fe1e1e58c112ba00c61225b3"
+      },
+      "set_content_lifecycle": {
+        "crate": "set_content_lifecycle",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/set_content_lifecycle-852b2cef6877759b",
+        "sha256": "ae08f95ec1a3961ecf6867ccf8f3f901627366be3374132aa6b86fd1347d34f5"
+      },
+      "initial_cooperative_execution_budget": {
+        "crate": "initial_cooperative_execution_budget",
+        "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/deps/initial_cooperative_execution_budget-45cd82b6bad201bf",
+        "sha256": "18f92707908b0c547d36202564ce8e13ef4d4ba9e55f9e834127b96fcfbb175d"
+      }
+    }
+  },
+  "coverage": {
+    "scope": "Distinct emitted LLVM source branch ranges intersecting authored lines, two arms per range. Monomorphizations unified by source coordinates; no unsupported/unemitted branch invented.",
+    "production": {
+      "coveredLines": 1858,
+      "mappedAuthoredLines": 1881,
+      "coveredArms": 353,
+      "emittedAuthoredArms": 380
+    },
+    "linePercent": 98.77725,
+    "branchArmPercent": 92.89474,
+    "globalFloorClaim": false,
+    "functionCoverageClaim": false,
+    "floorsAndExclusionsChanged": false,
+    "userAcceptedPriorDiagnostic": {
+      "linesPercent": 98.2,
+      "branchArmsPercent": 92.1
+    },
+    "report": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/targeted-first3-authored.json",
+    "reportSha256": "2519eff13e9c398073c4395dba0d89e3c5a063985b362ac526b4d0befa593afc",
+    "remaining": [
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/capture_tools.rs",
+        "lines": [193],
+        "arms": [
+          {
+            "range": [92, 8, 92, 26],
+            "arm": "true"
+          },
+          {
+            "range": [192, 12, 192, 52],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+        "lines": [686, 864, 869, 906],
+        "arms": [
+          {
+            "range": [685, 12, 685, 38],
+            "arm": "true"
+          },
+          {
+            "range": [863, 16, 863, 42],
+            "arm": "true"
+          },
+          {
+            "range": [868, 20, 868, 46],
+            "arm": "true"
+          },
+          {
+            "range": [905, 16, 905, 42],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/stdio_server.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [131, 28, 131, 42],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/auxiliary_navigation.rs",
+        "lines": [1483, 1484, 1485, 1486],
+        "arms": [
+          {
+            "range": [1482, 12, 1482, 63],
+            "arm": "true"
+          },
+          {
+            "range": [1483, 16, 1483, 59],
+            "arm": "true"
+          },
+          {
+            "range": [1483, 16, 1483, 59],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/before_unload.rs",
+        "lines": [84, 148, 156, 390, 391, 392, 395, 409, 421],
+        "arms": [
+          {
+            "range": [83, 12, 83, 73],
+            "arm": "true"
+          },
+          {
+            "range": [147, 12, 147, 31],
+            "arm": "true"
+          },
+          {
+            "range": [155, 12, 155, 23],
+            "arm": "true"
+          },
+          {
+            "range": [200, 45, 200, 77],
+            "arm": "true"
+          },
+          {
+            "range": [331, 12, 331, 50],
+            "arm": "false"
+          },
+          {
+            "range": [389, 16, 389, 38],
+            "arm": "true"
+          },
+          {
+            "range": [394, 20, 394, 31],
+            "arm": "true"
+          },
+          {
+            "range": [419, 8, 419, 101],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/dialog_ops.rs",
+        "lines": [71],
+        "arms": [
+          {
+            "range": [25, 12, 27, 57],
+            "arm": "true"
+          },
+          {
+            "range": [63, 24, 63, 56],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/document_content.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [13, 12, 13, 25],
+            "arm": "false"
+          },
+          {
+            "range": [15, 16, 15, 28],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/document_navigation.rs",
+        "lines": [170],
+        "arms": [
+          {
+            "range": [168, 37, 168, 100],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/form_submission.rs",
+        "lines": [600, 601],
+        "arms": [
+          {
+            "range": [592, 61, 592, 81],
+            "arm": "false"
+          },
+          {
+            "range": [593, 16, 593, 24],
+            "arm": "false"
+          },
+          {
+            "range": [597, 20, 597, 37],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/resident_image_output.rs",
+        "lines": [121],
+        "arms": [
+          {
+            "range": [120, 16, 120, 42],
+            "arm": "true"
+          }
+        ]
+      }
+    ]
+  },
+  "javascriptUnits": {
+    "scope": "Three exact helper files only, not whole native VM",
+    "lines": [307, 307],
+    "branches": [102, 102],
+    "manifest": ".evidence/surf-small-features-20261217/coverage-prep/js-first3-20261218-r2/manifest.json"
+  },
+  "quality": {
+    "clippyExit": 0,
+    "clippyLogSha256": "1c8e6476eb503474d0eda6e795c38d8c35896b88e06b0b514e0d6181957d0825",
+    "clippyJsonSha256": "c75dfb88b41b60693cd232477240d604b34497c85f7edb9b3537bf0a6e769111",
+    "fastChecks": [
+      {
+        "name": "biome",
+        "command": [
+          "node_modules/.bin/biome",
+          "check",
+          "rust/crates/turbo-surf-render/src/before_unload.js",
+          "rust/crates/turbo-surf-render/src/before_unload_install.js",
+          "rust/crates/turbo-surf-render/src/canvas_snapshot.js",
+          "rust/crates/turbo-surf-render/src/exact_canvas_assets.js",
+          "harness/detection/before-unload-host.test.mjs",
+          "harness/detection/exact-canvas-assets.test.mjs",
+          "npm/darwin-arm64/package.json",
+          "npm/linux-arm64/package.json",
+          "npm/linux-x64/package.json",
+          "npm/win32-x64/package.json",
+          "package.json",
+          "rust/crates/turbo-surf-napi/package.json"
+        ],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-biome.log",
+        "logSha256": "07e502c50a5411323449306bbd483f1425d891f012800cb40569e6fdfb9e5be8"
+      },
+      {
+        "name": "oxlint",
+        "command": [
+          "node_modules/.bin/oxlint",
+          "rust/crates/turbo-surf-render/src/before_unload.js",
+          "rust/crates/turbo-surf-render/src/before_unload_install.js",
+          "rust/crates/turbo-surf-render/src/canvas_snapshot.js",
+          "rust/crates/turbo-surf-render/src/exact_canvas_assets.js",
+          "harness/detection/before-unload-host.test.mjs",
+          "harness/detection/exact-canvas-assets.test.mjs"
+        ],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-oxlint.log",
+        "logSha256": "cf2150a64237c9f75d47238859cf18aa597f3b93405ce274649c279f3b4e26b9"
+      },
+      {
+        "name": "rustfmt",
+        "command": [
+          "cargo",
+          "+1.98.0",
+          "fmt",
+          "--all",
+          "--manifest-path",
+          "rust/Cargo.toml",
+          "--check"
+        ],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-rustfmt.log",
+        "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "rust-complexity",
+        "command": [
+          "/Users/grzegorz/.cargo/bin/cc-check",
+          "--max",
+          "15",
+          "rust/crates/turbo-surf-mcp/src/capture_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/capture_tools_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/dialog_stdio_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/dialog_tools_tests.rs",
+          "rust/crates/turbo-surf-mcp/src/lib.rs",
+          "rust/crates/turbo-surf-mcp/src/retained.rs",
+          "rust/crates/turbo-surf-mcp/src/retained_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/scan_affordances.rs",
+          "rust/crates/turbo-surf-mcp/src/stdio_server.rs",
+          "rust/crates/turbo-surf-mcp/src/wait_tools.rs",
+          "rust/crates/turbo-surf-mcp/src/wait_tools_tests.rs",
+          "rust/crates/turbo-surf-render/src/auxiliary_host.rs",
+          "rust/crates/turbo-surf-render/src/auxiliary_navigation.rs",
+          "rust/crates/turbo-surf-render/src/auxiliary_pages.rs",
+          "rust/crates/turbo-surf-render/src/before_unload.rs",
+          "rust/crates/turbo-surf-render/src/before_unload_tests.rs",
+          "rust/crates/turbo-surf-render/src/canvas_image.rs",
+          "rust/crates/turbo-surf-render/src/dialog_broker.rs",
+          "rust/crates/turbo-surf-render/src/dialog_broker_tests.rs",
+          "rust/crates/turbo-surf-render/src/dialog_ops.rs",
+          "rust/crates/turbo-surf-render/src/dialog_pending.rs",
+          "rust/crates/turbo-surf-render/src/document_content.rs",
+          "rust/crates/turbo-surf-render/src/document_navigation.rs",
+          "rust/crates/turbo-surf-render/src/document_navigation_contract_tests.rs",
+          "rust/crates/turbo-surf-render/src/form_submission.rs",
+          "rust/crates/turbo-surf-render/src/frame_location.rs",
+          "rust/crates/turbo-surf-render/src/initial_hydration.rs",
+          "rust/crates/turbo-surf-render/src/resident_image_assets.rs",
+          "rust/crates/turbo-surf-render/src/resident_image_output.rs",
+          "rust/crates/turbo-surf-render/src/runtime.rs",
+          "rust/crates/turbo-surf-render/src/runtime/execution_budget.rs",
+          "rust/crates/turbo-surf-render/src/script_coverage_tests.rs",
+          "rust/crates/turbo-surf-render/src/script_inventory.rs",
+          "rust/crates/turbo-surf-render/src/window_proxy.rs"
+        ],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-rust-complexity.log",
+        "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "js-complexity",
+        "command": [
+          "/Users/grzegorz/.npm/_npx/7c17a7f9f130f6db/node_modules/.bin/oxlint",
+          "-c",
+          ".oxlintrc.complexity.json",
+          "cli.js",
+          "index.js",
+          "harness",
+          "rust/crates/turbo-surf-render/src/canvas_capture_host.js",
+          "rust/crates/turbo-surf-render/src/canvas_image_host.js",
+          "rust/crates/turbo-surf-render/src/canvas_media_stubs.js",
+          "rust/crates/turbo-surf-render/src/exact_canvas_assets.js",
+          "rust/crates/turbo-surf-render/src/before_unload.js",
+          "rust/crates/turbo-surf-render/src/before_unload_install.js"
+        ],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-js-complexity.log",
+        "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "versions",
+        "command": ["python3", "scripts/check-versions.py"],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-versions.log",
+        "logSha256": "cfc4eb8d4e9470b3922685164db13573c6793a7441fa7f94f37b02773fe59c84"
+      },
+      {
+        "name": "whitespace",
+        "command": ["git", "diff", "--check"],
+        "exit": 0,
+        "log": ".evidence/surf-small-features-20261217/coverage-prep/runs/20261218-first3-609-611-613-r11/fast-whitespace.log",
+        "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  "dependencyReceipt": {
+    "path": "docs/evidence/dom-0811-final-pin.json",
+    "sha256": "2291a350c36a37a2c62159dd2f62baaa234391b35b22e19f93c3f954b1bdd3a6"
+  },
+  "limitations": [
+    "Inherited detached BODY onbeforeunload content-attribute publication mismatch remains; detached properties and connected BODY controls pass.",
+    "Driver child navigation retains HTTP(S) or exact about:blank support; blob/srcdoc driver requests reject and preserve the document.",
+    "No complete native-VM JS coverage claim: internal Deno script IDs remain unavailable; exact owned-source projections and helper unit metrics stay separate.",
+    "Rust 1.98/LLVM22 compiled this source; LLVM22 merged profiles and compatibility-checked LLVM23 reader exported all six objects without exclusions.",
+    "No workspace/per-crate floor, full suite, performance, packaged-consumer or publication claim."
+  ]
+}

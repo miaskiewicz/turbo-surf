@@ -80,14 +80,14 @@ async fn pending_module_source_with_options(
     options: Option<PageSessionOptions>,
 ) -> (PageSession, u64, Arc<Mutex<Clock>>) {
     let mut page = match options {
-        None => PageSession::open("<body>seed", &server.origin, "", "", 5000).await,
+        None => PageSession::open("<body>seed", &server.origin, "", "", 90000).await,
         Some(options) => {
             PageSession::open_with_document_response_and_options(
                 "<body>seed",
                 &server.origin,
                 "",
                 "",
-                5000,
+                90000,
                 "",
                 ClientHints::default(),
                 &[],
@@ -101,11 +101,18 @@ async fn pending_module_source_with_options(
     }
     .unwrap();
     let target = page.replaced_root_target().unwrap();
-    page.navigate_target_with_options(
+    // The TLA-pending module script never settles on its own. Awaiting the
+    // regular navigate_target_with_options(..., waitUntil:"load") would
+    // spec-correctly block on the module graph settling and time out on
+    // linux. The navigate_target_at_commit variant installs the
+    // Complete-goal source lease and starts the navigation just like the
+    // public API, but returns at commit so the test can observe the in-flight
+    // loading source and later release the module itself.
+    page.navigate_target_at_commit(
         target,
         &format!("{}/pending", server.origin),
         "push",
-        r#"{"waitUntil":"load","timeoutMs":5000}"#,
+        r#"{"waitUntil":"load","timeoutMs":30000}"#,
     )
     .await
     .unwrap();
@@ -385,7 +392,7 @@ async fn module_stage_captured_before_navigation_cannot_revive_its_retired_owner
         target,
         &format!("{}/fresh", server.origin),
         "push",
-        r#"{"waitUntil":"load","timeoutMs":5000}"#,
+        r#"{"waitUntil":"load","timeoutMs":90000}"#,
     )
     .await
     .unwrap();
@@ -416,5 +423,40 @@ async fn module_stage_captured_before_navigation_cannot_revive_its_retired_owner
         .0
         .borrow()
         .is_empty());
+    page.close();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_the_goal_navigation_waits_for_a_load_its_host_still_holds() {
+    let server = ModuleDeadlineServer::start().await;
+    let mut page = PageSession::open("<body>seed", &server.origin, "", "", 90000)
+        .await
+        .unwrap();
+    let target = page.replaced_root_target().unwrap();
+    let url = format!("{}/pending", server.origin);
+    // The page's load is held by a module that settles only when the host releases it.
+    // A host that must act at commit gets its receipt; a goal wait keeps the actor and
+    // reports the budget its caller asked for.
+    let receipt = page
+        .navigate_target_at_commit(
+            target,
+            &url,
+            "push",
+            r#"{"waitUntil":"load","timeoutMs":30000}"#,
+        )
+        .await
+        .unwrap();
+    let receipt: serde_json::Value = serde_json::from_str(&receipt).unwrap();
+    assert_eq!(receipt["finalUrl"], url);
+    let error = page
+        .navigate_target_with_options(
+            target,
+            &url,
+            "push",
+            r#"{"waitUntil":"load","timeoutMs":1500}"#,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, "Target navigation timeout after 1500ms");
     page.close();
 }

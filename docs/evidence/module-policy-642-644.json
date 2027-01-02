@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "base": "45e6c416914fa388fabec670359ba0d5fa7b978a",
+  "issues": [642, 643, 644],
+  "status": "source validation passed; release integration recorded separately",
+  "dependencyContract": "published turbo-dom0.8.11, turbo-dom-v8/SDK158 unchanged",
+  "behavior": [
+    "Original-document main-context classic, static-module and bounded dynamic-module read inventory through native loaders.",
+    "Native effective-base and supported CSP admission; owned selected-session request/identity/storage snapshots.",
+    "Host-owned source/network/read/output budgets and cancellation/retirement; explicit unsupported scopes remain explicit."
+  ],
+  "tests": {
+    "rustScopedUnique": 172,
+    "rustCohorts": 24,
+    "nativeMcpCases": 35,
+    "jsonRpcRequests": 757,
+    "independentChromeControls": 35,
+    "chromeVersion": "158.0.8127.88",
+    "purePythonHarnessTests": 25,
+    "privateJsHelperTests": 6,
+    "fullSuite": false
+  },
+  "coverage": {
+    "scope": "Authored mapped production Rust delta only, using scoped unit/native tests plus actual MCP wire execution. Not a full-repository or per-crate-floor measurement.",
+    "production": {
+      "coveredLines": 1851,
+      "mappedAuthoredLines": 1906,
+      "coveredArms": 359,
+      "emittedAuthoredArms": 400
+    },
+    "objects": 13,
+    "profiles": 25,
+    "floorsOrExclusionsChanged": false,
+    "remainingGaps": "Uncovered mapped lines and arms retained in the complete coverage report; no blanket claim that all are unreachable.",
+    "privateJsHelper": {
+      "sha256": "c47e089ce6b9ad66517d1d8a367ba0c57ca221eeb9c7d8181b4ea45c690c3791",
+      "actualNodeV8EmittedRanges": 5,
+      "hitRanges": 5,
+      "functions": 4,
+      "limits": "Native behavior and private helper ranges are measured separately; no exhaustive JS line/branch percentage inferred for Rust-embedded bootstrap strings."
+    },
+    "linePercent": 97.1144,
+    "branchArmPercent": 89.75
+  },
+  "checks": [
+    "Rust1.98 strict Render/MCP all-target Clippy -D warnings",
+    "cargo fmt --all --check",
+    "changed Rust CC<=15",
+    "Biome and oxlint on authored JavaScript/control/matrix",
+    "version coherence0.8.11 and single turbo-dom-v8/SDK158",
+    "25 pure harness cases and git diff --check"
+  ],
+  "binary": {
+    "sha256": "673f454d607bdee73012987e337f78a5b321facb65a9c254395d485c0ac3d31c",
+    "kind": "source-matched debug MCP; no distribution or publication"
+  },
+  "sourceInventorySha256": "5f8e57ffb17797f66f034a2e39eaf3d8246744bef6cf97a7cb70da2e5f55e101",
+  "authoredSourceSha256": {
+    "rust/crates/turbo-surf-mcp/src/diagnostic_header_snapshot_tests.rs": "7f1e3a854d870991cde596145bb3b6981d441719aa8e5bd000f55ae1e8975b90",
+    "rust/crates/turbo-surf-mcp/src/session_identity_cache_tests.rs": "6757523c6c3971f9f81d77e02e8e33d6b962c85d9a7412addc38917bba4be317",
+    "rust/crates/turbo-surf-mcp/src/sidecar_tools.rs": "8dfbd9fb8d9e0838d7bc361f10cdc4e1cb156af3de6a239f50bf215d36890764",
+    "rust/crates/turbo-surf-mcp/src/sidecar_tools_tests.rs": "b2272bac5c464c123c8daa3be50b077f0a950a00b23e040045f19cb7d20af1e4",
+    "rust/crates/turbo-surf-mcp/src/strategy_native_projection_tests.rs": "b281aa91807605a09c376dead0dd9240500dbb429355c764a72e52766f5bf011",
+    "rust/crates/turbo-surf-mcp/src/strategy_probe.rs": "821e52d582fef8f9e58d94471d100e5d80f638dfb2469ab1b2f646142c2ad3ca",
+    "rust/crates/turbo-surf-mcp/src/strategy_probe_snapshot.rs": "46482c72cb354a38cd30dc2b936a3a9362275f2f70d841108dc504de040c4a98",
+    "rust/crates/turbo-surf-mcp/src/strategy_probe_snapshot_tests.rs": "b1ffdcc676fa066c37b002c4ab0eb3ce6feb3d93f660ef4fdadaa602c06732b9",
+    "rust/crates/turbo-surf-mcp/src/strategy_probe_tests.rs": "8fdda0b26c8db8cb1a82e59afb87055490246fcc91b6ba37084f0cce2f775ffc",
+    "rust/crates/turbo-surf-mcp/src/strategy_tools.rs": "d77e9f26352c42b9a4c25797b4a46fbc3af9e0bc4e16aaf83f5239e8b3f16f32",
+    "rust/crates/turbo-surf-mcp/src/strategy_tools_tests.rs": "6c796c7b9dc9e7ed3fc5a7830526bbfb233110fdceda3db5a73633e350feeb0e",
+    "rust/crates/turbo-surf-render/src/background_work/message_contracts.rs": "f836dc5141599fb02bba1230289a15e17eddeed2bc37deac174f7ab4935213a0",
+    "rust/crates/turbo-surf-render/src/dedicated_workers.rs": "528bc573eb4815e53312c9d0fe453cf85dd2ff01d8b37c9b58ce65cc65652aed",
+    "rust/crates/turbo-surf-render/src/diagnostic_budget.rs": "67ab6d59509ed88c037a900b7c44953bc1b58ac6d24982dfb10796de7ea6c444",
+    "rust/crates/turbo-surf-render/src/diagnostic_budget_tests.rs": "db0fa924cf5b23775656451e75365ec62ff35156cf5343580fbfa8e369763036",
+    "rust/crates/turbo-surf-render/src/diagnostic_preparation.rs": "87a21b9c59c9851b111da28d3e5fd429304e33e1bfeff0b906b985cb3c9da152",
+    "rust/crates/turbo-surf-render/src/diagnostic_preparation_tests.rs": "22d647b653a61385edf890e2662b8707799bfb08a18f1715d7241bcd44f771bb",
+    "rust/crates/turbo-surf-render/src/diagnostic_read_collector.js": "c47e089ce6b9ad66517d1d8a367ba0c57ca221eeb9c7d8181b4ea45c690c3791",
+    "rust/crates/turbo-surf-render/src/diagnostic_request.rs": "3bfa324c13b075ce8542f9ba6ddc40a570e370debdba9ce90423a8fcfb5d6d51",
+    "rust/crates/turbo-surf-render/src/diagnostic_request_tests.rs": "c4dbf12185fccfb86dfda8115327f4c15369aab0c1ad45ccaad6eb8a664f624c",
+    "rust/crates/turbo-surf-render/src/diagnostic_seed.rs": "5f5ba3f4a536bfe2103fa89ccc16dd4773b81ac85f8d00f24110ecfb5a52d3c7",
+    "rust/crates/turbo-surf-render/src/diagnostic_seed_tests.rs": "0b12b66f22c2cdf841d365d1d6036ea656bfef5e2c5ba8481c062941b3ae3bf5",
+    "rust/crates/turbo-surf-render/src/document_probe.rs": "e37060c57fcd0134a54475333168a1317bf48353bf92653e79774d0d1e12c712",
+    "rust/crates/turbo-surf-render/src/form_submission.rs": "f78363be3cdc745887dc649570f044d6cfcccf2c213d8a46f5034bdd0d47bdc9",
+    "rust/crates/turbo-surf-render/src/frame_modules.rs": "ccad39630595500f55562358d0c9b3a1411e29e8781b304447dd7f552a9e4b34",
+    "rust/crates/turbo-surf-render/src/lib.rs": "2d76752089b74aee45f3a54345582ff0fd893a1801041a20e919fc6e509db6e9",
+    "rust/crates/turbo-surf-render/src/navigation_deadline.rs": "a565cbfcac8b5a83c99833f7bc972ab972b1014656168d04138fc77af84b8377",
+    "rust/crates/turbo-surf-render/src/navigation_deadline_input_tests.rs": "a72cb24f96666d5fd983a3e0f1c9812b9c7829bf7ab4b14ed438003eec6958bf",
+    "rust/crates/turbo-surf-render/src/probe.rs": "fcdeeedc0acbd9673e12e065624f93577f2b7c7da4d47af58eb6a834354710c1",
+    "rust/crates/turbo-surf-render/src/probe_context.rs": "2a1fd8bd4666fcbc819fdb93f407fa315dda9bd787c1d44de9aa7d1a362694a0",
+    "rust/crates/turbo-surf-render/src/resource_lifecycle.rs": "1adc76e09e3d22b5c109ea71c44e0fd82cc5aab26e49b3b15ee23bcacc766d8d",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "c699d73133b617d28ba1d9f6707eeda1fdafa05c1c5cefb6d1d375408635f64f",
+    "rust/crates/turbo-surf-render/src/runtime_diagnostic.rs": "346cf2316af18f92a2896152885fca2d8c96eeb219042ed13435b6a6b6769283",
+    "rust/crates/turbo-surf-render/src/runtime_diagnostic_open_tests.rs": "d0c5849ce457153f8855370fca5dfceb8266d9c43fb75c51d090b40b6458404a",
+    "rust/crates/turbo-surf-render/src/runtime_diagnostic_ops.rs": "aeb3f0d33115a9f7cebdf73ec41bae71e5f1f4aafa5c733011e3127f8a929233",
+    "rust/crates/turbo-surf-render/src/runtime_diagnostic_ops_tests.rs": "de110475fd6870505267e6a60ede6fe8165ceb640743708467972ac37778064f",
+    "rust/crates/turbo-surf-render/src/runtime_document_contract_tests.rs": "50be009c595affdaa2a6e636080aefe5c18a1a44b764e3c686463cebf6a9b533",
+    "rust/crates/turbo-surf-render/src/script_fetch.rs": "a9c2d04ef87203da1b895876a281708c783c81ff1c8de6dc5a5b538fe08643ed",
+    "rust/crates/turbo-surf-render/src/script_fetch_diagnostic.rs": "a32a40ca4b242c0684555f1b229312d7441a238997f277849f34ba3d0ee88e71",
+    "rust/crates/turbo-surf-render/src/script_fetch_diagnostic_tests.rs": "452429d731c865e94ad850a7d370848e5b3200d8dd04fccb8098767af94436a4",
+    "rust/crates/turbo-surf-render/src/session_init.rs": "3bd34cc9f21db089680e99103cbbc051ec8fe0334f1c18325d20fe86789bb489",
+    "rust/crates/turbo-surf-render/src/stock_engine.rs": "6b6107c8dc9f7799c15162b5e352366f23f9f9c5c036427fa3a92545b7add915",
+    "rust/crates/turbo-surf-render/src/sync_xhr.rs": "7af88ef27b0d5d5486b49d7c7d1d7e866945ea155aebd5c39c0f373a273ffd1d",
+    "rust/crates/turbo-surf-render/src/sync_xhr_diagnostic_tests.rs": "8a707d1495ef3cc14788ad8054b24e6c6e4730df829a6500674e79036959102e"
+  },
+  "deferred": [
+    {
+      "capability": "Script-enabled original HTML noscript parsing and corresponding Surf integration",
+      "producer": "https://github.com/miaskiewicz/turbo-dom/issues/696",
+      "consumer": "https://github.com/miaskiewicz/turbo-surf/issues/655",
+      "currentBehavior": "Exact explicit unavailable error before owned runtime/source work; original HTML is not stripped or mutated. Dynamic runtime-created noscript insertion remains allowed."
+    }
+  ],
+  "limits": [
+    "Observed reads and native callsite provenance are not exhaustive execution or source authentication; completeScriptExecutionVerified remains false.",
+    "Graph readiness does not certify module/TLA completion; unresolved TLA is an explicit unavailable outcome.",
+    "Dedicated-worker, cross-realm and form-navigation attempts are explicitly refused; a canceled form submit can continue.",
+    "Independent Chrome controls and native limits differ deliberately for native-only admission/quotas; this is not universal browser parity.",
+    "Harness native setup warmup is separate from unchanged case deadlines; no cold-start latency or performance claim."
+  ],
+  "evidence": ".evidence/module-policy-642-644-20261229/; exact source, objects, profiles, wire reports, failures and reviews are preserved separately."
+}

@@ -11,6 +11,7 @@ pub enum DialogKind {
     Alert,
     Confirm,
     Prompt,
+    BeforeUnload,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DialogRequest {
@@ -48,6 +49,8 @@ struct State {
     pending: BTreeMap<u64, Pending>,
 }
 struct Pending {
+    request: Option<DialogRequest>,
+    text_units: usize,
     owner: String,
     primary: bool,
     reply: mpsc::SyncSender<ReplyResult>,
@@ -102,14 +105,19 @@ impl DialogBroker {
         publish: impl FnOnce(DialogRequest),
     ) -> Result<DialogReply, String> {
         let deadline = deadline.into();
-        let Some(receiver) = self.begin_request(&mut request)? else {
-            return Ok(DialogReply::dismissed());
+        // begin_request registers the pending dialog AND publishes the event
+        // under the same state lock so observers (dialog_pending callers and
+        // events_read) never see a pending dialog without the matching event.
+        let Some(receiver) = self.begin_request(&mut request, publish)? else {
+            return Ok(DialogReply {
+                accepted: request.kind == DialogKind::BeforeUnload,
+                prompt_text: None,
+            });
         };
         let _pending = PendingGuard {
             broker: self.clone(),
             id: request.id,
         };
-        publish(request);
         loop {
             if cancelled() {
                 return Err("Dialog execution cancelled".into());
@@ -129,7 +137,11 @@ impl DialogBroker {
             }
         }
     }
-    fn begin_request(&self, request: &mut DialogRequest) -> Result<Option<ReplyReceiver>, String> {
+    fn begin_request(
+        &self,
+        request: &mut DialogRequest,
+        publish: impl FnOnce(DialogRequest),
+    ) -> Result<Option<ReplyReceiver>, String> {
         let mut state = self.state()?;
         if state.closed
             || (request.primary && state.primary_closed)
@@ -156,14 +168,24 @@ impl DialogBroker {
             .ok_or("Dialog request IDs exhausted")?;
         state.next = request.id;
         let (reply, receiver) = mpsc::sync_channel(1);
+        let text_units = request
+            .message
+            .len()
+            .saturating_add(request.default_value.len());
         state.pending.insert(
             request.id,
             Pending {
+                request: (text_units <= 65536).then(|| request.clone()),
+                text_units,
                 owner: request.owner.clone(),
                 primary: request.primary,
                 reply,
             },
         );
+        // Emit the dialog event under the same lock so a concurrent
+        // dialog_pending observer never sees the pending entry without the
+        // corresponding event row landing first.
+        publish(request.clone());
         Ok(Some(receiver))
     }
     pub fn respond(&self, owner: &str, id: u64, reply: DialogReply) -> Result<(), String> {
@@ -233,3 +255,6 @@ impl DialogBroker {
 #[cfg(test)]
 #[path = "dialog_broker_tests.rs"]
 mod tests;
+
+#[path = "dialog_pending.rs"]
+mod pending_metadata;

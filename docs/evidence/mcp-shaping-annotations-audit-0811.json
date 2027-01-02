@@ -1,0 +1,268 @@
+{
+  "scope": "Final MCP618/621/624 with exact touched shared regression cohorts. No full-suite or global-floor claim.",
+  "base": "53ca76593feeaa42db768b71717bd399dc374aff",
+  "producerSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+  "issues": [618, 621, 624],
+  "rustTestsPassed": 154,
+  "cohorts": [
+    {
+      "id": "issue-618",
+      "tests": 32,
+      "exit": 0
+    },
+    {
+      "id": "issue-621",
+      "tests": 16,
+      "exit": 0
+    },
+    {
+      "id": "issue-624",
+      "tests": 18,
+      "exit": 0
+    },
+    {
+      "id": "shared-collection",
+      "tests": 10,
+      "exit": 0
+    },
+    {
+      "id": "shared-recapture",
+      "tests": 5,
+      "exit": 0
+    },
+    {
+      "id": "shared-zoom_geometry",
+      "tests": 1,
+      "exit": 0
+    },
+    {
+      "id": "shared-aria",
+      "tests": 12,
+      "exit": 0
+    },
+    {
+      "id": "shared-scoped_extract",
+      "tests": 7,
+      "exit": 0
+    },
+    {
+      "id": "shared-snapshot_store",
+      "tests": 13,
+      "exit": 0
+    },
+    {
+      "id": "shared-snapshot_refs",
+      "tests": 8,
+      "exit": 0
+    },
+    {
+      "id": "shared-inspect_regression",
+      "tests": 9,
+      "exit": 0
+    },
+    {
+      "id": "shared-locator_regression",
+      "tests": 12,
+      "exit": 0
+    },
+    {
+      "id": "shared-hints_regression",
+      "tests": 11,
+      "exit": 0
+    }
+  ],
+  "nodeTestsPassed": 12,
+  "productionCoverage": {
+    "coveredLines": 1496,
+    "mappedAuthoredLines": 1511,
+    "coveredArms": 329,
+    "emittedAuthoredArms": 350
+  },
+  "helperV8Ranges": {
+    "covered": 96,
+    "total": 96,
+    "sourceSHA256": "ae094ebb929cd7cbad39175ab5db29f7cfe072146c7a179a8953601d0d832ad1"
+  },
+  "uncoveredProduction": [
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/annotated_screenshot.rs",
+      "lines": [169],
+      "arms": [
+        {
+          "range": [168, 8, 168, 39],
+          "arm": "true"
+        },
+        {
+          "range": [250, 16, 250, 40],
+          "arm": "true"
+        },
+        {
+          "range": [402, 16, 402, 30],
+          "arm": "false"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape.rs",
+      "lines": [353, 473, 508, 567, 573],
+      "arms": [
+        {
+          "range": [472, 13, 472, 23],
+          "arm": "false"
+        },
+        {
+          "range": [566, 12, 566, 27],
+          "arm": "true"
+        },
+        {
+          "range": [572, 13, 572, 25],
+          "arm": "false"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "lines": [652, 653, 662],
+      "arms": [
+        {
+          "range": [651, 8, 651, 36],
+          "arm": "true"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/live_layout_collection.rs",
+      "lines": [66, 84, 87, 108, 111, 124],
+      "arms": [
+        {
+          "range": [52, 12, 52, 39],
+          "arm": "false"
+        },
+        {
+          "range": [53, 12, 53, 51],
+          "arm": "false"
+        },
+        {
+          "range": [54, 12, 54, 51],
+          "arm": "false"
+        },
+        {
+          "range": [65, 8, 65, 44],
+          "arm": "true"
+        },
+        {
+          "range": [83, 9, 83, 25],
+          "arm": "false"
+        },
+        {
+          "range": [86, 8, 86, 93],
+          "arm": "true"
+        },
+        {
+          "range": [107, 9, 107, 22],
+          "arm": "false"
+        },
+        {
+          "range": [110, 8, 110, 56],
+          "arm": "true"
+        },
+        {
+          "range": [123, 9, 123, 21],
+          "arm": "false"
+        },
+        {
+          "range": [149, 5, 149, 32],
+          "arm": "false"
+        },
+        {
+          "range": [152, 12, 152, 77],
+          "arm": "false"
+        },
+        {
+          "range": [153, 12, 154, 26],
+          "arm": "false"
+        },
+        {
+          "range": [153, 35, 153, 63],
+          "arm": "false"
+        },
+        {
+          "range": [155, 12, 155, 57],
+          "arm": "false"
+        }
+      ]
+    }
+  ],
+  "clippy": {
+    "exit": 0,
+    "scope": "mcp/render/view --all-targets -- -D warnings",
+    "logSHA256": "58bcd155a882b719dd9eb220e1938828fa45c124176f3b0c9f8eb3b320d0a388"
+  },
+  "fastChecks": {
+    "biome": 0,
+    "oxlint": 0,
+    "rust-complexity": 0,
+    "js-complexity": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "rustfmt": 0
+  },
+  "rawEvidence": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-six-resume-20261220/batch-618-621-624-r4",
+  "sourceSHA256": {
+    "rust/crates/turbo-surf-mcp/src/a11y_audit.rs": "b4bfed2b0d7a02a501d0c085adf60a4d6375758dae6eb2445b1bead94bd44715",
+    "rust/crates/turbo-surf-mcp/src/a11y_audit_tests.rs": "643c14121343350adcbcf47a13845925f1ee409b7dc77d8a23b9408162978344",
+    "rust/crates/turbo-surf-mcp/src/annotated_screenshot.rs": "4a0dda9089fff25c4e640c81866b0a8105ed499e88fb1f49ec20abb215c12baa",
+    "rust/crates/turbo-surf-mcp/src/annotated_screenshot_tests.rs": "e4c4f9a9d1f041a8be92b6242949d70743154be9c4943977bb52240fb2f7e15e",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "cbbc9c3548c8424dd185bbae33f52aeb141b28f10ca50c33257a748cdb65abf5",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "0513195211fc975383e84c24b4cf48fea9d841535eebb3d2968952b02ccca87c",
+    "rust/crates/turbo-surf-mcp/src/retained_driver.js": "1da186f6bff3f679a98de602cf1ef7a16127faf49fe0122bec4e08b7cf73cc1a",
+    "rust/crates/turbo-surf-mcp/src/retained_tools.rs": "3ed83c7b4fe329be1c2e587e3dd2192a8611d1a6a5791a4809b51d91215e9e47",
+    "rust/crates/turbo-surf-mcp/src/snapshot_dom.rs": "00acc3ff9c28bbcad5fb5d6c9f1855fe1c243b163ef592d63ad21bcadefd3f39",
+    "rust/crates/turbo-surf-mcp/src/snapshot_shape.js": "ae094ebb929cd7cbad39175ab5db29f7cfe072146c7a179a8953601d0d832ad1",
+    "rust/crates/turbo-surf-mcp/src/snapshot_shape.rs": "2081f3bb2a74b345576195d109fdf35d1165748efc0863b091171af51d2b5bb5",
+    "rust/crates/turbo-surf-mcp/src/snapshot_shape_tests.rs": "9430e330265fe5562cde8bcdc356b8914109532aaaeea90d45ce2b0594190a8d",
+    "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs": "7ad38529d00151590cfb53c4d82dddf6d22aeb0e21ed39eac5490bba5f58d436",
+    "rust/crates/turbo-surf-render/src/document_reads.rs": "802ebd102b16e64d4c4ce3de04cd80e214e8952f22d53067e96b02fc7ba08626",
+    "rust/crates/turbo-surf-render/src/live_layout_backend.rs": "59871615721ca42565afe6746df877137450fb0dd4690196172511fca67aaee7",
+    "rust/crates/turbo-surf-render/src/live_layout_collection.rs": "1a86e1d8147958c89128ab7a8d32b137f6ee0bffde8ea18559769e3599949011",
+    "rust/crates/turbo-surf-render/src/live_layout_collection_tests.rs": "7f220255b15915d0da8370af621cfdb87bf6274aae600129da1ac441810585aa",
+    "rust/crates/turbo-surf-view/src/aria.rs": "ae4db7bd020b0b5e8bf48922922797038dad90c309440d0639a197e9472840eb",
+    "rust/crates/turbo-surf-view/src/extract.rs": "6229ce71432c9739aab95f8fb6016eb10a33f771213a044276197ee13a489c48"
+  },
+  "adversarialReview": {
+    "fixed": [
+      "Narrow shape reads obtain exact scope directly, without unrelated full HTML/canvas export.",
+      "Only typed fixed shape/control collectors enter the synchronous layout collection scope.",
+      "Cache hits recheck physical owner/realm, full version, native checkpoint, both style revisions, normalized viewport, image/font epochs and current scroll.",
+      "Partial query/animation certificates never admit cross-source cache reuse.",
+      "RAII nesting/errors/unwind/termination restore prior state and clear scope before guest serialization."
+    ],
+    "actualNativeControls": [
+      "1024 and8192 real boxes use one native capture and N-1 hits under the original5000ms command budget.",
+      "Native4096 visits/1024 source-controls/256 output-controls limits remain, with explicit truncation metadata.",
+      "Child viewport resize, CSSOM and checked-state changes invalidate or rebuild correctly.",
+      "Ordinary snapshot after scoped shape preserves actionable refs without budget widening.",
+      "Real RGBA annotation pixels, DPR/clip, transactional ref commit, cancellation and projection restoration.",
+      "Audit names/roles/labels/landmarks, scoping, errors and bounded report metadata."
+    ]
+  },
+  "limitations": [
+    "Audit surf-dom-audit-v1 is an initial diagnostic profile; contrast and complete WCAG/axe parity remain explicitly not evaluated.",
+    "Programmatic focus retains the existing ordinary-window baseline; setting activeElement alone does not assert focus-selector or new window parity.",
+    "Native exact canvas/synthetic screenshot limits remain; unsupported taint/drawing state rejects rather than inventing pixels.",
+    "Emitted authored Rust line/arm maps only; no workspace/per-crate/function/performance comparison claim.",
+    "No producer source change, V8 fork, mutation sweep, timeout widening, floor/exclusion change, tag or Surf publication."
+  ],
+  "coverageTools": {
+    "merger": {
+      "path": "/Users/grzegorz/.rustup/toolchains/1.98.0-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata",
+      "sha256": "8219cc21b846b087e2f7d2dd6ded6b8aec62f9390209d50eebb4fa3e00370ecf",
+      "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.8-rust-1.98.0-stable\n  Optimized build."
+    },
+    "reader": {
+      "path": "/Users/grzegorz/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-cov",
+      "sha256": "8d9a94c64410b5337b4cb1edb3bf4278ea41b7d479cd3adf7ba8c1d7653ac136",
+      "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.1-rust-1.99.1-stable\n  Optimized build."
+    }
+  }
+}

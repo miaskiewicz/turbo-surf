@@ -144,6 +144,13 @@ pub(super) fn op_host_user_activation<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     document: v8::Local<'s, v8::Object>,
 ) {
+    activate_host_document(scope, document);
+}
+
+pub(super) fn activate_host_document<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+) {
     let Some(context) = input_document_context(scope, document) else {
         return;
     };

@@ -1,0 +1,874 @@
+{
+  "baseReleaseCommit": "3fbd0e843a81b558f156b534796effca7aa21b10",
+  "validatedUTC": "2026-12-29T21:27:29.924288+00:00",
+  "issue648": "implemented and validated; close only after release push",
+  "issue649": "limited ordinary2xx compatibility only; full ticket remains open",
+  "remainingParents": [591, 592],
+  "sourceInputs": {
+    "base": "3fbd0e843a81b558f156b534796effca7aa21b10",
+    "head": "3fbd0e843a81b558f156b534796effca7aa21b10",
+    "root": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf",
+    "summary": {
+      "rust": {
+        "files": 34,
+        "authoredNonblankSourceLines": 4163,
+        "productionNonblankSourceLines": 1492,
+        "testNonblankSourceLines": 2671
+      },
+      "embedded-js": {
+        "files": 0,
+        "authoredNonblankSourceLines": 0,
+        "productionNonblankSourceLines": 0,
+        "testNonblankSourceLines": 0
+      }
+    },
+    "files": [
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_profile_admission_tests.rs",
+        "sha256": "8737f7d0db3186a6e19cd2bbeee18ca8c7a4220f503caee7705a53b7b9fadeec",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [
+          [1, 1],
+          [3, 12],
+          [14, 81],
+          [83, 150],
+          [152, 170],
+          [172, 184],
+          [186, 198],
+          [200, 213]
+        ],
+        "productionLines": [],
+        "testLines": [
+          [1, 1],
+          [3, 12],
+          [14, 81],
+          [83, 150],
+          [152, 170],
+          [172, 184],
+          [186, 198],
+          [200, 213]
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_profile_legacy_tests.rs",
+        "sha256": "1ae378340cc273cb5d0620818fee39e10683833da0e425d7b62dca65a837ab72",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 1], [3, 20], [22, 37], [39, 53]],
+        "productionLines": [],
+        "testLines": [[1, 1], [3, 20], [22, 37], [39, 53]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_profile_observation.rs",
+        "sha256": "b194d06f04b01f8a0e5b4df39ff9f33a395f29536554915ba2b52bc03d99a161",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [
+          [1, 6],
+          [8, 30],
+          [32, 81],
+          [83, 91],
+          [93, 119],
+          [121, 149],
+          [151, 277],
+          [279, 358],
+          [360, 492],
+          [494, 631],
+          [633, 635]
+        ],
+        "productionLines": [
+          [1, 6],
+          [8, 30],
+          [32, 81],
+          [83, 91],
+          [93, 119],
+          [121, 149],
+          [151, 277],
+          [279, 358],
+          [360, 492],
+          [494, 631]
+        ],
+        "testLines": [[633, 635]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_profile_observation_tests.rs",
+        "sha256": "b15fc075c0768c5133ba815608be2d97b1802332bb8f223e89595894bd66e922",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [
+          [1, 1],
+          [3, 30],
+          [32, 57],
+          [59, 75],
+          [77, 110],
+          [112, 188],
+          [190, 215],
+          [217, 234],
+          [236, 255],
+          [257, 280],
+          [282, 322],
+          [324, 340],
+          [342, 378],
+          [380, 403],
+          [405, 433],
+          [435, 466],
+          [468, 503],
+          [505, 531],
+          [533, 551],
+          [553, 620],
+          [622, 667],
+          [669, 703],
+          [705, 750]
+        ],
+        "productionLines": [],
+        "testLines": [
+          [1, 1],
+          [3, 30],
+          [32, 57],
+          [59, 75],
+          [77, 110],
+          [112, 188],
+          [190, 215],
+          [217, 234],
+          [236, 255],
+          [257, 280],
+          [282, 322],
+          [324, 340],
+          [342, 378],
+          [380, 403],
+          [405, 433],
+          [435, 466],
+          [468, 503],
+          [505, 531],
+          [533, 551],
+          [553, 620],
+          [622, 667],
+          [669, 703],
+          [705, 750]
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_sidecar.rs",
+        "sha256": "b81a4fc4cf328199b335641d3f1f99a591fc2028a47fa1cf20ac2a731a050b81",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[705, 705], [707, 707], [711, 721], [723, 725]],
+        "productionLines": [[705, 705], [707, 707], [711, 721]],
+        "testLines": [[723, 725]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_solver_compat.rs",
+        "sha256": "492727d81555410be036f8501c26864a09ed93df808fad18445acc0c7e47ea2c",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[56, 56], [80, 80], [82, 84], [86, 99]],
+        "productionLines": [[56, 56], [80, 80], [86, 99]],
+        "testLines": [[82, 84]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/lib.rs",
+        "sha256": "499428c9f15a6cc7fcddb36a85bc77529d1e9bea9457437b40fee777cbeebe76",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[90, 90]],
+        "productionLines": [[90, 90]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/net.rs",
+        "sha256": "e1e425939319424689762eed64e2237a16c6fab7d7b63d0428f9af58926f156f",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[615, 621], [1672, 1678], [5160, 5162]],
+        "productionLines": [[615, 621], [1672, 1678]],
+        "testLines": [[5160, 5162]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/net_profile_tests.rs",
+        "sha256": "12db6822cb2e610882c36b896a6c6c46cfa81c747a557730ac033bacd9698368",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 2], [4, 8], [10, 34], [36, 53], [55, 68], [70, 118]],
+        "productionLines": [],
+        "testLines": [[1, 2], [4, 8], [10, 34], [36, 53], [55, 68], [70, 118]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/profile_overrides.rs",
+        "sha256": "2e39ffc8d589c3cd1d4985c260b2f2df5a82d2fe2b10be75c65821c448e1b909",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 5], [7, 7], [9, 24], [26, 66], [68, 93], [95, 97]],
+        "productionLines": [[1, 5], [7, 7], [9, 24], [26, 66], [68, 93]],
+        "testLines": [[95, 97]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/profile_overrides_tests.rs",
+        "sha256": "028a1bf2581eee975eed8d8398fcc4285ec36b4ffbcd818e2bd259eaca5a1222",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 1], [3, 30], [32, 62], [64, 103], [105, 117], [119, 149]],
+        "productionLines": [],
+        "testLines": [[1, 1], [3, 30], [32, 62], [64, 103], [105, 117], [119, 149]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/request_context.rs",
+        "sha256": "6b71d41ab5b1542daf7460907a648dde25d974e9eda110ed30acd08a97ddb819",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [
+          [409, 409],
+          [437, 442],
+          [487, 487],
+          [504, 504],
+          [1336, 1338],
+          [1340, 1341]
+        ],
+        "productionLines": [
+          [409, 409],
+          [437, 442],
+          [487, 487],
+          [504, 504],
+          [1336, 1338],
+          [1340, 1341]
+        ],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/request_context_response.rs",
+        "sha256": "3db04d3d0e393f5f086aa1793bc2bcca5e621af32d2b0d5e3eeaa8070ead04eb",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 2], [4, 31], [33, 37], [39, 164]],
+        "productionLines": [[1, 2], [4, 31]],
+        "testLines": [[33, 37], [39, 164]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/request_context_snapshot.rs",
+        "sha256": "ed31b45bfff2f75a69c1c8cefc614671d016431d85832e30187dd64ab1bdb345",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[38, 38], [73, 73]],
+        "productionLines": [[38, 38]],
+        "testLines": [[73, 73]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/auto_crawl.rs",
+        "sha256": "457cbd899f52091b6b4db4893ae603531bba78426532f1eaefb8a79c73455318",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [
+          [108, 108],
+          [129, 129],
+          [152, 152],
+          [154, 154],
+          [272, 273],
+          [279, 279],
+          [283, 286],
+          [288, 292],
+          [360, 362],
+          [366, 367],
+          [382, 382],
+          [405, 407],
+          [496, 500],
+          [572, 572]
+        ],
+        "productionLines": [
+          [108, 108],
+          [129, 129],
+          [152, 152],
+          [154, 154],
+          [272, 273],
+          [279, 279],
+          [283, 286],
+          [288, 292],
+          [360, 362],
+          [366, 367],
+          [382, 382],
+          [405, 407],
+          [496, 500],
+          [572, 572]
+        ],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/auto_crawl_tests.rs",
+        "sha256": "5dd3552b8949f1f3add9e84e845885a62f3ad79548c8c7a31e22617001e7f9b7",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[1196, 1211], [1213, 1287]],
+        "productionLines": [],
+        "testLines": [[1196, 1211], [1213, 1287]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/lib.rs",
+        "sha256": "7bc7d0f0b8fd738c23968930c48a4794d4710078d4386f51d3b16461992b6723",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [
+          [17, 17],
+          [718, 718],
+          [818, 820],
+          [1064, 1064],
+          [1077, 1077],
+          [1162, 1162],
+          [1171, 1171],
+          [1557, 1557],
+          [2282, 2282],
+          [2297, 2297],
+          [2352, 2352],
+          [2367, 2367],
+          [11560, 11560]
+        ],
+        "productionLines": [
+          [17, 17],
+          [718, 718],
+          [818, 820],
+          [1064, 1064],
+          [1077, 1077],
+          [1162, 1162],
+          [1171, 1171],
+          [1557, 1557],
+          [2282, 2282],
+          [2297, 2297],
+          [2352, 2352],
+          [2367, 2367],
+          [11560, 11560]
+        ],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained_tools.rs",
+        "sha256": "c256c0e73e973373d11e404fa5d973918cd83c57c70440b9cfd6d3115407d8a5",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[309, 309]],
+        "productionLines": [[309, 309]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/session_profiles.rs",
+        "sha256": "7459746cecba3ab8f835ba4171dcf3916cdcc50148add55c741ac3473aab8dd5",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 3], [5, 21], [23, 80]],
+        "productionLines": [[1, 3], [5, 21]],
+        "testLines": [[23, 80]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/sidecar_runtime.rs",
+        "sha256": "f3059af45dc1e5a95d9fe955aaec16d97d28752a274157931aa601f4abffbd07",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[12, 12], [21, 21]],
+        "productionLines": [[12, 12], [21, 21]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/sidecar_runtime_tests.rs",
+        "sha256": "2e85efc1a29f39aa60596a5239cbe1141666fe145bf0c2c5e609e45fa69cae4c",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[696, 696], [811, 825]],
+        "productionLines": [],
+        "testLines": [[696, 696], [811, 825]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_probe_snapshot.rs",
+        "sha256": "8a1e9b6e62f784e04c8325d2ab20a94de4043acaf65efc4a6ed2135fac487e12",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[84, 84], [97, 98]],
+        "productionLines": [[84, 84], [97, 98]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile.rs",
+        "sha256": "8f94cd393f8906f2c31776a8065add33ebc491b5b39f887f8dfae4ba2df4de9a",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 4], [6, 37], [39, 52], [54, 62], [64, 88], [90, 122], [124, 126]],
+        "productionLines": [[1, 4], [6, 37], [39, 52], [54, 62], [64, 88], [90, 122]],
+        "testLines": [[124, 126]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_apply.rs",
+        "sha256": "b349563e9a89be2c9f6fb7fa7fda24e0fe026ca6ec59edcc771a3a17d3a5dfd8",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 9], [11, 62], [64, 222]],
+        "productionLines": [[1, 9], [11, 62], [64, 222]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_commit_tests.rs",
+        "sha256": "3be6e87a561889b4ed64add81c739f2459ee10a01ba4d0ff56e155ce2480ddbe",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [
+          [1, 6],
+          [8, 108],
+          [110, 188],
+          [190, 265],
+          [267, 294],
+          [296, 322],
+          [324, 354],
+          [356, 373]
+        ],
+        "productionLines": [],
+        "testLines": [
+          [1, 6],
+          [8, 108],
+          [110, 188],
+          [190, 265],
+          [267, 294],
+          [296, 322],
+          [324, 354],
+          [356, 373]
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_effects.rs",
+        "sha256": "3be630715bbb44ae1cde2e1e0cd6015e24a1a2e5bb5a6a678d7b190a10f3688e",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 3], [5, 82], [84, 86]],
+        "productionLines": [[1, 3], [5, 82]],
+        "testLines": [[84, 86]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_effects_tests.rs",
+        "sha256": "127479d2fb0fe339de2f93f8f1869c05ed28f9e33669cf7cf92df4e0d7b6d0ff",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 79]],
+        "productionLines": [],
+        "testLines": [[1, 79]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_flow_tests.rs",
+        "sha256": "14ff0a67acb234d5ad52c9f7358b65c78481dad9ff45593ee657edf90aecbca9",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [
+          [1, 4],
+          [6, 13],
+          [15, 47],
+          [49, 76],
+          [78, 103],
+          [105, 144],
+          [146, 167],
+          [169, 199],
+          [201, 221],
+          [223, 239],
+          [241, 279],
+          [281, 292],
+          [294, 304],
+          [306, 324],
+          [326, 327],
+          [329, 330]
+        ],
+        "productionLines": [],
+        "testLines": [
+          [1, 4],
+          [6, 13],
+          [15, 47],
+          [49, 76],
+          [78, 103],
+          [105, 144],
+          [146, 167],
+          [169, 199],
+          [201, 221],
+          [223, 239],
+          [241, 279],
+          [281, 292],
+          [294, 304],
+          [306, 324],
+          [326, 327],
+          [329, 330]
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_storage_tests.rs",
+        "sha256": "73ddbe522fae1b243b636fe660dd893324bbed00a73bd8b6fc7c6d68a76d8d15",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 3], [5, 36], [38, 95]],
+        "productionLines": [],
+        "testLines": [[1, 3], [5, 36], [38, 95]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_tests.rs",
+        "sha256": "3de7f805c9641764a38fab0d1f212cb4e7c9daecd1e5e7d2b0fbbd0a0f78568a",
+        "new": true,
+        "kind": "rust",
+        "authoredLines": [[1, 1], [3, 140], [142, 173]],
+        "productionLines": [],
+        "testLines": [[1, 1], [3, 140], [142, 173]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_tools.rs",
+        "sha256": "6f4edacb2966017d2f9141945825d8ec824a74202b104ffef552aa0222e42cfa",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [
+          [2, 2],
+          [10, 11],
+          [19, 20],
+          [29, 30],
+          [270, 277],
+          [279, 284],
+          [347, 347],
+          [440, 450],
+          [452, 455],
+          [458, 467],
+          [469, 475],
+          [485, 487],
+          [490, 490],
+          [492, 492],
+          [495, 496],
+          [498, 532],
+          [534, 559],
+          [561, 605],
+          [607, 631],
+          [658, 660]
+        ],
+        "productionLines": [
+          [2, 2],
+          [10, 11],
+          [19, 20],
+          [29, 30],
+          [270, 277],
+          [279, 284],
+          [347, 347],
+          [440, 450],
+          [452, 455],
+          [458, 467],
+          [469, 475],
+          [485, 487],
+          [490, 490],
+          [492, 492],
+          [495, 496],
+          [498, 532],
+          [534, 559],
+          [561, 605],
+          [607, 631]
+        ],
+        "testLines": [[658, 660]]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_tools_tests.rs",
+        "sha256": "ac4e5a42d68613bf1448c2a39cf21a54e1769a43c474c2597327a75966ae8296",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [
+          [91, 91],
+          [93, 113],
+          [115, 139],
+          [303, 303],
+          [314, 317],
+          [533, 533],
+          [583, 583],
+          [589, 589],
+          [623, 623]
+        ],
+        "productionLines": [],
+        "testLines": [
+          [91, 91],
+          [93, 113],
+          [115, 139],
+          [303, 303],
+          [314, 317],
+          [533, 533],
+          [583, 583],
+          [589, 589],
+          [623, 623]
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/diagnostic_request.rs",
+        "sha256": "e30c258a1bf831b596757a1e9e1de219854fecaffd704848ca0305bd03d79ec1",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[3, 4], [19, 19], [26, 26], [150, 150], [195, 198], [201, 201]],
+        "productionLines": [[3, 4], [19, 19], [26, 26], [150, 150], [195, 198], [201, 201]],
+        "testLines": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/diagnostic_request_tests.rs",
+        "sha256": "375f09394b115ec4e65ed8f5aa0b2bf3d3e43d3896f6f4bd3b68f35afff58fc0",
+        "new": false,
+        "kind": "rust",
+        "authoredLines": [[2, 2], [392, 419]],
+        "productionLines": [],
+        "testLines": [[2, 2], [392, 419]]
+      }
+    ],
+    "dependencyInputSha256": {
+      "rust/Cargo.lock": "fe22fa5fe7423b6d38d7ac25bd81ddfc62e2c610c0d29b5144c7c3e14a17bb77",
+      "rust/Cargo.toml": "6431c4768b8cab0945d0feddd72ae21ebbb9fcfd1193a2ad42a4c050c433dc3f",
+      "rust/crates/turbo-surf-core/Cargo.toml": "b928d04d7893a0453306e883e1dd415e5dedfef7700ec8ddf8f61cb260fbb69a",
+      "rust/crates/turbo-surf-mcp/Cargo.toml": "e657518595166c1f6929513514763fa4a286112172e3337b243a09382fcd9c02",
+      "rust/crates/turbo-surf-napi/Cargo.toml": "63b0b920b2b02e3d062d5f9548e5f86a5108e4335a15187bfd3b7808a09e794c",
+      "rust/crates/turbo-surf-page/Cargo.toml": "e22d30dc08459a9ce8b5f96271a7a4059189ef021f9afe037509f1dfe3275296",
+      "rust/crates/turbo-surf-py/Cargo.toml": "89ec99a9791e7d73d024687bc1049b82d48f76b28f0f6072207ca0e4ef3045e2",
+      "rust/crates/turbo-surf-render/Cargo.toml": "fa49e6c79ecff6f1d00cb5780ad5b75b143afeca4241528dda83ad1250f1a5a1",
+      "rust/crates/turbo-surf-transform/Cargo.toml": "dff98802fd0c26ee7d4dd629d204d3ef8d277d8159448dd041e81c61668ac03c",
+      "rust/crates/turbo-surf-view/Cargo.toml": "30ffe2409c10f449cd74564cea34be932475e6d611703caded87b0d43d17779f"
+    },
+    "testFixtureSha256": {
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_other_cert.der": "17421ee6aff4ee016f315391d57696ff7d589ee17a2a509d5899630b884ef948",
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_other_key.der": "302cb84b05eec1b39833ca8fa8754dfaf76837a50515b0c03c3d6fdc444116db",
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_tls_cert.der": "3895c0225ce2cca9dbad8619efbc629c02264c71ef57690ccf12302b88e611f6",
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_tls_key.der": "28bb2421f71f5ac96231a14fde651584c87442e9bb921d2ec3c7fa2f12e42d8d"
+    },
+    "sidecarAssetSha256": {
+      "scripts/browser-sidecar/legacy.mjs": "e48613fbb833943943c3f6c92ffd1724fbea8b67494f1aaf3c9ab2a0b6683c7c",
+      "scripts/browser-sidecar/legacy.test.mjs": "cba50b2087f2376ac1f6b6ba0722f4eaf2aae3abcf8a9d3b41d3e87ace8d07ff",
+      "scripts/browser-sidecar/managed.mjs": "acd7eb58f791a98d608160f9d156ae2a5f1a53a480216279982557bdf1275710",
+      "scripts/browser-sidecar/managed.test.mjs": "d4d92faae730dc97ec27cd52fc511257b6ebffdc7630d13b0b8cf9a87deb27a6",
+      "scripts/browser-sidecar/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+      "scripts/browser-sidecar/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/legacy.mjs": "e48613fbb833943943c3f6c92ffd1724fbea8b67494f1aaf3c9ab2a0b6683c7c",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/managed.mjs": "acd7eb58f791a98d608160f9d156ae2a5f1a53a480216279982557bdf1275710",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd"
+    },
+    "denominatorStatus": "Source counts only. Exact executable-line and emitted-branch-arm denominator requires LLVM exports.",
+    "classification": "New/changed nonblank source lines from diff. Explicit cfg(test) items, *_tests.rs and test-only *_test_support.rs reported separately, never used to inflate production delta coverage. No workspace floor or exclusion changed."
+  },
+  "rustUnitCoverage": {
+    "scope": "authored mapped production Rust only; no full-repository floor claim",
+    "totals": {
+      "coveredLines": 1142,
+      "mappedAuthoredLines": 1153,
+      "coveredArms": 293,
+      "emittedAuthoredArms": 308
+    },
+    "linePercent": 99.046,
+    "branchArmPercent": 95.1299,
+    "uncovered": [
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_profile_observation.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [365, 12, 365, 39],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/profile_overrides.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [59, 12, 59, 36],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/auto_crawl.rs",
+        "lines": [499],
+        "arms": [
+          {
+            "range": [496, 24, 496, 55],
+            "arm": "false"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_probe_snapshot.rs",
+        "lines": [97],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [45, 12, 45, 36],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_profile_apply.rs",
+        "lines": [39, 79, 176, 185],
+        "arms": [
+          {
+            "range": [34, 8, 37, 20],
+            "arm": "true"
+          },
+          {
+            "range": [78, 12, 78, 50],
+            "arm": "true"
+          },
+          {
+            "range": [173, 12, 173, 69],
+            "arm": "true"
+          },
+          {
+            "range": [174, 16, 174, 69],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/strategy_tools.rs",
+        "lines": [509, 512, 516, 618, 622],
+        "arms": [
+          {
+            "range": [507, 8, 507, 83],
+            "arm": "true"
+          },
+          {
+            "range": [507, 87, 507, 100],
+            "arm": "true"
+          },
+          {
+            "range": [511, 8, 511, 59],
+            "arm": "true"
+          },
+          {
+            "range": [515, 8, 515, 26],
+            "arm": "true"
+          },
+          {
+            "range": [515, 30, 515, 45],
+            "arm": "true"
+          },
+          {
+            "range": [515, 49, 515, 78],
+            "arm": "true"
+          },
+          {
+            "range": [621, 12, 621, 64],
+            "arm": "true"
+          }
+        ]
+      }
+    ],
+    "allSixObjectsAndPassedProfilesRetained": true,
+    "exportReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/authored-union-r6/export-inputs.json"
+  },
+  "backends": {
+    "default": {
+      "unitTests": 171,
+      "unitCohorts": 26,
+      "unitReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/run-default-r6/scoped-tests/results.json",
+      "unitReceiptSha256": "05286301b789f7b3ec9643ccaece954c9519ce54908a03818eea58343de5c72e",
+      "actualLocalhostRequests": 14,
+      "cliReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/actual-cli-default-r8/PASS.json",
+      "cliReceiptSha256": "ace4c1bb9dd7eec6a3bfda40c821451cb9ea73c9abd54d69c5ed999361f96d56",
+      "binary": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/build-cli-default-r6/turbo-surf-mcp",
+      "binarySha256": "cd47fef732d210a679d7ea4719fbbeb1331e7a311d173f772711e31a45a51a80",
+      "clippy": {
+        "kind": "clippy",
+        "backend": "default",
+        "command": [
+          "/opt/homebrew/opt/rustup/bin/cargo",
+          "+1.98.0",
+          "clippy",
+          "--manifest-path",
+          "rust/Cargo.toml",
+          "--locked",
+          "--offline",
+          "-j2",
+          "-p",
+          "turbo-surf-core",
+          "-p",
+          "turbo-surf-render",
+          "-p",
+          "turbo-surf-mcp",
+          "--no-default-features",
+          "--features",
+          "turbo-surf-mcp/default",
+          "--all-targets",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exit": 0,
+        "seconds": 94.75692129098752,
+        "sourceUnchanged": true,
+        "externalJSUnchanged": true
+      }
+    },
+    "rustls": {
+      "unitTests": 173,
+      "unitCohorts": 26,
+      "unitReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/run-rustls-r6/scoped-tests/results.json",
+      "unitReceiptSha256": "9b6b3943c73075fe6d64beb8db677795a8be541552c4e6e0365f0ddb531aacc8",
+      "actualLocalhostRequests": 26,
+      "cliReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/actual-cli-rustls-r8/PASS.json",
+      "cliReceiptSha256": "b2f03dbb81c3ce6f912b69880b9514305e17d00ed00b9061a78b4ad6dff2a593",
+      "binary": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/build-cli-rustls-r6/turbo-surf-mcp",
+      "binarySha256": "b21462b81edfae8c84aad432c791de2f3fcafe609926c4e2037c1308394b08ed",
+      "clippy": {
+        "kind": "clippy",
+        "backend": "rustls",
+        "command": [
+          "/opt/homebrew/opt/rustup/bin/cargo",
+          "+1.98.0",
+          "clippy",
+          "--manifest-path",
+          "rust/Cargo.toml",
+          "--locked",
+          "--offline",
+          "-j2",
+          "-p",
+          "turbo-surf-core",
+          "-p",
+          "turbo-surf-render",
+          "-p",
+          "turbo-surf-mcp",
+          "--no-default-features",
+          "--all-targets",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exit": 0,
+        "seconds": 8.363853417002247,
+        "sourceUnchanged": true,
+        "externalJSUnchanged": true
+      }
+    }
+  },
+  "node": {
+    "actualParentTests": 115,
+    "receipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/managed-parent-r4/RESULT.json",
+    "managedAuthoredLines": "179/179",
+    "managedAuthoredArms": "62/62",
+    "helperModuleCoverage": "100% lines/branches/functions;18tests",
+    "sourceMirrors": "exact embedded managed/helper bytes checked"
+  },
+  "actualBrowser": {
+    "cases": 6,
+    "passed": 6,
+    "receipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/ACTUAL-MANAGED-R3.json",
+    "scope": "controlled Chrome159 page-main observations, missing/partial API, actual high-value cancellation, resource/profile/PID cleanup; native158 remains mismatched"
+  },
+  "review": [
+    "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/drafts/review/final-r5/REVIEW.json",
+    "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/drafts/review/final-tests-r6/REVIEW.json"
+  ],
+  "fastChecks": [
+    "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/fast-r6/RESULT.json",
+    "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230/fast-scope-r6/RESULT.json"
+  ],
+  "limits": [
+    "No universal engine or fingerprint equality certification.",
+    "No denial-driven identity rotation, concealment or challenge-bypass completion claim.",
+    "Retained/shared contexts retain identity; no candidate rebinding.",
+    "Uncovered unit lines/arms remain included in the denominator; some error presentation and backstop branches are untested."
+  ],
+  "unchanged": [
+    "coverage floors and complexity limits",
+    "published turbo-dom0.8.11 registry dependencies and SDK158",
+    "diagnostic-only Sec-CH; no replay allowlist expansion"
+  ],
+  "persistentEvidence": "/Users/grzegorz/github-flux/turbo-surf/.evidence/profile-coherence-648-649-20261230"
+}

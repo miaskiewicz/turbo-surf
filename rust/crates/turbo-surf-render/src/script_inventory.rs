@@ -32,6 +32,10 @@ struct Records {
     profile_request: Option<i32>,
     profile_saved: bool,
     profile_setup: BTreeMap<i32, (String, bool)>,
+    coverage_requested: bool,
+    coverage_setup: BTreeMap<i32, (String, bool)>,
+    coverage_request: Option<i32>,
+    coverage_saved: bool,
 }
 
 fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -46,6 +50,18 @@ fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn record(message: InspectorMsg, records: &RefCell<Records>, directory: &Path) {
+    record_bounded(message, records, directory, SOURCE_LIMIT);
+}
+
+fn record_bounded(
+    message: InspectorMsg,
+    records: &RefCell<Records>,
+    directory: &Path,
+    limit: usize,
+) {
+    if reject_oversize(&message.content, records, directory, limit) {
+        return;
+    }
     let Ok(value) = serde_json::from_str::<Value>(&message.content) else {
         return;
     };
@@ -55,6 +71,37 @@ fn record(message: InspectorMsg, records: &RefCell<Records>, directory: &Path) {
     } else if let Some(id) = value["id"].as_i64() {
         record_response(&mut records, id as i32, &value, directory);
     }
+}
+
+fn incomplete_receipt(
+    directory: &Path,
+    error: &str,
+    rejected_bytes: Option<usize>,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec(&json!({"backend":"native V8 Inspector", "complete":false,
+        "error":error,"rejectedBytes":rejected_bytes}))
+    .map_err(|error| error.to_string())?;
+    save(&directory.join("precise-coverage.json"), &bytes).map_err(|error| error.to_string())
+}
+
+fn reject_oversize(
+    message: &str,
+    records: &RefCell<Records>,
+    directory: &Path,
+    limit: usize,
+) -> bool {
+    if !records.borrow().coverage_requested || message.len() <= limit {
+        return false;
+    }
+    let error = "Inspector message byte budget exceeded before parsing";
+    let mut records = records.borrow_mut();
+    records.failures.push(error.into());
+    records.dropped += 1;
+    records.coverage_saved = false;
+    if let Err(error) = incomplete_receipt(directory, error, Some(message.len())) {
+        records.failures.push(error);
+    }
+    true
 }
 
 fn is_script_event(value: &Value) -> bool {
@@ -112,6 +159,9 @@ fn captured_scripts(records: &Records) -> Value {
 }
 
 fn record_response(records: &mut Records, id: i32, value: &Value, directory: &Path) {
+    if apply_coverage_response(records, id, value, directory) {
+        return;
+    }
     if apply_profile_setup_ack(records, id, value) {
         return;
     }
@@ -177,13 +227,190 @@ fn apply_script_source(records: &mut Records, script_id: String, value: &Value, 
     match save(&directory.join(&name), source.as_bytes()) {
         Ok(()) => {
             records.bytes += source.len();
+            let coverage_requested = records.coverage_requested;
             let row = records.scripts.get_mut(&script_id).unwrap();
             row["sourceFile"] = json!(name);
             row["sourceHash"] = json!(hash);
             row["sourceBytes"] = json!(source.len());
+            if coverage_requested {
+                row["sourceUtf16Length"] = json!(source.encode_utf16().count());
+            }
         }
         Err(error) => records.failures.push(error.to_string()),
     }
+}
+
+// Coverage is validation evidence. Refuse partial source joins or invalid counters.
+fn coverage_sources(records: &Records, value: &Value) -> Result<Value, String> {
+    if records.coverage_setup.values().any(|(_, ack)| !ack) {
+        return Err("Precise coverage setup not acknowledged".into());
+    }
+    let rows = value["result"]["result"]
+        .as_array()
+        .ok_or("Missing precise coverage result")?;
+    if rows.len() > SCRIPT_LIMIT || records.dropped != 0 || !records.requests.is_empty() {
+        return Err("Incomplete or over-budget script inventory".into());
+    }
+    let mut sources = serde_json::Map::new();
+    let mut remaining = 1_000_000usize;
+    for script in rows {
+        let id = script["scriptId"]
+            .as_str()
+            .ok_or("Missing coverage scriptId")?;
+        let source = records.scripts.get(id).ok_or("Unknown coverage scriptId")?;
+        let length = source["sourceUtf16Length"]
+            .as_u64()
+            .ok_or("Missing coverage source")?;
+        if !source["sourceHash"].is_string() || !source["sourceFile"].is_string() {
+            return Err("Missing coverage source hash/file".into());
+        }
+        let (function_only, uncalled) =
+            validate_coverage_functions(script, length, &mut remaining)?;
+        if sources
+            .insert(
+                id.into(),
+                json!({"sourceHash":source["sourceHash"],
+            "sourceFile":source["sourceFile"],"sourceBytes":source["sourceBytes"],
+            "sourceUtf16Length":length,"functionOnlyFunctions":function_only,
+            "uncalledFunctionOnlyFunctions":uncalled,"blockDetailComplete":function_only == 0}),
+            )
+            .is_some()
+        {
+            return Err("Duplicate coverage scriptId".into());
+        }
+    }
+    Ok(Value::Object(sources))
+}
+
+fn validate_coverage_functions(
+    script: &Value,
+    length: u64,
+    remaining: &mut usize,
+) -> Result<(usize, usize), String> {
+    let mut function_only = 0;
+    let mut uncalled = 0;
+    let functions = script["functions"]
+        .as_array()
+        .ok_or("Missing coverage functions")?;
+    for function in functions {
+        *remaining = remaining
+            .checked_sub(1)
+            .ok_or("Coverage range budget exceeded")?;
+        if !function["isBlockCoverage"].is_boolean() {
+            return Err("Missing precise block coverage flag".into());
+        }
+        let ranges = function["ranges"]
+            .as_array()
+            .filter(|rows| !rows.is_empty())
+            .ok_or("Missing coverage ranges")?;
+        for range in ranges {
+            *remaining = remaining
+                .checked_sub(1)
+                .ok_or("Coverage range budget exceeded")?;
+            let start = range["startOffset"]
+                .as_u64()
+                .ok_or("Invalid coverage start")?;
+            let end = range["endOffset"].as_u64().ok_or("Invalid coverage end")?;
+            if start > end || end > length || range["count"].as_u64().is_none() {
+                return Err("Invalid coverage range/count".into());
+            }
+        }
+        if function["isBlockCoverage"] == false {
+            function_only += 1;
+            uncalled += usize::from(ranges[0]["count"] == 0);
+        }
+    }
+    Ok((function_only, uncalled))
+}
+
+#[derive(serde::Serialize)]
+struct CoverageEvidence<'a> {
+    backend: &'static str,
+    result: &'a Value,
+    complete: bool,
+    sources: Option<&'a Value>,
+    error: Option<&'a String>,
+    #[serde(rename = "protocolError")]
+    protocol_error: Option<&'a Value>,
+}
+
+struct CoverageBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl Write for CoverageBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            return Err(std::io::Error::other(
+                "Precise coverage evidence byte budget exceeded",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn save_coverage(
+    records: &Records,
+    value: &Value,
+    directory: &Path,
+    limit: usize,
+) -> Result<(), String> {
+    let joined = coverage_sources(records, value);
+    let evidence = CoverageEvidence {
+        backend: "native V8 Inspector",
+        result: &value["result"],
+        complete: joined.is_ok(),
+        sources: joined.as_ref().ok(),
+        error: joined.as_ref().err(),
+        protocol_error: value.get("error"),
+    };
+    let mut buffer = CoverageBuffer {
+        bytes: Vec::new(),
+        limit,
+    };
+    if let Err(error) = serde_json::to_writer(&mut buffer, &evidence) {
+        incomplete_receipt(
+            directory,
+            "Precise coverage evidence byte budget exceeded",
+            None,
+        )?;
+        return Err(error.to_string());
+    }
+    save(&directory.join("precise-coverage.json"), &buffer.bytes)
+        .map_err(|error| error.to_string())?;
+    joined.map(|_| ())
+}
+
+fn apply_coverage_response(
+    records: &mut Records,
+    id: i32,
+    value: &Value,
+    directory: &Path,
+) -> bool {
+    if let Some((method, acknowledged)) = records.coverage_setup.get_mut(&id) {
+        *acknowledged = value["result"].is_object();
+        if !*acknowledged {
+            records
+                .failures
+                .push(format!("{method} failed: {}", value["error"]));
+        }
+        return true;
+    }
+    if records.coverage_request != Some(id) {
+        return false;
+    }
+    records.coverage_request = None;
+    match save_coverage(records, value, directory, SOURCE_LIMIT) {
+        Ok(()) => records.coverage_saved = true,
+        Err(error) => records
+            .failures
+            .push(format!("Precise coverage failed: {error}")),
+    }
+    true
 }
 
 struct FrameInspector(Rc<JsRuntimeInspector>);
@@ -234,13 +461,27 @@ pub(crate) struct ScriptInventory {
     records: Rc<RefCell<Records>>,
     directory: PathBuf,
     profiling: bool,
+    coverage: bool,
     layout_profile: Option<crate::layout_profile::LayoutProfile>,
 }
 
 impl ScriptInventory {
     pub(crate) fn start(runtime: &mut JsRuntime, root: &Path) -> Result<Self, String> {
-        let directory = root.join(format!("isolate-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let coverage = std::env::var_os("TURBO_SURF_JS_COVERAGE").is_some_and(|value| value == "1");
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = if coverage {
+            format!("isolate-{}-{sequence}", std::process::id())
+        } else {
+            format!("isolate-{sequence}")
+        };
+        let directory = root.join(name);
+        fs::create_dir_all(root).map_err(|error| error.to_string())?;
+        if coverage {
+            fs::create_dir(&directory)
+        } else {
+            fs::create_dir_all(&directory)
+        }
+        .map_err(|error| error.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -251,7 +492,10 @@ impl ScriptInventory {
             .op_state()
             .borrow_mut()
             .put(FrameInspector(runtime.inspector()));
-        let records = Rc::new(RefCell::new(Records::default()));
+        let records = Rc::new(RefCell::new(Records {
+            coverage_requested: coverage,
+            ..Records::default()
+        }));
         let callback_records = records.clone();
         let callback_directory = directory.clone();
         let mut session = JsRuntimeInspector::create_local_session(
@@ -283,13 +527,22 @@ impl ScriptInventory {
         let layout_profile =
             profiling.then(|| crate::layout_profile::LayoutProfile::install(runtime.v8_isolate()));
         records.borrow_mut().sequence = 5;
-        Ok(Self {
+        let mut inventory = Self {
             session,
             records,
             directory,
             profiling,
+            coverage,
             layout_profile,
-        })
+        };
+        if coverage {
+            inventory.coverage_command("Profiler.enable", None);
+            inventory.coverage_command(
+                "Profiler.startPreciseCoverage",
+                Some(json!({"callCount":true,"detailed":true,"allowTriggeredUpdates":false})),
+            );
+        }
+        Ok(inventory)
     }
 
     pub(crate) fn stop_profile(&mut self) {
@@ -307,9 +560,11 @@ impl ScriptInventory {
         };
         self.session
             .post_message(id, "Profiler.stop", None::<Value>);
-        self.session
-            .post_message(id + 1, "Profiler.disable", None::<Value>);
-        self.records.borrow_mut().sequence += 1;
+        if !self.coverage {
+            self.session
+                .post_message(id + 1, "Profiler.disable", None::<Value>);
+            self.records.borrow_mut().sequence += 1;
+        }
         if let Some(value) = layout_profile {
             if let Err(error) = save(
                 &self.directory.join("layout-profile.json"),
@@ -318,6 +573,36 @@ impl ScriptInventory {
                 self.records.borrow_mut().failures.push(error.to_string());
             }
         }
+    }
+
+    fn coverage_command(&mut self, method: &str, params: Option<Value>) {
+        let id = {
+            let mut records = self.records.borrow_mut();
+            records.sequence += 1;
+            let id = records.sequence;
+            records.coverage_setup.insert(id, (method.into(), false));
+            id
+        };
+        self.session.post_message(id, method, params);
+    }
+
+    fn stop_coverage(&mut self) {
+        if !self.coverage {
+            return;
+        }
+        self.coverage = false;
+        self.drain_sources();
+        let id = {
+            let mut records = self.records.borrow_mut();
+            records.sequence += 1;
+            let id = records.sequence;
+            records.coverage_request = Some(id);
+            id
+        };
+        self.session
+            .post_message(id, "Profiler.takePreciseCoverage", None::<Value>);
+        self.coverage_command("Profiler.stopPreciseCoverage", None);
+        self.coverage_command("Profiler.disable", None);
     }
 
     // Request `getScriptSource` for every parsed script not yet requested, so the
@@ -364,7 +649,13 @@ impl ScriptInventory {
     pub(crate) fn flush(&mut self) {
         self.drain_sources();
         let records = self.records.borrow();
-        let value = json!({"backend":"native V8 Inspector", "intrusive":true, "scripts":records.scripts.values().collect::<Vec<_>>(), "dropped":records.dropped,"sourceBytes":records.bytes,"pendingSources":records.requests.len(),"cpuProfileSaved":records.profile_saved,"cpuProfilePending":records.profile_request.is_some(),"cpuProfileSetup":{"requestedIntervalMicroseconds":(!records.profile_setup.is_empty()).then_some(1000),"commands":records.profile_setup.values().map(|(method,acknowledged)| json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()},"errors":records.failures,"coverage":"infrastructure and registered guest V8 contexts; registered dedicated worker contexts included"});
+        let mut value = json!({"backend":"native V8 Inspector", "intrusive":true, "scripts":records.scripts.values().collect::<Vec<_>>(), "dropped":records.dropped,"sourceBytes":records.bytes,"pendingSources":records.requests.len(),"cpuProfileSaved":records.profile_saved,"cpuProfilePending":records.profile_request.is_some(),"cpuProfileSetup":{"requestedIntervalMicroseconds":(!records.profile_setup.is_empty()).then_some(1000),"commands":records.profile_setup.values().map(|(method,acknowledged)| json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()},"errors":records.failures,"coverage":"infrastructure and registered guest V8 contexts; registered dedicated worker contexts included"});
+        if records.coverage_requested {
+            value["preciseCoverage"] = json!({"saved":records.coverage_saved,
+                "pending":records.coverage_request.is_some(),
+                "commands":records.coverage_setup.values().map(|(method,acknowledged)|
+                    json!({"method":method,"acknowledged":acknowledged})).collect::<Vec<_>>()});
+        }
         if let Err(error) = save(
             &self.directory.join("inventory.json"),
             serde_json::to_string_pretty(&value).unwrap().as_bytes(),
@@ -377,6 +668,7 @@ impl ScriptInventory {
 impl Drop for ScriptInventory {
     fn drop(&mut self) {
         self.stop_profile();
+        self.stop_coverage();
         self.flush();
     }
 }
@@ -572,3 +864,7 @@ mod tests {
         assert_eq!(records.bytes, 0);
     }
 }
+
+#[cfg(test)]
+#[path = "script_coverage_tests.rs"]
+mod coverage_tests;

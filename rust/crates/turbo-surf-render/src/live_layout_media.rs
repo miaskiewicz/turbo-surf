@@ -80,7 +80,20 @@ impl HostMedia {
         if let Some(motion) = options.reduced_motion.as_deref() {
             self.reduced_motion = Some(motion == "reduce");
         }
+        if let Some(value) = options.forced_colors {
+            self.forced_colors = Some(value == crate::browser_emulation::ForcedColors::Active);
+        }
         self
+    }
+    pub(crate) fn effective_environment(self) -> crate::EffectiveMediaEnvironment {
+        crate::EffectiveMediaEnvironment {
+            color_scheme: if self.dark_scheme == Some(true) {
+                turbo_dom_layout::ColorScheme::Dark
+            } else {
+                turbo_dom_layout::ColorScheme::Light
+            },
+            forced_colors: self.forced_colors,
+        }
     }
     fn keyword(self, feature: Feature) -> Result<Option<(&'static str, bool)>, String> {
         let (value, positive, negative) = match feature {
@@ -188,6 +201,13 @@ pub(crate) struct ViewportMedia {
 
 impl ViewportMedia {
     pub(crate) fn matches(&self, source: &str) -> Result<bool, String> {
+        self.matches_with(source, &mut |feature| self.feature(feature))
+    }
+    pub(crate) fn matches_with(
+        &self,
+        source: &str,
+        evaluate: &mut dyn FnMut(&MediaFeature) -> Result<Option<bool>, String>,
+    ) -> Result<bool, String> {
         if ![self.width, self.height]
             .iter()
             .all(|v| v.is_finite() && *v >= 0.0)
@@ -217,7 +237,7 @@ impl ViewportMedia {
                 query
                     .condition
                     .as_ref()
-                    .map_or(Ok(Some(true)), |c| self.condition(c))
+                    .map_or(Ok(Some(true)), |c| Self::condition_with(c, evaluate))
             } else {
                 Ok(Some(false))
             };
@@ -240,10 +260,15 @@ impl ViewportMedia {
     /// Media Queries 4 three-valued evaluation: `None` is "unknown" (an unknown
     /// feature name or an invalid value); `not` keeps it unknown and `and`/`or`
     /// follow Kleene logic. `Err` is a feature the native host cannot evaluate.
-    fn condition(&self, condition: &MediaCondition) -> Result<Option<bool>, String> {
+    fn condition_with(
+        condition: &MediaCondition,
+        evaluate: &mut dyn FnMut(&MediaFeature) -> Result<Option<bool>, String>,
+    ) -> Result<Option<bool>, String> {
         match condition {
-            MediaCondition::Feature(feature) => self.feature(feature),
-            MediaCondition::Not(inner) => Ok(self.condition(inner)?.map(|value| !value)),
+            MediaCondition::Feature(feature) => evaluate(feature),
+            MediaCondition::Not(inner) => {
+                Ok(Self::condition_with(inner, evaluate)?.map(|value| !value))
+            }
             MediaCondition::Operation {
                 operator,
                 conditions,
@@ -252,7 +277,7 @@ impl ViewportMedia {
                 let mut unknown = false;
                 let mut unavailable = None;
                 for condition in conditions {
-                    match self.condition(condition) {
+                    match Self::condition_with(condition, evaluate) {
                         Ok(Some(value)) if value != and => return Ok(Some(value)),
                         Ok(Some(_)) => {}
                         Ok(None) => unknown = true,
@@ -267,6 +292,43 @@ impl ViewportMedia {
         }
     }
 
+    pub(crate) fn host_feature(
+        &self,
+        feature: &MediaFeature,
+    ) -> Option<Result<Option<bool>, String>> {
+        let name = match feature {
+            QueryFeature::Plain { name, .. }
+            | QueryFeature::Boolean { name }
+            | QueryFeature::Range { name, .. }
+            | QueryFeature::Interval { name, .. } => name,
+        };
+        match name {
+            MediaFeatureName::Custom(_) | MediaFeatureName::Unknown(_) => {
+                Some(self.feature(feature))
+            }
+            MediaFeatureName::Standard(
+                Feature::ForcedColors
+                | Feature::PrefersContrast
+                | Feature::PrefersColorScheme
+                | Feature::PrefersReducedMotion
+                | Feature::PrefersReducedTransparency
+                | Feature::Pointer
+                | Feature::AnyPointer
+                | Feature::Hover
+                | Feature::AnyHover
+                | Feature::Width
+                | Feature::Height
+                | Feature::AspectRatio
+                | Feature::Orientation
+                | Feature::Resolution
+                | Feature::WebKitDevicePixelRatio
+                | Feature::DeviceWidth
+                | Feature::DeviceHeight
+                | Feature::DeviceAspectRatio,
+            ) => Some(self.feature(feature)),
+            _ => None,
+        }
+    }
     fn feature(&self, feature: &MediaFeature) -> Result<Option<bool>, String> {
         match feature {
             QueryFeature::Plain { name, value } => self.compare(name, value, Compare::Equal, false),
@@ -328,10 +390,8 @@ impl ViewportMedia {
             return Ok(Some(ordered_compare(actual, requested, operator, reverse)));
         }
         if let MediaFeatureName::Standard(feature) = name {
-            if let Some((actual, _)) = self.host.keyword(*feature)? {
-                return Ok(Some(
-                    matches!((value,operator),(MediaFeatureValue::Ident(value),Compare::Equal) if actual.eq_ignore_ascii_case(value.0.as_ref())),
-                ));
+            if let Some(choices) = host_keywords(*feature) {
+                return self.compare_host(*feature, value, operator, choices);
             }
         }
         let Some(actual) = self.actual(name)? else {
@@ -350,6 +410,28 @@ impl ViewportMedia {
         Ok(self
             .value(value)?
             .map(|value| ordered_compare(actual, value, operator, reverse)))
+    }
+
+    fn compare_host(
+        &self,
+        feature: Feature,
+        value: &MediaFeatureValue,
+        operator: Compare,
+        choices: &[&str],
+    ) -> Result<Option<bool>, String> {
+        let (MediaFeatureValue::Ident(requested), Compare::Equal) = (value, operator) else {
+            return Ok(None);
+        };
+        if !choices
+            .iter()
+            .any(|choice| choice.eq_ignore_ascii_case(requested.0.as_ref()))
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .host
+            .keyword(feature)?
+            .map(|(actual, _)| actual.eq_ignore_ascii_case(requested.0.as_ref())))
     }
 
     fn actual(&self, name: &MediaFeatureName<Feature>) -> Result<Option<f64>, String> {
@@ -397,7 +479,21 @@ impl ViewportMedia {
     }
 }
 
-fn ordered_compare(left: f64, right: f64, operator: Compare, reverse: bool) -> bool {
+fn host_keywords(feature: Feature) -> Option<&'static [&'static str]> {
+    match feature {
+        Feature::ForcedColors => Some(&["active", "none"]),
+        Feature::PrefersContrast => Some(&["more", "less", "custom", "no-preference"]),
+        Feature::PrefersColorScheme => Some(&["dark", "light"]),
+        Feature::PrefersReducedMotion | Feature::PrefersReducedTransparency => {
+            Some(&["reduce", "no-preference"])
+        }
+        Feature::Pointer | Feature::AnyPointer => Some(&["none", "fine", "coarse"]),
+        Feature::Hover | Feature::AnyHover => Some(&["none", "hover"]),
+        _ => None,
+    }
+}
+
+pub(crate) fn ordered_compare(left: f64, right: f64, operator: Compare, reverse: bool) -> bool {
     let (left, right) = if reverse {
         (right, left)
     } else {
@@ -419,6 +515,29 @@ fn compare(left: f64, right: f64, operator: Compare) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invalid_preference_values_stay_unknown_under_negation_without_host_reads() {
+        for feature in [
+            "forced-colors",
+            "prefers-contrast",
+            "prefers-color-scheme",
+            "prefers-reduced-motion",
+            "prefers-reduced-transparency",
+            "pointer",
+            "any-pointer",
+            "hover",
+            "any-hover",
+        ] {
+            for query in [
+                format!("({feature}:made-up)"),
+                format!("not ({feature}:made-up)"),
+                format!("not ({feature}:1px)"),
+            ] {
+                assert_eq!(viewport().matches(&query), Ok(false), "{query}");
+            }
+        }
+    }
+
     #[test]
     fn appearance_refreshes_on_existing_media_and_explicit_preferences_win() {
         let host = HostMedia::capture(true);

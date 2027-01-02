@@ -5,13 +5,29 @@ use turbo_dom_parser::rtdom::{tree::Handle, DocumentExt, Tree};
 use turbo_surf_view as view;
 
 pub fn controls(tree: &Tree, base: &str) -> Vec<Control> {
+    controls_where(tree, base, |_| true)
+}
+
+pub(super) fn controls_where(
+    tree: &Tree,
+    base: &str,
+    include: impl FnMut(Handle) -> bool,
+) -> Vec<Control> {
     let mut ids = BTreeMap::new();
     for &node in tree.query_selector_all("[id]").iter() {
         *ids.entry(tree.get_attribute(node, "id").unwrap())
             .or_insert(0) += 1;
     }
     let mut controls = Vec::new();
-    for element in view::interactive_elements(tree, base, true) {
+    let elements = view::extract::interactive_elements_where(tree, base, true, include);
+    let hint_names = crate::snapshot_hints::candidates(
+        elements
+            .iter()
+            .filter(|element| element.visible)
+            .map(|element| element.name.as_str()),
+    );
+    let mut hints = crate::snapshot_hints::Collector::new(tree);
+    for element in elements {
         if !element.visible {
             continue;
         }
@@ -23,6 +39,11 @@ pub fn controls(tree: &Tree, base: &str) -> Vec<Control> {
         );
         controls.push(Control {
             key: identity(tree, element.node, &ids),
+            hint: if hint_names.contains(&element.name) {
+                hints.hint(element.node)
+            } else {
+                None
+            },
             role: element.role,
             name: element.name,
             value: form_control.then(|| form_value(tree, element.node, &element.tag)),

@@ -194,6 +194,7 @@ pub(super) fn op_idb_save<'s>(
     names: v8::Local<'s, v8::Array>,
     data: v8::Local<'s, v8::Value>,
     replace: bool,
+    #[string] host_token: &str,
 ) -> Result<(), JsErrorBox> {
     let partition = partition(scope, owner, unpartitioned)?;
     let name = units(scope, name);
@@ -213,6 +214,9 @@ pub(super) fn op_idb_save<'s>(
     let snapshots = snapshot_stores(scope, data, &selected)?;
     let backing = backing(scope);
     let mut state = backing.borrow_mut();
+    if !host_token.is_empty() {
+        storage_bridge::validate_for_owner(scope, owner, host_token)?;
+    }
     let db = database_mut(&mut state, partition, name);
     if replace {
         db.stores.clear();

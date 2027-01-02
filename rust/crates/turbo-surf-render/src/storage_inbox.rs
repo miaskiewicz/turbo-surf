@@ -231,6 +231,57 @@ pub(crate) fn broadcast_commit(
     Ok(wake)
 }
 
+/// Preflight every native notice before one backing-store transaction is committed.
+pub(crate) fn broadcast_batch_commit<E: From<InboxError>>(
+    subscribers: &[std::sync::Weak<std::sync::Mutex<Inbox>>],
+    own: Option<&Arc<std::sync::Mutex<Inbox>>>,
+    area: u32,
+    mutations: &[Arc<Mutation>],
+    apply: impl FnOnce() -> Result<(), E>,
+) -> Result<Vec<std::task::Waker>, E> {
+    let bytes = mutations
+        .iter()
+        .map(|mutation| payload_bytes(mutation))
+        .sum::<usize>();
+    let mut inboxes = subscribers
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .filter(|inbox| own.is_none_or(|own| !Arc::ptr_eq(own, inbox)))
+        .collect::<Vec<_>>();
+    inboxes.sort_unstable_by_key(|inbox| Arc::as_ptr(inbox) as usize);
+    inboxes.dedup_by(|left, right| Arc::ptr_eq(left, right));
+    let mut guards = inboxes
+        .iter()
+        .map(|inbox| inbox.lock().map_err(|_| InboxError::Unavailable))
+        .collect::<Result<Vec<_>, _>>()?;
+    let interested = guards
+        .iter_mut()
+        .map(|inbox| inbox.interested(area))
+        .collect::<Vec<_>>();
+    for (inbox, count) in guards.iter().zip(&interested) {
+        if *count != 0
+            && (inbox.areas.len().saturating_add(mutations.len()) > 8192
+                || *count > 8192
+                || inbox.bytes.saturating_add(bytes) > 64 * 1024 * 1024)
+        {
+            return Err(InboxError::Budget.into());
+        }
+    }
+    apply()?;
+    let mut wake = Vec::new();
+    for (inbox, count) in guards.iter_mut().zip(interested) {
+        if count != 0 {
+            for mutation in mutations {
+                inbox.push_mutation(area, mutation.clone());
+            }
+            if let Some(waiter) = inbox.take_waiter() {
+                wake.push(waiter);
+            }
+        }
+    }
+    Ok(wake)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{broadcast_commit, Inbox, Membership, Mutation, Notice};
@@ -496,3 +547,7 @@ mod tests {
         assert!(inbox.lock().unwrap().waiter.is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "storage_inbox_batch_tests.rs"]
+mod batch_tests;

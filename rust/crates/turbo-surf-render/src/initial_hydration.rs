@@ -27,7 +27,22 @@ impl InitialHydrationOutcome {
     }
 }
 
+// Identity tokens avoid wraparound while retaining only the pending epoch.
+struct ContentEpoch(Rc<()>);
+fn content_epoch(context: v8::Local<v8::Context>) -> Rc<()> {
+    if let Some(epoch) = context.get_slot::<ContentEpoch>() {
+        return Rc::clone(&epoch.0);
+    }
+    let epoch = Rc::new(());
+    context.set_slot(Rc::new(ContentEpoch(Rc::clone(&epoch))));
+    epoch
+}
+pub(super) fn replaced_content(context: v8::Local<v8::Context>) {
+    context.set_slot(Rc::new(ContentEpoch(Rc::new(()))));
+}
+
 struct Pending {
+    content_epoch: Rc<()>,
     context: v8::Weak<v8::Context>,
     document: v8::Weak<v8::Object>,
     document_id: u64,
@@ -55,6 +70,7 @@ pub(super) fn begin(
         .and_then(|active| active.0.to_local(scope))
         .ok_or("Initial navigation document is unavailable")?;
     let pending = Pending {
+        content_epoch: content_epoch(context),
         context: v8::Weak::new(scope, context),
         document: v8::Weak::new(scope, document),
         document_id: binding::document_id_of(scope, document),
@@ -96,6 +112,7 @@ fn validate(rt: &mut JsRuntime, pending: &Pending) -> Result<bool, String> {
         || active != Some(document)
         || document.get_creation_context(scope) != Some(context)
         || binding::document_id_of(scope, document) != pending.document_id
+        || !Rc::ptr_eq(&content_epoch(context), &pending.content_epoch)
     {
         return Ok(false);
     }

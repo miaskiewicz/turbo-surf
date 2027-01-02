@@ -156,6 +156,9 @@ impl EnidCache {
 /// `TURBO_SURF_BROWSER_FETCH_CMD`.
 pub async fn mint_enid_cmd(cmd: &str, headless: Option<bool>) -> Result<Vec<EnidCookie>, String> {
     use tokio::io::AsyncWriteExt;
+    if turbo_surf_core::network_policy::configured() {
+        return Err("External browser sidecars are disabled by host network policy".into());
+    }
     let mut parts = cmd.split_whitespace();
     let prog = parts
         .next()

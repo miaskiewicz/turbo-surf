@@ -1,6 +1,310 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.11] - 2027-01-02
+
+### Automatic crawl strategy (#591, #649)
+
+- Swap to the native baseline fingerprint on denial with identity drift. When a
+  denied or challenge-marked response carries a drifted caller profile, the
+  strategy decision selects the native baseline for one bounded replay before
+  the render/sidecar escalation. Auth and legal blocks (401/407/451), rate
+  limits, explicit caller identity, and callers already on the baseline still
+  retain.
+- Surface the native-baseline fingerprint hint from `strategy::recommend`
+  itself when the ladder reaches `Mode::Blocked` with a vendor Surf knows how
+  to solve. The MCP boundary continues to expand the hint with the actual
+  Chrome major and evidence.
+- Cache per-host `detect_strategy` verdicts for ten minutes (bounded at 128
+  hosts with oldest-first eviction) and expose a read-only `strategy_verdict`
+  MCP tool for the cache.
+- Auto-apply the recommendation's solver at the end of `detect_strategy`: the
+  browser sidecar when `TURBO_SURF_BROWSER_CMD` is set, Hyper when
+  `HYPER_API_KEY` is real, Scrapfly when `SCRAPFLY_API_KEY` is real. The
+  experimental in-house scaffolds (`cloudflare`, `awswaf`, `akamai`,
+  `recaptcha`) are never auto-installed; the result records the skip reason.
+
+### Managed browser sidecar (#592)
+
+- Add the `inspect_browser_sidecar` MCP tool: a synchronous read of the current
+  provisioned state (version, path, archive hash, provenance, headless,
+  hardening fields) with no download, no task, no browser.
+- Flip `hardening.certifiedProfileParity` based on the sidecar's own
+  `identity.majorMatch` field, and carry a `parityEvidence` block pointing at
+  the sidecar's health-time identity reply. `inspect_browser_sidecar` reports
+  the stored parity bit.
+- Inject explicit anti-automation overrides on top of patchright: erase
+  `navigator.webdriver`, delete `cdc_*` driver globals, and stage a
+  `window.chrome.runtime` placeholder on every page. The honest list is
+  reported as `hardening.manualInjections` by both the sidecar and the Rust
+  tools.
+
+### Browser emulation (#606, #634)
+
+- Expose the built browser-emulation surface as a single MCP tool,
+  `set_emulation`: colorScheme, reducedMotion, locale, geolocation, permission
+  grants, extraHTTPHeaders, HTTP basic-auth credentials, and offline. Unknown
+  fields fail fast; `timezone` stays pinned at session boot and is refused
+  with a pointer to `set_timezone`. Credentials are reported masked — the
+  password is never echoed. `stealth_status` folds in the live state.
+- Follow color-scheme emulation in the screenshot canvas. The Surf screenshot
+  path prepends a UA-style dark default when the caller sets `colorScheme:
+  "dark"`, so screenshots actually follow the emulated scheme while the Canvas
+  keyword resolution upstream in turbo-dom moves separately.
+
+### Encrypted checkpoints (#598)
+
+- Auto-generate and persist a 32-byte checkpoint key under
+  `{dir}/.surf-checkpoint-key` (0o600 on unix) on first use when
+  `TURBO_SURF_CHECKPOINT_KEY` is unset, and reuse it on later runs.
+- Add `checkpoint_clean` MCP command: delete checkpoint files older than
+  `olderThanDays` (1-3650), returning `{deleted, kept}`. The auto-key file and
+  any non-checkpoint stray are kept.
+- `session_list` now returns `{sessions, encryption: {algorithm, keySource}}`
+  so a caller can read the at-rest encryption posture without touching disk.
+
+### Per-session proxy override (#628)
+
+- Add the `set_proxy` MCP tool: a per-session HTTP/HTTPS or SOCKS4/5 proxy
+  override, validated with the same rules as `TURBO_SURF_PROXY`, stored on
+  the session's `ClientHints`, and applied to both the native transport and
+  the render tier on the next client build (pools are invalidated on change).
+  Credentials are stripped from the reported label; `stealth_status` folds in
+  `{proxy: {override, active}}`.
+
+### Fixes
+
+- Fix the navigation deadline to carry through native page hydration (#591),
+  including synchronous JavaScript. Reject late render success instead of
+  granting hydration a fresh default execution budget.
+- Fix `url_diff` positional diffing. The live snapshot's frame id made
+  `diff_scope` return each snapshot's own scope, so the same positional
+  control appeared in one page's `removed` list and the other's `added` list
+  instead of in `changed`. Clear the frame on the synthetic diff scope so the
+  comparison keys on position alone.
+
+### Documentation
+
+- `docs/SOLVERS.md` adds a Status column and marks the in-house scaffolds
+  (`cloudflare`, `awswaf`, `akamai`, `recaptcha`) as experimental and
+  unvalidated. Automatic crawl strategy never selects them on its own.
+
+### Tests
+
+- Harden a deterministic `visual_diff url_pair` test (no color/text rely on
+  turbo-dom upstream canvas keyword resolution) and the `-j2` concurrency
+  flakes in `snapshot_shape` (reduce the outside-button count below the
+  frame-snapshot execution budget) and `sidecar_runtime` (wait for the
+  cancelled bootstrap's drop cleanup; widen the loaded-run timing budgets in
+  `output_sources_native` too). Full `turbo-surf-mcp` lib suite is 1046/1046
+  green on current head under `--test-threads=1`.
+
+### Diagnostic environment reads
+
+- Add bounded actual page-main UAData and same-origin UA-CH request observations
+  with native per-field compatibility comparisons (#648). Keep physical/native
+  version differences visible and `profileMatch`/`certified` false; Sec-CH values
+  remain diagnostic-only. Health and no-profile work do not claim this comparison.
+- Add limited fresh-context, exact-origin native-baseline consistency with caller
+  precedence and one isolated HTTP-only candidate. Validate all source/effects
+  before synchronous success adoption; discard failed/canceled candidate state
+  and keep the original identity for normal fallback rendering. Retained/shared
+  contexts retain their existing identity. This does not complete #649's broader
+  denial-driven criterion or the broader #591/#592 hardening/unblocking clauses.
+
+- Add original-HTML main-document diagnostics through the native classic/module
+  loader with bounded read/source observations (#642). Preserve unbound module
+  provenance and distinguish graph readiness from top-level-await completion;
+  `completeScriptExecutionVerified` stays false.
+- Use native effective `Node.baseURI` for diagnostic resources and actual classic
+  downloads, including supported `base-uri` admission (#643). Reuse native document
+  CSP/script admission and keep explicit partial/unsupported/error evidence (#644).
+  See [diagnostic context](docs/MCP-CRAWL-STRATEGY.md#diagnostic-context).
+- Refuse unsupported diagnostic worker/cross-realm execution and actual form
+  submission explicitly. HTML-namespace `noscript` input is unavailable pending
+  [turbo-dom #696 (v0.8.12)](https://github.com/miaskiewicz/turbo-dom/issues/696) and
+  [Surf #655 (v0.9.0)](https://github.com/miaskiewicz/turbo-surf/issues/655).
+  Keep diagnostic-only work bounds and the legacy supplied-classic-program API's
+  existing CSP-unavailable boundary.
+
+- Bind bounded classic diagnostics to the selected
+  fetched origin and isolated cookie/Web Storage snapshot, with no live writeback
+  (#645). See [diagnostic context](docs/MCP-CRAWL-STRATEGY.md#diagnostic-context).
+- Pass explicit session render identities through
+  diagnostics and normal MCP render/evaluation paths; isolate static-cache owners
+  (#646). Keep the standalone API's explicit legacy fallback.
+- Add the versioned managed profile envelope with basic
+  observations and explicit unsupported/mismatch reports (#647). Reports retain
+  `certified:false`; custom BYO commands and browser opt-in remain explicit.
+
+- Route native CSP reports and WebSockets through the configured HTTP/HTTPS or
+  SOCKS proxy (#651–#653). Keep HTTP reports in forward mode and WebSocket
+  upgrades behind CONNECT for HTTP/HTTPS proxies, with separate proxy/target TLS
+  checks and hop-only proxy credentials. Bound report delivery and WebSocket
+  opening to whole-operation 30-second deadlines, retain owner cancellation and
+  bounded Close cleanup, and never retry directly after proxy failure. See
+  [proxy routing](docs/NETWORK-PROXY.md).
+
+- Add shared native/browser SOCKS4 and SOCKS5 routing with explicit DNS and
+  authentication limits, npm bypass protection, and caller-builder proxy proof
+  (#650, #654). Use reviewed Hyper utility 0.1.21 for correct rustls SOCKS4 wire
+  framing. See [proxy routing](docs/NETWORK-PROXY.md) and
+  [custom fetch clients](docs/CUSTOM-FETCH-CLIENTS.md).
+
+- Add evidence-led `detect_strategy` and opt-in `set_mode:auto` for native
+  navigation, crawl, and batch (#591). Decisions compare actual fetch/render
+  content and retain failed recovery evidence. See
+  [automatic crawl strategy](docs/MCP-CRAWL-STRATEGY.md).
+- Add task-based, opt-in official Chrome for Testing provisioning with atomic
+  cache verification, pinned Patchright, sandboxed startup, cancellation, and
+  bounded process cleanup (#592). See [managed sidecars](docs/MCP-BROWSER-SIDECAR.md).
+- Add real-browser scoped cookie minting and native replay before atomic session
+  commit (#593). Preserve cookie paths, flags, server deletions, real expiry,
+  named-session isolation, and remint. Browser/native profile differences stay
+  explicit; these features do not certify clearance of every vendor deployment.
+
+- Add bounded native `layer_stack` inspection with frame/root coordinates,
+  source/ref joins and read-only target evidence (#631). See
+  [layer inspection](docs/MCP-LAYER-STACK.md). Certified popover/fullscreen
+  point and paint integration is deferred to
+  [#641](https://github.com/miaskiewicz/turbo-surf/issues/641), linked to
+  [turbo-dom #670](https://github.com/miaskiewicz/turbo-dom/issues/670).
+
+- Add native per-isolate timezone control and MCP `set_timezone` (#615). See
+  [timezone control](docs/MCP-TIMEZONE.md).
+- Inline bounded frame trees with frame-scoped semantic snapshot refs (#620).
+  See [frame snapshots](docs/MCP-SNAPSHOT-FRAMES.md).
+- Preserve session network authority in static evaluation caches and requests.
+
+- Add immutable session host allowlists with native redirect/resource/worker/socket
+  admission and guarded external sidecars (#594). Add independent, default-off
+  `blockTrackers`, bounded custom host lists, exceptions and denied counts (#604).
+  See [session network policy](docs/MCP-NETWORK-POLICY.md).
+
+- Add addressed Web Storage get/set/clear/export/import and existing IndexedDB
+  get/set/clear tools (#607), with native atomic imports, real transaction commits,
+  UTF-16 preservation and bounded cancellation cleanup. Missing keys, JSON null
+  and unsupported stored values stay distinct. See [storage tools](docs/MCP-STORAGE.md).
+- Add opt-in process nonce content boundaries and a global encoded MCP output cap
+  covering ordinary, error and busy-control replies (#596). Oversize errors state
+  that the operation may already have taken effect. See [output policy](docs/MCP-OUTPUT-POLICY.md).
+
+- Add crawl concurrency, navigation-attempt spacing, bounded retry/Retry-After,
+  opt-in robots enforcement and a shared page/robots user agent (#625).
+  Redirect hops remain inside the navigator. See [crawl policy](docs/MCP-CRAWL-POLICY.md).
+- Share host/emulated forced-colors state across native media queries, live layout,
+  capture and resource planning (#637). Unknown host capabilities stay explicit.
+  This selects authored CSS; it does not add an OS palette. The separate hostile
+  global-String CSSOM/export gap remains #640 / Turbo-DOM #694.
+  See [forced-colors media](docs/FORCED-COLORS-0811.md).
+- Split three existing shim functions to meet CC15 without changing call order.
+
+- Verify published transformed fixed-owner live geometry through the native addon
+  and shim (#635). Preserve unsupported profiles and defer static fixed-owner
+  paint to #639 / Turbo-DOM #693. Verify logical CSS geometry, image/SVG pixels,
+  cascade and warm mutations (#636). The old Google doodle capture is unavailable.
+  See [layout integration](docs/LAYOUT-0811-INTEGRATION.md).
+
+- Add bounded popup/lifecycle observation, adoption, target/frame history and
+  guest bootstrap configuration through the retained MCP owner (#612). Opening
+  cancellation and actor closure wait for native teardown and thread join.
+  See [target tools](docs/MCP-TARGETS.md).
+- Add native frame selection by selector, name, URL, ID or scoped ref, main-frame
+  recovery and caller Page labels (#622). Keep root caches separate from child
+  navigation. See [frames and labels](docs/MCP-FRAMES-LABELS.md).
+
+- Split four host-input paths to meet CC15 and add the full input driver to the
+  configured JS complexity gate. Keep input order and Promise timing intact.
+- Restore default document setup before the execution budget when the new init
+  script registry is empty. Registered init scripts keep their guarded setup.
+  See [the scoped regression proof](docs/evidence/input-driver-cc-0811.json).
+
+- Add a bounded per-document `clipboard` get/set tool sharing the page's own
+  buffer and native Permissions Policy (#587). No OS clipboard or trusted paste
+  is implied. See [clipboard text](docs/MCP-CLIPBOARD.md).
+- Add first-class raw untrusted DOM event dispatch, native wheel scrolling,
+  scroll-into-view, trusted single taps and double-click tools (#614). Keep
+  existing native drag and input cleanup. See [input tools](docs/MCP-INPUT.md).
+
+- Add session-owned classic init scripts with ordered registration, explicit file
+  sources, future-document removal and optional child-frame scope (#603).
+  Hooks use the native document realm and the existing execution budget, including
+  initial parsed frames. See [init scripts](docs/MCP-INIT-SCRIPTS.md).
+- Add current published-source acceptance for trusted single taps (#573) and
+  native MCP dialog exposure (#586). These close existing capability decisions;
+  they do not add multi-touch or broader HTML beforeunload conformance.
+  See [touch](docs/TRUSTED-TOUCH.md) and [dialogs](docs/DIALOG-ACCEPTANCE.md).
+
+- Add bounded retained request/response details, explicit body reads, and native
+  target activity (#608). See [network inspection](docs/MCP-NETWORK.md).
+- Surface owned console, page-error, dialog and network diagnostics through the
+  shared cursor stream, including reads while a dialog waits (#610).
+  See [page events](docs/MCP-EVENTS.md).
+- Add thresholded screenshot PNG diffs and isolated URL-pair semantic/visual
+  comparisons using published raster comparison APIs (#601).
+  See [visual diffs](docs/MCP-DIFF.md).
+
+- Document and directly verify trusted double-click input through
+  `mouse`/`mouse_actions` with `click_count:2` (#590).
+  See [mouse input](docs/MCP-MOUSE.md).
+- Verify the published Turbo-DOM root-height fix with native addon and shim
+  geometry plus actual viewport/full-page PNG pixels (#638).
+  See [footer layout](docs/FOOTER-LAYOUT.md).
+- Add bounded, document-scoped `performance` observations for navigation phases
+  and parser/declarative resources (#589). Unmeasured network phases, sizes and
+  paint vitals stay explicitly unavailable. See [timing](docs/MCP-PERFORMANCE.md).
+
+- Add compact/depth/selector/URL snapshot shaping with native scoped refs and
+  bounded collection reads (#618). See [shaping](docs/SNAPSHOT-SHAPING.md).
+- Add native PNG annotations with numbered labels and actionable cached refs
+  (#621). See [annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md).
+- Add the bounded `surf-dom-audit-v1` accessibility rule profile (#624), including
+  names, labels, roles and landmarks. Contrast remains explicitly unmeasured.
+  See [the audit profile](docs/ACCESSIBILITY-AUDIT.md).
+
+- Add native element geometry and computed-style reads with scoped refs (#616).
+  See [live inspection](docs/MCP-INSPECT.md).
+- Broaden `get_by` with attribute locators, exact matching and first/last/nth
+  selection. Retain actual document-owned nodes for returned refs (#617).
+  See [MCP locators](docs/MCP-LOCATORS.md).
+- Add bounded icon/image/stable-attribute/context hints for nameless or duplicate
+  snapshot controls without changing accessible names (#619).
+  See [snapshot hints](docs/SNAPSHOT-HINTS.md).
+
+- Re-pin the four Turbo-DOM 0.8.11 lockfile checksums to the published crates.io
+  archives from source `e3b04b9aa`. Keep prior build and feature receipts attributed
+  to their exact producer source. See [the published pin](docs/evidence/dom-0811-published-pin.json).
+
+- Add bounded native dialog controls, concurrent stdio replies, and beforeunload
+  handling for retained pages (#609). See [dialog controls](docs/DIALOGS.md).
+- Add retained document replacement, bounded real image/canvas assets, and screenshot
+  device scale (#611). See [capture tools](docs/MCP-CAPTURE.md).
+- Add predicate waits and bounded initial-hydration continuation (#613).
+  See [retained waits](docs/RETAINED-WAITS.md).
+
+- Route `page.touchscreen.tap(x, y)` through the native trusted touch device,
+  including frame coordinates, focus, activation, cancellation and disabled/inert
+  compatibility policy (#573).
+- Replace canvas capture/OffscreenCanvas presence stubs with the Turbo-DOM host
+  pipeline: document render clocks, weak video registrations, real frame fanout,
+  same-origin source migration and direct OffscreenCanvas transfer (#632).
+- Decode image pixels only when the canvas pipeline requests them. Preserve
+  native source identity, request generation, CORS/redirect taint and retirement.
+  See [the supported paths and limits](docs/DOM-0.8.11-HOST.md). The published
+  archive pin is producer `e3b04b9aa`; earlier functional receipts keep
+  their original source labels.
+
+## [0.8.10] - 2026-12-12
+
+- Re-pin the Turbo-DOM family to the published 0.8.10 crates (`turbo-dom`,
+  `turbo-dom-layout`, `turbo-dom-raster`, `turbo-dom-browser-env`), taking the
+  upstream conformance and geometry work: real bounded local SVG shape geometry
+  for seven shape types, hardened traversal, observer, URL/codec, canvas-object
+  and nested Window contracts against the Chrome 158 controls, incremental
+  document stream, template ownership, parser node-move and attribute-count
+  fixes, and bare no-layout client/scroll metrics reading as numeric zero.
+- Note the upstream ABI change: the packed SoA attribute count is now `u32`
+  (`Soa.attr_count: Vec<u32>`). turbo-surf consumes the public rtdom surface;
+  no upstream public item was removed or renamed in 0.8.10.
 
 ## [0.8.9] - 2026-12-06
 
@@ -724,8 +1028,6 @@ Pinned at `turbo-dom = "0.8.2"` on crates.io (all four turbo-dom crates: `turbo-
 
 - 8 Chrome-156 parity oracles diverge against turbo-dom release/0.8.1 with an event double-dispatch pattern (classic_script_errors x2, csp_directives, event_contracts abort bridge, font_face embedded-range x2, message_transfer_contracts port handler, shadow_layout css supports). Tracked in [#287](https://github.com/miaskiewicz/turbo-surf/issues/287).
 - `#193 item 4` (registry roots the first-opener realm) + `#253` (compression-dictionary publish on body-reader resolve) + `#278 /timeoutNestedAbort` carry-over + the shim Frame-missing-methods / page.route handler-at-registration / FrameLocator fill revert / module-level activeT race / iframe binding drain / #184 remaining cc backlog cards: [#280-#285](https://github.com/miaskiewicz/turbo-surf/issues/280).
-
-## Unreleased
 
 ## [0.8.0] — 2026-11-07
 

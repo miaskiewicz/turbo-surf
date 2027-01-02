@@ -90,6 +90,7 @@ export function liveDispatchEngine(
  * `commands` is a JSON array of merged MouseCommand objects; omitted per-command
  * `modifiers` inherit the native held-keyboard state. Returns "null". */
 export function liveMouseInput(id: number, commands: string): Promise<string>;
+export function liveTouchTap(id: number, x: number, y: number): Promise<string>;
 /** One native HTML5 drag-and-drop lifecycle in the addressed document. `command` is a
  * JSON DragCommand ({source, target?, steps?, data?}). Returns "null". */
 export function liveDrag(id: number, command: string): Promise<string>;

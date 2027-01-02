@@ -1,0 +1,131 @@
+{
+  "status": "VALIDATED_CORE_BATCH; #591/#592 remain open for required remaining scope",
+  "base": "7a82d4dd20b23d6100b3f42c77a7a8ca39bea620",
+  "version": "0.8.11",
+  "issues": {
+    "593": "Implemented and validated; commit binding and remote head recorded in restart handoff",
+    "591": "working detector/auto navigation/crawl/batch; remaining diagnostic/profile work open",
+    "592": "working provisioning/tasks/owned runtime; remaining profile work open"
+  },
+  "tests": {
+    "scopedUnique": 330,
+    "rustlsAdditionalExecutions": 11,
+    "browserRpcRequests": 115,
+    "proxyRpcRequests": 7,
+    "retainedUiSuccessAndFailure": true
+  },
+  "authoredRustCoverage": {
+    "coveredLines": 4463,
+    "mappedAuthoredLines": 4483,
+    "coveredArms": 1089,
+    "emittedAuthoredArms": 1152,
+    "linePercent": 99.55387,
+    "branchArmPercent": 94.53125
+  },
+  "javascript": {
+    "tests": 64,
+    "driverLinePercent": 100,
+    "scope": "Separate Node unit coverage; real browser controls are separate from mocked unit paths."
+  },
+  "checks": {
+    "strictClippyDefaultRustlsRenderClock": true,
+    "fmtBiomeJsLintComplexityVersionsSingleV8Whitespace": true,
+    "crateLocalPackageInputsListed": true,
+    "fullRepositorySuiteOrFloorClaim": false
+  },
+  "limits": [
+    "No universal vendor clearance or complete fingerprint parity claim.",
+    "Actual installed-browser proof on macOS arm64; Windows process supervision not executed here.",
+    "Required #591/#592 remaining work is tracked by #642\u2013#649 and remains in scope.",
+    "Extra proxy routes #650\u2013#654 remain required release work; current shared route is HTTP/HTTPS."
+  ],
+  "sourceInputs": {
+    "rust": {
+      "rust/crates/turbo-surf-core/src/browser_install.rs": "d1ff4416cde4435818938f0a6f1b362129eb78a2ab84851ef57dca74f1b2e945",
+      "rust/crates/turbo-surf-core/src/browser_install_tests.rs": "36d69542b90abf7f541d3f7230480828f9edf9aed663195abf18344d86fb44b6",
+      "rust/crates/turbo-surf-core/src/browser_sidecar.rs": "ec696de4c7b85c21a0e327dadca0fdaa56edc3d3167fe381d41c1f9ce44ce5e8",
+      "rust/crates/turbo-surf-core/src/browser_sidecar_tests.rs": "b8f7902fd665a908393028045a12af873b25bdc68e5a6832e001dd6c4dfe3c6c",
+      "rust/crates/turbo-surf-core/src/browser_solver_compat.rs": "5dbb5e5ff2f28feaf69f1a67f5023a7a23a319b1d704586462fdb16df4a2422e",
+      "rust/crates/turbo-surf-core/src/browser_solver_compat_tests.rs": "5a5d2331fb5810f227deb489da21c48065999249a8963691ff7729ae69b08954",
+      "rust/crates/turbo-surf-core/src/challenge.rs": "4c02a6e4a50bcc78fbd65548f38a9d35224dc70c0281c947246e2a6ced7cbf35",
+      "rust/crates/turbo-surf-core/src/cookie_import.rs": "699397dfdbd1cf188bc2c735ed214a0de3a89d30f53b887a087036a48cec5133",
+      "rust/crates/turbo-surf-core/src/cookie_import_tests.rs": "98eb0000a4f7d76773f0394809502ca4a9138ef96493c2a8bab7e1eb995f826b",
+      "rust/crates/turbo-surf-core/src/cookies.rs": "b98b83d2630390e189154af4d8b0c944c9b00b93d992131f779da22f1c42045e",
+      "rust/crates/turbo-surf-core/src/lib.rs": "1bd37329433c41fd9d895587db894a33d7a90b03645bc866d8ee8649870ff18d",
+      "rust/crates/turbo-surf-core/src/net.rs": "ed26052f83e3601e4bbfbd645e526bc99348c667fa31bde18d22455c61b66b39",
+      "rust/crates/turbo-surf-core/src/proxy_config.rs": "b1b2712a30244d716ea2cb8eed3ee623e47d2b4143866d351ab1cf6804bada44",
+      "rust/crates/turbo-surf-core/src/proxy_config_tests.rs": "3be0a68b939815569fca2301a58f40d9abf0a47f7cca9f6ca9c7ab72bf50d7cc",
+      "rust/crates/turbo-surf-core/src/request_context.rs": "7fa96ddcbdc7c3bae39ba5741998888672ed05f9352825743c9d2c5ad2b1adbe",
+      "rust/crates/turbo-surf-core/src/websocket.rs": "eddefcaa37c5120fb5815fd0c2d3f95809fb44c5f46bd4708cea8be08ca25e1b",
+      "rust/crates/turbo-surf-mcp/src/auto_crawl.rs": "9478e017f9f99585254a060258221a65140b884b0efdea911809a23de79b8f3d",
+      "rust/crates/turbo-surf-mcp/src/auto_crawl_tests.rs": "950669bba51236a192d2ea24c3460d0bf0c68969d697f78b16b587a30eb29745",
+      "rust/crates/turbo-surf-mcp/src/auto_mode.rs": "b4f865a13edcbd4d59cb93663c789198307b952a1fb300cd0bfb562212754159",
+      "rust/crates/turbo-surf-mcp/src/auto_mode_tests.rs": "93ef762eda3d7064b7c7bf36332a509a99176ed7bf84d0b8a449f45429f78916",
+      "rust/crates/turbo-surf-mcp/src/background_tasks.rs": "037c3f8ef3af08ca1271e46b5d134db5e46cac9d5897a1a98de68cd38598b5ce",
+      "rust/crates/turbo-surf-mcp/src/background_tasks_tests.rs": "da1ba60d47c771676d77a0d79949a3645ca106e4ae59da294e3b7da4029b4fa7",
+      "rust/crates/turbo-surf-mcp/src/lib.rs": "c4b240c999d803675767c63b816ed8e8feb88146bab583ce92a8b676b716d475",
+      "rust/crates/turbo-surf-mcp/src/network_config.rs": "da82f74b831c2097553583ae089868686afc64eb1ec96307232473025d8a8176",
+      "rust/crates/turbo-surf-mcp/src/render_policy.rs": "938142a17deab2a20cec45d265365eb2bfb2bf986c44472d8778507f5e047c14",
+      "rust/crates/turbo-surf-mcp/src/render_policy_tests.rs": "6189c7471ccb062041cf7c03ba195611d2bc0f87c9ddf6efd8dc642180e7bb58",
+      "rust/crates/turbo-surf-mcp/src/required_task_protocol_tests.rs": "b7a42781ce5673741098bc21de85e6143bbd350b188482d1523b7015f28a31b8",
+      "rust/crates/turbo-surf-mcp/src/retained.rs": "3ec0b5c03f144f4bd2401cd1eb18e100420e38bbf5f17a38ee19524d4b46d670",
+      "rust/crates/turbo-surf-mcp/src/retained_tools.rs": "d11035c81ccd5a94c8cbcd1481447a3f77147a702c1b815c56959c558809049f",
+      "rust/crates/turbo-surf-mcp/src/sidecar_runtime.rs": "e0b793a1f43e5278aad44bb17d322ccf08646f0b0138389b555441ac69dc238d",
+      "rust/crates/turbo-surf-mcp/src/sidecar_runtime_tests.rs": "e09b119bbb84a9a25360e37b072a448ce9ab2c9f474fd31a4ff5b7adcb538f95",
+      "rust/crates/turbo-surf-mcp/src/sidecar_tools.rs": "5d0e87e9a189c3c39160d3937f03e0583e5a988f498d38918dd2e6e562554fd4",
+      "rust/crates/turbo-surf-mcp/src/sidecar_tools_tests.rs": "42eee8f95b98f352e881bfe0a59fbc28763a4259cd005045de99eb56bd789bb7",
+      "rust/crates/turbo-surf-mcp/src/solver_handoff_tests.rs": "2381e166545aecf2ce49c7b27b15452c936ba513edd87cf1e10dfcbab48fcb09",
+      "rust/crates/turbo-surf-mcp/src/stdio_server.rs": "5b32fb9735a36f6210d623e195eb9fa43acabdfec52f2ae0ac0e7f8a5c6dc4a0",
+      "rust/crates/turbo-surf-mcp/src/strategy_dispatch_tests.rs": "6f8e5e343c9a1fc6ac0fe3e26d3e73ddc51c36357b3377d46c909f55525c0cc6",
+      "rust/crates/turbo-surf-mcp/src/strategy_probe.rs": "38ea190649f95447ce95eecf75a5b59a28e144826b7cf0f7dcd7ea97586d1919",
+      "rust/crates/turbo-surf-mcp/src/strategy_probe_tests.rs": "0c07fdf9a8072da1efb154b0e42bc4c9f9552dd6882e90d14725393ac019ef18",
+      "rust/crates/turbo-surf-mcp/src/strategy_tools.rs": "3208e75bb1b9bf78b5539a54bacac75f295d73f2e980e04a516598c4796a1cb8",
+      "rust/crates/turbo-surf-mcp/src/strategy_tools_tests.rs": "071248e5f119d9cb5466091ce91049f90d69f19f8278838de242c7b0dbabc07b",
+      "rust/crates/turbo-surf-mcp/src/task_access.rs": "b838fc48a455fad3b2b452753366cc3952b8f410fe1ca154f48e2cb1f680ed69",
+      "rust/crates/turbo-surf-mcp/src/task_access_tests.rs": "525886def19200cfe165e24cec7acaf7030e38b053b19c96f10b420d381ba7db",
+      "rust/crates/turbo-surf-page/src/favicon.rs": "70ffdceacc850665cd9c16cca1c59cc7224acf6a4e65dcc848651ce4f6f7cd2b",
+      "rust/crates/turbo-surf-page/src/lib.rs": "51a91d279f5728f83f9d43e266db2b608076da3d2c7f79bf511287d3325e04a2",
+      "rust/crates/turbo-surf-page/src/strategy.rs": "523d04dc47b9ddb1b916724dd0860f0945ab1e80bf8da41d31276dc1e7e1fe52",
+      "rust/crates/turbo-surf-page/src/strategy_tests.rs": "186085bc744325b6d8a3609665ed2348ef70d14ebc24c514748d38ef0f2dae10",
+      "rust/crates/turbo-surf-render/src/runtime.rs": "c379a5744a716b44fe15c1b764b9887b6c6152c41ac7176bd524a40f2b73ab83",
+      "rust/crates/turbo-surf-render/src/script_fetch.rs": "1ea632392bcf549907f48f928f64e93f0ec283770d5c3dc857526d2b79bd177d"
+    },
+    "manifestsAndLock": {
+      "rust/Cargo.lock": "3666bac13dc0f414cd2f50ee00b3c6b3cf25c1b8b9069d8da6797f70e7f160e4",
+      "rust/Cargo.toml": "6431c4768b8cab0945d0feddd72ae21ebbb9fcfd1193a2ad42a4c050c433dc3f",
+      "rust/crates/turbo-surf-core/Cargo.toml": "831a9f049bfc4b16a637f86034f82737d88e9e74d1812e66c51347aec0ec8ace",
+      "rust/crates/turbo-surf-mcp/Cargo.toml": "8a4dd1da01f7b34142eba1884bf11c3797528b6927d235063a6867a08ca0944b",
+      "rust/crates/turbo-surf-napi/Cargo.toml": "63b0b920b2b02e3d062d5f9548e5f86a5108e4335a15187bfd3b7808a09e794c",
+      "rust/crates/turbo-surf-page/Cargo.toml": "e3d2cebf935b530afd3240ff8ebd2a5d31fb8c6186873e44aa80dd09fcd94288",
+      "rust/crates/turbo-surf-py/Cargo.toml": "89ec99a9791e7d73d024687bc1049b82d48f76b28f0f6072207ca0e4ef3045e2",
+      "rust/crates/turbo-surf-render/Cargo.toml": "fa49e6c79ecff6f1d00cb5780ad5b75b143afeca4241528dda83ad1250f1a5a1",
+      "rust/crates/turbo-surf-transform/Cargo.toml": "dff98802fd0c26ee7d4dd629d204d3ef8d277d8159448dd041e81c61668ac03c",
+      "rust/crates/turbo-surf-view/Cargo.toml": "30ffe2409c10f449cd74564cea34be932475e6d611703caded87b0d43d17779f"
+    },
+    "sidecarAssets": {
+      "scripts/browser-sidecar/legacy.mjs": "0f0cbbc86f889e387a64178223ede05eb5982c30fe348cf8974023657a207d89",
+      "scripts/browser-sidecar/legacy.test.mjs": "115d540b084a0101fbb441ffcb52fed76b87082bbc238289d80edaecc72e6729",
+      "scripts/browser-sidecar/managed.mjs": "b4bd1dcea20049351628535d8e1882467626678f56cc17ff6c544e4fb1d8e4f3",
+      "scripts/browser-sidecar/managed.test.mjs": "ec78d1354f4030bcbb8134d11b9213d2edf98d5dd987e92f6237cd633e6359ea",
+      "scripts/browser-sidecar/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+      "scripts/browser-sidecar/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/legacy.mjs": "0f0cbbc86f889e387a64178223ede05eb5982c30fe348cf8974023657a207d89",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/managed.mjs": "b4bd1dcea20049351628535d8e1882467626678f56cc17ff6c544e4fb1d8e4f3",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+      "rust/crates/turbo-surf-mcp/src/sidecar_assets/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd"
+    },
+    "testFixtures": {
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_tls_cert.der": "3895c0225ce2cca9dbad8619efbc629c02264c71ef57690ccf12302b88e611f6",
+      "rust/crates/turbo-surf-core/tests/fixtures/proxy_tls_key.der": "28bb2421f71f5ac96231a14fde651584c87442e9bb921d2ec3c7fa2f12e42d8d"
+    }
+  },
+  "artifacts": {
+    "mainSha256": "56d1d4267bbcc7c59cd0c260e3808cd07e90dc8babe47bd3e61398d44c38eeb6",
+    "coverageReceiptSha256": "2e2f86e5c8d8fb8105f4948016e57541dbc9585aed894d239f789d5f0234627b",
+    "scopedTestsSha256": "ab564646f8f3fd18f3180b2b1f8591dc47ac67ab247ce68e1bbe63959f264196",
+    "uiAcceptanceSha256": "90cba5aa4e2ee51e017cb22141e714fd1e0c73e6115b10a90bf2be985cf4439b",
+    "proxyAcceptanceSha256": "8e5c5c730fe2b1060b647c0959c1618ce1fda3a003dda18a040e4fe35af6652f"
+  },
+  "remainingReleaseTracking": [642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654],
+  "validatedAtUtc": "2026-12-25T15:49:38.571764+00:00"
+}

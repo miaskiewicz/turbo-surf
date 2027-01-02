@@ -8,8 +8,39 @@
 //! Action tools (click/fill/submit) need the navigation state machine and land
 //! with the tier-2 `Page` wiring.
 
+mod auto_crawl;
+mod auto_mode;
+mod background_tasks;
+mod sidecar_runtime;
+mod sidecar_tools;
+mod strategy_probe;
+mod strategy_profile;
+mod strategy_tools;
+mod task_access;
+pub use task_access::TaskAccess;
+mod clipboard_tools;
+mod crawl_tools;
+mod event_access;
+mod event_hub;
+mod event_tools;
+mod init_scripts;
+mod input_tools;
+mod layer_stack_tools;
+mod opening_control;
+mod target_address;
+mod target_tools;
+mod timezone_tools;
+pub use opening_control::OpeningAccess;
+mod network_tools;
+mod visual_diff;
+pub use event_access::EventAccess;
+pub use event_hub::EventHub;
+
 pub mod checkpoints;
 mod named_sessions;
+mod network_config;
+mod output_policy;
+mod output_sources;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
@@ -31,6 +62,8 @@ use turbo_surf_page::{batch as batch_urls, favicon, TurboNavigator};
 use turbo_surf_view as view;
 use view::{Field, FieldType, QueryType, TextMode};
 
+mod a11y_audit;
+mod annotated_screenshot;
 mod artifact_tools;
 mod artifacts;
 mod downloads;
@@ -39,7 +72,14 @@ pub use artifacts::{
     sanitize_artifact_name, ArtifactDescriptor, SessionArtifact, MAX_ARTIFACT_BYTES,
     MAX_ARTIFACT_TOTAL_BYTES,
 };
+mod capture_tools;
+pub mod dialog_tools;
+mod element_inspect;
 mod enid;
+mod locator_tools;
+mod performance_tools;
+mod snapshot_hints;
+mod wait_tools;
 // ===== ad_refresh_watch (#579) =====
 mod ad_refresh_watch;
 // ===== end ad_refresh_watch (#579) =====
@@ -83,10 +123,13 @@ mod set_of_mark_overlay;
 // ===== end set_of_mark_screenshot (#561) =====
 mod snapshot_dom;
 mod snapshot_pixels;
+mod snapshot_shape;
 mod snapshot_tools;
 mod snapshot_views;
 // ===== storage_inspect (#566) =====
+mod storage_dispatch;
 mod storage_inspect;
+mod storage_tools;
 // ===== end storage_inspect (#566) =====
 // ===== workflows (#549) =====
 mod workflows;
@@ -161,6 +204,9 @@ fn serp_marker(html: &str) -> &'static str {
 // --- generic human-interaction driver (the `human_interact` MCP tool) ----------
 
 enum RenderProgram<'a> {
+    Document {
+        deadline: tokio::time::Instant,
+    },
     Script {
         source: &'a str,
         await_final: bool,
@@ -175,13 +221,14 @@ enum RenderProgram<'a> {
 impl RenderProgram<'_> {
     fn deadline(&self) -> Option<tokio::time::Instant> {
         match self {
-            Self::Human { deadline, .. } => Some(*deadline),
+            Self::Human { deadline, .. } | Self::Document { deadline } => Some(*deadline),
             Self::Script { .. } => None,
         }
     }
 
     async fn run(&self, page: &mut turbo_surf_render::PageSession) -> Result<(), String> {
         let (source, await_final) = match self {
+            Self::Document { .. } => return Ok(()),
             Self::Human {
                 steps,
                 options,
@@ -284,6 +331,10 @@ fn resolve_interaction_steps(args: &Value) -> Result<(Value, Value), String> {
 /// the trails the JS server exposes (rendered-DOM history + a request log).
 #[derive(Default)]
 pub struct Session {
+    background_tasks: background_tasks::Registry,
+    task_protocol: bool,
+    strategy: strategy_tools::State,
+    sidecar: sidecar_tools::State,
     favicon_task: Option<favicon::IconTask>,
     favicon_urls: Vec<String>,
     favicon_enabled: bool,
@@ -291,6 +342,9 @@ pub struct Session {
     download_captures: downloads::Captures,
     download_artifacts: BTreeMap<String, downloads::Owner>,
     live: Option<retained::LiveActor>,
+    /// None restores the frozen startup setting or native host default.
+    timezone: timezone_tools::Selection,
+    timezone_status: Option<Value>,
     // ===== mcp keyboard+gestures (#543) =====
     /// Session-default gesture profile (the Page precedence layer for the `gestures`
     /// tool), set atomically by `input_profile`. `None` leaves the `human-v1` library
@@ -298,6 +352,7 @@ pub struct Session {
     gesture_profile: Option<turbo_surf_render::GestureProfilePatch>,
     // ===== end mcp keyboard+gestures (#543) =====
     snapshots: snapshot_views::SnapshotStore,
+    locator_snapshots: snapshot_views::SnapshotStore,
     snapshot_document_generation: u64,
     named_sessions: BTreeMap<String, Session>,
     live_paint_html: Option<String>,
@@ -329,6 +384,8 @@ pub struct Session {
     /// Render-tier navigator fingerprint overrides (JSON object), applied via
     /// `set_fingerprint`. Empty = the registry default release (browser::DEFAULT_MAJOR).
     fingerprint: String,
+    /// Stable only for this Session. Equal values in another owner get a new Arc.
+    render_identity_cache: std::cell::RefCell<Option<Arc<turbo_surf_render::RenderIdentity>>>,
     /// Layout viewport for `screenshot` (and any future geometry). Defaults to a
     /// common desktop size; overridable via `set_viewport` or per-call args.
     viewport: raster::Viewport,
@@ -370,8 +427,11 @@ pub struct Session {
     /// nextCursor}` so an agent can pull diagnostics incrementally; the full
     /// console / pageerror / network / dialog surface is deferred follow-up.
     /// Capped at [`MAX_EVENTS`] with oldest-first eviction.
-    event_log: std::collections::VecDeque<SessionEvent>,
-    event_cursor: u64,
+    event_hub: event_hub::EventHub,
+    network_capture: network_tools::Capture,
+    init_scripts: init_scripts::Registry,
+    target_address: target_address::AddressState,
+    opening_controls: opening_control::Registry,
     /// Bounded caller uploads and native downloads; byte IDs are session-scoped.
     artifacts: std::collections::BTreeMap<String, SessionArtifact>,
     artifact_total_bytes: u64,
@@ -659,12 +719,25 @@ impl Session {
             candidates,
             headers: self.request_headers(),
             jar: self.jar.fork_for_request(),
-            hints: self.client_hints.clone(),
+            hints: self.profile_hints(),
             cache: self.browsing_storage.http_cache(),
             response_headers: self.response_headers.clone(),
             response_effects: self.browsing_storage.response_storage_effects(),
         };
         self.favicon_task = Some(favicon::start(request));
+    }
+
+    pub fn task_access(&self) -> TaskAccess {
+        TaskAccess {
+            enabled: self.task_protocol,
+            owners: std::iter::once(self.background_tasks.access())
+                .chain(
+                    self.named_sessions
+                        .values()
+                        .map(|session| session.background_tasks.access()),
+                )
+                .collect(),
+        }
     }
 
     pub fn new() -> Self {
@@ -684,6 +757,41 @@ impl Session {
         }
     }
 
+    async fn apply_timezone(&mut self, timezone: Option<String>) -> Result<Value, String> {
+        let status = if let Some(actor) = self.live.as_ref() {
+            actor
+                .command(
+                    retained::Address::default(),
+                    retained::LiveCommand::Timezone(timezone.clone()),
+                    retained::MAX_COMMAND_MS,
+                )
+                .await?
+        } else {
+            json!(turbo_surf_render::validate_timezone(timezone.as_deref())?)
+        };
+        self.timezone.set(timezone);
+        self.timezone_status = Some(status.clone());
+        Ok(status)
+    }
+
+    async fn refresh_timezone_status(&mut self) -> Result<(), String> {
+        let status = if let Some(actor) = self.live.as_ref() {
+            actor
+                .command(
+                    retained::Address::default(),
+                    retained::LiveCommand::TimezoneStatus,
+                    retained::MAX_COMMAND_MS,
+                )
+                .await?
+        } else {
+            json!(turbo_surf_render::validate_timezone(
+                self.timezone.get().as_deref()
+            )?)
+        };
+        self.timezone_status = Some(status);
+        Ok(())
+    }
+
     /// Construct with an explicit solver (used by the e2e harness to inject a
     /// fake/sidecar solver without touching process env).
     pub fn with_solver(solver: Box<dyn ChallengeSolver>) -> Self {
@@ -693,20 +801,27 @@ impl Session {
         }
     }
 
-    // Stable per-host Chrome identity from the seed pool: same host → same
-    // profile (so any solver token stays consistent with the fingerprint),
-    // distinct hosts spread across the pool.
+    fn render_identity(&self) -> Result<Arc<turbo_surf_render::RenderIdentity>, String> {
+        let identity = turbo_surf_render::RenderIdentity::new(
+            self.ua.as_deref(),
+            (!self.fingerprint.is_empty()).then_some(self.fingerprint.as_str()),
+        )?;
+        let mut cached = self.render_identity_cache.borrow_mut();
+        if let Some(current) = cached
+            .as_ref()
+            .filter(|current| current.as_ref() == &identity)
+        {
+            return Ok(current.clone());
+        }
+        let identity = Arc::new(identity);
+        *cached = Some(identity.clone());
+        Ok(identity)
+    }
+
     fn profile_for(&self, url: &str) -> fingerprint::Profile {
-        #[cfg(feature = "impersonate")]
-        {
-            let _ = url;
-            fingerprint::default_profile()
-        }
-        #[cfg(not(feature = "impersonate"))]
-        {
-            let key = turbo_surf_core::url::host_of(url).unwrap_or_else(|| url.to_string());
-            fingerprint::select(&key)
-        }
+        self.strategy
+            .profiles
+            .profile_for(url, session_profiles::selection())
     }
 
     /// Inject a parsed tree (test seam, bypasses the network).
@@ -809,41 +924,20 @@ impl Session {
     /// a cursor value `n` can pass `after: n` to a later `events_read` to only
     /// receive events that landed after its observation.
     fn record_event(&mut self, kind: &str, target: Option<String>, body: Option<Value>) {
-        self.event_cursor = self.event_cursor.wrapping_add(1);
-        while self.event_log.len() >= MAX_EVENTS {
-            self.event_log.pop_front();
-        }
-        let at_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        self.event_log.push_back(SessionEvent {
-            cursor: self.event_cursor,
-            kind: kind.to_string(),
-            target,
-            at_secs,
-            body,
-        });
+        self.event_hub.record(kind, target, body);
     }
 
     /// Return every event strictly after `after` (or every retained event when
     /// `after` is `None`), plus the current cursor to resume from.
     pub fn events_read(&self, after: Option<u64>) -> (Vec<SessionEvent>, u64) {
-        let bound = after.unwrap_or(0);
-        let events = self
-            .event_log
-            .iter()
-            .filter(|event| event.cursor > bound)
-            .cloned()
-            .collect();
-        (events, self.event_cursor)
+        self.event_hub.read(after)
     }
 
     /// Drop every retained event without resetting the cursor. An agent that
     /// held a cursor `n` can still pass it as `after`; it will see every event
     /// recorded after the clear.
     pub fn events_clear(&mut self) {
-        self.event_log.clear();
+        self.event_hub.clear();
     }
 
     /// Pump console / pageerror / request / response events from a render
@@ -855,47 +949,30 @@ impl Session {
     /// deliberate `fetch_raw` path. `responsebody` entries are dropped — their
     /// headers already landed under the `response` event via drain_snapshot.
     pub fn capture_network_events(&mut self, snapshot: &str) {
-        let Ok(serde_json::Value::Array(entries)) = serde_json::from_str::<Value>(snapshot) else {
+        let Ok(events) = serde_json::from_str::<Value>(snapshot) else {
             return;
         };
-        for mut entry in entries {
-            let Some(kind) = entry
-                .get("event")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-            else {
-                continue;
-            };
-            if kind == "responsebody" {
-                continue;
-            }
-            // Drop request/response bodies and sensitive header values before
-            // retention. Rejection headers / cookies / auth never appear in the
-            // default diagnostic stream.
-            for header_bag in ["requestHeaders", "responseHeaders", "headers"] {
-                if let Some(bag) = entry.get_mut(header_bag).and_then(Value::as_object_mut) {
-                    for sensitive in [
-                        "cookie",
-                        "authorization",
-                        "proxy-authorization",
-                        "set-cookie",
-                    ] {
-                        if let Some(value) = bag.get_mut(sensitive) {
-                            *value = Value::String("<redacted>".into());
-                        }
-                    }
-                }
-            }
-            for body_field in ["body", "bodyBytes", "requestBody"] {
-                if let Some(bag) = entry.as_object_mut() {
-                    if bag.remove(body_field).is_some() {
-                        bag.insert(format!("{body_field}Dropped"), Value::Bool(true));
-                    }
-                }
-            }
-            let target = self.root_target.clone();
-            self.record_event(&kind, target, Some(entry));
+        let Some(rows) = events.as_array() else {
+            return;
+        };
+        for event in rows {
+            self.network_capture.observe(event);
+            self.download_captures.observe_network(event);
+            event_tools::capture_row(self, event);
         }
+    }
+
+    fn capture_live_network(&mut self, events: &Value) -> Result<(), String> {
+        let rows = events
+            .as_array()
+            .ok_or("Native network log was not an array")?;
+        self.download_captures
+            .set_budget(MAX_ARTIFACT_TOTAL_BYTES.saturating_sub(self.artifact_total_bytes));
+        for event in rows {
+            self.network_capture.observe(event);
+            self.download_captures.observe_network(event);
+        }
+        Ok(())
     }
 
     // Collect the tree-order indices (over `document.querySelectorAll('input')`) of
@@ -951,6 +1028,12 @@ impl Session {
         h
     }
 
+    fn request_headers_for(&self, url: &str) -> BTreeMap<String, String> {
+        let mut headers = self.request_headers();
+        headers.extend(self.sidecar.headers_for(url, sidecar_tools::now_ms()));
+        headers
+    }
+
     // Fetch + parse into the session (UA / headers / cookie jar applied; the URL is
     // logged; the page's own JS is rendered when a JS mode is active).
     // Construct navigation state before polling it, leaving stack room for V8 startup.
@@ -960,7 +1043,16 @@ impl Session {
         method: Option<String>,
         body: Option<String>,
     ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
-        Box::pin(self.fetch_into_inner(url, method, body))
+        Box::pin(async move {
+            if self.mode == "auto" {
+                let budget = std::time::Duration::from_millis(self.strategy.deadline_ms);
+                tokio::time::timeout(budget, self.fetch_into_inner(url, method, body))
+                    .await
+                    .map_err(|_| "Automatic navigation deadline exceeded".to_string())?
+            } else {
+                self.fetch_into_inner(url, method, body).await
+            }
+        })
     }
 
     async fn fetch_into_inner(
@@ -973,6 +1065,7 @@ impl Session {
         self.favicon_task = None;
         self.requests.push(url.to_string());
         self.canvases = Arc::default();
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let mut context = RequestContext::navigation(
             (!self.url.is_empty() && self.url != "about:blank").then(|| self.url.clone()),
@@ -985,9 +1078,10 @@ impl Session {
             method,
             body,
             context: Some(context),
-            client_hints: Some(&self.client_hints),
+            client_hints: Some(&hints),
             allow_non_html: true,
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             bypass_consent: self.bypass_consent.unwrap_or(true),
@@ -1009,19 +1103,28 @@ impl Session {
         }
         // If the response is a JS-challenge / PoW wall and a solver is configured,
         // solve it, inject the cleared cookies, and re-fetch on the fast path.
-        if let Some(new_status) = self
-            .try_solve_challenge(&cur_url, status, &cur_html)
-            .await?
-        {
-            status = new_status;
-        }
-        if self.render_mode() {
-            self.render_current().await?;
-        }
+        let strategy = if self.mode == "auto" {
+            let (detected_status, decision) = strategy_tools::after_fetch(self, status).await?;
+            status = detected_status;
+            Some(decision)
+        } else {
+            if let Some(new_status) = self
+                .try_solve_challenge(&cur_url, status, &cur_html)
+                .await?
+            {
+                status = new_status;
+            }
+            if self.render_mode() {
+                self.render_current().await?;
+            }
+            None
+        };
         self.schedule_favicon();
-        Ok(
-            json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) }),
-        )
+        let mut result = json!({ "url": self.url, "status": if self.last_render_navigation_count > 0 { self.response_metadata.status } else { status }, "title": title_of(self.tree.as_ref().unwrap()) });
+        if let Some(strategy) = strategy {
+            result["strategy"] = strategy;
+        }
+        Ok(result)
     }
 
     // Detect a Google consent interstitial on a just-fetched response and, if
@@ -1043,7 +1146,15 @@ impl Session {
             return Ok(None);
         }
         let ua = self.ua.clone().unwrap_or_default();
-        let earned = match consent::handshake_if_consent(&mut self.jar, url, body, &ua, 0.0).await {
+        let earned = match consent::handshake_if_consent(
+            &mut self.jar,
+            url,
+            body,
+            &ua,
+            sidecar_tools::now_ms(),
+        )
+        .await
+        {
             Ok(Some(e)) if e.earned_nid => e,
             // No accept form, handshake error, or no NID minted: leave the page as-is.
             _ => return Ok(None),
@@ -1052,6 +1163,7 @@ impl Session {
         // The jar now replays NID, and the synthetic SOCS still un-hides the page, so
         // this returns the real post-consent content.
         let target = earned.continue_url.as_deref().unwrap_or(url).to_string();
+        let hints = self.profile_hints();
         let profile = self.profile_for(&target);
         let mut context = RequestContext::navigation(Some(url.to_string()), false);
         context.apply_referrer_policy_headers(&self.response_headers);
@@ -1060,8 +1172,9 @@ impl Session {
             response_side_effects: Some(storage_effects.as_ref()),
             allow_non_html: true,
             context: Some(context),
-            client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            client_hints: Some(&hints),
+            headers: self.request_headers_for(&target),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             bypass_consent: true,
@@ -1079,6 +1192,41 @@ impl Session {
     // status when it solved, else `None` (no solver / not a challenge / solve
     // failed — the original page stands). Uses the session jar's cookies as the
     // header signal (set-cookie was already ingested into the jar).
+    async fn solve_challenge_token(
+        &mut self,
+        url: &str,
+        challenge: &challenge::Challenge,
+        context: &SolveContext,
+    ) -> Result<challenge::ScopedToken, String> {
+        if self
+            .solver
+            .as_ref()
+            .is_some_and(|solver| solver.name() == "browser")
+        {
+            if let Some(managed) = sidecar_tools::managed_profile_solver(self, url)? {
+                let report = managed
+                    .solver
+                    .solve_profiled(challenge, &managed.context)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if let Some(identity) = report.identity {
+                    self.record_event(
+                        "browser_profile",
+                        self.root_target.clone(),
+                        Some(json!({"identity":identity})),
+                    );
+                }
+                return Ok(report.scoped);
+            }
+        }
+        self.solver
+            .as_ref()
+            .ok_or("No challenge solver selected")?
+            .solve_scoped(challenge, context)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
     async fn try_solve_challenge(
         &mut self,
         url: &str,
@@ -1088,7 +1236,7 @@ impl Session {
         if self.solver.is_none() {
             return Ok(None);
         }
-        let cookie_line = self.jar.cookie_header(url, 0.0);
+        let cookie_line = self.jar.cookie_header(url, sidecar_tools::now_ms());
         let signal: Vec<(String, String)> = cookie_line
             .split("; ")
             .filter(|s| !s.is_empty())
@@ -1098,22 +1246,45 @@ impl Session {
             return Ok(None);
         };
         let ctx = SolveContext {
-            user_agent: self.ua.clone().unwrap_or_default(),
+            user_agent: self
+                .ua
+                .clone()
+                .unwrap_or_else(|| self.profile_for(url).user_agent.clone()),
             proxy: std::env::var("TURBO_SURF_PROXY")
                 .ok()
                 .filter(|s| !s.is_empty()),
         };
-        // Borrow the solver out so we can mutate the jar/headers while it runs.
-        let solver = self.solver.take().unwrap();
-        let solved = solver.solve(&ch, &ctx).await;
-        self.solver = Some(solver);
-        let token = match solved {
-            Ok(t) => t,
-            Err(_) => return Ok(None), // leave the challenge page in place
+        let solved = self.solve_challenge_token(url, &ch, &ctx).await;
+        let scoped = match solved {
+            Ok(value) => value,
+            Err(_) => return Ok(None), // Leave the challenge page in place.
         };
-        for (k, v) in &token.cookies {
-            self.jar
-                .set_from_response(url, &[format!("{k}={v}; Path=/")], 0.0);
+        let now = sidecar_tools::now_ms();
+        let token = scoped.token;
+        if let Some(records) = scoped.cookie_records {
+            self.jar.import_cookies(records, now)?;
+        } else {
+            let host = url::Url::parse(url)
+                .map_err(|_| "Invalid solver response origin")?
+                .host_str()
+                .ok_or("Missing solver response host")?
+                .to_owned();
+            let records = token
+                .cookies
+                .iter()
+                .map(|(name, value)| turbo_surf_core::cookies::Cookie {
+                    name: name.clone(),
+                    value: value.clone(),
+                    domain: host.clone(),
+                    host_only: true,
+                    path: "/".into(),
+                    secure: false,
+                    http_only: false,
+                    same_site: "lax".into(),
+                    expires_at: now + token.ttl.as_secs_f64() * 1000.0,
+                })
+                .collect();
+            self.jar.import_cookies(records, now)?;
         }
         for (k, v) in &token.headers {
             self.headers.insert(k.to_ascii_lowercase(), v.clone());
@@ -1128,7 +1299,8 @@ impl Session {
             allow_non_html: true,
             context: Some(context),
             client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -1175,7 +1347,7 @@ impl Session {
     }
 
     fn render_mode(&self) -> bool {
-        matches!(self.mode.as_str(), "fast" | "secure" | "js")
+        matches!(self.mode.as_str(), "fast" | "secure" | "js" | "render")
     }
 
     // Concatenated executable scripts of the current page (inline code + fetched
@@ -1215,6 +1387,19 @@ impl Session {
     async fn render_current(&mut self) -> Result<(), String> {
         let html = self.tree.as_ref().map(serialize_doc).unwrap_or_default();
         let hydrated = self.render_script(&html, &self.url.clone(), "").await?;
+        self.record_rendered_snapshot(&hydrated);
+        Ok(())
+    }
+
+    async fn render_current_before(
+        &mut self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), String> {
+        let html = self.tree.as_ref().map(serialize_doc).unwrap_or_default();
+        let base = self.url.clone();
+        let hydrated =
+            Box::pin(self.render_program(&html, &base, RenderProgram::Document { deadline }))
+                .await?;
         self.record_rendered_snapshot(&hydrated);
         Ok(())
     }
@@ -1378,18 +1563,29 @@ impl Session {
             // Keep initialization state off nested MCP dispatch frames so V8 lazy
             // extension startup retains its native stack headroom.
             let opening_cookies = self.jar.storage_state();
-            let opening = Box::pin(turbo_surf_render::PageSession::open_with_document_response(
-                html,
-                base,
-                &opening_cookies,
-                self.ua.as_deref().unwrap_or(""),
-                budget,
-                "",
-                self.client_hints.clone(),
-                &self.response_headers,
-                self.browsing_storage.clone(),
-                self.response_metadata.clone(),
-            ));
+            let opening = Box::pin(
+                turbo_surf_render::PageSession::open_with_document_response_and_options(
+                    html,
+                    base,
+                    &opening_cookies,
+                    self.ua.as_deref().unwrap_or(""),
+                    budget,
+                    "",
+                    self.profile_hints(),
+                    &self.response_headers,
+                    self.browsing_storage.clone(),
+                    self.response_metadata.clone(),
+                    None,
+                    turbo_surf_render::PageSessionOptions {
+                        identity: Some(self.render_identity()?),
+                        timezone: self.timezone.get(),
+                        initial_hydration_deadline: human_deadline
+                            .map(tokio::time::Instant::into_std),
+                        initial_hydration_budget_ms: human_deadline.map(|_| budget),
+                        ..Default::default()
+                    },
+                ),
+            );
             let mut page = if human_deadline.is_some() {
                 tokio::time::timeout_at(render_deadline, opening)
                     .await
@@ -1590,7 +1786,16 @@ impl Session {
     // Evaluate JS against the current DOM, returning its result (no mutation kept).
     fn eval_js(&self, script: &str) -> Result<Value, String> {
         let html = serialize_doc(self.tree()?);
-        turbo_surf_render::run_with_dom(&html, script).map(Value::String)
+        turbo_surf_render::run_with_dom_and_options(
+            &html,
+            script,
+            turbo_surf_render::PageSessionOptions {
+                identity: Some(self.render_identity()?),
+                timezone: self.timezone.get(),
+                ..Default::default()
+            },
+        )
+        .map(Value::String)
     }
 
     // Run JS that mutates the DOM; reload the session from the hydrated result and
@@ -1659,10 +1864,7 @@ impl Session {
     // touched + which reads came back undefined — i.e. what an anti-bot check read
     // and what we still need to shim. Recon, not a render (the page isn't mutated).
     async fn probe(&mut self) -> Result<Value, String> {
-        let html = serialize_doc(self.tree()?);
-        let script = self.page_script().await;
-        let report = turbo_surf_render::probe_globals(&html, &script)?;
-        serde_json::to_value(report).map_err(|e| e.to_string())
+        crate::strategy_probe::probe(self).await
     }
 
     // EXPERIMENTAL: reconstruct an Akamai sensor from the live page. Find the
@@ -1699,10 +1901,14 @@ impl Session {
         }
         let script_hash = format!("{:016x}", fnv_hex(&script_body));
         // What the script reads — the shim surface to satisfy.
-        let probe = turbo_surf_render::probe_globals("<html><body></body></html>", &script_body)
-            .ok()
-            .map(|r| r.shim_needed)
-            .unwrap_or_default();
+        let probe =
+            crate::strategy_probe::probe_program(self, "<html><body></body></html>", &script_body)
+                .await
+                .ok()
+                .and_then(|report| {
+                    serde_json::from_value::<Vec<String>>(report["shim_needed"].clone()).ok()
+                })
+                .unwrap_or_default();
         // A candidate sensor per stored version, seeded by the script hash.
         let input = SensorInput {
             user_agent: self.ua.clone().unwrap_or_default(),
@@ -1818,8 +2024,9 @@ impl Session {
         } else {
             overrides.to_string()
         };
-        turbo_surf_render::set_fingerprint(&json);
+        turbo_surf_render::RenderIdentity::new(self.ua.as_deref(), Some(&json))?;
         self.fingerprint = json.clone();
+        self.sidecar.clear_headers();
         Ok(json!({ "ok": true, "fingerprint": overrides.clone() }))
     }
 
@@ -1836,6 +2043,92 @@ impl Session {
         Ok(json!({ "viewport": { "width": self.viewport.width, "height": self.viewport.height } }))
     }
 
+    /// Set or clear a per-session proxy override (#628). The URL is validated
+    /// with the same rules as `TURBO_SURF_PROXY` (http/https/socks4/socks5/
+    /// socks5h, host present, no query/fragment/userinfo in path). Enforcement
+    /// reaches both the native transport and the render tier because every
+    /// HTTP client flows through the session's `ClientHints`. An empty object
+    /// or `{"proxy": null}` clears the override and falls back to the process
+    /// env default.
+    fn set_proxy(&mut self, args: &Value) -> Result<Value, String> {
+        if !args.is_object() {
+            return Err("set_proxy: arguments must be an object".into());
+        }
+        let value = match args.get("proxy") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(url)) if url.is_empty() => None,
+            Some(Value::String(url)) => Some(url.as_str()),
+            Some(_) => {
+                return Err("set_proxy: proxy must be a string or null".into());
+            }
+        };
+        self.client_hints
+            .set_proxy_override(value)
+            .map_err(|error| format!("set_proxy: {error}"))?;
+        Ok(json!({
+            "proxy": self.client_hints.proxy_override_label(),
+            "active": self.client_hints.proxy_override_label().is_some(),
+        }))
+    }
+
+    /// Wire the already-built browser-emulation surface to a single MCP tool.
+    /// Timezone is pinned at session boot (and moved by `set_timezone`); every
+    /// other knob flows through `BrowserStorage::configure_emulation`.
+    fn set_emulation(&mut self, args: &Value) -> Result<Value, String> {
+        if !args.is_object() {
+            return Err("set_emulation: arguments must be an object".into());
+        }
+        if args.get("timezone").is_some() {
+            return Err(
+                "set_emulation: timezone is pinned at session boot; use set_timezone".into(),
+            );
+        }
+        // The render-side BrowserEmulation is a strict schema: forward only
+        // the fields it knows so an invalid key fails fast instead of being
+        // silently dropped.
+        let known = [
+            "colorScheme",
+            "reducedMotion",
+            "forcedColors",
+            "locale",
+            "geolocation",
+            "permissions",
+            "extraHTTPHeaders",
+            "httpCredentials",
+            "animations",
+        ];
+        let mut emulation = serde_json::Map::new();
+        for (key, value) in args.as_object().unwrap() {
+            if key == "offline" {
+                continue;
+            }
+            if !known.contains(&key.as_str()) {
+                return Err(format!("set_emulation: unknown field '{key}'"));
+            }
+            emulation.insert(key.clone(), value.clone());
+        }
+        let payload = Value::Object(emulation).to_string();
+        self.browsing_storage
+            .configure_emulation(&payload)
+            .map_err(|error| format!("set_emulation: {error}"))?;
+        if let Some(offline) = args.get("offline") {
+            let offline = offline
+                .as_bool()
+                .ok_or("set_emulation: offline must be a boolean")?;
+            self.client_hints.network_conditions().set_offline(offline);
+        }
+        Ok(self.emulation_status())
+    }
+
+    /// Report the currently applied emulation state. HTTP credentials are
+    /// reported as a masked object by the render-tier snapshot — the password
+    /// is not echoed.
+    fn emulation_status(&self) -> Value {
+        let mut snapshot = self.browsing_storage.emulation_snapshot();
+        snapshot["offline"] = json!(self.client_hints.network_conditions().is_offline());
+        snapshot
+    }
+
     // Render an HTML snapshot into an image (no browser). `snapshot` selects a
     // hydration-trail entry (index into the rendered-DOM history); omitted =
     // the current page. `format` is "png" (default) or "svg". `width`/`height`
@@ -1845,6 +2138,41 @@ impl Session {
     // cascaded, unless `{ external_css: false }`. PNG comes back base64 (MCP
     // transports JSON text), SVG as the document string.
     async fn screenshot(&mut self, args: &Value) -> Result<Value, String> {
+        self.screenshot_capture(args, |html, css, vp, images, options| {
+            let scaled = capture_tools::pixel_size(vp.width, vp.height, options.device_scale)?;
+            match arg_str(args, "format").unwrap_or("png") {
+            "svg" => {
+                let svg = raster::screenshot_svg_with_options(html, css, vp, images, options)?;
+                Ok(json!({
+                    "format": "svg", "mimeType": "image/svg+xml",
+                    "width": scaled[0], "height": svg_height(&svg).unwrap_or(scaled[1]), "svg": svg,
+                }))
+            }
+            "png" => {
+                let png = raster::screenshot_png_with_options(html, css, vp, images, options)?;
+                let (w, h) = png_dims(&png).unwrap_or((scaled[0], scaled[1]));
+                Ok(json!({
+                    "format": "png", "mimeType": "image/png",
+                    "width": w, "height": h, "base64": BASE64.encode(&png),
+                }))
+            }
+            other => Err(format!("screenshot: unknown format '{other}' (png|svg)")),
+        }
+        })
+        .await
+    }
+
+    async fn screenshot_capture<T>(
+        &mut self,
+        args: &Value,
+        capture: impl FnOnce(
+            &str,
+            &str,
+            raster::Viewport,
+            &raster::ImageAssets,
+            &raster::ScreenshotOptions<'_>,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
         let (html, canvases) = match args.get("snapshot").and_then(Value::as_u64) {
             Some(i) => {
                 let html = self.dom_history.get(i as usize).cloned().ok_or_else(|| {
@@ -1880,6 +2208,8 @@ impl Session {
                 vp.width, vp.height
             ));
         }
+        let device_scale = capture_tools::device_scale(args)?;
+        capture_tools::pixel_size(vp.width, vp.height, device_scale)?;
         let want_css = args
             .get("external_css")
             .and_then(Value::as_bool)
@@ -1889,7 +2219,16 @@ impl Session {
         } else {
             Vec::new()
         };
-        let css: String = sheets.iter().map(|(_, body)| format!("{body}\n")).collect();
+        let mut css: String = sheets.iter().map(|(_, body)| format!("{body}\n")).collect();
+        // #634: turbo-dom-layout does not yet resolve the UA Canvas/CanvasText
+        // keywords against color-scheme, so a page that leaves the root bg to
+        // the UA always paints white. Prepend a UA-style default when the
+        // caller requested dark emulation so the screenshot background and
+        // the computed root style actually follow the scheme. Author styles
+        // still win on specificity.
+        if self.browsing_storage.emulation_snapshot()["colorScheme"].as_str() == Some("dark") {
+            css = format!("html{{background:#121212;color:#ffffff;}}\n{css}");
+        }
         // `<img>` + `background-image` bytes, fetched over the session client
         // (impersonation + cookies apply), unless `{ images: false }`.
         let want_images = args.get("images").and_then(Value::as_bool).unwrap_or(true);
@@ -1921,27 +2260,14 @@ impl Session {
             });
         let mut options = raster::ScreenshotOptions::default();
         options.full_page = full_page;
+        options.device_scale = device_scale;
         options.fonts = fonts.as_ref();
         options.idl_states = idl_states.as_ref();
         options.canvases = (!canvases.is_empty()).then_some(canvases.as_ref());
-        match arg_str(args, "format").unwrap_or("png") {
-            "svg" => {
-                let svg = raster::screenshot_svg_with_options(&html, &css, vp, &images, &options)?;
-                Ok(json!({
-                    "format": "svg", "mimeType": "image/svg+xml",
-                    "width": vp.width, "height": svg_height(&svg).unwrap_or(vp.height), "svg": svg,
-                }))
-            }
-            "png" => {
-                let png = raster::screenshot_png_with_options(&html, &css, vp, &images, &options)?;
-                let (w, h) = png_dims(&png).unwrap_or((vp.width, vp.height));
-                Ok(json!({
-                    "format": "png", "mimeType": "image/png",
-                    "width": w, "height": h, "base64": BASE64.encode(&png),
-                }))
-            }
-            other => Err(format!("screenshot: unknown format '{other}' (png|svg)")),
-        }
+        options.media = self
+            .browsing_storage
+            .screenshot_media_for_sources(&html, &css, vp.width, vp.height)?;
+        capture(&html, &css, vp, &images, &options)
     }
 
     // Fetch the page's `<link rel="stylesheet">` sheets and concatenate their
@@ -2068,6 +2394,7 @@ impl Session {
         destination: Destination,
     ) -> Result<Vec<u8>, String> {
         self.requests.push(url.to_string());
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let storage_effects = self.browsing_storage.response_storage_effects();
         let opts = FetchOptions {
@@ -2082,8 +2409,9 @@ impl Session {
                     RequestMode::NoCors
                 },
             )),
-            client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            client_hints: Some(&hints),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -2109,10 +2437,16 @@ impl Session {
             },
             "solver": self.solver.as_ref().map(|s| s.name()),
             "poolSize": fingerprint::pool_size(),
+            "timezone": self.timezone_status,
             "renderFingerprintOverrides": if self.fingerprint.is_empty() {
                 json!({})
             } else {
                 serde_json::from_str(&self.fingerprint).unwrap_or(json!({}))
+            },
+            "emulation": self.emulation_status(),
+            "proxy": {
+                "override": self.client_hints.proxy_override_label(),
+                "active": self.client_hints.proxy_override_label().is_some(),
             },
         })
     }
@@ -2135,6 +2469,7 @@ impl Session {
         destination: Destination,
     ) -> Result<turbo_surf_core::net::FetchResult, String> {
         self.requests.push(url.to_string());
+        let hints = self.profile_hints();
         let profile = self.profile_for(url);
         let storage_effects = self.browsing_storage.response_storage_effects();
         let opts = FetchOptions {
@@ -2149,8 +2484,9 @@ impl Session {
                     RequestMode::Cors
                 },
             )),
-            client_hints: Some(&self.client_hints),
-            headers: self.request_headers(),
+            client_hints: Some(&hints),
+            headers: self.request_headers_for(url),
+            now: sidecar_tools::now_ms(),
             jar: Some(&mut self.jar),
             profile: Some(&profile),
             ..Default::default()
@@ -2158,6 +2494,95 @@ impl Session {
         fetch_html(url, opts)
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod timezone_integration_tests {
+    use super::*;
+
+    #[test]
+    fn timezone_tool_is_advertised_once_without_document_addressing() {
+        let advertised = tools();
+        let matches: Vec<_> = advertised["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|tool| tool["name"] == "set_timezone")
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(*matches[0], timezone_tools::schema());
+        assert_eq!(
+            matches[0]["inputSchema"]["properties"]["target"],
+            Value::Null
+        );
+        assert_eq!(
+            matches[0]["inputSchema"]["properties"]["frame"],
+            Value::Null
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn fresh_status_uses_native_default_and_new_named_sessions_do_not_inherit_override() {
+        let mut root = Session::new();
+        let initial = call_tool(&mut root, "stealth_status", &json!({}))
+            .await
+            .unwrap();
+        assert!(!initial["timezone"]["timezone"].as_str().unwrap().is_empty());
+        assert_eq!(initial["timezone"]["scope"], "isolate");
+        assert_ne!(initial["timezone"]["source"], "explicit");
+        assert_eq!(root.timezone_status.as_ref(), Some(&initial["timezone"]));
+        call_tool(&mut root, "set_timezone", &json!({"timezone":"UTC"}))
+            .await
+            .unwrap();
+        call_tool(&mut root, "session_create", &json!({"name":"fresh"}))
+            .await
+            .unwrap();
+        let named = call_tool(
+            &mut root,
+            "stealth_status",
+            &json!({"session_name":"fresh"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(named["timezone"], initial["timezone"]);
+        assert!(root.named_sessions["fresh"].timezone.get().is_none());
+        assert_eq!(root.timezone.get().as_deref(), Some("UTC"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn static_eval_sets_timezone_without_running_authored_scripts() {
+        let mut session = Session::new();
+        session.load(
+            "https://timezone.test/",
+            "<body><script>throw Error('authored scripts must stay inert')</script></body>",
+        );
+        call_tool(
+            &mut session,
+            "set_timezone",
+            &json!({"timezone":"America/New_York"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            session
+                .eval_js("new Date('2026-01-01T00:00:00Z').getTimezoneOffset()")
+                .unwrap(),
+            json!("300")
+        );
+        call_tool(
+            &mut session,
+            "set_timezone",
+            &json!({"timezone":"Asia/Kolkata"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            session
+                .eval_js("new Date('2026-01-01T00:00:00Z').getTimezoneOffset()")
+                .unwrap(),
+            json!("-330")
+        );
     }
 }
 
@@ -2456,7 +2881,17 @@ async fn tool_run_playwright(session: &mut Session, args: &Value) -> Result<Valu
         PLAYWRIGHT_PRELUDE,
         script,
     );
-    let out = turbo_surf_render::eval_async(&html, &base, &program).await?;
+    let out = turbo_surf_render::eval_async_with_options(
+        &html,
+        &base,
+        &program,
+        turbo_surf_render::PageSessionOptions {
+            identity: Some(session.render_identity()?),
+            timezone: session.timezone.get(),
+            ..Default::default()
+        },
+    )
+    .await?;
     serde_json::from_str(&out).map_err(|e| format!("run_playwright: bad result ({e}); raw={out}"))
 }
 
@@ -3326,8 +3761,15 @@ async fn probe_mint(url: &str) -> Result<Value, String> {
     let script = tmp.page_script().await;
     let ua = profile.user_agent.clone();
     let (report, storage) =
-        turbo_surf_render::probe_page_async(&res.html, &res.final_url, &ua, "", &script, 8000)
-            .await?;
+        turbo_surf_render::probe_page_async_with_options(
+            &res.html, &res.final_url, &ua, "", &script, 8000,
+            turbo_surf_render::PageSessionOptions {
+                identity: Some(Arc::new(turbo_surf_render::RenderIdentity::new(
+                    Some(&ua), Some(&json!({"chromeMajor": profile.chrome_major, "fullVersion": profile.full_version}).to_string()),
+                )?)),
+                ..Default::default()
+            },
+        ).await?;
     let earned = earned_cookie_names(&storage);
     let minted_enid = earned.iter().any(|n| n == enid::ENID_NAME);
     strace!(
@@ -3425,20 +3867,27 @@ async fn browserless_serp(strategy: &Strategy, home: &str, query: &str) -> Resul
     //    jar), so any in-isolate cookie refresh happens on top of the trusted session.
     //    Push the wire profile's version into the render navigator so userAgentData
     //    (brands + fullVersionList) is coherent with the UA/sec-ch-ua we sent on the wire.
-    turbo_surf_render::set_fingerprint(
-        &json!({ "chromeMajor": profile.chrome_major, "fullVersion": profile.full_version })
-            .to_string(),
-    );
+    let render_identity = Arc::new(turbo_surf_render::RenderIdentity::new(
+        Some(&ua),
+        Some(
+            &json!({ "chromeMajor": profile.chrome_major, "fullVersion": profile.full_version })
+                .to_string(),
+        ),
+    )?);
     let mut tmp = Session::new();
     tmp.load(home, &home_html);
     let script = tmp.page_script().await;
-    let (_report, storage_out) = turbo_surf_render::probe_page_async(
+    let (_report, storage_out) = turbo_surf_render::probe_page_async_with_options(
         &home_html,
         home,
         &ua,
         &jar.storage_state(),
         &script,
         8000,
+        turbo_surf_render::PageSessionOptions {
+            identity: Some(render_identity),
+            ..Default::default()
+        },
     )
     .await?;
     for c in serde_json::from_str::<Vec<enid::EnidCookie>>(&storage_out).unwrap_or_default() {
@@ -3516,6 +3965,9 @@ async fn browser_fetch_serp_cmd(
     headless: Option<bool>,
 ) -> Result<String, String> {
     use tokio::io::AsyncWriteExt;
+    if turbo_surf_core::network_policy::configured() {
+        return Err("External browser sidecars are disabled by host network policy".into());
+    }
     let mut parts = cmd.split_whitespace();
     let prog = parts
         .next()
@@ -3660,6 +4112,9 @@ fn tool_search_reset_strategy(session: &mut Session, args: &Value) -> Result<Val
 // setup script; `dir` overrides its location (default `scripts/browser-sidecar`,
 // relative to the process cwd). Returns the script output + the env var to export.
 async fn tool_setup_browser(args: &Value) -> Result<Value, String> {
+    if turbo_surf_core::network_policy::configured() {
+        return Err("External browser sidecars are disabled by host network policy".into());
+    }
     let dir = arg_str(args, "dir").unwrap_or("scripts/browser-sidecar");
     let script = format!("{dir}/setup.sh");
     if !std::path::Path::new(&script).exists() {
@@ -3713,10 +4168,9 @@ pub fn tools() -> Value {
             "Read session diagnostic events incrementally → {events: \
              [{cursor,kind,target?,atSecs,body?}], nextCursor}. Pass the \
              returned nextCursor as `after` on the next call to only receive \
-             later events. Cursors never recycle inside a session. Minimum \
-             scaffolding for #524 — today emits `target.closed`; full \
-             console / pageerror / network / dialog capture is deferred \
-             follow-up. Buffer is capped and oldest-first-evicted",
+             later events. Owned console/pageerror/dialog/network diagnostics \
+             remain readable while a dialog waits; credentials and bodies are \
+             redacted. Bounded oldest-first history reports cursor gaps",
         ),
         (
             "events_clear",
@@ -3969,7 +4423,7 @@ pub fn tools() -> Value {
              vendor, languages, hardwareConcurrency, deviceMemory, chromeMajor, \
              connection, userAgentData, screen, devicePixelRatio). {} resets.",
         ),
-        ("set_mode", "Set JS render mode (no-js | fast | secure), optionally animations (enabled | disabled) for future render sessions"),
+        ("set_mode", "Set JS render mode (no-js | fetch | fast | secure | js | render | auto). Auto probes each navigation; allowBrowser explicitly opts into an already provisioned sidecar. Optional animations enabled or disabled."),
         (
             "render",
             "Run the page's own scripts (or a given script) + re-render",
@@ -4005,6 +4459,27 @@ pub fn tools() -> Value {
             "Set the default layout viewport (width/height px) used by screenshot",
         ),
         (
+            "set_proxy",
+            "Set or clear a per-session proxy override. Accepts http://, \
+             https://, socks4://, socks5:// or socks5h:// URLs with optional \
+             basic-auth userinfo (SOCKS proxy auth is unsupported). Call with \
+             `{}` or `{\"proxy\":null}` to clear and fall back to the process \
+             `TURBO_SURF_PROXY` default. Enforcement reaches both the native \
+             transport and the render tier. Reported (credentials stripped) \
+             in `stealth_status`.",
+        ),
+        (
+            "set_emulation",
+            "Wire the built browser-emulation surface: colorScheme \
+             (light|dark|no-preference), reducedMotion (reduce|no-preference), \
+             locale (sets Accept-Language and navigator.language), geolocation \
+             {latitude, longitude, accuracy?}, permissions [{origin?, \
+             permissions:[]}], extraHTTPHeaders {name:value}, httpCredentials \
+             {username,password,origin?}, and offline (bool). Any omitted field \
+             clears that preference. Timezone is pinned at session boot and \
+             changed by set_timezone, not here. Returns the resulting state.",
+        ),
+        (
             "set_bypass_consent",
             "Toggle consent-wall bypass (google/youtube 'before you continue' \
              interstitial). On by default: seeds the consent cookie so the real \
@@ -4036,11 +4511,23 @@ pub fn tools() -> Value {
              same as other frame reads; indexedDB_summary is the static-render \
              surface, null on the live read)",
         ),
+        ("network_policy", "Configure immutable session host rules and independent default-off tracker blocking"),
         ("session_create", "Create isolated named session"),
         ("session_delete", "Delete named session"),
-        ("session_list", "List named sessions"),
+        (
+            "session_list",
+            "List named sessions and report the at-rest encryption posture \
+             (algorithm, whether the key came from the host env var or was \
+             auto-generated on first use)",
+        ),
         ("session_checkpoint", "Save encrypted checkpoint for explicit origins"),
         ("session_restore", "Restore verified checkpoint into named session"),
+        (
+            "checkpoint_clean",
+            "Delete checkpoint files older than `olderThanDays` (1-3650). \
+             Keeps the auto-generated key file. Returns the deleted and kept \
+             counts",
+        ),
         ("checkpoint_delete", "Delete encrypted checkpoint"),
         ("set_cookie", "Add a cookie to the jar"),
         ("set_extra_headers", "Set extra request headers"),
@@ -4237,8 +4724,33 @@ pub fn tools() -> Value {
         .collect();
     retained_tools::schemas(&mut list);
     artifact_tools::schemas(&mut list);
+    dialog_tools::schemas(&mut list);
+    wait_tools::schemas(&mut list);
+    element_inspect::schemas(&mut list);
+    performance_tools::schemas(&mut list);
+    network_tools::schemas(&mut list);
+    init_scripts::schemas(&mut list);
+    target_address::schemas(&mut list);
+    target_tools::schemas(&mut list);
+    opening_control::schemas(&mut list);
+    clipboard_tools::schemas(&mut list);
+    crawl_tools::schemas(&mut list);
+    input_tools::schemas(&mut list);
+    visual_diff::schemas(&mut list);
+    capture_tools::schemas(&mut list);
+    annotated_screenshot::schemas(&mut list);
+    locator_tools::schemas(&mut list);
+    storage_tools::schemas(&mut list);
     storage_inspect::schemas(&mut list); // ===== storage_inspect frame addressing (#578) =====
+    snapshot_shape::schemas(&mut list);
+    a11y_audit::schemas(&mut list);
     list_scripts::schemas(&mut list); // ===== list_scripts nested frames (#581) =====
+    sidecar_tools::schemas(&mut list);
+    list.push(json!({"name":"detect_strategy","description":"Probe this session with a native fetch and bounded real JS render. Browser mint requires explicit allowBrowser opt-in and an already provisioned sidecar.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"allowBrowser":{"type":"boolean","default":false},"probe":{"type":"boolean","default":true},"deadlineMs":{"type":"integer","minimum":1,"maximum":120000}}}}));
+    list.push(json!({"name":"strategy_verdict","description":"Return the last cached per-host detect_strategy verdict for a URL (defaults to the current page). Read-only: no navigation, no probing, no network traffic.","inputSchema":{"type":"object","properties":{"url":{"type":"string"}}}}));
+    network_config::schemas(&mut list);
+    list.push(timezone_tools::schema());
+    list.push(layer_stack_tools::schema());
     json!({ "tools": list })
 }
 
@@ -4289,7 +4801,15 @@ fn call_sync_session_tool(
 ) -> Option<Result<Value, String>> {
     let out = match name {
         "set_user_agent" => {
-            session.ua = Some(arg_str(args, "value").unwrap_or("").to_string());
+            let user_agent = arg_str(args, "value").unwrap_or("").to_string();
+            if let Err(error) = turbo_surf_render::RenderIdentity::new(
+                Some(&user_agent),
+                (!session.fingerprint.is_empty()).then_some(session.fingerprint.as_str()),
+            ) {
+                return Some(Err(error));
+            }
+            session.ua = Some(user_agent);
+            session.sidecar.clear_headers();
             json!({ "ok": true })
         }
         "set_mode" => {
@@ -4310,7 +4830,11 @@ fn call_sync_session_tool(
         }
         "stealth_status" => session.stealth_status(),
         "set_fingerprint" => {
-            return Some(session.set_fingerprint(args.get("overrides").unwrap_or(args)));
+            return Some(
+                session
+                    .set_fingerprint(args.get("overrides").unwrap_or(args))
+                    .inspect(|_| session.sidecar.clear_headers()),
+            );
         }
         "latest_dom" => json!(session.dom_history.last()),
         "dom_history" => json!(session.dom_history),
@@ -4403,33 +4927,72 @@ async fn refresh_checkpoint(session: &mut Session, name: &str, args: &Value) -> 
 
 /// Run a tool by name, returning its result value (the caller wraps it in the
 /// MCP `content` envelope).
-pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
+pub fn call_tool<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Value, String>> + 'a>> {
+    // Keep every tool's future state out of callers that also enter V8 directly.
+    Box::pin(async move {
+        network_config::validate_tool(name, args)?;
+        if !matches!(name, "session_create" | "session_restore") {
+            network_config::apply(selected_tool_session(session, args)?, args)?;
+        }
+        if name == "network_policy" {
+            return Ok(network_config::status(selected_tool_session(
+                session, args,
+            )?));
+        }
+        if name == "set_timezone" {
+            return timezone_tools::call(selected_tool_session(session, args)?, args).await;
+        }
+        if name == "stealth_status" {
+            let session = selected_tool_session(session, args)?;
+            session.refresh_timezone_status().await?;
+            return Ok(session.stealth_status());
+        }
+        let access = match args.get("session_name") {
+            Some(selected) => session
+                .named_sessions
+                .get(selected.as_str().ok_or("session_name must be a string")?)
+                .ok_or("unknown session")?
+                .client_hints
+                .network_conditions()
+                .access(),
+            None => session.client_hints.network_conditions().access(),
+        };
+        let operation = Box::pin(call_tool_inner(session, name, args));
+        turbo_surf_core::network_policy::scope(access, operation).await
+    })
+}
+
+async fn call_tool_inner(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     refresh_checkpoint(session, name, args).await?;
-    if let Some(result) = named_sessions::command(session, name, args) {
+    if let Some(result) = call_session_control(session, name, args).await {
         return result;
     }
-    let session = if let Some(selected) = args.get("session_name") {
-        let selected = selected.as_str().ok_or("session_name must be a string")?;
-        session
-            .named_sessions
-            .get_mut(selected)
-            .ok_or("unknown session")?
-    } else {
-        session
-    };
+    let session = selected_tool_session(session, args)?;
+    if let Some(result) = call_strategy_tools(session, name, args).await {
+        return result;
+    }
     session.reap_favicon().await;
     session.prepare_file_state(name).await?;
+    let normalized = target_address::normalize(session, name, args)?;
+    let args = &normalized;
     if let Some(result) = snapshot_tools::call(session, name, args).await {
         return result;
     }
     let resolved;
     let args = if args.get("ref").is_some() {
-        resolved = snapshot_tools::resolve_args(session, args).await?;
+        resolved = resolve_tool_reference(session, args).await?;
         &resolved
     } else {
         args
     };
-    if let Some(result) = artifact_tools::call(session, name, args).await {
+    if let Some(result) = storage_dispatch::before_live(session, name, args).await {
+        return result;
+    }
+    if let Some(result) = call_live_features(session, name, args).await {
         return result;
     }
     if let Some(result) = retained_tools::call(session, name, args).await {
@@ -4439,6 +5002,117 @@ pub async fn call_tool(session: &mut Session, name: &str, args: &Value) -> Resul
         return res;
     }
     boxed_tool_call(session, name, args).await
+}
+
+fn call_session_control<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> futures_util::future::LocalBoxFuture<'a, Option<Result<Value, String>>> {
+    Box::pin(async move {
+        if let Some(result) = named_sessions::command(session, name, args) {
+            return Some(result);
+        }
+        if dialog_tools::handles(name) {
+            return Some(session.dialog_access().call(name, args));
+        }
+        if opening_control::handles(name) {
+            return Some(session.opening_access().call(name, args).await);
+        }
+        None
+    })
+}
+
+// Box this dispatch so native JS starts on a shallow poll stack.
+fn call_strategy_tools<'a>(
+    session: &'a mut Session,
+    name: &'a str,
+    args: &'a Value,
+) -> futures_util::future::LocalBoxFuture<'a, Option<Result<Value, String>>> {
+    Box::pin(async move {
+        match name {
+            "set_mode" if args["mode"] == "auto" => Some(auto_mode::set(session, args).await),
+            "detect_strategy" | "mint_cookie" => {
+                if ["target", "frame", "ref", "document_generation"]
+                    .iter()
+                    .any(|key| args.get(key).is_some())
+                {
+                    return Some(Err(
+                        "Crawl strategy and mint tools are session-wide; omit document addresses"
+                            .into(),
+                    ));
+                }
+                Some(if name == "detect_strategy" {
+                    strategy_tools::detect(session, args).await
+                } else {
+                    sidecar_tools::mint(session, args).await
+                })
+            }
+            "inspect_browser_sidecar" => Some(sidecar_tools::inspect(session, args)),
+            "strategy_verdict" => Some(strategy_tools::verdict(session, args)),
+            "provision_browser_sidecar" => Some(Err(
+                "provision_browser_sidecar requires an MCP task-augmented tools/call".into(),
+            )),
+            _ => None,
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "strategy_dispatch_tests.rs"]
+mod strategy_dispatch_tests;
+
+fn selected_tool_session<'a>(
+    session: &'a mut Session,
+    args: &Value,
+) -> Result<&'a mut Session, String> {
+    match args.get("session_name") {
+        Some(selected) => session
+            .named_sessions
+            .get_mut(selected.as_str().ok_or("session_name must be a string")?)
+            .ok_or_else(|| "unknown session".into()),
+        None => Ok(session),
+    }
+}
+
+async fn resolve_tool_reference(session: &mut Session, args: &Value) -> Result<Value, String> {
+    match locator_tools::resolve_args(session, args).await? {
+        Some(resolved) => Ok(resolved),
+        None => snapshot_tools::resolve_args(session, args).await,
+    }
+}
+
+async fn call_live_features(
+    session: &mut Session,
+    name: &str,
+    args: &Value,
+) -> Option<Result<Value, String>> {
+    match name {
+        name if target_address::handles(name) => {
+            Some(target_address::run(session, name, args).await)
+        }
+        name if target_tools::handles(name) => Some(target_tools::run(session, name, args).await),
+        name if clipboard_tools::handles(name) => Some(clipboard_tools::run(session, args).await),
+        name if input_tools::handles(name) => Some(input_tools::run(session, name, args).await),
+        name if init_scripts::handles(name) => Some(init_scripts::run(session, name, args).await),
+        name if event_tools::handles(name) => Some(event_tools::run(session, name, args).await),
+        name if network_tools::handles(name) => Some(network_tools::run(session, name, args).await),
+        name if visual_diff::handles(name) => Some(visual_diff::run(session, name, args).await),
+        name if annotated_screenshot::handles(name, args) => {
+            Some(annotated_screenshot::run(session, args).await)
+        }
+        "get_by" => Some(locator_tools::run(session, args).await),
+        name if performance_tools::handles(name) => {
+            Some(performance_tools::run(session, args).await)
+        }
+        name if capture_tools::handles(name) => Some(capture_tools::run(session, name, args).await),
+        name if element_inspect::handles(name) => {
+            Some(element_inspect::run(session, name, args).await)
+        }
+        name if wait_tools::handles(name) => Some(wait_tools::run(session, name, args).await),
+        name if a11y_audit::handles(name) => Some(a11y_audit::run(session, args).await),
+        _ => None,
+    }
 }
 
 // Construct large dispatch state before polling it, so the construction frame
@@ -4528,6 +5202,8 @@ async fn call_async_tool(session: &mut Session, name: &str, args: &Value) -> Res
         "human_interact" => session.human_interact(args).await,
         "screenshot" => session.screenshot(args).await,
         "set_viewport" => session.set_viewport(args),
+        "set_emulation" => session.set_emulation(args),
+        "set_proxy" => session.set_proxy(args),
         "run_playwright" => tool_run_playwright(session, args).await,
         // --- session / network / bulk ---
         _ => call_network_or_read_tool(session, name, args).await,
@@ -4560,6 +5236,8 @@ async fn call_network_or_read_tool(
             serde_json::from_str(&body).map_err(|e| format!("invalid JSON: {e}"))
         }
         "robots_check" => tool_robots_check(session, args).await,
+        "crawl" if session.mode == "auto" => auto_crawl::crawl(session, args).await,
+        "batch" if session.mode == "auto" => auto_crawl::batch(session, args).await,
         "crawl" => tool_crawl(args).await,
         "batch" => tool_batch(args).await,
         _ => call_read_tool(session, name, args),
@@ -4779,6 +5457,7 @@ fn tool_set_headers(session: &mut Session, args: &Value) -> Result<Value, String
         .context_emulation_handle()
         .set_extra_http_headers(headers.clone())?;
     session.headers = headers;
+    session.sidecar.clear_headers();
     Ok(json!({ "ok": true }))
 }
 
@@ -4823,34 +5502,13 @@ async fn tool_robots_check(session: &Session, args: &Value) -> Result<Value, Str
     Ok(json!({ "url": url, "allowed": allowed }))
 }
 
-fn crawl_options(args: &Value) -> CrawlOptions {
-    let start = match args.get("start") {
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect(),
-        _ => arg_str(args, "url")
-            .map(|u| vec![u.to_string()])
-            .unwrap_or_default(),
-    };
-    let u = |k: &str, d: u64| args.get(k).and_then(Value::as_u64).unwrap_or(d);
-    CrawlOptions {
-        start,
-        max_pages: u("maxPages", 50) as usize,
-        max_depth: u("maxDepth", 3) as usize,
-        concurrency: u("concurrency", 4) as usize,
-        same_host_only: args
-            .get("sameHost")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        ..Default::default()
-    }
-}
-
 async fn tool_crawl(args: &Value) -> Result<Value, String> {
     let item_selector = arg_str(args, "itemSelector").map(str::to_string);
-    let nav = TurboNavigator::default().with_item_selector(item_selector);
-    let recs = run_crawl(crawl_options(args), std::sync::Arc::new(nav)).await;
+    let options = crawl_tools::options(args)?;
+    let nav = TurboNavigator::default()
+        .with_item_selector(item_selector)
+        .with_user_agent(Some(options.user_agent.clone()));
+    let recs = run_crawl(options, std::sync::Arc::new(nav)).await;
     let out: Vec<Value> = recs
         .iter()
         .map(|r| json!({ "url": r.url, "status": r.status, "title": r.title, "items": r.items, "error": r.error }))
@@ -4859,6 +5517,7 @@ async fn tool_crawl(args: &Value) -> Result<Value, String> {
 }
 
 async fn tool_batch(args: &Value) -> Result<Value, String> {
+    crawl_tools::reject_batch_policy(args)?;
     let urls: Vec<String> = args
         .get("urls")
         .and_then(Value::as_array)
@@ -4945,13 +5604,68 @@ async fn tools_call(session: &mut Session, params: &Value) -> Result<Value, Stri
     if !is_listed_tool(name) {
         return Err(format!("unknown tool: {name}"));
     }
-    // MCP content envelope: a single text block carrying the serialized result.
-    Ok(match call_tool(session, name, &args).await {
-        Ok(Value::String(s)) => json!({ "content": [{ "type": "text", "text": s }] }),
-        Ok(other) => json!({ "content": [{ "type": "text",
-            "text": serde_json::to_string(&other).unwrap_or_default() }] }),
-        Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
-    })
+    output_policy::process_policy()?;
+    if let Some(task) = params.get("task") {
+        if name != "provision_browser_sidecar" || !session.task_protocol {
+            return Err(
+                "Task support requires negotiated MCP 2025-11-25 and provision_browser_sidecar"
+                    .into(),
+            );
+        }
+        if !task.is_object() {
+            return Err("task must be an object".into());
+        }
+        let ttl = match task.get("ttl") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .ok_or("Task ttl must be an unsigned integer or null")?,
+            ),
+        };
+        network_config::validate_tool(name, &args)?;
+        let selected = selected_tool_session(session, &args)?;
+        network_config::apply(selected, &args)?;
+        return sidecar_tools::provision(selected, &args, ttl);
+    }
+    output_sources::begin(session, &args);
+    let result = call_tool(session, name, &args).await;
+    let origin = output_sources::finish(session, name, &args);
+    output_policy::tool_result(result, origin)
+}
+
+async fn tools_call_response(session: &mut Session, id: Value, params: &Value) -> Value {
+    if params.get("name").and_then(Value::as_str) == Some("provision_browser_sidecar")
+        && params.get("task").is_none()
+    {
+        return err(
+            id,
+            METHOD_NOT_FOUND,
+            "provision_browser_sidecar requires task augmentation",
+        );
+    }
+    if params.get("task").is_some_and(Value::is_object)
+        && (params["name"] != "provision_browser_sidecar" || !session.task_protocol)
+    {
+        return err(
+            id,
+            METHOD_NOT_FOUND,
+            "Task augmentation is unavailable for this tool or protocol",
+        );
+    }
+    match tools_call(session, params).await {
+        Ok(result) => ok(id, result),
+        Err(error) => err(id, INVALID_PARAMS, &error),
+    }
+}
+
+#[cfg(test)]
+#[path = "required_task_protocol_tests.rs"]
+mod required_task_protocol_tests;
+
+/// Validate process-wide output settings before accepting server requests.
+pub fn validate_output_policy() -> Result<(), String> {
+    output_policy::process_policy().map(|_| ())
 }
 
 /// Handle one JSON-RPC message, returning the response object (or `None` for a
@@ -4969,6 +5683,9 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
     let id = id?;
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
+    if let Some(response) = session.task_access().rpc(req).await {
+        return Some(response);
+    }
     Some(match method {
         "initialize" => {
             // Optional per-client profile override (#552), layered over the
@@ -4979,14 +5696,18 @@ pub async fn handle(session: &mut Session, req: &Value) -> Option<Value> {
             {
                 session.profile = tool_profile::Profile::parse(Some(selector));
             }
-            ok(id, initialize_result(session.profile))
+            session.task_protocol = params["protocolVersion"] == "2025-11-25";
+            let mut result = initialize_result(session.profile);
+            if session.task_protocol {
+                result["protocolVersion"] = json!("2025-11-25");
+                result["capabilities"]["tasks"] =
+                    json!({"list":{},"cancel":{},"requests":{"tools":{"call":{}}}});
+            }
+            ok(id, result)
         }
         "ping" => ok(id, json!({})),
         "tools/list" => ok(id, tool_profile::apply(tools(), session.profile)),
-        "tools/call" => match tools_call(session, &params).await {
-            Ok(r) => ok(id, r),
-            Err(e) => err(id, INVALID_PARAMS, &e),
-        },
+        "tools/call" => tools_call_response(session, id, &params).await,
         "resources/list" => ok(id, tool_profile::resources_list()),
         "resources/read" => match tool_profile::read(&params) {
             Ok(r) => ok(id, r),
@@ -5015,6 +5736,25 @@ mod tests {
 
     async fn call(s: &mut Session, name: &str, args: Value) -> Value {
         call_tool(s, name, &args).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn unsupported_screenshot_format_preserves_session_and_artifacts() {
+        let mut session = Session::new();
+        session.load("https://capture.invalid/", "<p>ready</p>");
+        let before = session.artifact_list();
+        let args = json!({"format":"gif","width":2,"height":3,"deviceScale":2,"external_css":false,"images":false,"fonts":false});
+        assert_eq!(
+            session.screenshot(&args).await.unwrap_err(),
+            "screenshot: unknown format 'gif' (png|svg)"
+        );
+        assert_eq!(session.url, "https://capture.invalid/");
+        assert_eq!(session.artifact_list(), before);
+        let image=session.screenshot(&json!({"format":"png","width":2,"height":3,"deviceScale":2,"external_css":false,"images":false,"fonts":false})).await.unwrap();
+        assert_eq!(
+            (image["width"].as_u64(), image["height"].as_u64()),
+            (Some(4), Some(6))
+        );
     }
 
     // ===== storage_inspect (#566) =====
@@ -7259,11 +7999,11 @@ mod tests {
             assert_eq!(event["target"], root_id);
         }
         // Non-array JSON short-circuits without touching the event log.
-        let before = s.event_log.len();
+        let before = s.events_read(None).0.len();
         s.capture_network_events("not-json");
         s.capture_network_events("{\"shape\":\"object\"}");
         s.capture_network_events(r#"[{"url":"https://x.test/missing-event"},{"event":42}]"#);
-        assert_eq!(s.event_log.len(), before);
+        assert_eq!(s.events_read(None).0.len(), before);
         // Pushing more than MAX_EVENTS entries evicts oldest-first.
         s.events_clear();
         let mut entries = Vec::with_capacity(MAX_EVENTS + 5);
@@ -7276,9 +8016,10 @@ mod tests {
         let big_snapshot = serde_json::Value::Array(entries).to_string();
         s.capture_network_events(&big_snapshot);
         // The log is capped at MAX_EVENTS and the earliest sequences are gone.
-        assert_eq!(s.event_log.len(), MAX_EVENTS);
+        assert_eq!(s.events_read(None).0.len(), MAX_EVENTS);
         let sequences: Vec<u64> = s
-            .event_log
+            .events_read(None)
+            .0
             .iter()
             .map(|event| event.body.as_ref().unwrap()["sequence"].as_u64().unwrap())
             .collect();
@@ -10927,8 +11668,211 @@ mod session_tool_tests {
         );
         FORCE_TRACE.with(|f| f.set(false));
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn color_scheme_emulation_applies_to_the_screenshot_canvas() {
+        let mut session = Session::new();
+        session.load(
+            "https://example.test/",
+            "<html><body style='margin:0'><p>page</p></body></html>",
+        );
+        let light = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        let light_svg = light["svg"].as_str().unwrap().to_owned();
+        assert!(
+            !light_svg.contains("#121212"),
+            "light screenshot must not inject the dark canvas default"
+        );
+        call(
+            &mut session,
+            "set_emulation",
+            json!({"colorScheme": "dark"}),
+        )
+        .await
+        .unwrap();
+        let dark = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        let dark_svg = dark["svg"].as_str().unwrap();
+        assert!(
+            dark_svg.contains("#121212") || dark_svg.contains("rgb(18,18,18)"),
+            "dark screenshot must carry the dark canvas default: {dark_svg}"
+        );
+        // Reset: a cleared emulation goes back to the light default.
+        call(&mut session, "set_emulation", json!({}))
+            .await
+            .unwrap();
+        let reset = call(
+            &mut session,
+            "screenshot",
+            json!({"format": "svg", "width": 32, "height": 32, "external_css": false}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reset["svg"].as_str().unwrap(), light_svg);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn set_proxy_stores_override_and_strips_credentials_in_status() {
+        let mut session = Session::new();
+        let initial = call(&mut session, "set_proxy", json!({})).await.unwrap();
+        assert_eq!(initial["active"], false);
+        assert_eq!(initial["proxy"], Value::Null);
+        // Valid proxy with basic-auth: stored and enforced.
+        let applied = call(
+            &mut session,
+            "set_proxy",
+            json!({"proxy": "http://alice:secret@proxy.test:3128"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(applied["active"], true);
+        let label = applied["proxy"].as_str().unwrap();
+        // Credentials must not appear in the reported label.
+        assert!(!label.contains("alice"));
+        assert!(!label.contains("secret"));
+        assert!(label.contains("proxy.test:3128"));
+        // stealth_status folds the same label in.
+        let status = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(status["proxy"]["active"], true);
+        assert_eq!(status["proxy"]["override"].as_str().unwrap(), label);
+        // Invalid URLs fail fast without changing state.
+        for bad in [
+            json!({"proxy": "ftp://proxy.test"}),
+            json!({"proxy": "socks5://user:pass@socks.test"}),
+            json!({"proxy": "not a url"}),
+            json!({"proxy": 1}),
+        ] {
+            assert!(
+                call_tool(&mut session, "set_proxy", &bad).await.is_err(),
+                "{bad}"
+            );
+        }
+        // Still holds the previous override after a rejected call.
+        let still = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(still["proxy"]["override"].as_str().unwrap(), label);
+        // Clear restores the fallback and invalidates the stored label.
+        let cleared = call(&mut session, "set_proxy", json!({"proxy": null}))
+            .await
+            .unwrap();
+        assert_eq!(cleared["active"], false);
+        assert_eq!(cleared["proxy"], Value::Null);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn set_emulation_wires_the_surface_and_reports_status() {
+        let mut session = Session::new();
+        let result = call(
+            &mut session,
+            "set_emulation",
+            json!({
+                "colorScheme": "dark",
+                "reducedMotion": "reduce",
+                "locale": "fr-FR",
+                "geolocation": {"latitude": 41.0, "longitude": -73.0, "accuracy": 7},
+                "permissions": [{"permissions": ["geolocation"]}],
+                "extraHTTPHeaders": {"X-Probe": "set"},
+                "httpCredentials": {"username": "alice", "password": "s3cret"},
+                "offline": true,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["colorScheme"], "dark");
+        assert_eq!(result["reducedMotion"], "reduce");
+        assert_eq!(result["locale"], "fr-FR");
+        assert_eq!(result["geolocation"]["latitude"], 41.0);
+        assert_eq!(result["extraHTTPHeaders"]["X-Probe"], "set");
+        // Credentials are reported masked — username only, no password echo.
+        assert_eq!(result["httpCredentials"]["configured"], true);
+        assert_eq!(result["httpCredentials"]["username"], "alice");
+        assert!(result["httpCredentials"].get("password").is_none());
+        assert_eq!(result["offline"], true);
+        // stealth_status now folds the same shape in.
+        let status = call(&mut session, "stealth_status", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(status["emulation"]["colorScheme"], "dark");
+        assert_eq!(status["emulation"]["offline"], true);
+        // Unknown field fails fast.
+        assert!(
+            call_tool(&mut session, "set_emulation", &json!({"bogusField": 1}))
+                .await
+                .is_err()
+        );
+        // Timezone is pinned at session boot and is a different tool.
+        assert!(
+            call_tool(&mut session, "set_emulation", &json!({"timezone": "UTC"}))
+                .await
+                .is_err()
+        );
+        // Clearing every known field returns the fields to their unset state;
+        // offline still toggles back to false.
+        let cleared = call(&mut session, "set_emulation", json!({"offline": false}))
+            .await
+            .unwrap();
+        assert_eq!(cleared["colorScheme"], Value::Null);
+        assert_eq!(cleared["reducedMotion"], Value::Null);
+        assert_eq!(cleared["locale"], Value::Null);
+        assert_eq!(cleared["offline"], false);
+    }
 }
 
 #[cfg(test)]
 #[path = "canvas_capture_tests.rs"]
 mod canvas_capture_tests;
+
+#[cfg(test)]
+#[path = "dialog_acceptance_tests.rs"]
+mod dialog_acceptance_tests;
+
+#[cfg(test)]
+#[path = "media_capture_tests.rs"]
+mod media_capture_tests;
+
+#[cfg(test)]
+mod storage_acceptance_tests;
+
+#[cfg(test)]
+mod output_sources_native_tests;
+
+#[cfg(test)]
+mod output_policy_workflow_tests;
+
+#[cfg(test)]
+mod network_policy_acceptance_tests;
+
+#[cfg(test)]
+mod network_control_policy_tests;
+
+#[cfg(test)]
+mod network_adapter_policy_tests;
+
+#[cfg(test)]
+mod snapshot_frames_acceptance_tests;
+
+#[cfg(test)]
+mod solver_handoff_tests;
+
+#[cfg(test)]
+#[path = "session_identity_cache_tests.rs"]
+mod session_identity_cache_tests;
+
+#[cfg(test)]
+#[path = "diagnostic_profile_gap_tests.rs"]
+mod diagnostic_profile_gap_tests;
+
+mod session_profiles;

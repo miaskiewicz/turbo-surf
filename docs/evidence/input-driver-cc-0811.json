@@ -1,0 +1,117 @@
+{
+  "base": "02daddd5a9ba08d10ac2c6ed469fccc190ae96aa",
+  "scope": "Four host-input function refactors and the default startup phase regression found by their targeted native tests. No new feature issue claimed complete.",
+  "sourceSha256": {
+    "package.json": "1c097840c9e569c47a1b9cb3cbd24cc485f243fe851d7cc9c21b1465c26594f5",
+    "rust/crates/turbo-surf-render/src/host_input.js": "acc54a2113327941a5ff6a4a6f930214d43e7a057f42056356f1aa342aa54339",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "2ca7993f62f2a9df80682282a9b1d247bcb5ff9ac269a1b85dce254488a07e6c",
+    "rust/crates/turbo-surf-render/src/session_init.rs": "66a83ef8efaf4e97971287d49e069008426e62b2ea74c999d84f1e84a737f324",
+    "harness/detection/input-guard-cc.test.mjs": "68cdb61ee69bb07f47dabb250c9c7878ce32c2208342e144375af8b01ca03d18",
+    "harness/detection/page-pointer-cc.test.mjs": "507c9f1955ef2140d10d5bb8829f5d45533f27f29f27fc64cfea9e5ff89e5b21",
+    "harness/detection/keyboard-default-cc.test.mjs": "85c43548fdaa93cb726b23c04bd9f20557e1a124d28f9f7d5c394d2ca8d8c71c",
+    "harness/detection/input-step-cc.test.mjs": "295a1afeb0c49539d118198722f5b07564d3d3665b4b1ca4aa121d733d20081f"
+  },
+  "tests": {
+    "nativePassed": 132,
+    "nativeCohorts": 12,
+    "nativeFailed": 0,
+    "nativeSkipped": 0,
+    "nodePassed": 32,
+    "nodeFailed": 0,
+    "nodeSkipped": 0,
+    "newNodeTests": 23
+  },
+  "authoredRustCoverage": {
+    "coveredLines": 38,
+    "mappedAuthoredLines": 39,
+    "coveredArms": 4,
+    "emittedAuthoredArms": 4
+  },
+  "rustUncovered": [
+    {
+      "file": "rust/crates/turbo-surf-render/src/session_init.rs",
+      "line": 178,
+      "behavior": "Error propagation from initial_hydration::begin within registered-script setup"
+    }
+  ],
+  "helperUnitCoverage": {
+    "guard": {
+      "functions": 3,
+      "coveredFunctions": 3,
+      "nonRootV8Blocks": 23,
+      "coveredNonRootV8Blocks": 23
+    },
+    "pointer": {
+      "pagePointerRanges": 18,
+      "coveredPagePointerRanges": 18,
+      "routePointerAtRanges": 11,
+      "coveredRoutePointerAtRanges": 11
+    },
+    "keyboard": {
+      "V8RangesIncludingFunctionRoots": 28,
+      "coveredV8RangesIncludingFunctionRoots": 28
+    },
+    "inputSteps": {
+      "functionRootsIncludingScript": 4,
+      "coveredFunctionRootsIncludingScript": 4,
+      "nonRootV8Blocks": 34,
+      "coveredNonRootV8Blocks": 34
+    }
+  },
+  "complexity": {
+    "rows": [
+      {
+        "name": "inputGuard",
+        "before": 17,
+        "after": 5
+      },
+      {
+        "name": "pagePointer",
+        "before": 18,
+        "after": 11
+      },
+      {
+        "name": "keydownDefault",
+        "before": 19,
+        "after": 12
+      },
+      {
+        "name": "input",
+        "before": 22,
+        "after": 15
+      }
+    ],
+    "scope": "AST classic metrics match the pinned oxlint baseline; actual complete configured max15 gate separately passes"
+  },
+  "checks": {
+    "fmt": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "biome": 0,
+    "oxlint": 0,
+    "rust-cc15": 0,
+    "renderLibClippy": 0,
+    "completeConfiguredJsCC15": 0
+  },
+  "startupContract": [
+    "Empty new init registry restores pre-603 setup timing; root legacy init script still executes under the existing hydration budget.",
+    "A nonempty new registry keeps document setup and parsed-frame registered callbacks under the owned execution budget.",
+    "Empty new registry can still run older legacy frame hooks during setup. This change preserves that existing contract, not a universal trusted-only phase."
+  ],
+  "limits": [
+    "Scoped emitted LLVM authored lines and arms only; no whole-workspace floor/function/performance claim.",
+    "JavaScript V8 block ranges are helper unit controls, not a claim of whole-driver line or native DOM coverage.",
+    "No deadlines or assertions widened; instrumented runs use the existing CI RUST_MIN_STACK=8388608.",
+    "Earlier R2/R3 startup failures and R4 cached non-fix are retained as diagnostics; only R6 is final accepted source.",
+    "No floor, limit or exclusion weakened. No publish, tag or PR."
+  ],
+  "localEvidence": ".evidence/surf-input-cc-20261221",
+  "evidenceSha256": {
+    "STARTUP-REVIEW.md": "48ca97de35fd92f99a1bdc484b71a1bb409639e50b5e5f88f6d9f70803f04adb",
+    "KEYBOARD-REVIEW.md": "d7a48efa18efe29200b3afa69307d92bd5e5d9bf3a2447147588417af8e99ff6",
+    "rust-r6/results.json": "e722926bf2f5d24d8a271086788dc66713012f8c687ca6c957c481837a92d322",
+    "rust-r6/coverage.json": "6fa40cdb6beadc75a5b2169f6d6904f1d32b66e3fd43bd889d9efec91f2ecfc3",
+    "unit-tests-final.log": "57963c83d09bb46eed50c807b22cd68b911a1b488b62669f5b809dc546551b94",
+    "fast-final/results.json": "ca86b3bc47cb554bc9d58d1879b0807f938a023b115fcc9e9103adc89d60d2d8"
+  }
+}

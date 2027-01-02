@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "issues": [645, 646, 647],
+  "base": "44b7bb5ae280170d9cbd7224e8cac707d8235986",
+  "validationState": "validated",
+  "scope": "Selected-session classic diagnostics, immutable render identity, and explicitly selected managed-browser profile plumbing; targeted source-bound validation only.",
+  "producer": "Published turbo-dom0.8.11, locked package graph and immutable SDK unchanged.",
+  "tests": {
+    "rustUnique": 216,
+    "rustExecutions": 216,
+    "rustPass": true,
+    "nodeUnitTests": 88,
+    "nodePass": true,
+    "actualMcpChromeRequests": 207,
+    "actualMcpChromePass": true
+  },
+  "coverage": {
+    "rust": {
+      "coveredLines": 1564,
+      "mappedAuthoredLines": 1569,
+      "linePercent": 99.68132568514977,
+      "coveredBranchArms": 283,
+      "emittedAuthoredArms": 294,
+      "branchArmPercent": 96.25850340136054,
+      "uncoveredLinesByFile": {
+        "rust/crates/turbo-surf-mcp/src/lib.rs": [3654, 3761],
+        "rust/crates/turbo-surf-mcp/src/sidecar_tools.rs": [335],
+        "rust/crates/turbo-surf-render/src/runtime.rs": [21632],
+        "rust/crates/turbo-surf-render/src/runtime_diagnostic.rs": [43]
+      },
+      "scope": "Authored LLVM-mapped Core/render/MCP production from the five executed objects."
+    },
+    "javascript": {
+      "coveredAuthoredLines": 325,
+      "mappedAuthoredLines": 325,
+      "coveredAuthoredArms": 146,
+      "mappedAuthoredArms": 146,
+      "embeddedManagedAndLegacyCopies": "byte-identical to canonical scripts; counted once"
+    },
+    "fullRepositoryOrPerCrateFloorClaim": false,
+    "floorsLimitsOrExclusionsChanged": false,
+    "bindingCompatibility": {
+      "path": "rust/crates/turbo-surf-napi/src/session.rs",
+      "sourceSha256": "c6b4e5bef69c1b7bdde7ec304199d38f421a1116d93c871e82078c1e330f5d99",
+      "diff": "diff --git a/rust/crates/turbo-surf-napi/src/session.rs b/rust/crates/turbo-surf-napi/src/session.rs\nindex ba3f0d18..7700d970 100644\n--- a/rust/crates/turbo-surf-napi/src/session.rs\n+++ b/rust/crates/turbo-surf-napi/src/session.rs\n@@ -1528,6 +1528,7 @@ impl Task for LiveOpenTask {\n                     response.metadata,\n                     None,\n                     PageSessionOptions {\n+                        identity: None,\n                         timezone: None,\n                         init_scripts: vec![],\n                         fetch_favicons,\n",
+      "scope": "One optional None initializer; preserves NAPI legacy identity behavior. No new runtime branch. Strict all-target NAPI Clippy passed. Not included in the Core/render/MCP executed coverage denominator."
+    }
+  },
+  "behaviorProof": [
+    "Native origin/cookie/storage reads match normal controls; HttpOnly, expiry, path and origin rules remain native. Diagnostic mutations and failed/canceled work never import live state.",
+    "Named identities use independent runtime/cache ownership; input validation is atomic and explicit defaults exclude process-global overrides.",
+    "Real sandboxed cached Chrome receives Rust-built registry/caller profile through direct and legacy paths; selected BYO remains selected and quiet auto mode grants no browser launch. Malformed profile, cancel, actual socket/profile retirement and existing EOF request-drain semantics pass."
+  ],
+  "limits": [
+    "Classic diagnostic only in this batch: module graphs642, effective base643 and native CSP admission644 remain open and explicitly unavailable.",
+    "Browser159/native158 remain distinct; profile certification stays false. Unsupported presentation fields and actual Accept-Language differences are reported; broader UA-CH coherence648 remains open.",
+    "Scoped macOSarm64 evidence; no Windows runtime, full-repository coverage or performance-speedup claim.",
+    "Five mapped production lines and eleven mapped branch arms remain unexecuted, including defensive races, serialization paths, closed-owner and missing-managed-registration guards; no exclusions added."
+  ],
+  "evidence": {
+    "root": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/diagnostic-profile-645-647-20261226",
+    "sourceInventorySha256": "cd2d8c078988fbf9a7125a80feae86078d5febe542bf424ce4f92f08f1984f05",
+    "testReceiptSha256": "b3af8d4b2ba820bd914e6913ec1590274be5fc94952e0f3ae04abe55acf96162",
+    "coverageSha256": "25382f7e2c7d2968c6d0dcfacfda5e1a841b68bac7fa2b77f18ef5f3dda90e76",
+    "javascriptCoverageSha256": "829ef71b36d1199c7b3e5f1bdcde936d7666b95f3c0faa7a7a60c9db5eeaabbe",
+    "browserPassSha256": "0832288851ff5318540983e7a37d6967a6b7ee256b2a594dbb6030c23d0128fc",
+    "actualMcpBinarySha256": "164ea02809262b8fcb62370a1a5e804735e3aa43a8b685686b18a6c8b5434cdc",
+    "runtimeReuseReceipt": "/Users/grzegorz/github-flux/turbo-surf/.evidence/diagnostic-profile-645-647-20261226/runtime-reuse-r4-gap-r1/RUNTIME-REUSE.json",
+    "sourceBindingSha256": "fc222618d40e5ff1184514e40eedd74da3a4083b94533c93bc217a37cd55abb6"
+  },
+  "validatedAt": "2026-12-29T15:55:57.722122+00:00",
+  "checks": {
+    "scopedCoreRenderMcpAllTargetClippy": "PASS",
+    "napiAllTargetClippy": "PASS",
+    "fmtBiomeOxlint": "PASS",
+    "complexityMax15": "PASS",
+    "versionsNoticesSingleV8Whitespace": "PASS",
+    "hashBoundReviewAndRuntimeReuse": "PASS"
+  }
+}

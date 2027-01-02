@@ -1,0 +1,189 @@
+{
+  "status": "VALIDATED_BEFORE_COMMIT",
+  "issues": [650, 654],
+  "base": "3952713c38cd7d1b69669464838e3ac22842b679",
+  "version": "0.8.11",
+  "scope": "Shared SOCKS4/5/5h native/browser/npm routing; supported custom fetch builder interface and sidecar cleanup regression.",
+  "tests": {
+    "uniqueScopedRust": 135,
+    "scopedRustExecutionsAcrossFeatureGraphs": 196,
+    "nodeUnitTests": 72,
+    "configuredBrowserRpcRequests": 39,
+    "npmLocalRouteCases": 5,
+    "fullRepositorySuite": false
+  },
+  "coverage": {
+    "coveredLines": 446,
+    "mappedAuthoredLines": 452,
+    "coveredArms": 85,
+    "emittedAuthoredArms": 90,
+    "linePercent": 98.67257,
+    "branchArmPercent": 94.44444,
+    "scope": "LLVM-mapped authored production Rust delta; no workspace/per-crate floor claim",
+    "remainingGaps": [
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_sidecar.rs",
+        "lines": [827],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-core/src/browser_sidecar_cleanup.rs",
+        "lines": [157, 158, 159, 216, 243],
+        "arms": [
+          {
+            "range": [104, 28, 104, 36],
+            "arm": "false"
+          },
+          {
+            "range": [153, 16, 153, 26],
+            "arm": "false"
+          },
+          {
+            "range": [242, 16, 242, 46],
+            "arm": "true"
+          },
+          {
+            "range": [246, 24, 246, 35],
+            "arm": "false"
+          },
+          {
+            "range": [267, 16, 267, 31],
+            "arm": "false"
+          }
+        ]
+      }
+    ]
+  },
+  "javascript": {
+    "sourceLinePercent": 100,
+    "sourceBranchPercent": 98.56,
+    "scope": "Canonical managed/legacy Node units; embedded assets match canonical bytes"
+  },
+  "checks": {
+    "strictClippyDefaultAndRustlsAllTargets": true,
+    "fmtBiomeLintCC15VersionsSingleV8WhitespaceNotices": true,
+    "crateLocalPackageInputsListed": true
+  },
+  "dependencyDelta": {
+    "removed": [["hyper-util", "0.1.20", "registry+https://github.com/rust-lang/crates.io-index"]],
+    "added": [
+      {
+        "name": "base64",
+        "version": "0.23.1",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+      },
+      {
+        "name": "hyper-util",
+        "version": "0.1.21",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff",
+        "dependencies": [
+          "base64 0.23.1",
+          "bytes",
+          "futures-channel",
+          "futures-util",
+          "http",
+          "http-body",
+          "httparse",
+          "hyper",
+          "ipnet",
+          "libc",
+          "percent-encoding",
+          "pin-project-lite",
+          "socket2",
+          "tokio",
+          "tower-service",
+          "tracing"
+        ]
+      },
+      {
+        "name": "tokio-socks",
+        "version": "0.5.3",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615",
+        "dependencies": ["either", "futures-util", "thiserror 1.0.69", "tokio"]
+      }
+    ],
+    "retainedChecksumsUnchanged": true,
+    "domPins": [
+      {
+        "name": "turbo-dom",
+        "version": "0.8.11",
+        "checksum": "3e3361d70cd7737fb0388890773da3aa4e323729a08b144f1d4faf621a24de54"
+      },
+      {
+        "name": "turbo-dom-browser-env",
+        "version": "0.8.11",
+        "checksum": "cdacb6f4a2ab7f3ed7d4999aedd31d681d37da21064e78c6b6d2ce3d969cbf97"
+      },
+      {
+        "name": "turbo-dom-layout",
+        "version": "0.8.11",
+        "checksum": "ac834b8ed720a84c8d45efb9e6dd1b81c875baaca54db8a84d42d9bdd6812896"
+      },
+      {
+        "name": "turbo-dom-raster",
+        "version": "0.8.11",
+        "checksum": "abd6198fa4dfc419d1ff35e4d1acb13fb5a7efac8b0fecd27c03c366e03f7e3d"
+      },
+      {
+        "name": "turbo-dom-rav1d",
+        "version": "1.1.0",
+        "checksum": "ef5440d3ad35bb7045c7b27222a26f88b02ac4466180aa8931c6dcd1ba2237ea"
+      },
+      {
+        "name": "turbo-dom-tiny-skia",
+        "version": "0.11.4",
+        "checksum": "013f1561b35d97a4757459e5ac31918092d63219a2c1cf1c02f27adc5cbe7fb1"
+      },
+      {
+        "name": "turbo-dom-v8",
+        "version": "158.0.0",
+        "checksum": "570ffdc2204ac2fa339e886ef82d0f400b1ba6b0dd7bb176f8fdab8a932f0b9d"
+      }
+    ],
+    "rustlsRedLog": "rustls-socks4-diagnostic.log",
+    "upstreamFix": "https://github.com/hyperium/hyper-util/releases/tag/v0.1.21",
+    "limits": [
+      "Published dependency release includes other fixes and tracing span propagation change; reviewed manifest/changelog saved.",
+      "No vendor, DOM crate version or V8 SDK edit."
+    ]
+  },
+  "sourceInputs": {
+    "rust/crates/turbo-surf-core/src/browser_sidecar.rs": "d138f5dd8dd533602b1daf369815fb53030c3c643c2a39f00ffe90af1cbd3154",
+    "rust/crates/turbo-surf-core/src/browser_sidecar_cleanup.rs": "dc419b31c41632b8ae2fd47d511fe78be40edfc2a83a1919761d0c72af04b85f",
+    "rust/crates/turbo-surf-core/src/browser_sidecar_cleanup_tests.rs": "19da61e1308d695d3b59f3fca00604125f05b27cde1dfa62f42cd82c37b58c5c",
+    "rust/crates/turbo-surf-core/src/browser_sidecar_tests.rs": "df22369f67814c1370631d9f4f2f036c9842b9fe1b76fb5432ff070f0e15ffb5",
+    "rust/crates/turbo-surf-core/src/client_factory_tests.rs": "62475c62e88587dd8bd608169919da2361a36858b5bfdc9f5c2a86284990c85e",
+    "rust/crates/turbo-surf-core/src/lib.rs": "6a2d5d6736640e52898e0b9bd7f3a417a850bea2fb63b2a56d7aaba0e94eb62c",
+    "rust/crates/turbo-surf-core/src/net.rs": "f51483d99c1da1d5993cbaa5556e8b38e792f8aa9447ee7f20b5f9f3d8ae50f4",
+    "rust/crates/turbo-surf-core/src/proxy_config.rs": "1c3191bd1fe02d34f4387e2417a3dd64ac06e60cb4b0d62cb96db84d98501434",
+    "rust/crates/turbo-surf-core/src/proxy_config_tests.rs": "21c217dff134b435ae5c59c20d9baeed341bc65c503c68591c0ab38e38d53f7b",
+    "rust/crates/turbo-surf-core/src/proxy_socks_tests.rs": "4bbbc56c15664d602d81f93b87c1d34a504e1850c4652c0506fdf38dbfeed736",
+    "rust/crates/turbo-surf-core/src/proxy_socks_tls_tests.rs": "21da7479a430e9d919ef52ede96a9d1f036294f5f44e0da26579f27aaee3d891",
+    "rust/crates/turbo-surf-core/src/request_context.rs": "bb3b032d2e398f33c1fb51efcf4677fad15d6a484a18a1559943f717cbc86bb6",
+    "rust/crates/turbo-surf-mcp/src/sidecar_runtime.rs": "15ba3a812c3e535be984eb558ec6ba01c1deceb8eceb4c5e4d260e5ef94d135d",
+    "rust/crates/turbo-surf-mcp/src/sidecar_runtime_tests.rs": "9d7fa3ac3b90502ab9ac96e7d69806c768589001edf3ce5a977ccfbf90b73c5f",
+    "rust/crates/turbo-surf-mcp/src/stdio_server.rs": "d4cd4b9bdfe581759365a90db7645fcd946f2061c9b50c19f1b8a05776c8c8cf"
+  },
+  "sidecarAssets": {
+    "scripts/browser-sidecar/legacy.mjs": "0f0cbbc86f889e387a64178223ede05eb5982c30fe348cf8974023657a207d89",
+    "scripts/browser-sidecar/legacy.test.mjs": "115d540b084a0101fbb441ffcb52fed76b87082bbc238289d80edaecc72e6729",
+    "scripts/browser-sidecar/managed.mjs": "af39f4af91a15145218d76bf54331814ed72c838fc3250ba8aa714bb32dc9367",
+    "scripts/browser-sidecar/managed.test.mjs": "a69ff1aaf1e5ce5d84bc2b0b50a832b3ca52a2f5b9ed56b13cc49f3de80e973d",
+    "scripts/browser-sidecar/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+    "scripts/browser-sidecar/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd",
+    "rust/crates/turbo-surf-mcp/src/sidecar_assets/legacy.mjs": "0f0cbbc86f889e387a64178223ede05eb5982c30fe348cf8974023657a207d89",
+    "rust/crates/turbo-surf-mcp/src/sidecar_assets/managed.mjs": "af39f4af91a15145218d76bf54331814ed72c838fc3250ba8aa714bb32dc9367",
+    "rust/crates/turbo-surf-mcp/src/sidecar_assets/package-lock.json": "ed6c91201e3c5a6c9b7588c24bf8132036e67cac6355848da5416191ebcc3c69",
+    "rust/crates/turbo-surf-mcp/src/sidecar_assets/package.json": "c9c5e656e8e995684c4ff2b679dc541bbb044ee8ecdc865e5c3e0d88a31568cd"
+  },
+  "limits": [
+    "Actual browser proof on macOS arm64; Windows job implementation not executed here.",
+    "Unix owns the process group. Trusted custom adapters must retire detached children; no arbitrary daemon containment claim.",
+    "Six uncovered mapped Rust lines are defensive syscall/resource/retirement-failure or invariant fallback paths; no exclusions/floors changed.",
+    "No real-vendor clearance, complete browser/native fingerprint parity or performance claim.",
+    "Raw report/ws/rustls-wss proxy routes #651/#652/#653 remain open release work."
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "scope": "Published Turbo-DOM dependency-only repin. No Surf runtime source change or publication.",
+  "consumerBase": "9f038a3c57896270c6306128f86d769edf6cad9b",
+  "consumerVersion": "0.8.11",
+  "producerSource": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+  "producerTag": "v0.8.11",
+  "producerRelease": "https://github.com/miaskiewicz/turbo-dom/releases/tag/v0.8.11",
+  "registry": "crates.io",
+  "archives": [
+    {
+      "name": "turbo-dom",
+      "version": "0.8.11",
+      "checksum": "3e3361d70cd7737fb0388890773da3aa4e323729a08b144f1d4faf621a24de54",
+      "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+      "archive": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/turbo-dom-0.8.11.crate",
+      "bytes": 973687,
+      "verifiedExtractedMembers": 305
+    },
+    {
+      "name": "turbo-dom-browser-env",
+      "version": "0.8.11",
+      "checksum": "cdacb6f4a2ab7f3ed7d4999aedd31d681d37da21064e78c6b6d2ce3d969cbf97",
+      "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+      "archive": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/turbo-dom-browser-env-0.8.11.crate",
+      "bytes": 3720631,
+      "verifiedExtractedMembers": 1507
+    },
+    {
+      "name": "turbo-dom-layout",
+      "version": "0.8.11",
+      "checksum": "ac834b8ed720a84c8d45efb9e6dd1b81c875baaca54db8a84d42d9bdd6812896",
+      "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+      "archive": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/turbo-dom-layout-0.8.11.crate",
+      "bytes": 7885089,
+      "verifiedExtractedMembers": 552
+    },
+    {
+      "name": "turbo-dom-raster",
+      "version": "0.8.11",
+      "checksum": "abd6198fa4dfc419d1ff35e4d1acb13fb5a7efac8b0fecd27c03c366e03f7e3d",
+      "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+      "archive": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home/registry/cache/index.crates.io-1949cf8c6b5b557f/turbo-dom-raster-0.8.11.crate",
+      "bytes": 822132,
+      "verifiedExtractedMembers": 229
+    }
+  ],
+  "cargoHome": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811/published-cargo-home",
+  "sourceRoot": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf",
+  "target": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target",
+  "singleV8": ["turbo-dom-v8@158.0.0"],
+  "metadata": {
+    "locked": true,
+    "offline": true,
+    "fullGraphExitCode": 0
+  },
+  "priorFeatureReceipt": "mcp-first3-0811.json",
+  "priorProducerSource": "4ad6519a211d9ac2b7e0b31e2d207eead64fe99d",
+  "fullFeatureSuiteRerun": false,
+  "coverageRerun": false,
+  "sixFeatureWipValidated": false,
+  "surfPublished": false,
+  "persistentRecovery": "/Users/grzegorz/.local/share/turbo-surf/recovery/20261218-0811",
+  "checks": {
+    "rustfmt": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "biomeMarkdown": "0 files supported; no JS source changed"
+  },
+  "warnings": [
+    "Linker: __eh_frame section exceeds compact-unwind offset limit; build succeeded. No performance claim."
+  ],
+  "build": {
+    "startedAt": "2026-12-19T22:44:06.031224+00:00",
+    "command": [
+      "cargo",
+      "+1.98.0",
+      "build",
+      "--manifest-path",
+      "rust/Cargo.toml",
+      "--locked",
+      "--offline",
+      "--jobs",
+      "2",
+      "-p",
+      "turbo-surf-mcp",
+      "--bin",
+      "turbo-surf-mcp"
+    ],
+    "scope": "Ordinary debug MCP consumer build, stock published registry; no feature or coverage rerun.",
+    "endedAt": "2026-12-19T22:47:12.479256+00:00",
+    "exitCode": 0,
+    "seconds": 186.448,
+    "logSHA256": "808bf625df49b705eed4d9f6c203c04087bae00bac308d2079b61d45c8592000",
+    "sourceInputsUnchanged": true,
+    "verifiedSourceFiles": 886
+  },
+  "smoke": {
+    "passed": true,
+    "requests": 8,
+    "seconds": 3.918,
+    "binary": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/target/debug/turbo-surf-mcp",
+    "binarySHA256": "869f8cc0a125cf19c081bd5167adb92066653e931414602b6b4edf9c4018a12b",
+    "scope": "Tiny offline ordinary-binary interoperability: initialize, native document/JS, replacement, exact canvas pixels, predicate wait, capture PNG and teardown. No full feature regression or coverage rerun.",
+    "receiptSHA256": "0d8677613aa6cb83dd2b18b641edc223050ac0f631ae8a37dfabb64cd8baf5b2"
+  },
+  "rawEvidence": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-published-dom-0811-20261219",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "sdkArchiveSha256": "c0fb08bd40b347ae58583c420193c9a1ef990221c58592d53b796fd2584d1665",
+  "sdkBindingSha256": "d9bd6f77bfcfc6910c68c13c6894b55c4f11773888a4fd786045a6de1fa055c0"
+}

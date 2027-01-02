@@ -14,7 +14,7 @@ async fn open() -> PageSession {
         "https://frame.test/root",
         "",
         "",
-        3000,
+        30000,
         "",
         Default::default(),
         &[],

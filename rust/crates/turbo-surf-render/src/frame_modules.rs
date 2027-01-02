@@ -21,6 +21,7 @@ pub(super) fn register_frame_modules(
     context.set_slot(Rc::new(credentials.clone()));
     let cookie_site_is_opaque = frame_cookie_site_is_opaque(scope, context);
     let loader = NetModuleLoader {
+        diagnostic: diagnostic::from_state(&state),
         base: base.to_string(),
         source: context
             .get_slot::<FrameDocumentUrl>()

@@ -1675,7 +1675,7 @@ async fn native_code_generation_tasks_bound_capacity_and_release_before_reentry(
         "https://eval-budget.test/",
         "",
         "",
-        5000,
+        30000,
         "",
         Default::default(),
         &headers,

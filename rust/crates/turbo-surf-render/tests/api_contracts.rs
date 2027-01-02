@@ -572,10 +572,8 @@ fn structured_clone_preserves_native_types_and_rejects_uncloneable_values() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn canvas_media_presence_stubs_match_chrome_156_shape() {
-    // turbo-surf#106: feature-detection paths for captureStream, transferControlToOffscreen
-    // and requestPictureInPicture succeed and return the typed shapes Chrome returns. Real
-    // media behaviour (frames, PiP window) is a turbo-dom-browser-env follow-up.
+async fn canvas_media_native_members_and_pip_shape() {
+    // Capture and OffscreenCanvas use native producer brands; PiP still rejects.
     let mut page = turbo_surf_render::PageSession::open(
         "<body></body>",
         "https://canvas-media.test/",
@@ -604,6 +602,9 @@ async fn canvas_media_presence_stubs_match_chrome_156_shape() {
       }
       globalThis.__RESULT=JSON.stringify({
         kinds,
+        trackCount: stream.getVideoTracks().length,
+        nativeTrack: stream.getVideoTracks()[0] instanceof CanvasCaptureMediaStreamTrack,
+        nativeOffscreen: off instanceof OffscreenCanvas,
         streamType: typeof stream,
         offType: typeof off,
         streamNotNull: stream !== null && stream !== undefined,
@@ -619,6 +620,9 @@ async fn canvas_media_presence_stubs_match_chrome_156_shape() {
         value["kinds"],
         serde_json::json!({"capture":"function","transfer":"function","pip":"function"})
     );
+    assert_eq!(value["trackCount"], 1);
+    assert_eq!(value["nativeTrack"], true);
+    assert_eq!(value["nativeOffscreen"], true);
     assert_eq!(value["streamType"], "object");
     assert_eq!(value["offType"], "object");
     assert_eq!(value["streamNotNull"], true);

@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ForcedColors {
+    Active,
+    None,
+}
+
 /// Host-owned context preferences; cloned for each new tab and updated through
 /// native request-state handles, never writable by guest page scripts.
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -9,6 +16,7 @@ pub(crate) struct BrowserEmulation {
     pub(crate) animations: crate::AnimationPolicy,
     pub(crate) color_scheme: Option<String>,
     pub(crate) reduced_motion: Option<String>,
+    pub(crate) forced_colors: Option<ForcedColors>,
     pub(crate) locale: Option<String>,
     pub(crate) geolocation: Option<crate::geolocation_config::Geolocation>,
     #[serde(default)]
@@ -210,5 +218,36 @@ mod tests {
         let headers = options.request_headers(authored);
         assert_eq!(headers.len(), 1);
         assert_eq!(headers.get("x-probe").map(String::as_str), Some("request"));
+    }
+    #[test]
+    fn forced_colors_are_typed_atomic_and_context_isolated() {
+        let profile = crate::BrowserStorage::default();
+        profile
+            .configure_emulation(r#"{"forcedColors":"none"}"#)
+            .unwrap();
+        let first = profile.new_tab().unwrap();
+        let other = profile.new_tab().unwrap();
+        let same = first.clone();
+        first
+            .configure_emulation(r#"{"forcedColors":"active"}"#)
+            .unwrap();
+        assert_eq!(same.emulation().forced_colors, Some(ForcedColors::Active));
+        assert_eq!(other.emulation().forced_colors, Some(ForcedColors::None));
+        assert_eq!(profile.emulation().forced_colors, Some(ForcedColors::None));
+        for value in [
+            r#"{"forcedColors":"invalid"}"#,
+            r#"{"forcedColors":true}"#,
+            r#"{"forcedColors":3}"#,
+            r#"{"forcedColors":{}}"#,
+        ] {
+            assert!(first.configure_emulation(value).is_err());
+            assert_eq!(first.emulation().forced_colors, Some(ForcedColors::Active));
+        }
+        first
+            .configure_emulation(r#"{"forcedColors":null}"#)
+            .unwrap();
+        assert_eq!(first.emulation().forced_colors, None);
+        first.configure_emulation("{}").unwrap();
+        assert_eq!(first.emulation().forced_colors, None);
     }
 }

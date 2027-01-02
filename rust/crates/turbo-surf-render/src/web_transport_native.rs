@@ -30,6 +30,7 @@ impl<T> Stream<T> {
 struct Transport {
     owner: v8::Weak<v8::Context>,
     options: client::ConnectOptions,
+    network: turbo_surf_core::network_conditions::NetworkConditions,
     origin: String,
     connection: RefCell<Option<Session>>,
     local_close: RefCell<Option<CloseInfo>>,
@@ -125,6 +126,11 @@ pub(super) fn op_wt_start<'s>(
 ) -> Result<u32, JsErrorBox> {
     let context = document.get_creation_context(scope).ok_or_else(gone)?;
     let origin = window_origin(scope, context);
+    let network = state
+        .borrow::<turbo_surf_core::request_context::ClientHints>()
+        .network_conditions();
+    turbo_surf_core::network_policy::check_with_access(&options.url, Some(&network.access()))
+        .map_err(error)?;
     let table = table(state);
     if table.entries.len() >= MAX_SESSIONS {
         return Err(JsErrorBox::generic("WebTransport session limit reached"));
@@ -135,6 +141,7 @@ pub(super) fn op_wt_start<'s>(
         Rc::new(Transport {
             owner: v8::Weak::new(scope, context),
             options,
+            network,
             origin,
             connection: RefCell::new(None),
             local_close: RefCell::new(None),
@@ -159,6 +166,15 @@ pub(super) async fn op_wt_ready(state: Rc<RefCell<OpState>>, id: u32) -> Result<
     if *cancel.borrow() {
         table(&mut state.borrow_mut()).entries.remove(&id);
         return Err(gone());
+    }
+    if let Err(denied) = turbo_surf_core::network_policy::check_with_access(
+        &transport.options.url,
+        Some(&transport.network.access()),
+    )
+    .and_then(|_| transport.network.check().map_err(str::to_owned))
+    {
+        table(&mut state.borrow_mut()).entries.remove(&id);
+        return Err(error(denied));
     }
     let result = tokio::select! { biased;
         _ = cancel.changed() => Err(gone()),

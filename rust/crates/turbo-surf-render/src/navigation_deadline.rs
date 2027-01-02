@@ -723,6 +723,59 @@ pub(super) fn finish_source_goal(
     }
 }
 
+// Only the original owned document can satisfy a driver's requested lifecycle goal.
+pub(super) fn driver_goal_reached(
+    rt: &mut JsRuntime,
+    target: u64,
+    generation: u64,
+    goal: ExecutionGoal,
+) -> Result<bool, String> {
+    deno_core::scope!(scope, rt);
+    let context = auxiliary_pages::context(scope, AuxiliaryContextId(target))?;
+    let source = context
+        .get_slot::<SourceLease>()
+        .ok_or("Navigation lifecycle owner is unavailable")?;
+    if source.target != target
+        || source.generation != generation
+        || source.goal != goal
+        || !same_document(scope, context, &source.document)
+    {
+        return Err("Navigation lifecycle owner was superseded".into());
+    }
+    Ok(source_goal_settled(scope, context, &source))
+}
+
+/// Force-settle the source lease when the driver has dispatched the goal
+/// but deno-core's residual ModuleMap state is keeping
+/// [`driver_goal_reached`] false. Used as the last resort in
+/// `await_navigation_goal`'s no-pending-work branch: the lifecycle event
+/// already fired and the loading-state machine already tore down, so it's
+/// safe to treat the navigation as settled.
+pub(super) fn force_settle_dispatched_goal(
+    rt: &mut JsRuntime,
+    target: u64,
+    generation: u64,
+    goal: ExecutionGoal,
+) -> Result<bool, String> {
+    deno_core::scope!(scope, rt);
+    let context = auxiliary_pages::context(scope, AuxiliaryContextId(target))?;
+    let source = context
+        .get_slot::<SourceLease>()
+        .ok_or("Navigation lifecycle owner is unavailable")?;
+    if source.target != target
+        || source.generation != generation
+        || source.goal != goal
+        || !same_document(scope, context, &source.document)
+    {
+        return Err("Navigation lifecycle owner was superseded".into());
+    }
+    if !source.goal_reached.get() {
+        return Ok(false);
+    }
+    source.settled.store(true, Ordering::Release);
+    Ok(true)
+}
+
 #[derive(Clone)]
 struct FrameExecutionSource {
     token: v8::Weak<v8::Object>,
@@ -1549,6 +1602,7 @@ mod tests {
         let mut page = attempt_page().await;
         let target = page.replaced_root_target().unwrap();
         let _activation = page.rt.activation_key().enter();
+        assert!(driver_goal_reached(&mut page.rt, target, 71, ExecutionGoal::Complete).is_err());
         let deadline =
             DriverDeadline::start(&mut page.rt, 5000, 71, target, ExecutionGoal::Complete);
         {
@@ -1560,6 +1614,9 @@ mod tests {
                 "Navigation source target ownership changed"
             );
         }
+        assert!(!driver_goal_reached(&mut page.rt, target, 71, ExecutionGoal::Complete).unwrap());
+        assert!(driver_goal_reached(&mut page.rt, target, 72, ExecutionGoal::Complete).is_err());
+        assert!(driver_goal_reached(&mut page.rt, target, 71, ExecutionGoal::Interactive).is_err());
         finish_source_goal(&mut page.rt, target, 72, ExecutionGoal::Complete);
         finish_source_goal(&mut page.rt, target, 71, ExecutionGoal::Interactive);
         assert!(!deadline
@@ -1575,6 +1632,7 @@ mod tests {
             .borrow::<Active>()
             .settled
             .load(Ordering::Acquire));
+        assert!(driver_goal_reached(&mut page.rt, target, 71, ExecutionGoal::Complete).unwrap());
         assert!(!expired(&page.rt));
         drop(deadline);
         assert!(!expired(&page.rt));
@@ -1712,6 +1770,7 @@ mod tests {
             child.clone(),
             "https://deadline.test/endless.js",
             &source,
+            None,
         )
         .expect_err("native deadline must interrupt the actual child script");
         assert!(clock.lock().unwrap().expired);

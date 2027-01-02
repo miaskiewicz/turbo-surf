@@ -1,0 +1,373 @@
+{
+  "issues": [631],
+  "state": "validated before release-branch integration",
+  "baseCommit": "468abf2169b514dba0725ce4920fc2e6666d7e9f",
+  "producer": {
+    "version": "0.8.11",
+    "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "v8": "158.0.0",
+    "newProducerChanges": false
+  },
+  "platform": "aarch64-apple-darwin",
+  "rustToolchain": "1.98.0",
+  "validation": {
+    "scopedTests": 53,
+    "failed": 0,
+    "ignored": 0,
+    "cohorts": [
+      {
+        "id": "native-layer-units",
+        "count": 19,
+        "exit": 0
+      },
+      {
+        "id": "mcp-layer",
+        "count": 7,
+        "exit": 0
+      },
+      {
+        "id": "transport-layer",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "native-layer-metadata",
+        "count": 2,
+        "exit": 0
+      },
+      {
+        "id": "native-independent-controls",
+        "count": 4,
+        "exit": 0
+      },
+      {
+        "id": "trusted-touch-regression",
+        "count": 13,
+        "exit": 0
+      },
+      {
+        "id": "frame-snapshot-regression",
+        "count": 5,
+        "exit": 0
+      },
+      {
+        "id": "legacy-document-owner-regression",
+        "count": 2,
+        "exit": 0
+      }
+    ],
+    "stdioMainRequests": 45,
+    "stdioCapRequests": 5,
+    "stdioExit": 0,
+    "binarySha256": "1c067b353970e7c58b2a2518fac4219d1fbc08ae438bce28c3eb20b5611408cb",
+    "strictAllTargetsClippy": {
+      "crates": ["turbo-surf-render", "turbo-surf-mcp"],
+      "exit": 0
+    },
+    "fastChecks": [
+      {
+        "name": "fmt",
+        "exit": 0
+      },
+      {
+        "name": "cc",
+        "exit": 0
+      },
+      {
+        "name": "biome",
+        "exit": 0
+      },
+      {
+        "name": "versions",
+        "exit": 0
+      },
+      {
+        "name": "whitespace",
+        "exit": 0
+      },
+      {
+        "name": "python-harness-syntax",
+        "exit": 0
+      }
+    ],
+    "singleV8Exit": 0,
+    "fullRepositorySuiteRun": false
+  },
+  "coverage": {
+    "scope": "LLVM-mapped authored production Rust delta; not workspace/per-crate floors",
+    "coveredLines": 1293,
+    "mappedLines": 1320,
+    "linePercent": 97.95454545454545,
+    "coveredEmittedBranchArms": 168,
+    "emittedBranchArms": 196,
+    "emittedBranchArmPercent": 85.71428571428571,
+    "objects": 5,
+    "allExecutedObjectsRetained": true,
+    "remainingUncovered": [
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+        "lines": [1087],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "lines": [297],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/layer_capture.rs",
+        "lines": [127, 135, 146, 312, 313, 332, 340, 454, 457, 464, 465, 509, 587, 603, 678],
+        "arms": [
+          {
+            "range": [101, 37, 101, 69],
+            "arm": "true"
+          },
+          {
+            "range": [112, 38, 112, 77],
+            "arm": "true"
+          },
+          {
+            "range": [126, 8, 126, 40],
+            "arm": "true"
+          },
+          {
+            "range": [126, 44, 126, 76],
+            "arm": "true"
+          },
+          {
+            "range": [134, 16, 134, 35],
+            "arm": "true"
+          },
+          {
+            "range": [134, 39, 134, 54],
+            "arm": "true"
+          },
+          {
+            "range": [145, 8, 145, 25],
+            "arm": "true"
+          },
+          {
+            "range": [311, 17, 311, 36],
+            "arm": "false"
+          },
+          {
+            "range": [329, 28, 329, 74],
+            "arm": "false"
+          },
+          {
+            "range": [456, 16, 456, 27],
+            "arm": "true"
+          },
+          {
+            "range": [459, 16, 459, 26],
+            "arm": "false"
+          },
+          {
+            "range": [586, 8, 586, 65],
+            "arm": "true"
+          },
+          {
+            "range": [602, 15, 602, 35],
+            "arm": "true"
+          },
+          {
+            "range": [677, 12, 677, 20],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/live_layout_layer_capture.rs",
+        "lines": [41, 45, 89, 134, 148, 208, 224, 302, 421, 507],
+        "arms": [
+          {
+            "range": [44, 8, 44, 14],
+            "arm": "true"
+          },
+          {
+            "range": [88, 8, 88, 40],
+            "arm": "true"
+          },
+          {
+            "range": [130, 8, 130, 30],
+            "arm": "true"
+          },
+          {
+            "range": [131, 12, 131, 39],
+            "arm": "true"
+          },
+          {
+            "range": [132, 12, 132, 52],
+            "arm": "true"
+          },
+          {
+            "range": [147, 12, 147, 18],
+            "arm": "true"
+          },
+          {
+            "range": [147, 22, 147, 53],
+            "arm": "true"
+          },
+          {
+            "range": [147, 57, 147, 86],
+            "arm": "true"
+          },
+          {
+            "range": [207, 8, 207, 25],
+            "arm": "true"
+          },
+          {
+            "range": [223, 8, 223, 14],
+            "arm": "true"
+          },
+          {
+            "range": [411, 12, 411, 24],
+            "arm": "false"
+          },
+          {
+            "range": [506, 9, 506, 21],
+            "arm": "false"
+          },
+          {
+            "range": [511, 31, 511, 54],
+            "arm": "true"
+          },
+          {
+            "range": [511, 81, 511, 104],
+            "arm": "true"
+          }
+        ]
+      }
+    ],
+    "floorsOrExclusionsChanged": false
+  },
+  "independentControls": {
+    "cases": 22,
+    "chromeVersion": "156.0.8078.4",
+    "viewport": [800, 600],
+    "dpr": 1,
+    "font": "Arial 16px/20px",
+    "claim": "Selected supported native comparisons plus explicit capability outcomes; not full Chrome156/V8158 or pixel-occlusion parity"
+  },
+  "reviews": {
+    "readOnlyHit": "Same native trusted target chooser; no input run, activation, focus, dismiss or dispatch",
+    "coherence": "Real DOM/CSSOM/root-scroll/nested-scroll/top-layer changes, adoption, navigation, removal, foreign refs and cancellation controls",
+    "graph": "Complete native graph or atomic typed limit error; immutable owned transport",
+    "reviewFixes": [
+      "Native modal raw-layout target replaced by shared trusted target policy",
+      "Published popover/fullscreen paint-order limit honored explicitly",
+      "Metadata-only capture reads precede native capture preflight; unrelated-frame layout excluded",
+      "Source IDs and frame/ref joins preserve physical ownership and JSON precision",
+      "Native and final transport bounds retained"
+    ]
+  },
+  "deferred": {
+    "surfIssue": "https://github.com/miaskiewicz/turbo-surf/issues/641",
+    "milestone": "v0.9.0",
+    "producerIssue": "https://github.com/miaskiewicz/turbo-dom/issues/670",
+    "reproComment": "https://github.com/miaskiewicz/turbo-dom/issues/670#issuecomment-8045590303",
+    "scope": "Certified popover/fullscreen/top-layer point and paint integration; unsupported point outcomes stay explicit"
+  },
+  "sourceFiles": [
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/layer_stack_tools.rs",
+      "sha256": "5bc58fe68a5bd617952131d152f71dfe937009c3c789232adca38e420666578a"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/layer_stack_tools_tests.rs",
+      "sha256": "d53eb30d02230031ffee7b9cab0add8dd09799633f2ccf6df7ab296bfaeba22d"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/lib.rs",
+      "sha256": "f1376ef4f7169859a097bf5e048435ea73bd1555401895b23d88cb42187c8bea"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/output_policy_tests.rs",
+      "sha256": "3cccfc4b8f4545c826cec5feb8825bc5d568d82fc3837c9e397b06a13ef5b9d0"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+      "sha256": "f10e1eb6315e6312645950cfff1a2aa5046a49f9ead3afce49ab145016cd4fd6"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs",
+      "sha256": "4ab2add99a76388e510dbcab5414efa2454cefcdde2d5ae399f00e4e47cb15f8"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/target_address.rs",
+      "sha256": "3f220f3ec4c0f86de9bf58b6a0f69b28984acd7f646bb81a68a292afee9210a4"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+      "sha256": "96aca1ddb72506fc3bee83eb3b914b5a174cc7a0f8c405c04deb3de5138d8efa"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture.rs",
+      "sha256": "356ebaf0411a2403cace9001175c4b23ecad7c45d96a5b0803f7527a42666b9a"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture_backend_tests.rs",
+      "sha256": "bcb3dc6441930c245afc11d1406a88306b713793523180d087f3dabd2def6587"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture_coherence_tests.rs",
+      "sha256": "ce0614dfebbaddd50bb840aaa16530478dc1ca4272d53971568239b4a9334670"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture_lifecycle_tests.rs",
+      "sha256": "77e6f194dd3268aa3ec753597790304721dc74309ff867c42f3e1154f0bbad71"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture_metadata_tests.rs",
+      "sha256": "9daff06b4f9c4326e1a35ed0f54394adbb00b60a11b7b8c5a0a3d1a6c2a31bab"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_capture_tests.rs",
+      "sha256": "596bcea782319acdc3044b740cc7c0cca171958cc959c16879da097121d04fc2"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/layer_touch_policy_tests.rs",
+      "sha256": "1171989a8ffee6249d514967b1772058c031925d069b1cc83856bf46142812ce"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/lib.rs",
+      "sha256": "5de920b78f0eebbe2fc657c3ecb5b8d474c97a8ee5d18070541de2868aa1a043"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/live_layout_backend.rs",
+      "sha256": "90c52b85290c5d4a4e43e1818601c351ee36a51e7c80532eb52aca9d555cf6d8"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/live_layout_layer_capture.rs",
+      "sha256": "238bb0f636add07595236b22f5640d1757974f4a267f6f55937d48e28c3179a8"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+      "sha256": "d2a61d034e9ed7592903e34bedaebc0aba4588809356af5516fef199b1412458"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/trusted_touch.rs",
+      "sha256": "0f69a98e219c4b3f7f2186ae213d84d5101bc9f110107550fc3caa128fd06e54"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/tests/layer_stack_controls.rs",
+      "sha256": "4118c670fef09a3b011ae61e2a0463b45858ad66a96bffe4dafd84c7334fee55"
+    },
+    {
+      "path": "harness/mcp/layer-stack-0811.py",
+      "sha256": "cdb67be63b891153f132c012368d3608df287fcf9dc8102c874cea8aa58b2122"
+    },
+    {
+      "path": "harness/detection/fixtures/layer-stack-0811-controls.json",
+      "sha256": "0ddec0ef4c3d6b76795c890fdf3d022a2ae44a1ed2b611ee738a2ba8faabb963"
+    }
+  ],
+  "limits": [
+    "Remaining uncovered mapped lines/arms are listed; no 100% branch or full-repository floor claim.",
+    "Inherited per-source inert state and unproved frame clip/pixel occlusion stay unavailable.",
+    "Native Rust phases check deadlines/cancellation between calls; a running layout or attribute scan is not preempted halfway.",
+    "Main executable is an instrumented debug build with the existing large __eh_frame linker warning; no quiet performance claim.",
+    "Production source is frozen R7; only independent-test string comparisons changed before final R8 relink. All final selected tests were executed against the retained matching objects.",
+    "No PR, tag, registry publication or remote CI dispatch."
+  ]
+}

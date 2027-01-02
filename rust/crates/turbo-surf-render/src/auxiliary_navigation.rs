@@ -92,6 +92,30 @@ struct NavigationOptions {
     reload: bool,
 }
 
+impl NavigationOptions {
+    fn into_request_plan(self) -> RequestPlan {
+        let mut headers = self.headers;
+        if let Some(content_type) = self.content_type {
+            if !headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("content-type"))
+            {
+                headers.insert("content-type".into(), content_type);
+            }
+        }
+        RequestPlan {
+            method: self.method.map(|method| method.to_ascii_uppercase()),
+            body: self
+                .body_bytes
+                .or_else(|| self.body.map(String::into_bytes)),
+            headers,
+            referer: self.referer,
+            form_action: false,
+            driver_navigation: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CoopValue {
     UnsafeNone,
@@ -184,6 +208,7 @@ enum NavigationFetchError {
 }
 type FetchFuture = Pin<Box<dyn Future<Output = Result<Fetched, NavigationFetchError>>>>;
 struct Job {
+    deadline: std::time::Instant,
     download: bool,
     activity: crate::network_activity::RequestActivity,
     generation: u64,
@@ -218,6 +243,7 @@ struct PendingInit {
 }
 
 struct Loading {
+    deadline: std::time::Instant,
     _activity: crate::network_activity::RequestActivity,
     generation: u64,
     promise: v8::Global<v8::Value>,
@@ -366,7 +392,7 @@ fn fetch_job(
     state: &OpState,
     navigation: auxiliary_pages::Navigation,
     frame: RequestFrameMetadata,
-    budget_ms: u64,
+    deadline: std::time::Instant,
 ) -> FetchFuture {
     let jar = state.borrow::<Jar>().clone();
     let ua = state.borrow::<Ua>().0.clone();
@@ -444,8 +470,8 @@ fn fetch_job(
         if !ua.is_empty() {
             headers.insert("user-agent".into(), ua);
         }
-        let result = tokio::time::timeout(
-            std::time::Duration::from_millis(budget_ms),
+        let result = tokio::time::timeout_at(
+            tokio::time::Instant::from_std(deadline),
             fetch_html(
                 &navigation.url,
                 FetchOptions {
@@ -544,7 +570,7 @@ fn navigate_self_hyperlink_fragment(
 
 fn start(
     rt: &mut OwnedRuntime,
-    navigation: auxiliary_pages::Navigation,
+    mut navigation: auxiliary_pages::Navigation,
     mode: HistoryMode,
     budget_ms: u64,
 ) -> Result<u64, String> {
@@ -559,16 +585,44 @@ fn start(
             .clone()
             .unwrap_or_else(|| request_frame_metadata(scope, context, None))
     };
+    let started = navigation
+        .leave_permit
+        .as_ref()
+        .map_or_else(std::time::Instant::now, |permit| permit.started);
+    let deadline = started
+        .checked_add(std::time::Duration::from_millis(budget_ms))
+        .ok_or("Native navigation deadline is outside the clock range")?;
+    {
+        let shared = rt.op_state();
+        let shared = shared.borrow();
+        if navigation.url.len()
+            > shared
+                .borrow::<auxiliary_pages::Pages>()
+                .policy
+                .max_navigation_url_bytes
+        {
+            return Err("Native target navigation URL budget exceeded".into());
+        }
+        native_history::admit_navigation(&shared, target.0, mode, &navigation.url)?;
+    }
+    // Downloads do not leave their current document.
+    let checked = navigation.leave_permit.take().is_some_and(|permit| {
+        deno_core::scope!(scope, rt);
+        auxiliary_pages::context(scope, target)
+            .is_ok_and(|context| before_unload::permits(scope, context, &permit))
+    });
+    if navigation.snapshot.download_name.is_none()
+        && !checked
+        && !before_unload::check_until(rt, target.0, deadline)?
+    {
+        return Err(before_unload::CANCELED.into());
+    }
+    if std::time::Instant::now() >= deadline {
+        return Err("Native target navigation deadline exceeded".into());
+    }
     let shared = rt.op_state();
     let mut shared = shared.borrow_mut();
-    if navigation.url.len()
-        > shared
-            .borrow::<auxiliary_pages::Pages>()
-            .policy
-            .max_navigation_url_bytes
-    {
-        return Err("Native target navigation URL budget exceeded".into());
-    }
+    // Handlers can change same-document history. Revalidate after dispatch.
     let mode = native_history::admit_navigation(&shared, target.0, mode, &navigation.url)?;
     let activity = navigation.activity.clone().unwrap_or_else(|| {
         shared
@@ -579,7 +633,7 @@ fn start(
     let driver_navigation = navigation.snapshot.request.driver_navigation;
     let form_action = navigation.snapshot.request.form_action;
     let download = navigation.snapshot.download_name.is_some();
-    let future = fetch_job(&shared, navigation, frame, budget_ms);
+    let future = fetch_job(&shared, navigation, frame, deadline);
     let state = self::state(&mut shared);
     state.sequence = state
         .sequence
@@ -589,6 +643,7 @@ fn start(
     state.jobs.insert(
         target.0,
         Job {
+            deadline,
             download,
             activity,
             generation,
@@ -937,6 +992,7 @@ fn finish_pending_init(
     state.loading.insert(
         target,
         Loading {
+            deadline: pending.job.deadline,
             _activity: pending.job.activity.clone(),
             generation: pending.job.generation,
             promise,
@@ -1087,8 +1143,56 @@ impl PageSession {
         owner: Option<u64>,
         waiter: Option<u64>,
     ) -> Result<(), String> {
-        let budget = self.budget_ms;
-        let execution = PollExecutionBudget::new(self.rt.v8_isolate(), budget);
+        // One service turn must not outlive the caller's navigation deadline:
+        // otherwise an iframe init `while(true)` runs the session's 10s guard
+        // even though the outer `page.goto({timeout:30})` only budgeted 30ms
+        // (playwright-shim navigation-deadline.test.mjs explicitly asserts
+        // this). Cap PollExecutionBudget at the deadline remaining for the
+        // waiter's generation when we know it.
+        let deadline = waiter.and_then(|generation| {
+            owner.and_then(|target| {
+                let shared = self.rt.op_state();
+                let state = shared.borrow();
+                state.try_borrow::<State>().and_then(|state| {
+                    state
+                        .jobs
+                        .get(&target)
+                        .filter(|job| job.generation == generation)
+                        .map(|job| job.deadline)
+                        .or_else(|| {
+                            state
+                                .pending_init
+                                .get(&target)
+                                .filter(|init| init.job.generation == generation)
+                                .map(|init| init.job.deadline)
+                        })
+                        .or_else(|| {
+                            state
+                                .loading
+                                .get(&target)
+                                .filter(|load| load.generation == generation)
+                                .map(|load| load.deadline)
+                        })
+                })
+            })
+        });
+        let budget = deadline.map_or(self.budget_ms, |deadline| {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            self.budget_ms
+                .min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX))
+                .max(1)
+        });
+        // When the caller is driving a canceled operation forward (waiter is
+        // None — a one-shot poll, not a navigate wait) the host cancel flag
+        // is signaling the canceled op, not this service turn. Honoring it
+        // would terminate the drain before the canceled op observed the
+        // flag and reported "canceled", surfacing as "Execution interrupted
+        // by the session execution budget" from this path instead.
+        let execution = if waiter.is_some() {
+            PollExecutionBudget::new(self.rt.v8_isolate(), budget)
+        } else {
+            PollExecutionBudget::without_cancellation(self.rt.v8_isolate(), budget)
+        };
         let deadline_exceeded = std::sync::atomic::AtomicBool::new(false);
         let key = self.rt.activation_key();
         let result = key
@@ -1214,6 +1318,11 @@ impl PageSession {
         self.rt.v8_isolate().perform_microtask_checkpoint();
         let mut timer_wake = None;
         let completed = std::future::poll_fn(|cx| {
+            // Drain microtasks at the top of every poll iteration so a
+            // resolver.resolve queued by a previous iteration (e.g.
+            // run_pending_classic_script) runs and wakes hydrate's await
+            // before we re-evaluate the load-phase promise state.
+            self.rt.v8_isolate().perform_microtask_checkpoint();
             let host_task = background_work::ready_tasks_for(&mut self.rt, owner)?
                 || poll_auxiliary_document_tasks(&mut self.rt, owner, cx, &mut timer_wake)?;
             let ready = {
@@ -1225,6 +1334,11 @@ impl PageSession {
             if let Poll::Ready(Err(error)) = event {
                 return Poll::Ready(Err(error.to_string()));
             }
+            // Flush microtasks that poll_event_loop queued (e.g. hydrate's
+            // await continuation after a classic script's resolver fired).
+            // Without this, the load-phase promise observed by advance_loads
+            // stays Pending for the whole service budget.
+            self.rt.v8_isolate().perform_microtask_checkpoint();
             let loads = {
                 let shared = self.rt.op_state();
                 let mut shared = shared.borrow_mut();
@@ -1316,12 +1430,42 @@ impl PageSession {
             .map_err(|error| format!("Invalid target navigation options: {error}"))
     }
 
+    /// Navigate and return once the requested `waitUntil` lifecycle goal settles.
     pub async fn navigate_target_with_options(
         &mut self,
         target: u64,
         url: &str,
         history: &str,
         options: &str,
+    ) -> Result<String, String> {
+        self.navigate_target_returning(target, url, history, options, NavigationReturn::Goal)
+            .await
+    }
+
+    /// Like [`Self::navigate_target_with_options`], but return the receipt at commit.
+    /// `waitUntil` still selects the goal whose source lease bounds guest execution.
+    ///
+    /// Hosts that observe lifecycle events themselves need this: a goal wait holds the
+    /// actor for the whole load, so any host read made at commit blocks behind it. When
+    /// that host also serves the page's resources, the load can then never finish.
+    pub async fn navigate_target_at_commit(
+        &mut self,
+        target: u64,
+        url: &str,
+        history: &str,
+        options: &str,
+    ) -> Result<String, String> {
+        self.navigate_target_returning(target, url, history, options, NavigationReturn::Commit)
+            .await
+    }
+
+    async fn navigate_target_returning(
+        &mut self,
+        target: u64,
+        url: &str,
+        history: &str,
+        options: &str,
+        returns: NavigationReturn,
     ) -> Result<String, String> {
         let options = self.parse_target_navigation_options(target, options)?;
         if options.wait_until.as_deref().is_some_and(|value| {
@@ -1345,30 +1489,13 @@ impl PageSession {
                 .ok_or("Target identity is unavailable")?
                 .id;
             let mut snapshot = SourceSnapshot::capture(scope, context, source)?;
-            let mut headers = options.headers;
-            if let Some(content_type) = options.content_type {
-                if !headers
-                    .keys()
-                    .any(|name| name.eq_ignore_ascii_case("content-type"))
-                {
-                    headers.insert("content-type".into(), content_type);
-                }
-            }
-            snapshot.request = RequestPlan {
-                method: options.method.map(|method| method.to_ascii_uppercase()),
-                body: options
-                    .body_bytes
-                    .or_else(|| options.body.map(String::into_bytes)),
-                headers,
-                referer: options.referer,
-                form_action: false,
-                driver_navigation: true,
-            };
+            let reload = options.reload;
+            snapshot.request = options.into_request_plan();
             let mode = native_history::resolve_mode(
                 &JsRuntime::op_state_from(scope).borrow(),
                 target,
                 history,
-                options.reload,
+                reload,
             )?;
             let resolved = if let HistoryMode::Traverse(row) = mode {
                 native_history::traversal_url(
@@ -1381,6 +1508,7 @@ impl PageSession {
             };
             (
                 auxiliary_pages::Navigation {
+                    leave_permit: None,
                     target: source,
                     url: resolved,
                     noreferrer: false,
@@ -1395,9 +1523,63 @@ impl PageSession {
         if let Some(receipt) = self.same_document_history_receipt(target, mode, budget)? {
             return Ok(receipt);
         }
+        if let Some(receipt) = self.same_document_fragment_receipt(&navigation, mode, budget)? {
+            return Ok(receipt);
+        }
         let generation = start(&mut self.rt, navigation, mode, budget)?;
-        self.wait_target_navigation(target, generation, budget, None, goal)
-            .await
+        self.wait_target_navigation(
+            target,
+            generation,
+            budget,
+            None,
+            NavigationWait { goal, returns },
+        )
+        .await
+    }
+
+    fn same_document_fragment_receipt(
+        &mut self,
+        navigation: &auxiliary_pages::Navigation,
+        mode: HistoryMode,
+        budget: u64,
+    ) -> Result<Option<String>, String> {
+        if !matches!(mode, HistoryMode::Push | HistoryMode::Replace)
+            || navigation.snapshot.request.form_action
+            || navigation.snapshot.request.body.is_some()
+            || navigation
+                .snapshot
+                .request
+                .method
+                .as_deref()
+                .is_some_and(|method| method != "GET")
+        {
+            return Ok(None);
+        }
+        let url = ModuleSpecifier::parse(&navigation.url).map_err(|error| error.to_string())?;
+        let _activation = self.rt.activation_key().enter();
+        let watchdog = Watchdog::start(self.rt.v8_isolate(), budget);
+        let result = (|| {
+            deno_core::scope!(scope, self.rt);
+            let context = auxiliary_pages::context(scope, navigation.target)?;
+            if !window_proxy::navigate_fragment(
+                scope,
+                context,
+                &url,
+                matches!(mode, HistoryMode::Replace),
+            ) {
+                return Ok(None);
+            }
+            Ok(Some(serde_json::json!({"sameDocument":true,"finalUrl":window_proxy::location_url(context).ok_or("Native fragment Location unavailable")?}).to_string()))
+        })();
+        let exceeded = watchdog.exceeded.clone();
+        drop(watchdog);
+        if exceeded.load(std::sync::atomic::Ordering::Relaxed) {
+            if !Watchdog::any_active(self.rt.v8_isolate()) {
+                self.rt.v8_isolate().cancel_terminate_execution();
+            }
+            return Err("Native fragment navigation exceeded its execution deadline".into());
+        }
+        self.finish_history_command(result)
     }
 
     fn same_document_history_receipt(
@@ -1434,7 +1616,7 @@ impl PageSession {
                 generation,
                 self.budget_ms,
                 owned_completion.then_some(target),
-                navigation_deadline::ExecutionGoal::Commit,
+                NavigationWait::until(navigation_deadline::ExecutionGoal::Commit),
             )
             .await?;
         while !owned_completion
@@ -1476,6 +1658,7 @@ impl PageSession {
             },
         };
         let navigation = auxiliary_pages::Navigation {
+            leave_permit: pending.leave_permit,
             target: identity,
             url: pending.plan.url,
             noreferrer: false,
@@ -1538,15 +1721,63 @@ impl PageSession {
         generation: u64,
         budget: u64,
         owner: Option<u64>,
-        goal: navigation_deadline::ExecutionGoal,
+        wait: NavigationWait,
     ) -> Result<String, String> {
-        self.wait_target_navigation_classified(target, generation, budget, owner, None, goal)
+        self.wait_target_navigation_classified(target, generation, budget, owner, None, wait)
             .await
             .map_err(|error| match error {
                 NavigationWaitError::Navigation(error) | NavigationWaitError::Driver(error) => {
                     error
                 }
             })
+    }
+
+    async fn await_navigation_goal(
+        &mut self,
+        target: u64,
+        generation: u64,
+        owner: Option<u64>,
+        goal: navigation_deadline::ExecutionGoal,
+        receipt: serde_json::Value,
+    ) -> Result<String, NavigationWaitError> {
+        if !receipt_needs_lifecycle_goal(&receipt, goal) {
+            return Ok(receipt.to_string());
+        }
+        loop {
+            if navigation_deadline::driver_goal_reached(&mut self.rt, target, generation, goal)
+                .map_err(NavigationWaitError::Driver)?
+            {
+                return Ok(receipt.to_string());
+            }
+            if !self.has_pending_auxiliary_work_for(Some(target)) {
+                // The lifecycle event (DOMContentLoaded / load) already
+                // dispatched and the loading-state machine already tore
+                // down, but deno-core's ModuleMap can still report
+                // pending_work true for a residual tick after a TLA
+                // module's eval record resolves. Treat a dispatched goal
+                // in this state as settled — the navigation is done, only
+                // the module-map residue is holding driver_goal_reached
+                // false. A truly stuck page never dispatches the goal so
+                // this branch does not fire and the outer timeout_at still
+                // catches it.
+                if navigation_deadline::force_settle_dispatched_goal(
+                    &mut self.rt,
+                    target,
+                    generation,
+                    goal,
+                )
+                .map_err(NavigationWaitError::Driver)?
+                {
+                    return Ok(receipt.to_string());
+                }
+                return Err(NavigationWaitError::Driver(
+                    "Navigation ended before its requested lifecycle goal".into(),
+                ));
+            }
+            self.service_auxiliary_navigation_scoped(owner, Some(generation))
+                .await
+                .map_err(NavigationWaitError::Driver)?;
+        }
     }
 
     async fn wait_target_navigation_classified(
@@ -1556,8 +1787,38 @@ impl PageSession {
         budget: u64,
         owner: Option<u64>,
         admission: Option<u64>,
-        goal: navigation_deadline::ExecutionGoal,
+        NavigationWait { goal, returns }: NavigationWait,
     ) -> Result<String, NavigationWaitError> {
+        let deadline = {
+            let shared = self.rt.op_state();
+            let state = shared.borrow();
+            state.try_borrow::<State>().and_then(|state| {
+                state
+                    .jobs
+                    .get(&target)
+                    .filter(|job| job.generation == generation)
+                    .map(|job| job.deadline)
+                    .or_else(|| {
+                        state
+                            .pending_init
+                            .get(&target)
+                            .filter(|init| init.job.generation == generation)
+                            .map(|init| init.job.deadline)
+                    })
+                    .or_else(|| {
+                        state
+                            .loading
+                            .get(&target)
+                            .filter(|load| load.generation == generation)
+                            .map(|load| load.deadline)
+                    })
+            })
+        }
+        .unwrap_or_else(|| std::time::Instant::now() + std::time::Duration::from_millis(budget));
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        // Errors name the caller's budget, not what admission left of it.
+        let requested = budget;
+        let budget = budget.min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX));
         let shared = self.rt.op_state();
         self::state(&mut shared.borrow_mut())
             .waiters
@@ -1576,8 +1837,8 @@ impl PageSession {
             goal,
         );
         let result = key
-            .during(tokio::time::timeout(
-                std::time::Duration::from_millis(budget),
+            .during(tokio::time::timeout_at(
+                tokio::time::Instant::from_std(deadline),
                 async {
                     loop {
                         let result = {
@@ -1586,7 +1847,7 @@ impl PageSession {
                             self::state(&mut shared).results.remove(&generation)
                         };
                         if let Some(result) = result {
-                            return result.map(|receipt| receipt.to_string()).map_err(|error| {
+                            let receipt=result.map_err(|error| {
                                 let navigation_failure = owner.zip(admission).is_some_and(|(target, serial)| {
                                     let shared = self.rt.op_state();
                                     let shared = shared.borrow();
@@ -1595,7 +1856,11 @@ impl PageSession {
                                 });
                                 if navigation_failure { NavigationWaitError::Navigation(error) }
                                 else { NavigationWaitError::Driver(error) }
-                            });
+                            })?;
+                            return match returns {
+                                NavigationReturn::Commit => Ok(receipt.to_string()),
+                                NavigationReturn::Goal => self.await_navigation_goal(target,generation,owner,goal,receipt).await,
+                            };
                         }
                         self.service_auxiliary_navigation_scoped(owner, Some(generation)).await.map_err(NavigationWaitError::Driver)?;
                     }
@@ -1614,12 +1879,12 @@ impl PageSession {
         let caller_expired = exceeded || result.is_err();
         let result = if exceeded {
             Err(NavigationWaitError::Driver(format!(
-                "Target navigation timeout after {budget}ms"
+                "Target navigation timeout after {requested}ms"
             )))
         } else {
             result.unwrap_or_else(|_| {
                 Err(NavigationWaitError::Driver(format!(
-                    "Target navigation timeout after {budget}ms"
+                    "Target navigation timeout after {requested}ms"
                 )))
             })
         };
@@ -1627,6 +1892,37 @@ impl PageSession {
         let result = finish_navigation_wait(result, cleanup, caller_expired);
         waiter.completed = result.is_ok();
         result
+    }
+}
+
+fn receipt_needs_lifecycle_goal(
+    receipt: &serde_json::Value,
+    goal: navigation_deadline::ExecutionGoal,
+) -> bool {
+    goal != navigation_deadline::ExecutionGoal::Commit
+        && receipt["attachment"] != true
+        && !matches!(receipt["status"].as_u64(), Some(204 | 205))
+}
+
+/// When a driver navigation hands control back to its caller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavigationReturn {
+    Commit,
+    Goal,
+}
+
+/// The execution goal a navigation's source lease enforces, and its return point.
+#[derive(Clone, Copy)]
+struct NavigationWait {
+    goal: navigation_deadline::ExecutionGoal,
+    returns: NavigationReturn,
+}
+impl NavigationWait {
+    fn until(goal: navigation_deadline::ExecutionGoal) -> Self {
+        Self {
+            goal,
+            returns: NavigationReturn::Goal,
+        }
     }
 }
 
@@ -1776,6 +2072,9 @@ fn run_navigation_init<'s>(
             .unwrap_or_else(|| "Auxiliary document init script failed".into());
         report_scope_error(scope, context, &error);
         scope.reset();
+        if auxiliary_pages::has_configured_guest_init(scope, context) {
+            return Err(format!("Configured guest init failed: {error}"));
+        }
     }
     Ok(())
 }
@@ -1905,7 +2204,7 @@ impl PageSession {
                 self.budget_ms,
                 Some(target),
                 Some(revision),
-                navigation_deadline::ExecutionGoal::Commit,
+                NavigationWait::until(navigation_deadline::ExecutionGoal::Commit),
             )
             .await
         {
@@ -1996,6 +2295,264 @@ impl PageSession {
 mod tests {
     use super::*;
 
+    fn navigation(page: &mut PageSession, url: &str) -> auxiliary_pages::Navigation {
+        let target = page.auxiliary_root_id().unwrap();
+        let _activation = page.rt.activation_key().enter();
+        deno_core::scope!(scope, page.rt);
+        let target = AuxiliaryContextId(target);
+        let context = auxiliary_pages::context(scope, target).unwrap();
+        auxiliary_pages::Navigation {
+            target,
+            url: url.into(),
+            noreferrer: false,
+            replace: false,
+            history_mode: None,
+            snapshot: SourceSnapshot::capture(scope, context, target).unwrap(),
+            activity: None,
+            leave_permit: None,
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn admission_errors_preserve_document_and_skip_repeated_leave_dispatch() {
+        let mut page = PageSession::open(
+            "<script>window.leaves=0;onbeforeunload=()=>{leaves++}</script>",
+            "https://admission.test/root",
+            "",
+            "",
+            3000,
+        )
+        .await
+        .unwrap();
+        let target = page.auxiliary_root_id().unwrap();
+        let before = page
+            .network_event_log()
+            .target_network_state(&target.to_string());
+        let limit = page
+            .rt
+            .op_state()
+            .borrow()
+            .borrow::<auxiliary_pages::Pages>()
+            .policy
+            .max_navigation_url_bytes;
+        let too_long = navigation(
+            &mut page,
+            &format!("https://admission.test/{}", "x".repeat(limit)),
+        );
+        assert_eq!(
+            start(&mut page.rt, too_long, HistoryMode::Push, 3000).unwrap_err(),
+            "Native target navigation URL budget exceeded"
+        );
+        let mut admitted = navigation(&mut page, "https://admission.test/next");
+        let admission_clock = Watchdog::start(page.rt.v8_isolate(), 1000);
+        admitted.leave_permit = {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let context = auxiliary_pages::context(scope, AuxiliaryContextId(target)).unwrap();
+            before_unload::admit(scope, context).unwrap()
+        };
+        drop(admission_clock);
+        assert!(admitted.leave_permit.is_some());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(
+            start(&mut page.rt, admitted, HistoryMode::Push, 1).unwrap_err(),
+            "Native target navigation deadline exceeded"
+        );
+        assert_eq!(
+            page.network_event_log()
+                .target_network_state(&target.to_string()),
+            before
+        );
+        assert_eq!(
+            page.eval_json_expression("[location.href,leaves]")
+                .await
+                .unwrap(),
+            r#"["https://admission.test/root",1]"#
+        );
+        page.close();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fragment_shortcut_keeps_request_semantics_and_downloads_do_not_leave() {
+        let mut page = PageSession::open(
+            "<script>window.leaves=0;onbeforeunload=()=>{leaves++}</script>",
+            "https://fragment.test/root",
+            "",
+            "",
+            3000,
+        )
+        .await
+        .unwrap();
+        let target = page.auxiliary_root_id().unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(
+            &page
+                .navigate_target(target, "#marker", "push")
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(receipt["sameDocument"], true);
+        for request in [
+            RequestPlan {
+                form_action: true,
+                ..Default::default()
+            },
+            RequestPlan {
+                body: Some(vec![1]),
+                ..Default::default()
+            },
+            RequestPlan {
+                method: Some("POST".into()),
+                ..Default::default()
+            },
+        ] {
+            let mut candidate = navigation(&mut page, "https://fragment.test/root#ignored");
+            candidate.snapshot.request = request;
+            assert!(page
+                .same_document_fragment_receipt(&candidate, HistoryMode::Push, 3000)
+                .unwrap()
+                .is_none());
+        }
+        let mut download = navigation(&mut page, "data:text/plain,download");
+        download.snapshot.download_name = Some("saved.txt".into());
+        let generation = start(&mut page.rt, download, HistoryMode::Push, 3000).unwrap();
+        assert!(page.rt.op_state().borrow().borrow::<State>().jobs[&target].download);
+        assert!(generation > 0);
+        assert_eq!(
+            page.eval_json_expression("[location.href,leaves]")
+                .await
+                .unwrap(),
+            r#"["https://fragment.test/root#marker",0]"#
+        );
+        page.close();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn staged_navigation_handoffs_keep_the_original_deadline() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for initialized in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                let mut used = 0;
+                loop {
+                    let count = socket.read(&mut request[used..]).await.unwrap();
+                    assert!(count > 0, "request ended before its headers");
+                    used += count;
+                    if request[..used].windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                        break;
+                    }
+                    assert!(used < request.len(), "request headers exceed fixture bound");
+                }
+                let body = "<script>window.boots=1</script><p>replacement</p>";
+                let head=format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len());
+                socket.write_all(head.as_bytes()).await.unwrap();
+                socket.write_all(body.as_bytes()).await.unwrap();
+            });
+            let mut page =
+                PageSession::open("<p>original</p>", &format!("{base}/root"), "", "", 5000)
+                    .await
+                    .unwrap();
+            let target = page.auxiliary_root_id().unwrap();
+            let candidate = navigation(&mut page, &format!("{base}/next"));
+            let generation = start(&mut page.rt, candidate, HistoryMode::Push, 2000).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    {
+                        let shared = page.rt.op_state();
+                        let shared = shared.borrow();
+                        let state = shared.borrow::<State>();
+                        if state.pending_init.contains_key(&target) {
+                            break;
+                        }
+                        assert!(
+                            state.jobs.contains_key(&target),
+                            "navigation ended before installing its pending document"
+                        );
+                    }
+                    page.poll_owned_work().await.unwrap();
+                }
+            })
+            .await
+            .unwrap();
+            server.await.unwrap();
+            if initialized {
+                page.poll_owned_work().await.unwrap();
+            }
+            let deadline = {
+                let shared = page.rt.op_state();
+                let shared = shared.borrow();
+                let state = shared.borrow::<State>();
+                if initialized {
+                    let load = &state.loading[&target];
+                    assert_eq!(load.generation, generation);
+                    load.deadline
+                } else {
+                    let init = &state.pending_init[&target];
+                    assert_eq!(init.job.generation, generation);
+                    init.job.deadline
+                }
+            };
+            tokio::time::sleep_until(tokio::time::Instant::from_std(
+                deadline + std::time::Duration::from_millis(5),
+            ))
+            .await;
+            let resumed = std::time::Instant::now();
+            let error = page
+                .wait_target_navigation(
+                    target,
+                    generation,
+                    5000,
+                    None,
+                    NavigationWait::until(navigation_deadline::ExecutionGoal::Complete),
+                )
+                .await
+                .unwrap_err();
+            assert!(error.to_ascii_lowercase().contains("timeout"), "{error}");
+            assert!(
+                resumed.elapsed() < std::time::Duration::from_secs(2),
+                "handoff restarted its five-second budget"
+            );
+            page.close();
+        }
+    }
+
+    #[test]
+    fn driver_request_plan_keeps_explicit_header_and_byte_precedence() {
+        let cases = [
+            (serde_json::json!({}), None, None, None),
+            (
+                serde_json::json!({"method":"post","body":"text","contentType":"text/plain"}),
+                Some("POST"),
+                Some(b"text".to_vec()),
+                Some("text/plain"),
+            ),
+            (
+                serde_json::json!({"body":"ignored","bodyBytes":[0,255],"contentType":"ignored","headers":{"Content-Type":"explicit"}}),
+                None,
+                Some(vec![0, 255]),
+                Some("explicit"),
+            ),
+        ];
+        for (options, method, body, content_type) in cases {
+            let plan: NavigationOptions = serde_json::from_value(options).unwrap();
+            let plan = plan.into_request_plan();
+            assert_eq!(plan.method.as_deref(), method);
+            assert_eq!(plan.body, body);
+            assert_eq!(
+                plan.headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+                    .map(|(_, value)| value.as_str()),
+                content_type
+            );
+            assert!(plan.driver_navigation);
+            assert!(!plan.form_action);
+        }
+    }
+
     #[test]
     fn navigation_completion_error_priority_preserves_owned_interruptions() {
         let hard = "Execution interrupted by the session execution budget";
@@ -2050,6 +2607,24 @@ mod tests {
             ),
             Err(NavigationWaitError::Navigation("HTTP failed".into()))
         );
+    }
+
+    #[test]
+    fn receipt_goals_keep_commit_attachments_and_no_document_statuses_immediate() {
+        use navigation_deadline::ExecutionGoal::{Commit, Complete, Interactive};
+        for goal in [Commit, Interactive, Complete] {
+            assert_eq!(
+                receipt_needs_lifecycle_goal(&serde_json::json!({"status":200}), goal),
+                goal != Commit
+            );
+            for receipt in [
+                serde_json::json!({"attachment":true}),
+                serde_json::json!({"status":204}),
+                serde_json::json!({"status":205}),
+            ] {
+                assert!(!receipt_needs_lifecycle_goal(&receipt, goal));
+            }
+        }
     }
 
     #[test]

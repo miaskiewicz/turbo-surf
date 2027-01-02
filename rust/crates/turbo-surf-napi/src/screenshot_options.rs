@@ -13,6 +13,8 @@ pub(crate) struct CaptureOptions {
     pub full_page: bool,
     pub system_fonts: bool,
     pub device_scale: f64,
+    color_scheme: Option<String>,
+    forced_colors: Option<String>,
     omit_background: bool,
     mask_indices: Vec<usize>,
     mask_color: String,
@@ -27,6 +29,8 @@ impl Default for CaptureOptions {
             full_page: false,
             system_fonts: false,
             device_scale: 1.0,
+            color_scheme: None,
+            forced_colors: None,
             omit_background: false,
             mask_indices: Vec::new(),
             mask_color: "#ff00ff".into(),
@@ -45,10 +49,40 @@ impl CaptureOptions {
                 "screenshot device scale must be finite and positive",
             ));
         }
+        options.media_storage()?;
         options.canvases = std::mem::take(&mut options.canvas_ops)
             .into_iter()
             .map(|(index, ops)| (index, CanvasContent::Ops(ops)))
             .collect();
+        Ok(options)
+    }
+
+    fn media_storage(&self) -> Result<turbo_surf_render::BrowserStorage> {
+        let storage = turbo_surf_render::BrowserStorage::default();
+        storage
+            .configure_emulation(
+                &serde_json::json!({
+                    "colorScheme": self.color_scheme,
+                    "forcedColors": self.forced_colors,
+                })
+                .to_string(),
+            )
+            .map_err(Error::from_reason)?;
+        Ok(storage)
+    }
+
+    pub(crate) fn source_options<'a>(
+        &'a self,
+        html: &str,
+        css: &str,
+        viewport: Viewport,
+        metadata: Option<&'a ImageMetadata>,
+    ) -> Result<ScreenshotOptions<'a>> {
+        let mut options = self.base_options(metadata);
+        options.media = self
+            .media_storage()?
+            .screenshot_media_for_sources(html, css, viewport.width, viewport.height)
+            .map_err(Error::from_reason)?;
         Ok(options)
     }
 
@@ -77,7 +111,7 @@ impl CaptureOptions {
         metadata: Option<&ImageMetadata>,
         capture: impl FnOnce(&ScreenshotOptions<'_>) -> std::result::Result<T, String>,
     ) -> Result<T> {
-        let mut options = self.base_options(metadata);
+        let mut options = self.source_options(html, css, viewport, metadata)?;
         let masks = if self.mask_indices.is_empty() {
             Vec::new()
         } else {
@@ -249,3 +283,7 @@ mod tests {
 #[cfg(test)]
 #[path = "screenshot_canvas_tests.rs"]
 mod canvas_tests;
+
+#[cfg(test)]
+#[path = "screenshot_media_tests.rs"]
+mod media_tests;

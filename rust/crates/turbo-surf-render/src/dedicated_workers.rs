@@ -98,6 +98,12 @@ pub(super) fn op_worker_create<'s>(
         .get_slot::<SharedMemoryCapability>()
         .expect("initialized worker creator has an agent-cluster policy");
     let state = JsRuntime::op_state_from(scope);
+    if let Some(seed) = diagnostic::from_state(&state.borrow()) {
+        return Err(JsErrorBox::generic(
+            seed.budget()
+                .fail("Diagnostic worker execution is not observed"),
+        ));
+    }
     let id = reserve_identity(&mut state.borrow_mut())?;
     let context = v8::Context::new(scope, Default::default());
     turbo_dom_browser_env::mark_worker_context(scope, context)
@@ -189,6 +195,9 @@ fn bootstrap<'s>(
         crate::context_ownership::object(scope, core)
             .ok_or_else(|| JsErrorBox::generic("Worker core capture failed"))?,
     )));
+    turbo_dom_browser_env::browser_env::install_platform_globals(scope).map_err(|error| {
+        JsErrorBox::generic(format!("Worker platform initialization failed: {error}"))
+    })?;
     register_modules(scope, url, worker.borrow().sources.clone())?;
     let factory = compile_function(scope, include_str!("dedicated_worker_scope.js"))?;
     let id = v8::Integer::new_from_unsigned(scope, id);
@@ -338,6 +347,7 @@ fn register_modules(
     let origins = Rc::new(ModuleOrigins::new(window_is_opaque(scope, context), false));
     context.set_slot(origins.clone());
     let loader = NetModuleLoader {
+        diagnostic: diagnostic::from_state(&state),
         network: state.borrow::<ModuleNetworkLog>().clone(),
         max_resource_bytes: state.borrow::<ResourceBudget>().0,
         base: url.to_owned(),

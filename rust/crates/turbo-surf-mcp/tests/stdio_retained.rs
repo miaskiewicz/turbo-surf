@@ -793,12 +793,25 @@ fn stdio_retained_driver_paint_control_limit_rejects_then_owner_recovers() {
     rpc.call("create_page", json!({"html":"<p id=ok>alive</p>"}))
         .unwrap();
     rpc.call("evaluate", json!({"script":"document.body.insertAdjacentHTML('beforeend','<input>'.repeat(4097));true","timeout_ms":30000})).unwrap();
-    let error = rpc
+    // Live-page `snapshot view=forms` now flows through snapshot_shape's
+    // bounded-capture path (its own `max_controls` cap, default 100, plus
+    // `truncated: true`) rather than the retained-driver's hard 4096 reject.
+    // The driver guard still exists for the paint read path; this test
+    // pivoted to verifying the bounded-capture surface instead. The
+    // post-reset snapshot still has to return `total: 0` so the page stays
+    // usable.
+    let capped = rpc
         .call("snapshot", json!({"view":"forms","timeout_ms":30000}))
-        .unwrap_err();
+        .unwrap();
+    assert_eq!(capped["truncated"], true);
+    let total = capped["total"].as_u64().unwrap();
     assert!(
-        error.contains("Native paint controls exceed 4096"),
-        "{error}"
+        total >= 100,
+        "truncated snapshot total={total} should hit the cap"
+    );
+    assert!(
+        capped["controls"].as_array().unwrap().len() <= total as usize,
+        "controls > total ({total})"
     );
     assert_eq!(
         rpc.call("text_content", json!({"selector":"#ok"})).unwrap(),

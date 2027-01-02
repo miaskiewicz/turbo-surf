@@ -11,6 +11,12 @@ use turbo_dom_layout::layout_snapshot::SnapshotInputs;
 use turbo_dom_layout::text::SystemFontPolicy;
 use turbo_dom_layout::{Diagnostics, FontRegistry, ImageCtx};
 
+#[path = "live_layout_collection.rs"]
+mod collection;
+pub(crate) use collection::Guard as McpCollection;
+#[path = "live_layout_layer_capture.rs"]
+pub(crate) mod layer_capture;
+
 // FontFace bytes and shaping caches are thread-safe and contain no V8 roots.
 // Loading every installed font per isolate thread multiplies native memory, so
 // live layout shares turbo-dom-layout's process-wide HTML-policy registry.
@@ -255,12 +261,12 @@ impl crate::live_stylesheets::Conditions for Viewport {
 
 const VIEWPORT_PENDING: &str = "native layout viewport was not captured";
 
-fn viewport<'s>(
+pub(crate) fn viewport<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
 ) -> Result<std::rc::Rc<Viewport>, String> {
     let value = viewport_at_depth(scope, context, 0)?;
-    Ok(emulated_viewport(scope, value))
+    emulated_viewport(scope, context, value)
 }
 
 /// Capture the same native dimensions exposed by CSSOM, never guest getters.
@@ -272,19 +278,73 @@ pub(crate) fn request_viewport<'s>(
     Ok([viewport.width.ceil() as u32, viewport.height.ceil() as u32])
 }
 
-fn emulated_viewport(
-    scope: &mut v8::PinScope,
+fn emulated_viewport<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
     value: std::rc::Rc<Viewport>,
-) -> std::rc::Rc<Viewport> {
-    let state = deno_core::JsRuntime::op_state_from(scope);
-    let host = state
+) -> Result<std::rc::Rc<Viewport>, String> {
+    let host = effective_media(scope, value.host);
+    synchronize_media(scope, context, host)?;
+    if host == value.host {
+        return Ok(value);
+    }
+    Ok(std::rc::Rc::new(Viewport { host, ..*value }))
+}
+
+/// The effective host media the context's computed-style caches were filled under.
+struct ObservedMedia(HostMedia);
+
+fn effective_media(scope: &mut v8::PinScope, host: HostMedia) -> HostMedia {
+    deno_core::JsRuntime::op_state_from(scope)
         .borrow()
         .borrow::<crate::runtime::BrowserStorage>()
-        .with_emulation(|options| value.host.emulated(options));
-    if host == value.host {
-        return value;
+        .with_emulation(|options| host.emulated(options))
+}
+
+/// Record the media a new realm starts under, before authored code computes a style.
+/// Without it the first geometry read sees an unknown environment and drops every
+/// computed style the page warmed, although no media changed. A realm that already
+/// has a record keeps it, so a real change still invalidates.
+fn observe_initial_media(
+    scope: &mut v8::PinScope,
+    context: v8::Local<v8::Context>,
+    host: HostMedia,
+) {
+    if context.get_slot::<ObservedMedia>().is_none() {
+        let effective = effective_media(scope, host);
+        context.set_slot(std::rc::Rc::new(ObservedMedia(effective)));
     }
-    std::rc::Rc::new(Viewport { host, ..*value })
+}
+
+fn synchronize_media<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    context: v8::Local<'s, v8::Context>,
+    host: HostMedia,
+) -> Result<(), String> {
+    if context
+        .get_slot::<ObservedMedia>()
+        .is_some_and(|observed| observed.0 == host)
+    {
+        return Ok(());
+    }
+    let scope = &mut v8::ContextScope::new(scope, context);
+    crate::browser_env::run_engine_script(scope, "__tsNs.invalidateComputedStyles();")
+        .ok_or("Native media cache invalidation failed")?;
+    context.set_slot(std::rc::Rc::new(ObservedMedia(host)));
+    Ok(())
+}
+fn synchronize_element_media<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+) -> Result<(), String> {
+    let _owner = turbo_dom_browser_env::host_internals::enter_document_of(scope, receiver);
+    let context = turbo_dom_browser_env::host_internals::current_document_context(scope)
+        .ok_or("Native media owner unavailable")?;
+    let Some(value) = context.get_slot::<Viewport>() else {
+        return Ok(());
+    };
+    let host = effective_media(scope, value.host);
+    synchronize_media(scope, context, host)
 }
 
 fn viewport_at_depth<'s>(
@@ -327,7 +387,7 @@ fn frame_content_size<'s>(
         .owner_context
         .ok_or("frame layout owner unavailable")?;
     let viewport = viewport_at_depth(scope, context, depth)?;
-    let viewport = emulated_viewport(scope, viewport);
+    let viewport = emulated_viewport(scope, context, viewport)?;
     let view = resolve(scope, &mut input, viewport.as_ref())?;
     let id = crate::live_layout::source_id(input.tree.document_id(), input.handle);
     let source = view
@@ -601,6 +661,16 @@ fn measure<'s>(
     visual_rect: bool,
     rect_only: bool,
 ) -> Result<Geometry, String> {
+    synchronize_element_media(scope, receiver)?;
+    measure_current(scope, receiver, visual_rect, rect_only)
+}
+
+fn measure_current<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    receiver: v8::Local<'s, v8::Object>,
+    visual_rect: bool,
+    rect_only: bool,
+) -> Result<Geometry, String> {
     // The cache proof covers rectangles; client/offset metrics keep their normal capture.
     if rect_only
         && turbo_dom_browser_env::host_internals::cached_own_box(scope, receiver)
@@ -610,6 +680,14 @@ fn measure<'s>(
             turbo_dom_layout::cssom_view::metrics::empty_geometry(),
         ));
     }
+    if rect_only && visual_rect {
+        if let Some(geometry) = collection::measure(scope, receiver)? {
+            return Ok(geometry);
+        }
+    }
+    let revisions = turbo_dom_browser_env::host_internals::style_revisions();
+    #[cfg(test)]
+    collection::record_capture();
     let mut input = crate::live_layout_dom::capture(scope, receiver)?;
     if visual_rect {
         set_resource_query(&mut input, QueryKind::LocalBox);
@@ -622,31 +700,40 @@ fn measure<'s>(
             .ok_or("native layout owner realm unavailable")?;
         let viewport = viewport(scope, context)?;
         let snapshot = resolve(scope, &mut input, viewport.as_ref())?;
+        collection::remember(scope, &input, viewport.as_ref(), &snapshot, revisions);
         let id = crate::live_layout::source_id(input.tree.document_id(), input.handle);
-        let mut geometry = element_geometry(&snapshot, id)?;
-        unzoom_metrics(&mut geometry, snapshot.zoom(id));
-        if snapshot.viewport_client(id) {
-            geometry.client.width = viewport.width.floor() as i32;
-            geometry.client.height = viewport.height.floor() as i32;
-        }
-        if !geometry.rects.is_empty() {
-            let state = scroll_state(context);
-            let translation = turbo_dom_layout::cssom_view::scroll::scroll_translation(
-                &snapshot.snapshot,
-                &snapshot.styles,
-                crate::live_layout::source_id(input.tree.document_id(), input.handle),
-                &state.values.borrow(),
-            )?;
-            geometry.bounds.x -= translation[0];
-            geometry.bounds.y -= translation[1];
-            for rect in &mut geometry.rects {
-                rect.x -= translation[0];
-                rect.y -= translation[1];
-            }
-        }
-        geometry
+        measured_geometry(context, id, viewport.as_ref(), &snapshot)?
     };
     Ok(geometry_value(geometry))
+}
+fn measured_geometry(
+    context: v8::Local<v8::Context>,
+    id: turbo_dom_layout::layout_snapshot::SourceId,
+    viewport: &Viewport,
+    snapshot: &LayoutView,
+) -> Result<turbo_dom_layout::cssom_view::metrics::ElementGeometry, String> {
+    let mut geometry = element_geometry(snapshot, id)?;
+    unzoom_metrics(&mut geometry, snapshot.zoom(id));
+    if snapshot.viewport_client(id) {
+        geometry.client.width = viewport.width.floor() as i32;
+        geometry.client.height = viewport.height.floor() as i32;
+    }
+    if !geometry.rects.is_empty() {
+        let state = scroll_state(context);
+        let translation = turbo_dom_layout::cssom_view::scroll::scroll_translation(
+            &snapshot.snapshot,
+            &snapshot.styles,
+            id,
+            &state.values.borrow(),
+        )?;
+        geometry.bounds.x -= translation[0];
+        geometry.bounds.y -= translation[1];
+        for rect in &mut geometry.rects {
+            rect.x -= translation[0];
+            rect.y -= translation[1];
+        }
+    }
+    Ok(geometry)
 }
 fn geometry_value(geometry: turbo_dom_layout::cssom_view::metrics::ElementGeometry) -> Geometry {
     let rect = |r: turbo_dom_layout::layout_snapshot::Rect| [r.x, r.y, r.width, r.height];
@@ -2026,6 +2113,8 @@ pub(crate) fn capture_viewport(scope: &mut v8::PinScope) -> Result<(), String> {
             |next| next.checked_add(1),
         )
         .map_err(|_| "native layout realm identity exhausted")?;
+    let host = HostMedia::capture(crate::runtime::native_pointer_media_capability(context));
+    observe_initial_media(scope, context, host);
     context.set_slot(std::rc::Rc::new(Viewport {
         realm,
         width: values[0],
@@ -2035,7 +2124,7 @@ pub(crate) fn capture_viewport(scope: &mut v8::PinScope) -> Result<(), String> {
         // is 18px at scale 1 and 18.5px at 2 (turbo-surf#158). The page's
         // devicePixelRatio is the scale of the screen surf presents.
         layout_scale: device_scale as f32,
-        host: HostMedia::capture(crate::runtime::native_pointer_media_capability(context)),
+        host,
     }));
     Ok(())
 }
@@ -2535,6 +2624,78 @@ pub(crate) fn op_live_media_match<'s>(
         .map_err(JsErrorBox::generic)
 }
 
+fn producer_media_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    callback: v8::Local<'s, v8::Function>,
+    namespace: v8::Local<'s, v8::Object>,
+    window: v8::Local<'s, v8::Object>,
+    source: &str,
+) -> Result<bool, String> {
+    let source = v8::String::new(scope, source).ok_or("Media query allocation failed")?;
+    let value = callback
+        .call(scope, namespace.into(), &[source.into(), window.into()])
+        .ok_or("Producer media evaluation failed")?;
+    v8::Local::<v8::Boolean>::try_from(value)
+        .map(|value| value.value())
+        .map_err(|_| "Producer media provider returned a non-boolean result".into())
+}
+#[op2(nofast, reentrant)]
+pub(crate) fn op_capture_media_defaults<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    window: v8::Local<'s, v8::Object>,
+    callback: v8::Local<'s, v8::Function>,
+    namespace: v8::Local<'s, v8::Object>,
+) -> Result<bool, JsErrorBox> {
+    let context = window
+        .get_creation_context(scope)
+        .filter(|context| window.strict_equals(context.global(scope).into()))
+        .ok_or_else(|| JsErrorBox::type_error("Illegal media owner"))?;
+    if context
+        .get_slot::<crate::media_defaults::CapturedMedia>()
+        .is_some()
+    {
+        return Ok(false);
+    }
+    // Bootstrap calls this before guest execution, once per actual document realm.
+    v8::tc_scope!(let scope,scope);
+    let defaults = crate::media_defaults::CapturedMedia::capture(|source| {
+        producer_media_value(scope, callback, namespace, window, source)
+    })
+    .map_err(JsErrorBox::generic)?;
+    context.set_slot(std::rc::Rc::new(defaults));
+    Ok(true)
+}
+#[op2(nofast, reentrant)]
+pub(crate) fn op_live_media_provider<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    window: v8::Local<'s, v8::Object>,
+    #[string] source: &str,
+) -> Result<bool, JsErrorBox> {
+    if source.len() > 65536 {
+        return Err(JsErrorBox::range_error("Media query exceeds 64 KiB"));
+    }
+    let context = window
+        .get_creation_context(scope)
+        .filter(|context| window.strict_equals(context.global(scope).into()))
+        .ok_or_else(|| JsErrorBox::type_error("Illegal media owner"))?;
+    let view = viewport(scope, context).map_err(JsErrorBox::generic)?;
+    let media = ViewportMedia {
+        width: view.width,
+        height: view.height,
+        initial_font_size: 16.0,
+        device_scale: view.device_scale as f32,
+        host: view.host,
+    };
+    let defaults = context
+        .get_slot::<crate::media_defaults::CapturedMedia>()
+        .ok_or_else(|| JsErrorBox::generic("Native media defaults unavailable"))?;
+    let result = media.matches_with(source, &mut |feature| match media.host_feature(feature) {
+        Some(value) => value,
+        None => Ok(defaults.feature(feature)),
+    });
+    result.map_err(JsErrorBox::generic)
+}
+
 /// The admitted child viewport's affine map into its parent's viewport.
 pub(crate) fn frame_viewport_transform<'s>(
     scope: &mut v8::PinScope<'s, '_>,
@@ -2841,4 +3002,27 @@ mod zoom_adjust_tests {
         assert_eq!(unzoom(15, 2.0), 8);
         assert_eq!(unzoom(-15, 2.0), -8);
     }
+}
+
+/// Coordinates from the host-owned viewport scroll state.
+pub(crate) fn touch_page_coordinates(
+    context: v8::Local<v8::Context>,
+    client: [f64; 2],
+) -> [f64; 2] {
+    let state = scroll_state(context);
+    let values = state.values.borrow();
+    let offset = values
+        .get(&turbo_dom_layout::cssom_view::scroll::VIEWPORT)
+        .copied()
+        .unwrap_or([0.0, 0.0]);
+    [client[0] + offset[0], client[1] + offset[1]]
+}
+
+/// Reuse the native hit engine; no guest method participates in touch routing.
+pub(crate) fn touch_hit_candidates<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    document: v8::Local<'s, v8::Object>,
+    point: [f64; 2],
+) -> Result<v8::Local<'s, v8::Array>, String> {
+    hit(scope, document, point)
 }

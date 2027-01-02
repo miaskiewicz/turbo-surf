@@ -62,3 +62,11 @@ __G.restoreScreenshotCanvases = (json) => {
   }
   return true;
 };
+
+// Asset export uses the producer's exact pixel proof, never the legacy draw log.
+__G.exactCanvasAssetFrames = __createExactCanvasAssetSnapshot(
+  __canvasHost,
+  () => __resourceListApply(__resourceDocumentQuery, __document, ["canvas"]),
+  (nodes) => __resourceListApply(__resourceListLength, nodes, []),
+  (nodes, index) => __resourceListApply(__resourceListItem, nodes, [index]),
+);

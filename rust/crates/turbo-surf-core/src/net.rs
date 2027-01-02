@@ -473,6 +473,8 @@ pub enum RedirectMode {
 
 #[derive(Default)]
 pub struct FetchOptions<'a> {
+    /// Owned admission authority, including preflights that must not carry hints.
+    pub network_access: Option<crate::network_access::NetworkAccess>,
     pub http_credentials: Option<&'a crate::http_auth::Credentials>,
     pub headers: BTreeMap<String, String>,
     /// Author insertion order (XHR); None uses Fetch's sorted header order.
@@ -610,7 +612,13 @@ fn build_headers(url: &str, method: &str, opts: &FetchOptions) -> BTreeMap<Strin
     #[cfg(feature = "impersonate")]
     let profile = &default_profile;
     #[cfg(not(feature = "impersonate"))]
-    let profile = opts.profile.unwrap_or(&default_profile);
+    let selected_profile = opts
+        .client_hints
+        .map(|hints| hints.selected_profile(url, opts.profile.unwrap_or(&default_profile)));
+    #[cfg(not(feature = "impersonate"))]
+    let profile = selected_profile
+        .as_ref()
+        .unwrap_or_else(|| opts.profile.unwrap_or(&default_profile));
     let default_context = RequestContext::default();
     let context = opts.context.as_ref().unwrap_or(&default_context);
     h.insert("user-agent".into(), profile.user_agent.clone());
@@ -786,9 +794,11 @@ pub(crate) fn websocket_client_builder(
         }
         apply_emulation(http::Client::builder(), emulation)
     };
-    let builder = builder
-        .redirect(http::redirect::Policy::none())
-        .pool_max_idle_per_host(0);
+    let builder = crate::proxy_config::standard(
+        builder
+            .redirect(http::redirect::Policy::none())
+            .pool_max_idle_per_host(0),
+    );
     match anchor {
         Some(der) => with_trust(builder, der),
         None => Ok(builder),
@@ -870,7 +880,7 @@ fn request_order(
 }
 
 fn client(policy: http::redirect::Policy) -> http::Result<http::Client> {
-    emulate(http::Client::builder().redirect(policy)).build()
+    crate::proxy_config::standard(emulate(http::Client::builder().redirect(policy))).build()
 }
 
 /// A tuned, reusable client (HTTP/2 via ALPN, kept-warm pool, auto-redirect ≤20).
@@ -887,11 +897,11 @@ pub fn build_client() -> http::Client {
 /// Use this seam when an embedder needs a private certificate store; normal
 /// browsing retains the configured backend's certificate verification.
 pub fn client_builder() -> http::ClientBuilder {
-    emulate(
+    crate::proxy_config::standard(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::limited(20))
             .pool_idle_timeout(std::time::Duration::from_secs(90)),
-    )
+    ))
 }
 
 /// Native report client: no redirects or browserless navigation header defaults.
@@ -904,7 +914,7 @@ pub struct ReportClient {
 }
 #[cfg(not(feature = "impersonate"))]
 type ModernReportClient = hyper_util::client::legacy::Client<
-    hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+    hyper_rustls::HttpsConnector<crate::raw_proxy::RawConnector>,
     http_body_util::Full<bytes::Bytes>,
 >;
 #[cfg(not(feature = "impersonate"))]
@@ -927,15 +937,21 @@ fn report_https_client(der: Option<&[u8]>) -> Result<ModernReportClient, HttpErr
         .with_tls_config(config)
         .https_or_http()
         .enable_http1()
-        .build();
+        .wrap_connector(
+            crate::raw_proxy::RawConnector::new(der, crate::raw_proxy::Mode::Report)
+                .map_err(|message| HttpError::new(message, ErrorCode::Network))?,
+        );
     Ok(
         hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new())
+            .pool_max_idle_per_host(0)
             .build(connector),
     )
 }
 pub fn build_report_client() -> ReportClient {
     ReportClient {
-        network: None,
+        network: crate::network_policy::current_access().map(|access| {
+            crate::network_conditions::NetworkConditions::default().with_access(access)
+        }),
         legacy: build_browser_client(),
         #[cfg(not(feature = "impersonate"))]
         modern: report_https_client(None).expect("native report TLS roots"),
@@ -966,7 +982,9 @@ fn with_trust(builder: http::ClientBuilder, der: &[u8]) -> Result<http::ClientBu
 /// Report client with an embedder-supplied DER trust anchor; verification remains enabled.
 pub fn report_client_with_trust(der: &[u8]) -> Result<ReportClient, HttpError> {
     Ok(ReportClient {
-        network: None,
+        network: crate::network_policy::current_access().map(|access| {
+            crate::network_conditions::NetworkConditions::default().with_access(access)
+        }),
         legacy: client_builder_with_trust(der)?
             .build()
             .map_err(|error| err(error, ErrorCode::Network))?,
@@ -1004,7 +1022,7 @@ pub async fn send_report_request(
     check_host_network_policy(url)?;
     if let Some(network) = &client.network {
         network
-            .check()
+            .check_url(url)
             .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     }
     let trace_id = crate::http_trace::next_id();
@@ -1019,9 +1037,20 @@ pub async fn send_report_request(
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        let request = request
+        let mut request = request
             .body(http_body_util::Full::new(bytes::Bytes::from(body)))
             .map_err(|error| err(error, ErrorCode::Network))?;
+        // Proxy credentials belong only to an HTTP forward hop, never its origin.
+        request
+            .headers_mut()
+            .remove(::http::header::PROXY_AUTHORIZATION);
+        if let Some(auth) = crate::raw_proxy::forward_auth(request.uri())
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?
+        {
+            request
+                .headers_mut()
+                .insert(::http::header::PROXY_AUTHORIZATION, auth);
+        }
         let response = client
             .modern
             .request(request)
@@ -1046,11 +1075,15 @@ pub async fn send_report_request(
     }
     let method_value = http::Method::from_bytes(method.as_bytes())
         .map_err(|error| err(error, ErrorCode::Network))?;
-    let response = apply_headers(client.legacy.request(method_value, url), headers)
-        .body(body)
-        .send()
-        .await
-        .map_err(|error| err(error, ErrorCode::Network))?;
+    let response = crate::proxy_config::request(apply_headers(
+        client.legacy.request(method_value, url),
+        headers,
+    ))
+    .map_err(|message| HttpError::new(message, ErrorCode::Network))?
+    .body(body)
+    .send()
+    .await
+    .map_err(|error| err(error, ErrorCode::Network))?;
     crate::http_trace::record(
         || serde_json::json!({"event":"response","id":trace_id.0,"url":url,"final_url":final_url(&response),"status":response.status().as_u16(),"protocol":format!("{:?}",response.version()),"headers":response.headers().iter().map(|(key,value)|(key.as_str(),value.to_str().unwrap_or("<binary>"))).collect::<Vec<_>>() }),
     );
@@ -1070,13 +1103,44 @@ pub async fn send_report_request(
 }
 
 pub(crate) fn build_browser_client() -> http::Client {
-    emulate(
+    crate::proxy_config::standard(emulate(
         http::Client::builder()
             .redirect(http::redirect::Policy::none())
             .pool_idle_timeout(std::time::Duration::from_secs(90)),
+    ))
+    .build()
+    .expect("browser HTTP client build (TLS backend init)")
+}
+
+/// Same as `build_browser_client`, but routes through an explicit per-session
+/// proxy setting (#628). Keeps every other default; a caller that wants the
+/// process-wide `TURBO_SURF_PROXY` default uses `build_browser_client`.
+pub(crate) fn build_browser_client_with_proxy(
+    setting: &crate::proxy_config::Setting,
+) -> http::Client {
+    crate::proxy_config::standard_setting(
+        emulate(
+            http::Client::builder()
+                .redirect(http::redirect::Policy::none())
+                .pool_idle_timeout(std::time::Duration::from_secs(90)),
+        ),
+        setting,
     )
     .build()
     .expect("browser HTTP client build (TLS backend init)")
+}
+
+/// Mirror of `client_builder` with an optional per-session proxy override.
+/// Used by upload-path construction when no custom client builder is set.
+pub(crate) fn client_builder_with_optional_proxy(
+    setting: Option<&crate::proxy_config::Setting>,
+) -> http::ClientBuilder {
+    match setting {
+        Some(setting) => {
+            crate::proxy_config::standard_setting(emulate(http::Client::builder()), setting)
+        }
+        None => crate::proxy_config::standard(emulate(http::Client::builder())),
+    }
 }
 
 // Final URL of a settled response, across backends: reqwest exposes `url() -> &Url`,
@@ -1105,7 +1169,7 @@ fn redirect_location(res: &http::Response) -> Option<String> {
 }
 
 fn err(e: impl std::fmt::Display, code: ErrorCode) -> HttpError {
-    HttpError::new(e.to_string(), code)
+    HttpError::new(crate::proxy_config::transport_message(e), code)
 }
 
 #[derive(Clone, Copy)]
@@ -1156,7 +1220,24 @@ struct Outgoing<'a> {
 }
 
 // One transport seam for every hop.
+fn capture_network_access(opts: &mut FetchOptions<'_>) {
+    if opts.network_access.is_none() {
+        opts.network_access = opts
+            .client_hints
+            .map(|hints| hints.network_conditions().access())
+            .or_else(crate::network_policy::current_access);
+    }
+}
+
+fn check_options_network_policy(opts: &FetchOptions<'_>, target: &str) -> Result<(), HttpError> {
+    crate::proxy_config::external_client(opts.client.is_some())
+        .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+    crate::network_policy::check_with_access(target, opts.network_access.as_ref())
+        .map_err(|message| HttpError::new(message, ErrorCode::Network))
+}
+
 fn check_host_network_policy(url: &str) -> Result<(), HttpError> {
+    crate::proxy_config::check().map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     crate::network_policy::check(url).map_err(|message| HttpError::new(message, ErrorCode::Network))
 }
 
@@ -1180,7 +1261,8 @@ fn request_with_transport(
                 .map(|value| ("priority".to_owned(), value.clone())),
         );
     }
-    let req = apply_headers(cl.request(m, url), &wire);
+    let req = crate::proxy_config::request(apply_headers(cl.request(m, url), &wire))
+        .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
     #[cfg(feature = "impersonate")]
     let mut req = req;
     #[cfg(feature = "impersonate")]
@@ -1268,17 +1350,23 @@ async fn send(cl: &http::Client, hop: Outgoing<'_>) -> Result<http::Response, Ht
         method,
         streaming_upload || body.is_some() || body_bytes.is_some(),
     );
+    let admission = TransportAdmission {
+        access: crate::network_policy::current_access()
+            .or_else(|| network.as_ref().map(|network| network.access())),
+        target: url.to_owned(),
+        network,
+    };
     let mut result = crate::http_transport::run(async move {
-        send_with_stale_recovery(req, retry, network.as_ref()).await
+        send_with_stale_recovery(req, retry, &admission).await
     })
     .await
     .map_err(|error| err(error, ErrorCode::Network))?;
     finish_transport_response(&mut result, url, method, trace_id);
-    result.map_err(|e| transport_error(&e, url))
+    result
 }
 
-fn finish_transport_response(
-    result: &mut http::Result<http::Response>,
+fn finish_transport_response<E: std::fmt::Display>(
+    result: &mut Result<http::Response, E>,
     url: &str,
     method: &str,
     trace_id: crate::http_trace::RequestId,
@@ -1322,23 +1410,46 @@ fn bodyless_read_retry(
     }
 }
 
+struct TransportAdmission {
+    access: Option<crate::network_access::NetworkAccess>,
+    target: String,
+    network: Option<crate::network_conditions::NetworkConditions>,
+}
+
+impl TransportAdmission {
+    fn check(&self) -> Result<(), HttpError> {
+        crate::network_policy::check_with_access(&self.target, self.access.as_ref())
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+        if let Some(network) = &self.network {
+            network
+                .check()
+                .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
+        }
+        Ok(())
+    }
+}
+
 async fn send_with_stale_recovery(
     request: http::RequestBuilder,
     retry: Option<http::RequestBuilder>,
-    network: Option<&crate::network_conditions::NetworkConditions>,
-) -> http::Result<http::Response> {
-    // A peer can expire an idle socket while an embedder parks its runtime.
-    // A reset can follow a consumed request, so only bodyless reads are replayed.
-    match (request.send().await, retry) {
+    admission: &TransportAdmission,
+) -> Result<http::Response, HttpError> {
+    admission.check()?;
+    // A reset can follow a consumed request. Re-admit even bodyless replays.
+    let result = match (request.send().await, retry) {
         (Err(error), Some(retry))
             if stale_connection_error(&error)
-                && !network
+                && !admission
+                    .network
+                    .as_ref()
                     .is_some_and(crate::network_conditions::NetworkConditions::is_offline) =>
         {
+            admission.check()?;
             retry.send().await
         }
         (result, _) => result,
-    }
+    };
+    result.map_err(|error| transport_error(&error, &admission.target))
 }
 
 fn stale_connection_error(error: &http::Error) -> bool {
@@ -1357,6 +1468,12 @@ fn stale_connection_error(error: &http::Error) -> bool {
 }
 
 fn transport_error(error: &(dyn std::error::Error + 'static), url: &str) -> HttpError {
+    if crate::proxy_config::configured() {
+        return HttpError::new(
+            crate::proxy_config::transport_message(error),
+            ErrorCode::Network,
+        );
+    }
     let mut message = error.to_string();
     let mut cause = error.source();
     // Transport Display implementations may include only their first wrapper.
@@ -1583,17 +1700,13 @@ fn header_value(res: &http::Response, name: &str) -> String {
 
 fn ingest_set_cookie(opts: &mut FetchOptions, res: &http::Response, final_url: &str) {
     if let Some(hints) = opts.client_hints {
-        let accept_ch = list_header(res, "accept-ch");
-        let sends_credentials = opts
-            .context
-            .as_ref()
-            .is_none_or(|context| context.sends_credentials(final_url));
-        let clear = sends_credentials
-            && list_header(res, "clear-site-data")
-                .unwrap_or_default()
-                .split(',')
-                .any(|item| matches!(item.trim(), "\"clientHints\"" | "\"cache\"" | "\"*\""));
-        hints.observe(final_url, accept_ch.as_deref(), clear);
+        hints.observe_response_headers(
+            opts.context.as_ref(),
+            final_url,
+            res.headers().iter().filter_map(|(name, value)| {
+                value.to_str().ok().map(|value| (name.as_str(), value))
+            }),
+        );
     }
     if opts
         .context
@@ -1942,6 +2055,7 @@ struct CachePlan {
 /// Snapshot only native request inputs; cache bodies remain in their shared
 /// store and upload streams retain their existing bounded channel.
 struct NativeRequest {
+    network_access: Option<crate::network_access::NetworkAccess>,
     authorization: Option<BeforeRequestFuture>,
     hop: Hop,
     client: http::Client,
@@ -1986,6 +2100,7 @@ impl NativeRequest {
             headers.extend(cache.validators(&hop.url));
         }
         Self {
+            network_access: opts.network_access.clone(),
             authorization,
             hop: hop.clone(),
             client: client.clone(),
@@ -2006,12 +2121,27 @@ impl NativeRequest {
         }
     }
 
-    async fn exchange(mut self) -> Result<CacheExchange, HttpError> {
+    async fn exchange(self) -> Result<CacheExchange, HttpError> {
+        let access = self.network_access.clone();
+        // Keep the large transport future out of both branch states.
+        let exchange = Box::pin(self.exchange_inner());
+        match access {
+            Some(access) => crate::network_policy::scope(access, exchange).await,
+            None => exchange.await,
+        }
+    }
+
+    async fn exchange_inner(mut self) -> Result<CacheExchange, HttpError> {
+        crate::network_policy::check_with_access(&self.hop.url, self.network_access.as_ref())
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
         let _authorization = match self.authorization.take() {
             Some(authorization) => Some(authorization.await?),
             None => None,
         };
+        crate::network_policy::check_with_access(&self.hop.url, self.network_access.as_ref())
+            .map_err(|message| HttpError::new(message, ErrorCode::Network))?;
         let opts = FetchOptions {
+            network_access: self.network_access,
             headers: self.headers,
             context: self.context,
             client_hints: self.hints.as_ref(),
@@ -2590,7 +2720,7 @@ fn check_request_policy(
     hop: &Hop,
     redirects: usize,
 ) -> Result<(), HttpError> {
-    check_host_network_policy(&hop.url)?;
+    check_options_network_policy(opts, &hop.url)?;
     if opts
         .request_policy
         .is_some_and(|allowed| !allowed(&hop.url, redirects > 0))
@@ -2869,26 +2999,14 @@ async fn follow_auto(
 /// round-trip, fetch-spec method rewrite); otherwise reqwest auto-follows
 /// (cap 20). Content-type gate, byte cap, and charset decode mirror the JS.
 pub async fn fetch_html(url: &str, mut opts: FetchOptions<'_>) -> Result<FetchResult, HttpError> {
-    check_host_network_policy(url)?;
+    capture_network_access(&mut opts);
+    check_options_network_policy(&opts, url)?;
     let max_bytes = opts.max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
     match opts.max_redirects {
         Some(n) => follow_manually(&mut opts, url, n, max_bytes).await,
         // Negotiated hints and browser context must be re-derived for every
         // redirect origin; a backend's automatic follow cannot do that.
-        None if crate::network_policy::configured()
-            || opts.upload_body.is_some()
-            || opts.redirect.is_some()
-            || opts.http_cache.is_some()
-            || opts.dictionary_store.is_some()
-            || opts.client_hints.is_some()
-            || opts.context.is_some()
-            || opts.request_policy.is_some()
-            || opts.response_policy.is_some()
-            || opts.response_observer.is_some()
-            || opts.response_side_effects.is_some()
-            || opts.before_request.is_some()
-            || opts.http_credentials.is_some() =>
-        {
+        None if needs_manual_redirect_path(&opts) => {
             follow_manually(&mut opts, url, 20, max_bytes).await
         }
         None => follow_auto(&mut opts, url, max_bytes).await,
@@ -2902,7 +3020,8 @@ pub async fn fetch_stream(
     url: &str,
     mut opts: FetchOptions<'_>,
 ) -> Result<StreamingResult, HttpError> {
-    check_host_network_policy(url)?;
+    capture_network_access(&mut opts);
+    check_options_network_policy(&opts, url)?;
     let max_bytes = opts.max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
     let redirects = opts.max_redirects.unwrap_or(20);
     let (res, final_url, redirected) = follow_manually_response(&mut opts, url, redirects).await?;
@@ -2968,7 +3087,12 @@ pub async fn fetch_stream(
         )
     } else {
         Box::pin(res.bytes_stream().map(|chunk| {
-            chunk.map_err(|error| HttpError::new(error.to_string(), ErrorCode::Network))
+            chunk.map_err(|error| {
+                HttpError::new(
+                    crate::proxy_config::transport_message(error),
+                    ErrorCode::Network,
+                )
+            })
         }))
     };
     let body = ResponseBody {
@@ -3027,7 +3151,12 @@ pub struct FetchedBytes {
 /// True when any option on `opts` forces the manual redirect / cache / policy
 /// path instead of letting the reqwest client follow redirects on its own.
 fn needs_manual_redirect_path(opts: &FetchOptions<'_>) -> bool {
-    crate::network_policy::configured()
+    opts.upload_body.is_some() || requires_request_pipeline(opts)
+}
+
+fn requires_request_pipeline(opts: &FetchOptions<'_>) -> bool {
+    opts.network_access.is_some()
+        || crate::network_policy::configured()
         || opts.redirect.is_some()
         || opts.max_redirects.is_some()
         || opts.http_cache.is_some()
@@ -3120,7 +3249,8 @@ pub async fn fetch_typed_bytes(
     url: &str,
     mut opts: FetchOptions<'_>,
 ) -> Result<FetchedBytes, HttpError> {
-    check_host_network_policy(url)?;
+    capture_network_access(&mut opts);
+    check_options_network_policy(&opts, url)?;
     let max_bytes = opts.max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
     if needs_manual_redirect_path(&opts) {
         return fetch_typed_bytes_manual(&mut opts, url, max_bytes).await;
@@ -5053,3 +5183,11 @@ mod http_auth_tests {
         server.abort();
     }
 }
+
+#[cfg(test)]
+#[path = "report_proxy_tests.rs"]
+mod report_proxy_tests;
+
+#[cfg(test)]
+#[path = "net_profile_tests.rs"]
+mod profile_tests;

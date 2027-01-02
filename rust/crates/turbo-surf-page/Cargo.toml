@@ -12,9 +12,10 @@ default = ["impersonate"]
 impersonate = ["turbo-surf-core/impersonate"]
 
 [dependencies]
-turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.9" }
-turbo-dom-parser = { package = "turbo-dom", version = "0.8.9" }
-turbo-dom-layout = { version = "0.8.9", default-features = false, features = ["svg-rasterize"] }
+serde = { version = "1", features = ["derive"] }
+turbo-surf-core = { path = "../turbo-surf-core", version = "0.8.11", default-features = false }
+turbo-dom-parser = { package = "turbo-dom", version = "=0.8.11" }
+turbo-dom-layout = { version = "=0.8.11", default-features = false, features = ["svg-rasterize"] }
 async-trait = "0.1"
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false }

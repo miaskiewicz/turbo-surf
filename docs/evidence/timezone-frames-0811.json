@@ -1,0 +1,447 @@
+{
+  "issues": [615, 620],
+  "state": "validated before release-branch integration",
+  "baseCommit": "5b06f684264593a83e55f14e28b266d147d95565",
+  "platform": "aarch64-apple-darwin",
+  "rustToolchain": "1.98.0",
+  "producer": {
+    "registryVersion": "0.8.11",
+    "sourceCommit": "e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+    "v8Version": "158.0.0",
+    "newProducerChanges": false
+  },
+  "validation": {
+    "scopedTests": 130,
+    "failed": 0,
+    "ignored": 0,
+    "fullRepositorySuiteRun": false,
+    "cohorts": [
+      {
+        "id": "shape-critical-0",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "shape-critical-1",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "frames-mcp-acceptance",
+        "count": 5,
+        "exit": 0
+      },
+      {
+        "id": "timezone-unit",
+        "count": 3,
+        "exit": 0
+      },
+      {
+        "id": "frames-unit-native",
+        "count": 7,
+        "exit": 0
+      },
+      {
+        "id": "timezone-native",
+        "count": 6,
+        "exit": 0
+      },
+      {
+        "id": "timezone-startup-invalid",
+        "count": 2,
+        "exit": 0
+      },
+      {
+        "id": "timezone-startup-opt-in",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "timezone-mcp",
+        "count": 7,
+        "exit": 0
+      },
+      {
+        "id": "timezone-mcp-integration",
+        "count": 3,
+        "exit": 0
+      },
+      {
+        "id": "shape-mcp",
+        "count": 40,
+        "exit": 0
+      },
+      {
+        "id": "views-mcp",
+        "count": 18,
+        "exit": 0
+      },
+      {
+        "id": "tools-mcp",
+        "count": 10,
+        "exit": 0
+      },
+      {
+        "id": "named-owner-regression",
+        "count": 7,
+        "exit": 0
+      },
+      {
+        "id": "authority-identity",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "native-remote-handles",
+        "count": 4,
+        "exit": 0
+      },
+      {
+        "id": "native-document-handles",
+        "count": 12,
+        "exit": 0
+      },
+      {
+        "id": "static-authority-regression",
+        "count": 1,
+        "exit": 0
+      },
+      {
+        "id": "timezone-owned-commit",
+        "count": 1,
+        "exit": 0
+      }
+    ],
+    "stdioRequests": 26,
+    "stdioExit": 0,
+    "mainBinarySha256": "9c8fc3ab1f29774b25d5b275bab465b6f8d6a83e1affe51e9e0b36044da5c1d1",
+    "strictAllTargetsClippy": {
+      "crates": ["turbo-surf-core", "turbo-surf-render", "turbo-surf-mcp"],
+      "exit": 0
+    },
+    "napiCompatibilityCheck": {
+      "exit": 0,
+      "change": "Explicit timezone:None constructor field; no new Node-facing setter claimed"
+    },
+    "fastChecks": [
+      {
+        "name": "fmt",
+        "exit": 0
+      },
+      {
+        "name": "cc",
+        "exit": 0
+      },
+      {
+        "name": "js-cc",
+        "exit": 0
+      },
+      {
+        "name": "biome",
+        "exit": 0
+      },
+      {
+        "name": "versions",
+        "exit": 0
+      },
+      {
+        "name": "whitespace",
+        "exit": 0
+      }
+    ],
+    "singleV8GuardExit": 0
+  },
+  "coverage": {
+    "scope": "LLVM-mapped authored production Rust delta; not full-workspace or per-crate floors",
+    "coveredLines": 1275,
+    "mappedLines": 1299,
+    "linePercent": 98.15242494226328,
+    "coveredEmittedBranchArms": 204,
+    "emittedBranchArms": 222,
+    "emittedBranchArmPercent": 91.89189189189189,
+    "allObjectsRetained": true,
+    "objects": 9,
+    "uncovered": [
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/lib.rs",
+        "lines": [755, 2237],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+        "lines": [868, 869, 870],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape.rs",
+        "lines": [],
+        "arms": [
+          {
+            "range": [478, 27, 478, 42],
+            "arm": "true"
+          },
+          {
+            "range": [531, 15, 531, 31],
+            "arm": "true"
+          },
+          {
+            "range": [550, 28, 550, 39],
+            "arm": "true"
+          },
+          {
+            "range": [551, 28, 551, 83],
+            "arm": "true"
+          },
+          {
+            "range": [581, 31, 581, 56],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs",
+        "lines": [156],
+        "arms": []
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/frame_snapshots.rs",
+        "lines": [271, 304, 305, 342, 383, 408],
+        "arms": [
+          {
+            "range": [246, 38, 246, 77],
+            "arm": "true"
+          },
+          {
+            "range": [270, 12, 270, 48],
+            "arm": "true"
+          },
+          {
+            "range": [303, 17, 303, 28],
+            "arm": "false"
+          },
+          {
+            "range": [382, 8, 382, 23],
+            "arm": "true"
+          },
+          {
+            "range": [407, 12, 407, 20],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+        "lines": [167, 177, 215, 235, 239],
+        "arms": [
+          {
+            "range": [176, 12, 176, 56],
+            "arm": "true"
+          },
+          {
+            "range": [231, 12, 231, 56],
+            "arm": "false"
+          },
+          {
+            "range": [232, 16, 232, 98],
+            "arm": "false"
+          },
+          {
+            "range": [238, 8, 238, 44],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/remote_handles.rs",
+        "lines": [175],
+        "arms": [
+          {
+            "range": [174, 8, 174, 56],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+        "lines": [16892, 20715, 20726],
+        "arms": [
+          {
+            "range": [20714, 12, 20714, 23],
+            "arm": "true"
+          },
+          {
+            "range": [20725, 12, 20725, 23],
+            "arm": "true"
+          }
+        ]
+      },
+      {
+        "path": "rust/crates/turbo-surf-render/src/timezone.rs",
+        "lines": [164, 165, 166],
+        "arms": [
+          {
+            "range": [39, 22, 39, 38],
+            "arm": "true"
+          }
+        ]
+      }
+    ],
+    "napiAdapterLine": "Compile checked; binding unit coverage remains outside the existing measured coverage target. No floor/exclusion changed."
+  },
+  "embeddedJavaScript": {
+    "scope": "Exact source-matched native V8 execution ranges, not a complete JS gate or semantic branch metric",
+    "files": [
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/retained_driver.js",
+        "changedLines": 30,
+        "linesWithObservedExecution": 30
+      },
+      {
+        "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape.js",
+        "changedLines": 71,
+        "linesWithObservedExecution": 71
+      }
+    ],
+    "limitation": "Whole trace has Unknown coverage scriptId errors. Only matching known-source records are mapped; no complete-JS or semantic branch percentage is claimed."
+  },
+  "sourceFiles": [
+    {
+      "path": "rust/crates/turbo-surf-core/src/network_access.rs",
+      "sha256": "9ff8aa7a9ae57531a25757eeb5b9f6d1345f9bcae8e1571dc72224b1433af3dd"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/lib.rs",
+      "sha256": "208d6a90bf635f0eff53893e0006e5d9097f00e0eebf3f8ecdd9c1e4b8a967b9"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/network_policy_acceptance_tests.rs",
+      "sha256": "bd2f9850971c16d1f95608669ec56bab54f15acd98578d867a7b3a26667e9299"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+      "sha256": "bcb90ad1f7d8b5f1f73268ecfa40af82e851563655572264c185f686a2f31f90"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained_driver.js",
+      "sha256": "57e8b88867ba5849daf9d951410918e05363073c9fe358065947464b73d81e1a"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained_event_tests.rs",
+      "sha256": "ba96358a38cc042b83d35479eedfe901d15b0999d455c875a8a3dccd71f9a294"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained_tools.rs",
+      "sha256": "c3100ab44775a16d16724763d467a16636dbe1e0c0f2f2ca5d83c7f460d1b5d0"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_frames_acceptance_tests.rs",
+      "sha256": "cc7fab1594b6a04c5104f6dc4de34fcc3f066104675cc37218624cfa36d0ec78"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_hints_tests.rs",
+      "sha256": "48caf96592a462b490e7faa7c11a06459f4a9e5d532b1f9048bf59c4292069a5"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape.js",
+      "sha256": "3c0b1302db42f7814b8b84470227120bcbdb8a150355a7bdc4c28e795980d2be"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape.rs",
+      "sha256": "c53a9d07d1c589ae5e2478699ea57a532755d8c07fa15fbaf56487b64857e199"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_shape_tests.rs",
+      "sha256": "50902c7dd80a9fa49c4105a3bffd3aff076358a311473368a99f84d222d5b87e"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs",
+      "sha256": "35173958f0dc1490ec310ea2e6b7bc996e4a6b5cb35f4914be365686fa74dbe2"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_tools_tests.rs",
+      "sha256": "d2ca2f15e9c2b68452acd5d4ca209ba1f826c423524de8c6c9392db3a309e9a1"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_views.rs",
+      "sha256": "729341930eea038796f7706a3c0092b1ac6b2a1cc4db04dd96c97e57f84e9a71"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_views_tests.rs",
+      "sha256": "ca90da80cc0f1e3e77017c9e6dce037f5466cc7f343da9549838f8ef4db1e2f4"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/timezone_tools.rs",
+      "sha256": "fb9352c130c31837e4122fd5fe6de9aad3d031445e1b91453ab4a3fea7115137"
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/timezone_tools_tests.rs",
+      "sha256": "3ef7aec35a952cdf65eb705896e7ea7b937a48f1987e6ae9f2b31db76f59cc99"
+    },
+    {
+      "path": "rust/crates/turbo-surf-napi/src/session.rs",
+      "sha256": "73ebd47028db2f0e17c3147732515e733cb92769b3f7dd679cdce450b6bf3e31"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/document_reads.rs",
+      "sha256": "acc984c393e4111ae85d43f97754b465ad53ca4b17f4c631226e4154b6b6ced1"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_snapshots.rs",
+      "sha256": "7e098b67bc50eeba7ec35530737df9a4c78c815cf1c479a7de08e7266bb50300"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/frame_snapshots_tests.rs",
+      "sha256": "ad39b50bcbe66b299b48dab9e3505bfa3eab73f5de4cf96e7e4fd1e08836310a"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/input_documents.rs",
+      "sha256": "ea24e3eb0166797de6437f7e9d72eabac5e8062f0ee2d065a4af9089c0c497fd"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/lib.rs",
+      "sha256": "7ba47978bd8ecaa1db9b1103aed661c90206a1fbed9500c2d3b5e7738cea2a95"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/remote_handles.rs",
+      "sha256": "587d5f08d21e80d2b6aa4efa5d322465c08c7628d4798843d7b3a8afbb581079"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/runtime.rs",
+      "sha256": "e0214e28c677314e7734a44ea4c1d0f5ce8f20011935531c103351f26dc1acc1"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/runtime_document_contract_tests.rs",
+      "sha256": "84e8d4eb0087efa9937904a85473354679b537d6820afb901d06597fa28b2234"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/timezone.rs",
+      "sha256": "92683f5d22ac526ea9eea97e4c84357d98178c21b039f6efefcbd387f8c4d93e"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/web_transport_native_tests.rs",
+      "sha256": "198c4f41c5e27586a5ed3ef1c2f23dfa6b50e208fecbe00eb243162c70a8f021"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/tests/timezone_session.rs",
+      "sha256": "4b8160acddc27dd7a81bde19970f2ebb1dd9a051ebd83a1f5cbe13dbe2484605"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/tests/timezone_invalid_startup.rs",
+      "sha256": "800341da5be8a06788879eee2ca0840c07f89cdbcd11a9b142a6e37cf168fd3a"
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/tests/timezone_opt_in.rs",
+      "sha256": "aabe78e70a7906530e873389b5abbfff748c73b45eef77a46029887d1a43fef0"
+    },
+    {
+      "path": "harness/mcp/timezone-frames-0811.py",
+      "sha256": "8e5d0cb746cc2d5491b4e3af65a497de2156063ed786504277a0b813a2a0b4bf"
+    }
+  ],
+  "limits": [
+    "Instrumented debug executable emitted the existing large __eh_frame linker warning; no runtime performance claim.",
+    "Native inline_frames:false baselines are partial for cross-frame diffs; static behavior stays unchanged.",
+    "Runtime/core/native integration source and binaries reused from the verified R9 build where unchanged; exact hashes retained.",
+    "No full repository/per-crate coverage claim, PR, tag, registry publication or remote CI dispatch."
+  ]
+}

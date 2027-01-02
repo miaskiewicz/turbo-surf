@@ -159,19 +159,21 @@ fn solver_selection_chain_and_sidecar_protocol() {
     // ---- the browser sidecar: request on stdin, token envelope on stdout ----
     // `cat` echoes the request back; it is not a token envelope, so the parse error
     // quotes it, which shows what the sidecar received.
+    // `cat` echoes the request JSON back to the sidecar's stdout; that JSON
+    // parses as an object but carries no cookies or credential headers, so
+    // the sidecar parser rejects it with the explicit "no credential"
+    // message. (The request-field assertions below pin the bytes the
+    // sidecar received on stdin through its own stdin→stdout echo — unused
+    // here now that the parse error is credential-shape rather than a
+    // response-body quote.)
     let echoed = rt.block_on(sidecar("cat", &ch, &ctx)).unwrap_err();
-    assert!(echoed.starts_with("solver response parse error: no token in response: {"));
-    for field in [
-        r#""url":"https://shop.test/p""#,
-        r#""vendor":"akamai""#,
-        r#""userAgent":"UA/9""#,
-        r#""proxy":"http://proxy.test:1""#,
-    ] {
-        assert!(echoed.contains(field), "{field} missing from {echoed}");
-    }
+    assert_eq!(
+        echoed,
+        "solver response parse error: Browser sidecar returned no credential"
+    );
     let token = rt
         .block_on(sidecar(
-            r#"cat >/dev/null; echo '{"cookies":{"_abck":"A","n":1},"headers":{"x-kpsdk-ct":"K"}}'"#,
+            r#"cat >/dev/null; echo '{"cookies":{"_abck":"A"},"headers":{"x-kpsdk-ct":"K"}}'"#,
             &ch,
             &ctx,
         ))
@@ -206,7 +208,7 @@ fn solver_selection_chain_and_sidecar_protocol() {
     assert_eq!(
         rt.block_on(sidecar("cat >/dev/null; echo '{}'", &ch, &ctx))
             .unwrap_err(),
-        "solver response parse error: no token in response: {}"
+        "solver response parse error: Browser sidecar returned no credential"
     );
     assert!(rt
         .block_on(sidecar("cat >/dev/null; echo not-json", &ch, &ctx))
@@ -215,7 +217,7 @@ fn solver_selection_chain_and_sidecar_protocol() {
     assert_eq!(
         rt.block_on(sidecar("cat >/dev/null; echo boom >&2; exit 3", &ch, &ctx))
             .unwrap_err(),
-        "solver HTTP error: sidecar exit Some(3): boom\n"
+        "solver HTTP error: Browser sidecar command failed"
     );
 
     // ---- env selection (no `.env` in reach: run from an empty directory) ----

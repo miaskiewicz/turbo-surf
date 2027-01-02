@@ -12,8 +12,10 @@ tool calls. Waiting tools poll ready work with a finite deadline.
 `list_targets` returns opaque native Page and frame references. Popups remain
 owned targets when their opener closes. `select_target` changes the default;
 `close_target` retires only that target. `close_session` drops the owner and its
-thread. Stdio EOF drops the session as well. A retained owner expires after five
-minutes with no commands.
+thread. Stdio EOF first drains accepted requests, then drops the session. It does
+not itself cancel an active request; send `notifications/cancelled` before EOF
+when cancellation is required. A retained owner expires after five minutes with
+no commands.
 
 Tools accept `target`, `frame` and `document_generation`. These refer to actual
 native document owners. A retired or foreign reference fails even if another

@@ -10,11 +10,11 @@ pub(super) fn op_replace_document_content<'s>(
     crate::live_layout_backend::clear_document_images(scope, document);
     let scripts = crate::browser_env::replace_document_content(scope, document, &units)
         .map_err(JsErrorBox::generic)?;
-    if let Some(policy) = document
-        .get_creation_context(scope)
-        .and_then(|context| context.get_slot::<CspHandle>())
-    {
-        policy.module_preloads.replace_document();
+    if let Some(context) = document.get_creation_context(scope) {
+        initial_hydration::replaced_content(context);
+        if let Some(policy) = context.get_slot::<CspHandle>() {
+            policy.module_preloads.replace_document();
+        }
     }
     let values = scripts
         .into_iter()
@@ -71,6 +71,13 @@ impl PageSession {
     }
 
     async fn set_content_active(&mut self, html: &str, wait_until: &str) -> Result<(), String> {
+        self.apply_set_content_html(html).await?;
+        self.finish_set_content(wait_until).await
+    }
+
+    /// Replace the document body and drive the parser + initial hydrate + any
+    /// module scripts through to DOMContentLoaded-ready state.
+    async fn apply_set_content_html(&mut self, html: &str) -> Result<(), String> {
         let content = {
             deno_core::scope!(scope, self.rt);
             let value: v8::Local<v8::Value> = v8::String::new(scope, html)
@@ -88,7 +95,18 @@ impl PageSession {
         namespace_call(&mut self.rt, "startInitialHydrate", &[])?;
         drain_event_loop_until(&mut self.rt, Some("initialHydrateDone")).await?;
         let base = self.rt.op_state().borrow().borrow::<Base>().0.clone();
-        drain_module_scripts(&mut self.rt, &base).await?;
+        drain_module_scripts(&mut self.rt, &base).await
+    }
+
+    /// Dispatch DOMContentLoaded + load as the chosen waitUntil requires.
+    /// For `load`/`networkidle` the follow-up drain drives the full event
+    /// loop (DCL-listener microtasks, document resources, load listeners).
+    /// For `domcontentloaded` we intentionally return without running a
+    /// full drain: unrelated `<script async src>` resources are allowed to
+    /// stay in flight, and the sync DOM listeners that
+    /// dispatchDocumentInteractive invokes have already pushed their side
+    /// effects during the lifecycle call itself.
+    async fn finish_set_content(&mut self, wait_until: &str) -> Result<(), String> {
         run_lifecycle(&mut self.rt, "dispatchDocumentInteractive")?;
         if wait_until == "domcontentloaded" {
             namespace_call(&mut self.rt, "scheduleContentLoad", &[])?;
@@ -96,6 +114,11 @@ impl PageSession {
         }
         drain_event_loop_until(&mut self.rt, Some("documentLoadReady")).await?;
         run_lifecycle(&mut self.rt, "dispatchDocumentComplete")?;
+        // Give load-listener microtasks (and anything they queue) a chance
+        // to settle before the caller observes side effects; the drain is
+        // safe on this branch because the "load" milestone implies every
+        // blocking resource has already completed.
+        drain_event_loop(&mut self.rt).await?;
         if wait_until == "networkidle" {
             drain_to_quiescence(&mut self.rt).await?;
         }

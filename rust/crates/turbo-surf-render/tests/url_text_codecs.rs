@@ -24,3 +24,42 @@ async fn url_setters_and_text_decoding_match_chrome() {
         .unwrap();
     assert_eq!(page.eval_json_expression(SCRIPT).await.unwrap(), CHROME_156);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn text_encoder_boundaries_and_receiver_brands_match_web_contract() {
+    let mut page = PageSession::open("<body>", "https://codecs.test/", "", "", 5000)
+        .await
+        .unwrap();
+    let raw = page
+        .eval_json_expression(
+            r#"(()=>{
+      const encoder=new TextEncoder(),rows=[];
+      for(const size of [4,5,6]){
+        const bytes=new Uint8Array(size),count=encoder.encodeInto('A💩Z',bytes);
+        rows.push({count,bytes:Array.from(bytes)});
+      }
+      const errors=[];
+      for(const run of [()=>encoder.encodeInto('x',new Uint16Array(2)),
+        ()=>TextEncoder.prototype.encode.call({},'x'),
+        ()=>TextDecoder.prototype.decode.call({},new Uint8Array())]){
+        try{run();errors.push(null)}catch(error){errors.push(error.name)}
+      }
+      return {bytes:Array.from(encoder.encode('A💩\ud800')),rows,errors};
+    })()"#,
+        )
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "bytes":[65,240,159,146,169,239,191,189],
+            "rows":[
+                {"count":{"read":1,"written":1},"bytes":[65,0,0,0]},
+                {"count":{"read":3,"written":5},"bytes":[65,240,159,146,169]},
+                {"count":{"read":4,"written":6},"bytes":[65,240,159,146,169,90]}
+            ],
+            "errors":["TypeError","TypeError","TypeError"]
+        })
+    );
+}

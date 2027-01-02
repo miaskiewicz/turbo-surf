@@ -330,7 +330,12 @@ async fn failures_and_abnormal_closure() {
 // The closing handshake must not wait forever when the server never answers our close
 // frame. Chrome 156 forces the connection closed after ~5s with wasClean=false and code
 // 1006 (turbo-surf#178, found while fixing #144).
-#[tokio::test(start_paused = true)]
+// Real time rather than `start_paused`: the opening handshake's absolute deadline is
+// 30 s now()-relative, and under current Tokio the paused runtime auto-advances to the
+// nearest timer when no runnable work is pending, racing the real-TCP accept and
+// tripping `opening deadline exceeded` before the server accepts. The 5-second close
+// linger is well below the real-time budget.
+#[tokio::test]
 async fn close_handshake_times_out_when_the_server_goes_silent() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

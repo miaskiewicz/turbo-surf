@@ -153,6 +153,7 @@ async fn fetch_hop(
     fetch_html(
         target,
         FetchOptions {
+            now: crate::runtime::cookie_now(),
             http_credentials: policies.http_credentials,
             max_bytes: policies.max_bytes,
             http_cache: policies.http_cache,
@@ -605,6 +606,50 @@ mod tests {
             "text/plain;text/javascript",
         ] {
             assert!(!javascript_mime(mime), "{mime}");
+        }
+    }
+}
+
+#[path = "script_fetch_diagnostic.rs"]
+mod diagnostic;
+/// Private diagnostic policy bundle; public normal policies stay unchanged.
+pub(crate) struct OwnedPolicies<'a> {
+    pub(crate) policies: ScriptPolicies<'a>,
+    pub(crate) diagnostic: Option<crate::runtime::diagnostic::ScriptRequest>,
+}
+pub(crate) async fn fetch_owned(
+    url: &str,
+    context: RequestContext,
+    headers: BTreeMap<String, String>,
+    hints: &ClientHints,
+    jar: &mut CookieJar,
+    policies: OwnedPolicies<'_>,
+    integrity: &str,
+) -> Result<ScriptResponse, String> {
+    match policies.diagnostic {
+        Some(owner) => {
+            diagnostic::fetch(
+                url,
+                context,
+                headers,
+                hints,
+                jar,
+                policies.policies,
+                (integrity, owner),
+            )
+            .await
+        }
+        None => {
+            fetch(
+                url,
+                context,
+                headers,
+                hints,
+                jar,
+                policies.policies,
+                integrity,
+            )
+            .await
         }
     }
 }

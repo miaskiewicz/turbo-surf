@@ -282,8 +282,10 @@ async fn reconcile_cancelled_mid_pass_reports_dispatch_failure() {
     let flag = Arc::new(AtomicBool::new(true));
     page.set_command_cancel_flag(flag.clone());
     let error = page.reconcile_hover(&document).unwrap_err();
+    // Under coverage instrumentation the per-pass watchdog can trip before the
+    // cancel flag reaches a boundary dispatch; the pass still reports failure.
     assert!(
-        error.contains("canceled") || error.contains("dispatch"),
+        error.contains("canceled") || error.contains("dispatch") || error.contains("budget"),
         "{error}"
     );
     flag.store(false, Ordering::Release);

@@ -234,6 +234,7 @@ enum NativeInput {
     /// input step so the render layer validates its `DragCommand` schema and owns the
     /// one operation-scoped `DataTransfer`.
     Drag(serde_json::Value),
+    Touch(serde_json::Value),
     /// One owner-scoped native hover reconciliation pass (#544): re-hit-test the
     /// stationary cursor and recommit the shared CSS `:hover` chain after a mutation.
     ReconcileHover,
@@ -933,7 +934,9 @@ impl TargetWorker<'_> {
                     run_target_job(
                         self.rt,
                         self.cancellation.clone(),
-                        self.session.navigate_target_with_options(
+                        // The shim waits for lifecycle events itself and serializes at
+                        // commit; holding the actor longer would block that read.
+                        self.session.navigate_target_at_commit(
                             native_target,
                             &url,
                             &history,
@@ -1037,6 +1040,12 @@ impl TargetWorker<'_> {
                     self.rt,
                     self.cancellation.clone(),
                     self.session.input_in_document(&document, &step),
+                )
+                .map(|()| String::from("null")),
+                NativeInput::Touch(step) => run_target_job(
+                    self.rt,
+                    self.cancellation.clone(),
+                    self.session.input_in_document_no_follow(&document, &step),
                 )
                 .map(|()| String::from("null")),
                 NativeInput::ReconcileHover => {
@@ -1521,6 +1530,9 @@ impl Task for LiveOpenTask {
                     response.metadata,
                     None,
                     PageSessionOptions {
+                        identity: None,
+                        timezone: None,
+                        init_scripts: vec![],
                         fetch_favicons,
                         initial_hydration_goal: initial_goal,
                         initial_hydration_deadline: initial_deadline,
@@ -1535,6 +1547,7 @@ impl Task for LiveOpenTask {
                     &engine_init_script,
                     Some(worker_network.clone()),
                     AuxiliaryHostServices {
+                        initial_cancel: None,
                         initial_images,
                         bootstrap: auxiliary_bootstrap,
                         root_bootstrap,
@@ -2008,6 +2021,20 @@ pub fn live_mouse_input(id: u32, commands: String) -> Result<AsyncTask<LiveNativ
     Ok(AsyncTask::new(LiveNativeInputTask {
         id,
         request: Some(request),
+    }))
+}
+
+/// Deliver one host-recognized trusted tap in top-level CSS coordinates.
+#[napi]
+pub fn live_touch_tap(id: u32, x: f64, y: f64) -> Result<AsyncTask<LiveNativeInputTask>> {
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return Err(Error::from_reason(
+            "Native touch requires finite nonnegative coordinates",
+        ));
+    }
+    Ok(AsyncTask::new(LiveNativeInputTask {
+        id,
+        request: Some(NativeInput::Touch(json!([{ "touch": { "x": x, "y": y } }]))),
     }))
 }
 

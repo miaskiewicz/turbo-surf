@@ -27,6 +27,8 @@ mod crypto_clone;
 mod crypto_hybrid;
 mod csp;
 mod csp_reporting;
+mod diagnostic_budget;
+pub mod diagnostic_request;
 mod dialog_broker;
 mod document_facts;
 mod document_response;
@@ -56,6 +58,9 @@ mod live_layout_budget_tests;
 mod live_layout_composed;
 mod live_layout_dom;
 mod live_layout_media;
+mod media_defaults;
+mod media_environment;
+pub use media_environment::EffectiveMediaEnvironment;
 
 /// Match an icon's media query against the native page viewport and host preferences.
 pub fn favicon_media_matches(query: &str, width: u32, height: u32) -> Result<bool, String> {
@@ -105,22 +110,27 @@ mod window_named_properties;
 
 pub use context_emulation_handle::ContextEmulationHandle;
 pub use document_response::DocumentResponseMetadata;
+pub use probe::{probe_document_with_context, DocumentProbeContext};
 pub use probe::{probe_globals, probe_page_async, ProbeAccess, ProbeReport};
+pub use probe::{probe_globals_with_context, probe_page_async_with_options, ProbeContext};
 pub use runtime::{
     ensure_platform, eval_async, render_capture_cookies_with_browsing_state,
     render_capture_cookies_with_document_response, render_capture_cookies_with_request_state,
     render_capture_cookies_with_response_headers, render_html, render_html_async, render_hydrate,
     render_hydrate_with_budget, render_page, render_page_pooled, render_page_with_budget,
-    run_engine_with_dom, run_with_dom, set_fingerprint, set_measure_fn, set_raster_fn,
-    set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, AuxiliaryBootstrap,
-    AuxiliaryCapability, AuxiliaryDriverHistory, AuxiliaryHostServices, AuxiliaryPageEvent,
-    AuxiliaryPageEventLog, AuxiliaryPageInfo, AuxiliaryResourcePolicy, BrowserStorage,
-    DocumentHandle, DocumentNavigation, HoverReconcile, HydrationDiagnostics, HydrationPhase,
-    HydrationProgress, InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal,
-    InitialHydrationOutcome, KeyboardCommand, ModifierCommand, MouseButton, MouseCommand,
-    MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, WindowTimerMode,
-    DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
+    run_engine_with_dom, run_with_dom, run_with_dom_and_options, set_fingerprint, set_measure_fn,
+    set_raster_fn, set_raster_rgba_fn, set_webgl_fn, set_webgl_metadata_fn, validate_init_script,
+    validate_timezone, AuxiliaryBootstrap, AuxiliaryCapability, AuxiliaryDriverHistory,
+    AuxiliaryHostServices, AuxiliaryPageEvent, AuxiliaryPageEventLog, AuxiliaryPageInfo,
+    AuxiliaryResourcePolicy, BrowserStorage, DocumentHandle, DocumentNavigation, FrameLookup,
+    HoverReconcile, HydrationDiagnostics, HydrationPhase, HydrationProgress, InitScript,
+    InitialCursorPolicy, InitialDocumentImages, InitialHydrationGoal, InitialHydrationOutcome,
+    KeyboardCommand, LayerCaptureOptions, LayerCoordinateSpace, LayerDetail, LayerPoint,
+    McpFrameShapeCapture, McpFrameShapeDocument, ModifierCommand, MouseButton, MouseCommand,
+    MouseModifier, NavigationActivationSnapshot, PageSession, PageSessionOptions, TimezoneSource,
+    TimezoneStatus, WindowTimerMode, DEFAULT_RENDER_BUDGET_MS, HUMAN_INPUT_JS, SCRIPT_BOUNDARY,
 };
+pub use runtime::{eval_async_with_options, render_capture_cookies_with_options, RenderIdentity};
 pub use web_fonts::{font_face_sources, web_font_face, WebFontSource};
 
 /// Actual native engine version, independently of navigator's browser identity.

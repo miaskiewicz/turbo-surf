@@ -85,7 +85,10 @@ fn open<'s>(
     selected: Option<v8::Local<'s, v8::Context>>,
     request: &binding::OpenRequest,
 ) -> Option<v8::Local<'s, v8::Context>> {
-    if source.get_slot::<FrameRetired>().is_some() || blocked(source) {
+    if before_unload::simple_dialogs_blocked(scope)
+        || source.get_slot::<FrameRetired>().is_some()
+        || blocked(source)
+    {
         return None;
     }
     let _reservation = auxiliary_policy::reserve(scope, request)?;
@@ -111,12 +114,34 @@ fn open<'s>(
             }
         }
     };
+    let leave_permit = if leaves_current(target, request, snapshot.download_name.is_some()) {
+        match before_unload::admit(scope, target) {
+            Ok(Some(permit)) => Some(permit),
+            _ => return None,
+        }
+    } else {
+        None
+    };
     let source_page = auxiliary_pages::top_level_identity(scope, source);
-    auxiliary_pages::admitted(scope, target, request, source_page, snapshot);
+    auxiliary_pages::admitted(scope, target, request, source_page, snapshot, leave_permit);
     Some(target)
 }
 
+fn leaves_current(
+    target: v8::Local<v8::Context>,
+    request: &binding::OpenRequest,
+    download: bool,
+) -> bool {
+    let fragment = window_proxy::location_url(target).is_some_and(|current| {
+        request.url.contains('#') && current.split('#').next() == request.url.split('#').next()
+    });
+    request.navigate && !request.new_context && !fragment && !download
+}
+
 fn close<'s>(scope: &mut v8::PinScope<'s, '_>, target: v8::Local<'s, v8::Context>) -> bool {
+    if !before_unload::check_scope(scope, target, None).unwrap_or(false) {
+        return false;
+    }
     auxiliary_pages::close(scope, target)
 }
 
@@ -490,5 +515,95 @@ pub(super) fn install_root_document_html(
         crate::browser_env::install_with_html_source_positions(scope, html);
     } else {
         crate::browser_env::install_html(scope, html);
+    }
+}
+
+#[cfg(test)]
+mod before_unload_tests {
+    use super::*;
+
+    fn request(id: binding::AuxiliaryContextId) -> binding::OpenRequest {
+        binding::OpenRequest {
+            source_id: id,
+            target_id: id,
+            new_context: false,
+            navigate: true,
+            source_base_url: "https://host.test/one".into(),
+            url: "https://host.test/two".into(),
+            target: "_self".encode_utf16().collect(),
+            features: Default::default(),
+            noopener: false,
+            noreferrer: false,
+            source: binding::OpenSource::Script,
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn leave_policy_distinguishes_empty_new_fragment_document_and_download_requests() {
+        let mut page = PageSession::open("<p>Owner</p>", "https://host.test/one", "", "", 2000)
+            .await
+            .unwrap();
+        let target = page.auxiliary_root_id().unwrap();
+        {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let owner =
+                auxiliary_pages::context(scope, binding::AuxiliaryContextId(target)).unwrap();
+            let id = binding::auxiliary_context_identity(owner).unwrap().id;
+            let mut input = request(id);
+            assert!(leaves_current(owner, &input, false));
+            assert!(!leaves_current(owner, &input, true));
+            input.navigate = false;
+            assert!(!leaves_current(owner, &input, false));
+            input.navigate = true;
+            input.new_context = true;
+            assert!(!leaves_current(owner, &input, false));
+            input.new_context = false;
+            input.url = "https://host.test/one#part".into();
+            assert!(!leaves_current(owner, &input, false));
+            input.url = "https://host.test/two#part".into();
+            assert!(leaves_current(owner, &input, false));
+        }
+        page.close();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn native_sandbox_and_genuinely_retired_sources_cannot_admit_windows() {
+        let mut page = PageSession::open(
+            "<iframe sandbox=allow-scripts srcdoc='<p>Child</p>'></iframe>",
+            "https://host.test/one",
+            "",
+            "",
+            2000,
+        )
+        .await
+        .unwrap();
+        let target = page.auxiliary_root_id().unwrap();
+        let retained = {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let owner =
+                auxiliary_pages::context(scope, binding::AuxiliaryContextId(target)).unwrap();
+            let child = frame_children(scope, owner).remove(0);
+            assert!(blocked(child));
+            let id = binding::auxiliary_context_identity(child).unwrap().id;
+            assert!(open(scope, child, Some(child), &request(id)).is_none());
+            v8::Global::new(scope, owner)
+        };
+        page.close_target(target).unwrap();
+        {
+            let _activation = page.rt.activation_key().enter();
+            deno_core::scope!(scope, page.rt);
+            let owner = v8::Local::new(scope, retained);
+            assert!(owner.get_slot::<FrameRetired>().is_some());
+            assert!(open(
+                scope,
+                owner,
+                Some(owner),
+                &request(binding::AuxiliaryContextId(target))
+            )
+            .is_none());
+        }
+        page.close();
     }
 }

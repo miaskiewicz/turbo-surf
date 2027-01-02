@@ -1,0 +1,197 @@
+{
+  "scope": "Validated MCP616/617/619 only and exact touched shared cohorts. Remaining618/621/624 excluded.",
+  "base": "bbc569c81d5cd3126e83e2eac1bb169714e5e108",
+  "producer": "published turbo-dom0.8.11/e3b04b9aa37568f809c7b235343d30e0ee8a509c",
+  "issues": [616, 617, 619],
+  "rustTestsPassed": 91,
+  "cohorts": [
+    {
+      "id": "issue-616",
+      "tests": 9,
+      "exit": 0
+    },
+    {
+      "id": "issue-617",
+      "tests": 12,
+      "exit": 0
+    },
+    {
+      "id": "issue-619",
+      "tests": 11,
+      "exit": 0
+    },
+    {
+      "id": "shared-native_locator",
+      "tests": 8,
+      "exit": 0
+    },
+    {
+      "id": "shared-aria",
+      "tests": 11,
+      "exit": 0
+    },
+    {
+      "id": "shared-snapshot_store",
+      "tests": 13,
+      "exit": 0
+    },
+    {
+      "id": "shared-snapshot_refs",
+      "tests": 8,
+      "exit": 0
+    },
+    {
+      "id": "shared-retained",
+      "tests": 2,
+      "exit": 0
+    },
+    {
+      "id": "shared-retained_lifecycle",
+      "tests": 16,
+      "exit": 0
+    },
+    {
+      "id": "shared-retained_transfer",
+      "tests": 1,
+      "exit": 0
+    }
+  ],
+  "nodeTestsPassed": 12,
+  "productionCoverage": {
+    "coveredLines": 1038,
+    "mappedAuthoredLines": 1051,
+    "coveredArms": 167,
+    "emittedAuthoredArms": 172
+  },
+  "helperV8Ranges": [
+    {
+      "receipt": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-six-resume-20261220/batch-616-617-619-r4/inspect-helper.json",
+      "sourceSHA256": "c602c70e420e2d8b83d076a7fb20e3e099a8d774750d6e8af54d2204b1bc5f9e",
+      "coveredV8Ranges": 26,
+      "totalV8Ranges": 26,
+      "receiptSHA256": "5ea34782bef6c7e5a52ce486be13c87a2c5410f57b1e5a0114e4d32cf3f7571d"
+    },
+    {
+      "receipt": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-six-resume-20261220/batch-616-617-619-r4/hints-helper.json",
+      "sourceSHA256": "6b511f07eb2151e7db79cc1fe4e858ef3263bfb23562acac92c3889cdeb53c75",
+      "coveredV8Ranges": 41,
+      "totalV8Ranges": 41,
+      "receiptSHA256": "5042683d524cc76f30530d316c510644f9bc582034c6751e721f10742e1450c2"
+    }
+  ],
+  "uncoveredProduction": [
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/locator_tools.rs",
+      "lines": [35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 240],
+      "arms": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/retained.rs",
+      "lines": [713],
+      "arms": []
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_hints.rs",
+      "lines": [],
+      "arms": [
+        {
+          "range": [200, 36, 200, 52],
+          "arm": "false"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs",
+      "lines": [173],
+      "arms": [
+        {
+          "range": [168, 8, 168, 54],
+          "arm": "true"
+        },
+        {
+          "range": [170, 15, 170, 59],
+          "arm": "true"
+        },
+        {
+          "range": [171, 12, 171, 89],
+          "arm": "true"
+        }
+      ]
+    },
+    {
+      "path": "rust/crates/turbo-surf-render/src/mcp_locator_nodes.rs",
+      "lines": [],
+      "arms": [
+        {
+          "range": [50, 67, 50, 98],
+          "arm": "true"
+        }
+      ]
+    }
+  ],
+  "clippy": {
+    "exit": 0,
+    "scope": "mcp/render/view --all-targets -- -D warnings",
+    "logSHA256": "73252de54598e1406eb70512bb5b6109666426657e85492eea2f02ec60aa4bd1"
+  },
+  "fastChecks": {
+    "biome": 0,
+    "oxlint": 0,
+    "rust-complexity": 0,
+    "js-complexity": 0,
+    "versions": 0,
+    "whitespace": 0,
+    "rustfmt": 0
+  },
+  "rawEvidence": "/Users/grzegorz/.codex/worktrees/surf-small-features-20261217/turbo-surf/.evidence/surf-six-resume-20261220/batch-616-617-619-r4",
+  "sourceSHA256": {
+    "rust/crates/turbo-surf-mcp/src/element_inspect.js": "c602c70e420e2d8b83d076a7fb20e3e099a8d774750d6e8af54d2204b1bc5f9e",
+    "rust/crates/turbo-surf-mcp/src/element_inspect.rs": "bad015933e6f40310e55cbc90caf7cfdab8aaca93d2c07516f3d265cd99e7f03",
+    "rust/crates/turbo-surf-mcp/src/element_inspect_tests.rs": "5db3f2d7d1ee7ff55f198a7a8d3d789257181e814058e0a2f6fe342073edc05e",
+    "rust/crates/turbo-surf-mcp/src/lib.rs": "e05983ec508adfb879c0bae8807592040b711fa6d894cfa5b1e21283d57070c3",
+    "rust/crates/turbo-surf-mcp/src/locator_tools.rs": "0c62f0338fec69b3a6a8959a8f3f47bf67cac853a3d16eb748434e1093db6d11",
+    "rust/crates/turbo-surf-mcp/src/locator_tools_tests.rs": "aa3a8091f728cd683627d9f5bf417efd64d0810a2c39d46fed45c0eeb2a08769",
+    "rust/crates/turbo-surf-mcp/src/retained.rs": "033daebf458955abbbe4d4b4b10fbafb9b76cdb63ce3a26e2afa4d73051deb4f",
+    "rust/crates/turbo-surf-mcp/src/retained_driver.js": "01822dfc00653d17be34234facdc1abe87ea8c4b4d5ccb2344391b5cfec5472b",
+    "rust/crates/turbo-surf-mcp/src/snapshot_dom.rs": "0289a19c9eb0ef9068b2f6445972727497c49666cefcd88c0666e02a461c9295",
+    "rust/crates/turbo-surf-mcp/src/snapshot_hints.js": "6b511f07eb2151e7db79cc1fe4e858ef3263bfb23562acac92c3889cdeb53c75",
+    "rust/crates/turbo-surf-mcp/src/snapshot_hints.rs": "4c557b67453309a6301026c54f7e91542b05b4203c10992fa569daaf8cde81a4",
+    "rust/crates/turbo-surf-mcp/src/snapshot_hints_tests.rs": "2beda51a403e40e090db064680c24a2091a0277aa4a89920a1a9ab36161e2bef",
+    "rust/crates/turbo-surf-mcp/src/snapshot_tools.rs": "c27a3f3968233e3f127ecd0dc2f0a97783be0f9e5b9f76211ddaa46df8906e0a",
+    "rust/crates/turbo-surf-mcp/src/snapshot_tools_tests.rs": "862effb70670f00ccb1d3ded20f91d0cb3b0a24b6f1c03fd8adf67b98149323e",
+    "rust/crates/turbo-surf-mcp/src/snapshot_views.rs": "916bd087ad9d3c01a839c3ee2e98ed3cfc36ace8ad425856234f11b074e670d8",
+    "rust/crates/turbo-surf-mcp/src/snapshot_views_tests.rs": "85ccd158b06da168c1223af5d11a56c44e85bdfa300a6e194174b18f6d146668",
+    "rust/crates/turbo-surf-render/src/mcp_locator_nodes.rs": "95dc6136a454a896181a4f675c73938b128a7be74de25e3e4b27266c0c13f08b",
+    "rust/crates/turbo-surf-render/src/runtime.rs": "90cb73563605dc9dbb7acbdcd70a0ab9e17c678ff36a68e8cfade509b16c27c3",
+    "rust/crates/turbo-surf-view/src/aria.rs": "2d47a29ba552899df806c6e8391f6ef1540961eca851011fab04e12bc25cd40d"
+  },
+  "adversarialReview": {
+    "reviewed": "geometry/styles receiver capture and CSS limits; physical document ownership; native locator delivery admission and cancellation; static identity movement/removal; hint metadata/name separation, bounds and hostile getter overrides",
+    "fixed": [
+      "Font Awesome utility classes no longer mask icon glyph classes",
+      "Captured NodeList accessors survive guest getter/item replacement",
+      "Scoped snapshot refs seed original document address and reject conflicting frame/generation"
+    ],
+    "fixtureCorrections": [
+      "Hostile eval setup returns JSON scalar without changing poisoned functions",
+      "Substring attribute control preserves existing noncollapsed-whitespace semantics"
+    ]
+  },
+  "limitations": [
+    "Emitted Rust mappings cover authored lines/arms only; no workspace/per-crate/full-suite/function/performance claim.",
+    "Guest-isolate retained driver branch coverage is not claimed; two helper VM range projections are separate.",
+    "No producer source change, V8 fork, mutation sweep, floors/exclusion change, tag or Surf publication."
+  ],
+  "coverageTools": {
+    "merger": {
+      "path": "/Users/grzegorz/.rustup/toolchains/1.98.0-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-profdata",
+      "sha256": "8219cc21b846b087e2f7d2dd6ded6b8aec62f9390209d50eebb4fa3e00370ecf",
+      "version": "LLVM (http://llvm.org/):\n  LLVM version 22.1.8-rust-1.98.0-stable\n  Optimized build."
+    },
+    "reader": {
+      "path": "/Users/grzegorz/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-cov",
+      "sha256": "8d9a94c64410b5337b4cb1edb3bf4278ea41b7d479cd3adf7ba8c1d7653ac136",
+      "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.1-rust-1.99.1-stable\n  Optimized build."
+    }
+  }
+}

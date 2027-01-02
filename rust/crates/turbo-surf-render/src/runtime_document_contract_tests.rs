@@ -2,7 +2,7 @@
 use super::*;
 
 fn installed_document(html: &str) -> OwnedRuntime {
-    let mut runtime = make_runtime("https://document-contract.test/", "", "");
+    let mut runtime = make_runtime("https://document-contract.test/", "", "").unwrap();
     {
         let _activation = runtime.activation_key().enter();
         install_dom(&mut runtime, html, "https://document-contract.test/").unwrap();
@@ -118,6 +118,7 @@ async fn an_already_retired_frame_never_executes_a_queued_classic_script() {
         context,
         "https://document-contract.test/queued.js",
         &code,
+        None,
     )
     .expect_err("retired target must reject execution");
     assert_eq!(error.message, "iframe document has been replaced");

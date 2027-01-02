@@ -9,8 +9,25 @@ It is built in Rust on [turbo-dom](https://github.com/miaskiewicz/turbo-dom).
 The default engine uses a native DOM and a V8 isolate, without launching Chrome.
 Optional challenge solvers and browser sidecars can be configured separately.
 
-Status: **v0.8.9 release candidate**. See the [changelog](./CHANGELOG.md) for
+Retained pages expose [geometry and computed styles](docs/MCP-INSPECT.md),
+[attribute and indexed locators](docs/MCP-LOCATORS.md), and
+[control hints](docs/SNAPSHOT-HINTS.md) for ambiguous snapshot controls.
+They also support [bounded snapshot shaping](docs/SNAPSHOT-SHAPING.md),
+[annotated screenshots](docs/ANNOTATED-SCREENSHOTS.md), and a documented
+[accessibility audit profile](docs/ACCESSIBILITY-AUDIT.md).
+Use [trusted double-click input](docs/MCP-MOUSE.md) and inspect bounded
+[navigation/resource timing](docs/MCP-PERFORMANCE.md).
+Read [network details](docs/MCP-NETWORK.md) and [page events](docs/MCP-EVENTS.md),
+or compare pages with [visual and URL diffs](docs/MCP-DIFF.md).
+
+Status: **v0.8.11 release candidate**. See the [changelog](./CHANGELOG.md) for
 release notes.
+
+Retained [storage tools](docs/MCP-STORAGE.md) and opt-in [content boundaries](docs/MCP-OUTPUT-POLICY.md) expose bounded storage and output controls.
+[Session network policy](docs/MCP-NETWORK-POLICY.md) adds immutable host allowlists and a separate, default-off `blockTrackers` flag.
+
+Crawl policy and forced-colors: [crawl controls](docs/MCP-CRAWL-POLICY.md),
+[effective media](docs/FORCED-COLORS-0811.md).
 
 ## What can I do with it?
 
@@ -141,9 +158,9 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 # navigation:  goto, go_back, go_forward, reload, set_user_agent
 # content:     interactive_elements, accessibility_tree, aria_snapshot, markdown,
 #              text, html, links, requests, snapshot, query, get_by,
-#              hydration_state, extract
+#              hydration_state, extract, set_content (retained)
 # screenshot:  screenshot (PNG/SVG of the page or a dom_history snapshot),
-#              set_viewport
+#              set_viewport, capture_assets (retained); screenshot accepts deviceScale
 # interaction: click, fill, submit, click_selector, fill_selector, select_option,
 #              check, uncheck, fill_many, find_text, extract_links,
 #              set_bypass_consent, set_consent_socs
@@ -158,18 +175,37 @@ npx --yes --package turbo-surf turbo-surf-mcp   # stdio MCP server, e.g.:
 #              evaluate, detect, detect_js, run_playwright, probe, human_interact
 # targets:     list_targets, close_target, create_page, select_target, close_session
 # events:      events_read, events_clear             # #524 cursor-keyed diagnostics
+# targets:     auxiliary_state, auxiliary_wait, wait_for_popup, adopt_target
+#              target_history, configure_targets, opening_state, close_opening_target, close_actor
+# frames:      frame_select, frame_main
+# dialogs:     dialog_configure, dialog_pending, dialog_respond, dialog_cancel (retained)
 # input:       mouse, mouse_actions, drag, keyboard, gestures, input_profile  # trusted native device (retained)
 # perception:  scan_affordances, element_handlers, set_of_mark_screenshot, list_scripts,
 #              frame_map, network_inventory, storage_inspect
 # live waits:  wait_for_selector, wait_for_text, wait_for_url, wait_for_element_stable, wait_for_load_state
+#              wait_for_function (retained)
+# initial load: initial_hydration_status, continue_initial_hydration (retained actor root)
 # workflow:    workflow, form_plan, form_commit, collect, extract_contract, ad_refresh_watch
 # artifacts:   artifact_create, artifact_list, artifact_read, artifact_delete
 # files:       set_input_files, download_arm, download_read, download_wait, download_delete
-# stealth:     stealth_status, set_fingerprint, analyze_akamai, probe_mint
-# session:     get_cookies, set_cookie, set_extra_headers, robots_check
+# stealth:     stealth_status, set_fingerprint, set_emulation, set_proxy, probe_mint
+# strategy:    set_mode, detect_strategy, strategy_verdict
+# sidecar:     provision_browser_sidecar, inspect_browser_sidecar, mint_cookie
+# session:     get_cookies, set_cookie, set_extra_headers, robots_check,
+#              session_create, session_list, session_checkpoint, session_restore,
+#              checkpoint_delete, checkpoint_clean
 ```
 
+The retained additions in #609/#611/#613 have targeted native
+acceptance and coverage. See [dialog controls](docs/DIALOGS.md),
+[capture/content limits](docs/MCP-CAPTURE.md), and
+[predicate waits and initial-load continuation](docs/RETAINED-WAITS.md).
+
 ### Retained targets, event diagnostics, and artifacts
+
+Popup discovery, lifecycle controls and history use the existing native owner:
+see [target tools](docs/MCP-TARGETS.md). Stateful frame selection and caller Page
+labels are described in [frames and labels](docs/MCP-FRAMES-LABELS.md).
 
 - `list_targets` returns retained pages and their live frame IDs. Use
   `select_target` to switch pages, and `close_target` to close one. Frame IDs
@@ -389,35 +425,37 @@ diffs Chrome against turbo-surf; a reported version change does not upgrade V8
 
 ### Quick start (challenge solvers)
 
-The native engine runs without a solver. To configure one from a source checkout:
+The native engine runs without a solver. The reliable production path for
+pages behind an anti-bot wall is the managed [browser sidecar](docs/MCP-BROWSER-SIDECAR.md):
 
 ```sh
 cargo build --manifest-path rust/Cargo.toml --release -p turbo-surf-mcp
-cp .env.example .env
-# Edit .env: choose TURBO_SURF_SOLVER and any required key/sidecar command.
-node cli.js
+# then, from an MCP session:
+provision_browser_sidecar { channel: "stable", headless: true }
+mint_cookie { url: "https://protected.example/" }
 ```
 
-The MCP setup loads `.env` without replacing process environment values. Explicit
-in-house solvers need no provider key. An unset or unknown selector auto-selects a
-real `HYPER_API_KEY` first, then `SCRAPFLY_API_KEY`; with neither, no solver is
-installed. Placeholder keys are ignored.
+Automatic crawl strategy (`set_mode "auto"` + `detect_strategy`) auto-applies
+the browser sidecar when `TURBO_SURF_BROWSER_CMD` is set, and auto-applies the
+third-party keyed solvers (Hyper, Scrapfly) when their API keys are real. The
+in-house solver scaffolds (`cloudflare`, `awswaf`, `akamai`, `recaptcha`) are
+**experimental and unvalidated**; they are only used when the caller opts in
+by setting `TURBO_SURF_SOLVER` explicitly, and `SOLVERS.md` flags each one.
 
 ### Configuration reference
 
 | Variable | Behavior |
 | --- | --- |
-| `TURBO_SURF_SOLVER` | `cloudflare`, `awswaf`, `akamai`, `recaptcha`, `hyper`, `scrapfly`, or `browser`. |
-| `HYPER_API_KEY` | Key for the wired Akamai sensor-generation adapter. |
-| `SCRAPFLY_API_KEY` | Key for the external ASP scrape/cookie adapter. |
+| `TURBO_SURF_SOLVER` | Explicit solver opt-in: `browser` (reliable), `hyper`/`scrapfly` (production, keyed), or the experimental in-house scaffolds `cloudflare`/`awswaf`/`akamai`/`recaptcha`. |
+| `HYPER_API_KEY` | Key for the Hyper challenge provider. |
+| `SCRAPFLY_API_KEY` | Key for the Scrapfly ASP/cookie provider. |
 | `TURBO_SURF_BROWSER_CMD` | Explicit browser solver command; also optional fallback when an in-house solve returns an error. |
-| `TURBO_SURF_PROXY` | Solver-adapter hint; setting it alone does not configure native replay transport. |
-| `TURBO_SURF_SENSOR_DIR` | Directory for accepted `analyze_akamai` candidates; default `akamai-sensors`. |
+| `TURBO_SURF_PROXY` | Process-wide native/browser proxy endpoint, frozen at first native transport use; see [proxy routing](docs/NETWORK-PROXY.md). A per-session override is available via `set_proxy`. |
 
-See [SOLVERS.md](./docs/SOLVERS.md) for provider dispatch, placeholder-key handling,
-sidecar protocols, fallback triggers, and limitations. The in-house paths include
-experimental and structural fallbacks; configured solving and fixture success do
-not guarantee acceptance by a live challenge, CAPTCHA, or cookie replay.
+See [SOLVERS.md](./docs/SOLVERS.md) for provider dispatch, placeholder-key
+handling, sidecar protocols, and limitations. The in-house paths are opt-in
+scaffolds; configured solving and fixture success do not guarantee acceptance
+by a live challenge, CAPTCHA, or cookie replay.
 
 ### Animation presentation
 
@@ -452,14 +490,22 @@ SDK/frame integration, capability checks and fallback behavior. GPU/CoreText
 features are off in stock release artifacts. Historical matching fingerprint
 scenes are bounded measurements, not a general parity or fallback guarantee.
 
-MCP tools for stealth: **`set_fingerprint`** (override navigator fields),
-**`stealth_status`** (inspect active profile/solver/overrides), **`probe`** (see
-what a page's anti-bot JS reads), **`probe_mint`** (browserless recon: run a page's
-integrity JS in-isolate → the env surface it demands + any cookies earned),
-**`human_interact`** (play scripted input — curved mouse
-motion, real mousedown→dwell→mouseup→click, human typing, hover + focus/blur — as a
-generic `move`/`click`/`focus`/`type` step sequence or a saved `routine`), and
-**`analyze_akamai`** (experimental: rebuild + test Akamai sensors). Detailed below.
+MCP tools for stealth and emulation:
+
+- **`set_fingerprint`** overrides navigator fields.
+- **`set_emulation`** wires the built emulation surface
+  (prefers-color-scheme, prefers-reduced-motion, locale/Accept-Language,
+  geolocation + permission grants, extra HTTP headers, HTTP basic-auth
+  credentials, offline).
+- **`set_proxy`** installs a per-session HTTP/HTTPS or SOCKS proxy; the
+  reported label strips credentials.
+- **`stealth_status`** inspects the active profile, solver, render fingerprint
+  overrides, emulation state, proxy override, and timezone.
+- **`probe`** and **`probe_mint`** run a page's own integrity JS in-isolate
+  to report the env surface it reads and any cookies earned.
+- **`human_interact`** plays scripted input — curved mouse motion, real
+  mousedown→dwell→mouseup→click, human typing, hover + focus/blur — as a
+  generic step sequence or a saved `routine`.
 
 **Human interaction (`human_interact`).** This MCP tool plays a `steps` array or
 saved `routine` through the private native input device. The `google-serp` routine
@@ -532,6 +578,9 @@ renderer identity comes from the real adapter. See the [dated comparison](./harn
 for acceptance results and remaining limits.
 A shell must be executed before classifying the final outcome; `/sorry` alone does not
 prove IP reputation is the cause.
+
+For the Turbo-DOM 0.8.11 native tap and canvas capture paths, see
+[host integration and current limits](docs/DOM-0.8.11-HOST.md).
 
 ### Historical Chrome parity (0.6.0)
 
@@ -643,9 +692,9 @@ documents the 28 exact licensed modules, taken from the Deno distributions'
 SHA-256 and length against reviewed pins. Installed-artifact JavaScript tests remain
 a separate portability gate.
 
-The release/0.8.9 render tier selects `turbo-surf-deno-core` 0.412.7 and
+The release/0.8.11 render tier selects `turbo-surf-deno-core` 0.412.7 and
 `turbo-surf-deno-v8` 0.4.2, sharing turbo-dom's `turbo-dom-v8` 158.0.0
-with `turbo-dom-browser-env` 0.8.9. Source builds require the matching patched
+with `turbo-dom-browser-env` 0.8.11. Source builds require the matching patched
 V8 158 SDK archive and binding with verified SHA-256 values; see the
 [Deno build requirements](rust/release-deps/deno/README.md#v8-158-candidates).
 The Deno core port validates startup flags and uses scoped local handles.
@@ -678,17 +727,14 @@ let opts = FetchOptions { profile: Some(&profile), ..Default::default() };
 let res = fetch_html("https://example.com/", opts).await?;
 ```
 
-**Challenge solvers.** `ChallengeSolver` adapters can solve a detected challenge
-and return cookies for native replay. The wired choices, configuration precedence,
-experimental in-house behavior and explicit browser-sidecar exception are described
-in [SOLVERS.md](./docs/SOLVERS.md). Hyper's current adapter is Akamai-specific;
-provider product offerings do not imply that every vendor is wired here.
-
-**Akamai inspection (`analyze_akamai`).** The tool locates and hashes the challenge
-script and builds candidate sensors. `{"retry": true}` tests candidates and saves
-an accepted one under `TURBO_SURF_SENSOR_DIR`. No accepted candidate means no solve
-was established. An optional browser fallback runs only on the documented solve
-error path; it does not guarantee that the target accepts the replay.
+**Challenge solvers.** `ChallengeSolver` adapters can solve a detected
+challenge and return cookies for native replay. The reliable production
+paths are the managed browser sidecar (`provision_browser_sidecar` +
+`mint_cookie`) and the keyed third-party providers (Hyper, Scrapfly). The
+in-house scaffolds for Cloudflare, AWS WAF, Akamai and reCAPTCHA are opt-in
+experimental paths and are flagged as such in
+[SOLVERS.md](./docs/SOLVERS.md); automatic crawl strategy never selects
+them on its own.
 
 **Controllable render fingerprint.** Every render-tier `navigator` field has a
 default from the registry's default release and is overridable at runtime via the MCP `set_fingerprint`
@@ -706,8 +752,11 @@ tool (or `turbo_surf_render::set_fingerprint(json)`):
 } }   // {} resets to the default release's macOS defaults
 ```
 
-`stealth_status` reports the active profile, the wired solver, the pool size, and
-any render fingerprint overrides.
+`stealth_status` reports the active profile, the wired solver, the pool size,
+the render fingerprint overrides, the live emulation state (colorScheme,
+reducedMotion, locale, geolocation, extra headers, masked HTTP credentials,
+offline), the per-session proxy override (host and scheme only — credentials
+stripped) and the current timezone status.
 
 **Debug mode (`probe`).** To see *what* a page's anti-bot JS reads — and what's
 still missing — run the `probe` MCP tool (or `turbo-surf-render::probe_globals`):
@@ -805,7 +854,7 @@ Fatal faults (malformed schema JSON, a render-tier failure) raise
 
 Current release performance has not been established by the historical benchmarks.
 The 0.6.0 consolidation and subsequent engine changes invalidate using those numbers
-as a v0.8.9 speed claim. Current same-workload validation and profiling must identify
+as a v0.8.11 speed claim. Current same-workload validation and profiling must identify
 the exact source, build profile, workload, passing case counts and timing conditions. The last measured (pre-consolidation) runs
 — the Playwright-routine comparison against Chromium/Firefox/WebKit and the
 crawler-vs-crawler races — are kept in
@@ -842,8 +891,8 @@ To run the full CI workflow without a PR, use **Actions → CI → Run workflow*
 select the branch, or dispatch it with GitHub CLI:
 
 ```sh
-gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.9
-gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.9 --event workflow_dispatch
+gh workflow run ci.yml --repo miaskiewicz/turbo-surf --ref release/0.8.11
+gh run list --repo miaskiewicz/turbo-surf --workflow ci.yml --branch release/0.8.11 --event workflow_dispatch
 ```
 
 Replace the ref with your branch. It must contain the `workflow_dispatch` trigger;
@@ -863,6 +912,13 @@ PR CI (`.github/workflows/ci.yml`) runs on ubuntu:
 
 macOS, Windows and Linux binaries and wheels are built only by the release workflows
 (`release.yml`, `release-py.yml`). Details: [`docs/QUALITY-GATES.md`](./docs/QUALITY-GATES.md).
+
+Current release guides cover [automatic crawl strategy](docs/MCP-CRAWL-STRATEGY.md),
+[managed browser sidecars and cookie replay](docs/MCP-BROWSER-SIDECAR.md),
+[clipboard text](docs/MCP-CLIPBOARD.md),
+[input tools](docs/MCP-INPUT.md), [session init scripts](docs/MCP-INIT-SCRIPTS.md),
+[trusted single taps](docs/TRUSTED-TOUCH.md), and
+[native dialog exposure](docs/DIALOG-ACCEPTANCE.md).
 
 ## License
 

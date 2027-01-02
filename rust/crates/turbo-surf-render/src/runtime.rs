@@ -13,6 +13,11 @@
 //! Isolate-owned cleanup disposes native handles before V8 invalidation, including
 //! cached runtimes and independent sessions; an entry point never resets its peer.
 
+#[path = "host_cancel.rs"]
+mod host_cancel;
+#[path = "session_init.rs"]
+pub(crate) mod session_init;
+pub use session_init::{validate_init_script, InitScript};
 #[path = "document_navigation.rs"]
 mod document_navigation;
 #[path = "frame_history.rs"]
@@ -22,19 +27,35 @@ mod frame_history_same_document;
 pub use document_navigation::DocumentNavigation;
 #[path = "document_reads.rs"]
 mod document_reads;
+#[path = "frame_snapshots.rs"]
+mod frame_snapshots;
+pub use frame_snapshots::{McpFrameShapeCapture, McpFrameShapeDocument};
+#[path = "layer_capture.rs"]
+pub(crate) mod layer_capture;
+pub use layer_capture::{LayerCaptureOptions, LayerCoordinateSpace, LayerDetail, LayerPoint};
+#[path = "mcp_locator_nodes.rs"]
+mod mcp_locator_nodes;
+#[path = "performance_snapshot.rs"]
+mod performance_snapshot;
 // ===== scan_affordances (#560) =====
 #[path = "affordance_scan.rs"]
 mod affordance_scan;
 // ===== end scan_affordances (#560) =====
+#[path = "runtime/frame_resolution.rs"]
+mod frame_resolution;
 #[path = "hyperlink_download.rs"]
 mod hyperlink_download;
 #[path = "input_documents.rs"]
 mod input_documents;
+pub use frame_resolution::FrameLookup;
 #[path = "input_runs.rs"]
 mod input_runs;
 #[path = "module_preloads.rs"]
 mod module_preloads;
+#[path = "trusted_touch.rs"]
+mod trusted_touch;
 pub use input_documents::DocumentHandle;
+pub(crate) use trusted_touch::layer_hit_target_from_candidates;
 #[path = "blob_clone.rs"]
 pub(crate) mod blob_clone;
 #[path = "dedicated_workers.rs"]
@@ -110,6 +131,8 @@ pub use auxiliary_policy::AuxiliaryResourcePolicy;
 mod auxiliary_pages;
 #[path = "background_work.rs"]
 mod background_work;
+#[path = "before_unload.rs"]
+mod before_unload;
 #[path = "code_generation.rs"]
 mod code_generation;
 #[path = "dialog_ops.rs"]
@@ -119,6 +142,8 @@ mod driver_sync;
 #[path = "initial_document_images.rs"]
 mod initial_document_images;
 pub use initial_document_images::InitialDocumentImages;
+#[path = "diff_capture.rs"]
+mod diff_capture;
 #[path = "resident_image_assets.rs"]
 pub(crate) mod resident_image_assets;
 #[path = "target_action_completion.rs"]
@@ -200,6 +225,8 @@ mod blob_urls;
 mod form_navigation;
 #[path = "privacy_sandbox.rs"]
 mod privacy_sandbox;
+#[path = "storage_bridge.rs"]
+mod storage_bridge;
 #[path = "storage_state.rs"]
 mod storage_state;
 #[path = "sync_xhr.rs"]
@@ -225,6 +252,10 @@ use user_activation::{
     op_user_activation_navigator, op_user_activation_read, op_user_activation_snapshot,
 };
 use window_interfaces::{op_location_ancestor_origins, op_location_object, op_location_seed};
+
+#[path = "timezone.rs"]
+mod timezone;
+pub use timezone::{TimezoneSource, TimezoneStatus};
 
 struct OwnedRuntime(JsRuntime, bool, ActivationKey);
 
@@ -296,6 +327,7 @@ impl Drop for OwnedRuntime {
 /// ES modules) hydrates. Carries the page base + shared cookie jar so module fetches
 /// are same-origin + session-authenticated like page fetches.
 struct NetModuleLoader {
+    diagnostic: Option<diagnostic::Seed>,
     network: ModuleNetworkLog,
     max_resource_bytes: Option<usize>,
     base: String,
@@ -669,12 +701,35 @@ fn op_csp_base_url(
         return fallback.to_string();
     }
     let Some(url) = resolve(fallback, href) else {
+        let state = JsRuntime::op_state_from(scope);
+        let diagnostic = diagnostic::from_state(&state.borrow()).is_some();
+        if diagnostic
+            && !href.is_empty()
+            && csp_base_admitted(scope, document, href, initial, enforce)
+        {
+            return "about:blank".into();
+        }
         return fallback.to_string();
     };
     if url::Url::parse(&url).is_ok_and(|url| matches!(url.scheme(), "data" | "javascript")) {
         return fallback.to_string();
     }
-    let allowed = !enforce
+    let allowed = csp_base_admitted(scope, document, &url, initial, enforce);
+    if allowed {
+        url
+    } else {
+        fallback.to_string()
+    }
+}
+
+fn csp_base_admitted(
+    scope: &mut v8::PinScope,
+    document: v8::Local<v8::Object>,
+    url: &str,
+    initial: bool,
+    enforce: bool,
+) -> bool {
+    !enforce
         || document
             .get_creation_context(scope)
             .and_then(|context| context.get_slot::<CspHandle>())
@@ -685,15 +740,9 @@ fn op_csp_base_url(
                 } else {
                     policy.current()
                 };
-                policy.allows_request("base-uri", &url, "", false)
-            });
-    if allowed {
-        url
-    } else {
-        fallback.to_string()
-    }
+                policy.allows_request("base-uri", url, "", false)
+            })
 }
-
 #[op2(fast)]
 fn op_csp_finish_parser(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) {
     let Some(context) = document.get_creation_context(scope) else {
@@ -1240,6 +1289,9 @@ fn op_csp_script<'s>(
     } else {
         crate::csp::ScriptInsertion::Script
     };
+    if diagnostic_source_unavailable(scope, element, url) {
+        return false;
+    }
     let trusted_types_required = url.is_empty()
         && insertion == crate::csp::ScriptInsertion::Script
         && (document_policy.current().requires_trusted_types()
@@ -1323,6 +1375,34 @@ fn op_csp_script<'s>(
         }
         allowed
     }
+}
+// A failed external URL is not an inline script or a verified empty inventory.
+fn diagnostic_source_unavailable(
+    scope: &mut v8::PinScope,
+    element: v8::Local<v8::Object>,
+    url: &str,
+) -> bool {
+    if !url.is_empty() {
+        return false;
+    }
+    let state = JsRuntime::op_state_from(scope);
+    let Some(seed) = diagnostic::from_state(&state.borrow()) else {
+        return false;
+    };
+    use turbo_dom_browser_env::host_internals::{enter_document_of, handle_of, with_tree};
+    let _owner = enter_document_of(scope, element);
+    let external = handle_of(scope, element)
+        .and_then(|node| {
+            with_tree(|tree| {
+                tree.get_attribute(node, "src")
+                    .is_some_and(|src| !src.is_empty())
+            })
+        })
+        .unwrap_or(false);
+    if external {
+        seed.note_error("External script URL is unavailable for the effective document base");
+    }
+    external
 }
 fn csp_blocked_url(
     scope: &mut v8::PinScope,
@@ -1966,8 +2046,12 @@ fn op_inline_module<'s>(
         .get_slot::<CspHandle>()
         .ok_or_else(|| JsErrorBox::generic("Native module document owner unavailable"))?
         .id;
-    let code_units = crate::browser_env::string_code_units(scope, code);
-    let code = String::from_utf16_lossy(&code_units);
+    if let Some(seed) = diagnostic::from_state(state) {
+        seed.check_source_identity(base)
+            .map_err(JsErrorBox::generic)?;
+        seed.check_source_identity(&source)
+            .map_err(JsErrorBox::generic)?;
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let specifier = format!(
@@ -1975,6 +2059,15 @@ fn op_inline_module<'s>(
         base.split('#').next().unwrap_or(base),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
+    let _ticket = diagnostic::inline_ticket(
+        scope,
+        state,
+        code,
+        &specifier,
+        crate::diagnostic_budget::SourceKind::Module,
+    )?;
+    let code_units = crate::browser_env::string_code_units(scope, code);
+    let code = String::from_utf16_lossy(&code_units);
     state.borrow::<InlineModules>().0.borrow_mut().insert(
         specifier.clone(),
         InlineModule {
@@ -2047,6 +2140,9 @@ impl ModuleLoader for NetModuleLoader {
         }
         let exception = exception.map(|error| {
             let message = v8::Exception::create_message(scope, error);
+            if let Some(seed) = &self.diagnostic {
+                seed.note_error(&message.get(scope).to_rust_string_lossy(scope));
+            }
             let source = message
                 .get_script_resource_name(scope)
                 .map(|value| value.to_rust_string_lossy(scope))
@@ -2080,6 +2176,14 @@ impl ModuleLoader for NetModuleLoader {
         referrer: &str,
         _kind: ResolutionKind,
     ) -> ModuleResolveResponse {
+        if let Some(seed) = &self.diagnostic {
+            seed.check_source_identity(specifier)
+                .map_err(JsErrorBox::generic)?;
+            seed.check_source_identity(referrer)
+                .map_err(JsErrorBox::generic)?;
+            seed.check_source_identity(&self.base)
+                .map_err(JsErrorBox::generic)?;
+        }
         // Resolve against the referrer; fall back to the page base for the entry module.
         let referrer = if referrer.is_empty() || referrer == "." {
             &self.base
@@ -2094,9 +2198,16 @@ impl ModuleLoader for NetModuleLoader {
             .unwrap_or(referrer);
         let resolved =
             resolve_import(specifier, referrer).map_err(|e| JsErrorBox::generic(e.to_string()))?;
-        if matches!(resolved.scheme(), "http" | "https") {
-            turbo_surf_core::network_policy::check(resolved.as_str())
+        if let Some(seed) = &self.diagnostic {
+            seed.check_source_identity(resolved.as_str())
                 .map_err(JsErrorBox::generic)?;
+        }
+        if matches!(resolved.scheme(), "http" | "https") {
+            turbo_surf_core::network_policy::check_with_access(
+                resolved.as_str(),
+                Some(&self.client_hints.network_conditions().access()),
+            )
+            .map_err(JsErrorBox::generic)?;
         }
         Ok(resolved)
     }
@@ -2107,6 +2218,11 @@ impl ModuleLoader for NetModuleLoader {
         maybe_referrer: Option<&ModuleLoadReferrer>,
         _options: ModuleLoadOptions,
     ) -> ModuleLoadResponse {
+        if let Some(seed) = &self.diagnostic {
+            if let Err(error) = seed.check_source_identity(module_specifier.as_str()) {
+                return ModuleLoadResponse::Sync(Err(JsErrorBox::generic(error)));
+            }
+        }
         let url = module_specifier.clone();
         if let Some(inline) = self.inline_module_source(&url) {
             return inline;
@@ -2133,8 +2249,13 @@ impl ModuleLoader for NetModuleLoader {
             .take(url.as_str(), &credentials)
             .unwrap_or_else(|| self.fetch_module(url, credentials.clone()));
         let options = self.credentials.clone();
+        let diagnostic = self.diagnostic.clone();
         ModuleLoadResponse::Async(Box::pin(async move {
-            let mut source = download.await?;
+            let mut source = download.await.inspect_err(|error| {
+                if let Some(seed) = &diagnostic {
+                    seed.note_error(&error.to_string());
+                }
+            })?;
             if let Some(final_url) = source.cheap_copy_module_url_found() {
                 options
                     .0
@@ -2153,6 +2274,12 @@ impl NetModuleLoader {
         url: ModuleSpecifier,
         credentials: ModuleRequest,
     ) -> module_preloads::Download {
+        let diagnostic = self.diagnostic.as_ref().map(|seed| {
+            seed.request(
+                crate::diagnostic_budget::SourceKind::Module,
+                url.to_string(),
+            )
+        });
         let max_resource_bytes = self.max_resource_bytes;
         let jar = self.jar.clone();
         let ua = self.ua.clone();
@@ -2213,21 +2340,24 @@ impl NetModuleLoader {
                     redirected,
                 )
             };
-            let response = crate::script_fetch::fetch(
+            let response = crate::script_fetch::fetch_owned(
                 url.as_str(),
                 context,
                 headers,
                 &client_hints,
                 &mut local,
-                crate::script_fetch::ScriptPolicies {
-                    http_credentials: auth_credentials.as_ref(),
-                    max_bytes: max_resource_bytes,
-                    http_cache: Some(&http_cache),
-                    response_side_effects: Some(storage_effects.as_ref()),
-                    cache_partition: &cache_partition,
-                    request: Some(&allowed),
-                    blob: Some(&|url| blob_store.lookup(url, &blob_key)),
-                    ..Default::default()
+                crate::script_fetch::OwnedPolicies {
+                    diagnostic,
+                    policies: crate::script_fetch::ScriptPolicies {
+                        http_credentials: auth_credentials.as_ref(),
+                        max_bytes: max_resource_bytes,
+                        http_cache: Some(&http_cache),
+                        response_side_effects: Some(storage_effects.as_ref()),
+                        cache_partition: &cache_partition,
+                        request: Some(&allowed),
+                        blob: Some(&|url| blob_store.lookup(url, &blob_key)),
+                        ..Default::default()
+                    },
                 },
                 &credentials.integrity,
             )
@@ -2299,6 +2429,15 @@ type Jar = Rc<RefCell<CookieJar>>;
 /// `User-Agent` header. Empty = the engine default. Stored in op state.
 struct Ua(String);
 
+#[path = "render_identity.rs"]
+mod render_identity;
+pub use render_identity::RenderIdentity;
+struct RuntimeIdentity {
+    selected: Option<std::sync::Arc<RenderIdentity>>,
+    initial_locale: Option<String>,
+    bootstrapped: bool,
+}
+
 /// `fetch` result marshaled back to JS as a `Response`-like object.
 #[derive(Default, serde::Serialize)]
 struct FetchOut {
@@ -2342,6 +2481,17 @@ fn op_page_diagnostic(
     };
     if context.get_slot::<FrameRetired>().is_some() {
         return;
+    }
+    if entry["event"] == "pageerror" {
+        if let Some(seed) = diagnostic::from_state(state) {
+            let message = entry["message"]
+                .as_str()
+                .unwrap_or("Page error report without message");
+            // Reuse the already serialized trusted event; do not touch guest values.
+            let mut reported = String::from("Reported page error: ");
+            reported.extend(message.chars().take(200));
+            seed.note_error(&reported);
+        }
     }
     entry["context"] = serde_json::json!({"frame":request_frame_metadata(scope, context, None)});
     state.borrow::<NetworkLog>().push(entry);
@@ -2389,6 +2539,7 @@ struct ClassicScriptJob {
     waiter_context: v8::Global<v8::Context>,
     document: v8::Global<v8::Object>,
     muted_errors: bool,
+    diagnostic_ticket: Option<crate::diagnostic_budget::SourceTicket>,
     element: Option<v8::Global<v8::Object>>,
 }
 
@@ -2410,7 +2561,26 @@ fn op_queue_classic_script<'s>(
     muted_errors: bool,
     element: v8::Local<'s, v8::Object>,
     in_shadow_tree: bool,
+    original: v8::Local<'s, v8::String>,
 ) -> Result<v8::Local<'s, v8::Promise>, JsErrorBox> {
+    let diagnostic_ticket = if inline {
+        diagnostic::inline_ticket(
+            scope,
+            state,
+            original,
+            &source,
+            crate::diagnostic_budget::SourceKind::Classic,
+        )?
+    } else if let Some(seed) = diagnostic::from_state(state) {
+        seed.budget().check().map_err(JsErrorBox::generic)?;
+        let source_text = original.to_rust_string_lossy(scope);
+        Some(
+            seed.take_classic(&source, &source_text)
+                .map_err(JsErrorBox::generic)?,
+        )
+    } else {
+        None
+    };
     let code_units = crate::browser_env::string_code_units(scope, code);
     let code = String::from_utf16_lossy(&code_units);
     let context = window
@@ -2476,6 +2646,7 @@ fn op_queue_classic_script<'s>(
         waiter_context: caller,
         document: v8::Global::new(scope, window),
         muted_errors,
+        diagnostic_ticket,
         element,
     });
     Ok(promise)
@@ -2504,7 +2675,10 @@ fn op_cookie_get(state: &mut OpState) -> String {
 #[op2]
 #[string]
 fn op_user_agent(state: &mut OpState) -> String {
-    state.borrow::<Ua>().0.clone()
+    match &state.borrow::<RuntimeIdentity>().selected {
+        Some(identity) => identity.request_user_agent().unwrap_or_default().to_owned(),
+        None => state.borrow::<Ua>().0.clone(),
+    }
 }
 
 // Process-global fingerprint overrides (a JSON object). Read by ENV_BOOTSTRAP to
@@ -2527,6 +2701,15 @@ pub fn set_fingerprint(overrides_json: &str) {
 #[op2]
 #[string]
 fn op_fingerprint(state: &mut OpState) -> String {
+    let locale = state.borrow::<BrowserStorage>().emulation().locale;
+    if let Some(identity) = state.borrow::<RuntimeIdentity>().selected.clone() {
+        let applied = state.borrow_mut::<RuntimeIdentity>();
+        if !applied.bootstrapped {
+            applied.initial_locale = locale.clone();
+            applied.bootstrapped = true;
+        }
+        return identity.fingerprint(locale.as_deref());
+    }
     let profile = turbo_surf_core::fingerprint::default_profile();
     let mut defaults = serde_json::json!({
         "fullVersion": profile.full_version,
@@ -2542,7 +2725,7 @@ fn op_fingerprint(state: &mut OpState) -> String {
     {
         defaults.as_object_mut().unwrap().extend(overrides);
     }
-    if let Some(locale) = state.borrow::<BrowserStorage>().emulation().locale {
+    if let Some(locale) = locale {
         defaults["languages"] = serde_json::json!([locale]);
         defaults["locale"] = serde_json::json!(locale);
     }
@@ -3382,6 +3565,13 @@ fn append_response_trace(
                 .unwrap_or("Response body failed")
                 .into();
         }
+    } else {
+        entry["event"] = "response".into();
+        entry["id"] = log.next_id().into();
+        entry["bodyPending"] = false.into();
+        if entry["status"] == 0 {
+            entry["bodyUnavailable"] = true.into();
+        }
     }
     log.push(entry);
 }
@@ -4076,6 +4266,13 @@ fn fetch_error_to_out(args: FetchErrorOut<'_>) -> FetchOut {
 }
 
 async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String) -> FetchOut {
+    if sync_xhr::diagnostic_stopped(&state.borrow()) {
+        return FetchOut {
+            aborted: true,
+            final_url: url,
+            ..Default::default()
+        };
+    }
     apply_report_cookies(&mut state.borrow_mut());
     let (base, jar_rc, ua, client_hints) = {
         let s = state.borrow();
@@ -4120,6 +4317,11 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         Some(author_header_order.unwrap_or_else(|| headers.keys().cloned().collect()));
     let source = init.get("source").and_then(|s| s.as_str()).unwrap_or(&base);
     let destination = parse_fetch_destination(&init);
+    let diagnostic_source = if matches!(destination, Destination::Script | Destination::Worker) {
+        diagnostic::from_state(&state.borrow())
+    } else {
+        None
+    };
     let event_context = FetchEventContext::capture(cancel_job.as_ref(), &init, destination);
     let csp = init.get("csp").and_then(|id| id.as_u64()).and_then(|id| {
         state
@@ -4175,19 +4377,24 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         .get("blob_key")
         .and_then(|key| key.as_str())
         .unwrap_or("");
-    if let Some(out) = try_scheme_fetch(TryScheme {
-        state: &state,
-        target: &target,
-        source,
-        init: &init,
-        method: method.as_deref(),
-        headers: &headers,
-        destination,
-        partition: &partition,
-        referrer_policy,
-        iframe,
-        scheme_fetch,
-    }) {
+    if let Some(out) = (diagnostic_source.is_none())
+        .then(|| {
+            try_scheme_fetch(TryScheme {
+                state: &state,
+                target: &target,
+                source,
+                init: &init,
+                method: method.as_deref(),
+                headers: &headers,
+                destination,
+                partition: &partition,
+                referrer_policy,
+                iframe,
+                scheme_fetch,
+            })
+        })
+        .flatten()
+    {
         return out;
     }
     let mode = parse_fetch_request_mode(&init, destination);
@@ -4292,6 +4499,7 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
         response_trace.observe(&event_log, &event_context, hop);
     };
     let mut opts = FetchOptions {
+        now: cookie_now(),
         response_observer: Some(&observer),
         http_credentials: auth_credentials.as_ref(),
         max_bytes: state.borrow().borrow::<ResourceBudget>().0,
@@ -4349,24 +4557,32 @@ async fn page_fetch(state: Rc<RefCell<OpState>>, url: String, init_json: String)
     let response = {
         let request = async {
             if matches!(destination, Destination::Script | Destination::Worker) {
-                crate::script_fetch::fetch(
+                crate::script_fetch::fetch_owned(
                     &target,
                     context.clone(),
                     opts.headers.clone(),
                     &client_hints,
                     &mut local,
-                    crate::script_fetch::ScriptPolicies {
-                        http_credentials: auth_credentials.as_ref(),
-                        max_bytes: opts.max_bytes,
-                        http_cache: Some(&http_cache),
-                        response_side_effects: Some(storage_effects.as_ref()),
-                        response_observer: Some(&observer),
-                        cache_partition: &cache_partition,
-                        request: Some(&|target, redirected| {
-                            policy.allows_request(directive, target, nonce, redirected)
+                    crate::script_fetch::OwnedPolicies {
+                        diagnostic: diagnostic_source.as_ref().map(|seed| {
+                            seed.request(
+                                crate::diagnostic_budget::SourceKind::Classic,
+                                target.clone(),
+                            )
                         }),
-                        embedder: embedder_policy,
-                        blob: Some(&|url| blob_urls::lookup(&state.borrow(), url, blob_key)),
+                        policies: crate::script_fetch::ScriptPolicies {
+                            http_credentials: auth_credentials.as_ref(),
+                            max_bytes: opts.max_bytes,
+                            http_cache: Some(&http_cache),
+                            response_side_effects: Some(storage_effects.as_ref()),
+                            response_observer: Some(&observer),
+                            cache_partition: &cache_partition,
+                            request: Some(&|target, redirected| {
+                                policy.allows_request(directive, target, nonce, redirected)
+                            }),
+                            embedder: embedder_policy,
+                            blob: Some(&|url| blob_urls::lookup(&state.borrow(), url, blob_key)),
+                        },
                     },
                     integrity,
                 )
@@ -4453,12 +4669,16 @@ fn http_cache_partition(top_level: &str, source: &str, anonymous: u32, opaque: u
     )
 }
 
+#[path = "canvas_image.rs"]
+mod canvas_image;
+
 #[derive(Default, serde::Serialize)]
 struct ImageOut {
     url: String,
     status: u16,
     width: u32,
     height: u32,
+    origin_clean: bool,
     /// A viewBox-only SVG's natural aspect ratio (turbo-surf#161), else none.
     ratio: Option<f32>,
     ok: bool,
@@ -4528,7 +4748,24 @@ async fn op_load_image(
     let request_policy =
         |target: &str, redirected: bool| policy.allows_request("img-src", target, "", redirected);
     let metadata: serde_json::Value = serde_json::from_str(&context_json).unwrap_or_default();
-    let mut context = RequestContext::resource(&source, Destination::Image, RequestMode::NoCors);
+    let cors = metadata.get("crossorigin").and_then(|value| value.as_str());
+    let mode = if cors.is_some() {
+        RequestMode::Cors
+    } else {
+        RequestMode::NoCors
+    };
+    let mut context = RequestContext::resource(&source, Destination::Image, mode);
+    context.source = Some(
+        metadata
+            .get("canvas_origin")
+            .and_then(|value| value.as_str())
+            .unwrap_or("null")
+            .to_string(),
+    );
+    context.referrer = Some(source.clone());
+    if cors.is_some_and(|value| value.eq_ignore_ascii_case("use-credentials")) {
+        context.credentials = Credentials::Include;
+    }
     context.credentialless =
         embedder_policy == crate::resource_policy::EmbedderPolicy::Credentialless;
     context.viewport = metadata
@@ -4577,16 +4814,33 @@ async fn op_load_image(
                 state.borrow().borrow::<ResourceBudget>().0,
             )
         });
+    let crossed_origin = std::sync::atomic::AtomicBool::new(
+        context.opaque_origin
+            || !context.source.as_deref().is_some_and(|origin| {
+                turbo_surf_core::request_context::same_origin(origin, &target)
+            }),
+    );
+    let response_policy = |context: &RequestContext, target: &str, headers: &[(String, String)]| {
+        let cross = context.opaque_origin
+            || context.origin_tainted
+            || !context.source.as_deref().is_some_and(|source| {
+                turbo_surf_core::request_context::same_origin(source, target)
+            });
+        crossed_origin.fetch_or(cross, std::sync::atomic::Ordering::Relaxed);
+        crate::resource_policy::embedder_allowed(embedder_policy, context, target, headers)
+            && (context.mode != RequestMode::Cors
+                || !cross
+                || crate::fetch_cors::allowed(context, headers))
+    };
     let opts = FetchOptions {
+        now: cookie_now(),
         http_credentials: auth_credentials.as_ref(),
         max_bytes: state.borrow().borrow::<ResourceBudget>().0,
         response_side_effects: Some(storage_effects.as_ref()),
         http_cache: Some(&http_cache),
         cache_partition,
         request_policy: Some(&request_policy),
-        response_policy: Some(&|context, target, headers| {
-            crate::resource_policy::embedder_allowed(embedder_policy, context, target, headers)
-        }),
+        response_policy: Some(&response_policy),
         headers,
         context: Some(context),
         client_hints: Some(&hints),
@@ -4618,13 +4872,24 @@ async fn op_load_image(
     };
     match natural_image_size(&response.bytes, &response.content_type) {
         Some((width, height, ratio)) => {
-            asset.finish(response.final_url.clone(), response.bytes);
+            let origin_clean = mode == RequestMode::Cors
+                || target.starts_with("blob:")
+                || target
+                    .get(..5)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+                || !crossed_origin.load(std::sync::atomic::Ordering::Relaxed);
+            asset.finish(
+                response.final_url.clone(),
+                response.bytes,
+                response.content_type,
+            );
             ImageOut {
                 url: response.final_url,
                 status: response.status,
                 width,
                 height,
                 ratio,
+                origin_clean,
                 ok: true,
             }
         }
@@ -4641,7 +4906,9 @@ async fn op_load_image(
 #[op2]
 #[serde]
 fn op_decode_data_image(#[string] url: String) -> ImageOut {
-    let size = turbo_dom_layout::image::decode_data_url(&url)
+    let data = turbo_dom_layout::image::decode_data_url(&url);
+    let size = data
+        .as_ref()
         .and_then(|data| natural_image_size(&data.bytes, &data.mime));
     match size {
         Some((width, height, ratio)) => ImageOut {
@@ -4650,6 +4917,7 @@ fn op_decode_data_image(#[string] url: String) -> ImageOut {
             width,
             height,
             ratio,
+            origin_clean: true,
             ok: true,
         },
         None => ImageOut {
@@ -4657,6 +4925,13 @@ fn op_decode_data_image(#[string] url: String) -> ImageOut {
             ..Default::default()
         },
     }
+}
+
+#[op2]
+#[serde]
+fn op_canvas_data_image_pixels(#[string] url: String) -> Option<canvas_image::Pixels> {
+    let data = turbo_dom_layout::image::decode_data_url(&url)?;
+    canvas_image::decode(&data.bytes, &data.mime)
 }
 
 /// Whether an `<img>` response decodes, and its `naturalWidth`/`naturalHeight`, as Chrome
@@ -4975,6 +5250,11 @@ pub enum WindowTimerMode {
 /// close to the thread stack limit).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageSessionOptions {
+    /// Frozen context identity. Some(default()) excludes legacy global overrides;
+    /// None preserves the standalone API's process-global fingerprint fallback.
+    pub identity: Option<std::sync::Arc<RenderIdentity>>,
+    /// Classic user hooks replayed before page scripts in new document realms.
+    pub init_scripts: Vec<InitScript>,
     /// Enable browser-style top-level icon requests for this retained Page.
     pub fetch_favicons: bool,
     pub initial_hydration_goal: InitialHydrationGoal,
@@ -4992,6 +5272,9 @@ pub struct PageSessionOptions {
     pub gesture_defaults: Option<Box<crate::gesture_profiles::GestureProfilePatch>>,
     /// Optional response-body byte cap for page resources and module graphs.
     pub max_resource_bytes: Option<usize>,
+    /// IANA default for this isolate, including its Window and Worker realms.
+    /// None inherits the frozen TURBO_SURF_TZ startup setting, or the host zone.
+    pub timezone: Option<String>,
     pub window_timer_mode: WindowTimerMode,
     /// Cap this initial hydration without shortening later operation budgets.
     /// Consumed on open; later document navigations retain the other session options.
@@ -5961,6 +6244,9 @@ fn run_frame_init_script_active(scope: &mut v8::PinScope) -> Result<(), JsErrorB
     let source = bootstrap.init_script;
     if source.is_empty() {
         return Ok(());
+    }
+    if auxiliary_pages::has_configured_guest_init(scope, context) {
+        return auxiliary_pages::run_configured_guest_init(scope, &source, "<frame-init>");
     }
     let code = v8::String::new(scope, &source)
         .ok_or_else(|| JsErrorBox::generic("frame init source unavailable"))?;
@@ -7519,6 +7805,18 @@ fn op_window_opaque(scope: &mut v8::PinScope, window: v8::Local<v8::Object>) -> 
         .is_none_or(|context| window_is_opaque(scope, context))
 }
 
+#[op2]
+#[string]
+fn op_canvas_document_origin(scope: &mut v8::PinScope, document: v8::Local<v8::Object>) -> String {
+    let Some(context) = document.get_creation_context(scope) else {
+        return "null".to_string();
+    };
+    if context.get_slot::<FrameRetired>().is_some() || window_is_opaque(scope, context) {
+        return "null".to_string();
+    }
+    window_origin(scope, context)
+}
+
 fn window_is_opaque(scope: &mut v8::PinScope, context: v8::Local<v8::Context>) -> bool {
     context.get_slot::<FrameSandbox>().map_or_else(
         || !context.get_security_token(scope).is_string(),
@@ -7948,6 +8246,7 @@ fn retire_frame_tree_impl<'s>(
                 web_transport_native::retire_context(scope, context);
                 crate::message_ports::retire_context(scope, context);
                 blob_urls::retire_context(scope, context);
+                storage_bridge::retire(scope, context);
                 storage_events::retire(context);
                 retire_frame_identity(scope, context, preserved);
                 turbo_dom_browser_env::host_internals::retire_context(context);
@@ -8101,6 +8400,7 @@ fn initialize_new_frame<'s>(
     window_proxy::install_document(scope);
 
     let namespace = crate::browser_env::engine_namespace(scope).ok_or_else(|| {
+        storage_bridge::retire(scope, context);
         storage_events::retire(context);
         indexeddb_store::retire_context(scope, context);
         resident_image_assets::retire(context);
@@ -8313,6 +8613,12 @@ fn op_queue_frame_script<'s>(
     response_id: u32,
     script_index: u32,
 ) -> Result<v8::Local<'s, v8::Promise>, JsErrorBox> {
+    if let Some(seed) = diagnostic::from_state(state) {
+        return Err(JsErrorBox::generic(
+            seed.budget()
+                .fail("Diagnostic cross-frame script execution is unsupported"),
+        ));
+    }
     let mut code = crate::browser_env::string_code_units(scope, source);
     let caller = v8::Global::new(scope, scope.get_entered_or_microtask_context());
     let caller_local = v8::Local::new(scope, &caller);
@@ -8398,6 +8704,7 @@ fn op_queue_frame_script<'s>(
     let context = v8::Global::new(scope, context);
     let queue = state.borrow_mut::<ClassicScripts>();
     queue.jobs.push_back(ClassicScriptJob {
+        diagnostic_ticket: None,
         resolver: v8::Global::new(scope, resolver),
         source: source_url,
         code,
@@ -8934,6 +9241,11 @@ impl BrowserStorage {
         self.with_emulation(|options| options.animations)
     }
 
+    /// The selected context locale used as the final identity overlay.
+    pub fn identity_locale(&self) -> Option<String> {
+        self.with_emulation(|options| options.locale.clone())
+    }
+
     pub fn context_emulation_handle(&self) -> crate::ContextEmulationHandle {
         crate::ContextEmulationHandle::new(self.4.clone())
     }
@@ -8968,6 +9280,30 @@ impl BrowserStorage {
     }
     pub fn http_credentials(&self) -> Option<turbo_surf_core::http_auth::Credentials> {
         self.with_emulation(|options| options.http_credentials.clone())
+    }
+    /// A read-only JSON snapshot of the context's full emulation state for
+    /// callers that only want to report it (status tools, diagnostics).
+    /// HTTP credentials are reported as a masked object; the password is not
+    /// echoed.
+    pub fn emulation_snapshot(&self) -> serde_json::Value {
+        self.with_emulation(|options| {
+            let credentials = options.http_credentials.as_ref().map(|credentials| {
+                serde_json::json!({
+                    "configured": true,
+                    "username": credentials.username,
+                    "origin": credentials.origin,
+                })
+            });
+            serde_json::json!({
+                "colorScheme": options.color_scheme,
+                "reducedMotion": options.reduced_motion,
+                "locale": options.locale,
+                "geolocation": options.geolocation,
+                "permissions": options.permissions,
+                "extraHTTPHeaders": options.extra_http_headers,
+                "httpCredentials": credentials,
+            })
+        })
     }
     pub fn request_headers(
         &self,
@@ -10087,6 +10423,7 @@ deno_core::extension!(
         op_location_seed,
         op_location_ancestor_origins,
         op_window_opaque,
+        op_canvas_document_origin,
         op_document_scripts_allowed,
         op_set_frame_navigator,
         op_window_child_frames,
@@ -10124,6 +10461,8 @@ deno_core::extension!(
         input_runs::op_host_input_check,
         document_navigation::op_driver_navigation_active,
         input_runs::op_host_input_delay,
+        trusted_touch::op_host_touch,
+        trusted_touch::op_host_touch_hit,
         input_documents::op_host_pointer_device,
         input_documents::op_host_pointer_position,
         input_documents::op_host_pointer_coordinates,
@@ -10172,6 +10511,11 @@ deno_core::extension!(
         op_storage_access_handle,
         op_storage_access_state,
         op_storage_call,
+        storage_bridge::op_storage_host,
+        storage_bridge::op_storage_origin,
+        storage_bridge::op_storage_output,
+        storage_bridge::op_storage_data_object,
+        storage_bridge::op_storage_bridge_ready,
         storage_events::op_storage_events_factory,
         storage_events::op_storage_events,
         storage_events::op_storage_event_create,
@@ -10260,6 +10604,9 @@ deno_core::extension!(
         op_page_lifecycle,
         op_console_message,
         dialog_ops::op_dialog,
+        before_unload::op_before_unload_frame,
+        before_unload::op_before_unload_document_allowed,
+        before_unload::op_before_unload_reset,
         network_transports::op_connect_allowed,
         network_transports::op_ws_open,
         network_transports::op_ws_send_text,
@@ -10290,6 +10637,8 @@ deno_core::extension!(
         resident_image_assets::op_commit_image_asset,
         resident_image_assets::op_discard_image_asset,
         op_decode_data_image,
+        op_canvas_data_image_pixels,
+        resident_image_assets::op_canvas_image_pixels,
         op_dictionary_active,
         op_dictionary_headers,
         op_dictionary_links,
@@ -10382,10 +10731,14 @@ if(!ops.op_shared_memory_allowed())delete globalThis.SharedArrayBuffer;
 // The engine namespace (turbo-dom#222): a V8 private on the global, handed to this
 // bootstrap by Rust; page script cannot reach it.
 const __G = __tsNs;
+if(ops.op_diagnostic_enabled()){const factory ="##,
+    include_str!("diagnostic_read_collector.js"),
+    r##" __G.diagnosticReads=factory(ops);}
 __G.remoteHandleRetain = (owner, value) => ops.op_remote_handle_retain(owner, value);
 __G.remoteHandleGet = (id, owner) => ops.op_remote_handle_get(id, owner);
 __G.remoteHandleDispose = id => ops.op_remote_handle_dispose(id);
 __G.remoteHandleCount = () => ops.op_remote_handle_count();
+__G.remoteNodeSourceId = node => ops.op_remote_node_source_id(node);
 __G.remoteHandleCompile = (owner, source) => ops.op_remote_handle_compile(owner, source);
 const __remoteHandleApply = Reflect.apply;
 const __remoteHandleFunctionSource = Function.prototype.toString;
@@ -10614,7 +10967,7 @@ if (!__G.isFrame && !__G.isAuxiliary) {
 // an authed page skip the refresh and render nothing.
 // Runtime fingerprint overrides (JSON object from op_fingerprint). Every navigator
 // field below has a current configured Chrome release default and is overridable by the matching key —
-// settable per process via `set_fingerprint` (MCP `set_fingerprint` tool).
+// frozen per runtime when selected; standalone callers may use legacy global defaults.
 const __fp = (() => { try { return JSON.parse(ops.op_fingerprint()); } catch (e) { return {}; } })();
 const __pick = (k, d) => (__fp[k] !== undefined ? __fp[k] : d);
 // Locale is a per-context default; leave ICU's process-global locale untouched.
@@ -10745,25 +11098,9 @@ const __navData = {
   // prototype getters and native getHighEntropyValues/toJSON, as in Chrome 156. A
   // `userAgentData` fingerprint override supplies the backing values.
   userAgentData: (() => {
-    const data = __pick("userAgentData", {
-    // Rust owns the same major-seeded GREASE generation used by HTTP headers.
-      brands: __brands,
-      mobile: false,
-      platform: __uaPlatform,
-      getHighEntropyValues: async (hints) => {
-        const values = {
-        architecture: __pick("architecture", "arm"), bitness: "64", model: "", wow64: false,
-        platform: __uaPlatform, platformVersion: __pick("platformVersion", "15.0.0"), uaFullVersion: __fullVersion,
-        mobile: false,
-        brands: __brands,
-        fullVersionList: __fullBrands,
-        formFactors: ["Desktop"],
-        };
-        const result = {brands:values.brands, mobile:values.mobile, platform:values.platform};
-        for (const key of hints) if (Object.prototype.hasOwnProperty.call(values, key)) result[key] = values[key];
-        return result;
-      },
-    });
+"##,
+    include_str!("navigator_user_agent_data.js"),
+    r##"
     const slots = new WeakMap();
     function NavigatorUAData() { throw new TypeError("Failed to construct 'NavigatorUAData': Illegal constructor"); }
     const proto = NavigatorUAData.prototype;
@@ -10793,9 +11130,39 @@ const __navData = {
   // and reads it back round-trips, with no OS clipboard.
   clipboard: (() => {
     let v = "";
-    const ErrorType = globalThis.DOMException;
+    const ErrorType = globalThis.DOMException, SavedString = String, SavedTypeError = TypeError;
+    const SavedRangeError = RangeError, apply = Reflect.apply, unit = String.prototype.charCodeAt;
+    const create = Object.create;
     const check = name => {if (!ops.op_permissions_policy(__document,name,"",2)) throw new ErrorType("Clipboard access is disabled by Permissions Policy","NotAllowedError");};
-    return {writeText:async t => {check("clipboard-write");v=String(t == null ? "" : t);},readText:async () => {check("clipboard-read");return v;}};
+    const bounded = text => {
+      if (text.length > 65536) throw new SavedRangeError("Clipboard text exceeds 65536 UTF-16 units");
+      return text;
+    };
+    const wellFormed = text => {
+      for (let at = 0; at < text.length; at++) {
+        const value = apply(unit, text, [at]);
+        if (value >= 0xD800 && value <= 0xDBFF) {
+          const next = apply(unit, text, [++at]);
+          if (!(next >= 0xDC00 && next <= 0xDFFF)) return false;
+        } else if (value >= 0xDC00 && value <= 0xDFFF) return false;
+      }
+      return true;
+    };
+    __G.clipboardAccess = (action, text) => {
+      if (action !== "get" && action !== "set") throw new SavedTypeError("Invalid clipboard action");
+      check(action === "get" ? "clipboard-read" : "clipboard-write");
+      if (action === "set") {
+        if (typeof text !== "string") throw new SavedTypeError("Clipboard text must be a string");
+        if (!wellFormed(text)) throw new SavedTypeError("Clipboard text contains unpaired UTF-16 surrogates");
+        v = bounded(text);
+      }
+      bounded(v);
+      if (!wellFormed(v)) throw new SavedTypeError("Clipboard text contains unpaired UTF-16 surrogates");
+      const result = create(null);
+      result.text = v;
+      return result;
+    };
+    return {writeText:async t => {check("clipboard-write");v=SavedString(t == null ? "" : t);},readText:async () => {check("clipboard-read");return v;}};
   })(),
   // Descriptor conversion rejects through the returned Promise, including
   // getters and enum failures, as measured in the normal Chrome control.
@@ -11140,12 +11507,14 @@ const __consoleLog = type => (...args) => {
   const text=args.map(__consolePreview).join(' ');
   __print(text+'\n');
   for(const value of args) descriptors.push({id:__G.remoteHandleRetain(__consoleWindow,value),kind:value instanceof __consoleElement?'element':'value'});
-  ops.op_console_message(__consoleDocument,{event:'console',type,text,args:descriptors,location:__consoleLocation(),contextId:ops.op_csp_context(__consoleWindow)});
+  ops.op_console_message(__consoleDocument,{event:'console',type,text,args:descriptors,ownedArgs:__G.consoleEventArgs(args),location:__consoleLocation(),contextId:ops.op_csp_context(__consoleWindow)});
  }catch(error){for(const descriptor of descriptors)__G.remoteHandleDispose(descriptor.id);}
 };
 globalThis.console = {log:__consoleLog('log'),info:__consoleLog('info'),warn:__consoleLog('warning'),error:__consoleLog('error'),debug:__consoleLog('debug'),dir:__consoleLog('dir'),trace:__consoleLog('trace'),clear:__consoleLog('clear')};
 
 "##,
+    r##"__G.runSessionInitScripts = () => ops.op_run_session_init_scripts(__document);"##,
+    include_str!("console_event_args.js"),
     include_str!("timer_queue.js"),
     r##"
 const __timerApply = Reflect.apply;
@@ -11595,6 +11964,13 @@ __defineDocumentAccessor("currentScript", state => state.currentScript);
 // native Tree. No bootstrap, script execution, or resource loader is installed.
 // Document.parseHTML/parseHTMLUnsafe are the binding's (sanitizer.js); every
 // native inert document reaches this initializer for its document state.
+// Host parsers reuse the native inert location slot.
+const __inertLocationOwn = Object.hasOwn;
+const __inertLocationDescriptor = Object.getOwnPropertyDescriptor(
+  __document.implementation.createHTMLDocument(), "location") ?? {
+    // Legacy bindings leave this getter to the host.
+    __proto__:null,get:__documentFunction(function(){__documentState(this);return null;},"get location",0),enumerable:true,configurable:false
+  };
 const __registerInertDocument = (doc,documentURL,contentType) => {
   const state={__proto__:null,document:doc,window:null,frame:null,url:documentURL,inactive:true,referrer:"",readyState:"complete",currentScript:null,
     fonts:__documentRuntimeState.fonts,handlers:__newDocumentMembers(),members:__newDocumentMembers(__documentRuntimeState.members),
@@ -11602,7 +11978,8 @@ const __registerInertDocument = (doc,documentURL,contentType) => {
   state.members.set("contentType",{value:contentType});
   state.members.set("hidden",{value:true});state.members.set("visibilityState",{value:"hidden"});
   __parsedDocumentStates.set(doc,state);
-  __DocumentMemberDefine(doc,"location",{__proto__:null,get:__documentFunction(function(){__documentState(this);return null;},"get location",0),enumerable:true,configurable:false});
+  if (!__inertLocationOwn(doc,"location"))
+    __DocumentMemberDefine(doc,"location",__inertLocationDescriptor);
   return doc;
 };
 ops.op_set_inert_document_initializer(__registerInertDocument);
@@ -12028,6 +12405,7 @@ globalThis.fetch = async (input, init = undefined) => {
 // ArrayBuffer ownership transfers are validated and detached by the native bridge.
 {
   const clone=ops.op_surf_structured_clone, owner=globalThis;
+  const canvasCloneHost=ops.op_interface_record_get(document).canvasHost;
   const push=Array.prototype.push, apply=Reflect.apply, iterator=Symbol.iterator, setPrototype=Object.setPrototypeOf;
   const objectLike=value=>value!==null&&(typeof value==="object"||typeof value==="function");
   const cloneContext="Failed to execute 'structuredClone' on 'Window': ";
@@ -12056,7 +12434,9 @@ globalThis.fetch = async (input, init = undefined) => {
     if(!ops.op_surf_is_window(receiver))throw new __exceptionTypeError("Illegal invocation");
     if(options!=null && !objectLike(options))throw new __exceptionTypeError(cloneContext+"The provided value is not of type 'StructuredSerializeOptions'.");
     const transfer=options?.transfer;
-    return clone(value,receiver,transfer===undefined?undefined:sequence(transfer),cloneContext);
+    const list=transfer===undefined?undefined:sequence(transfer);
+    if(canvasCloneHost.offscreenState(value))return canvasCloneHost.cloneOffscreen(value,list);
+    return clone(value,receiver,list,cloneContext);
   }}).structuredClone,"structuredClone",1);
 }
 // NOTE: getComputedStyle is provided by the binding's browser_env.js (a jsdom-style
@@ -12066,8 +12446,14 @@ globalThis.fetch = async (input, init = undefined) => {
 //
 // Supported viewport and host-preference queries use the same private native
 // owner-window evaluator as CSS @media; guest dimension shadows cannot change
-// these results. Other legacy media features retain the bounded evaluator below.
+// these results. Other supported features use pre-guest native capability snapshots.
 {
+  const __makeHostMediaProvider =
+"##,
+    include_str!("media_provider.js"),
+    r##"
+  const __privateMediaProvider = __makeHostMediaProvider(__G,ops,globalThis);
+  const __mediaString=__G.hostMediaPrimordials.string;
   const __mediaWindow = globalThis, __mediaTypeError=TypeError, __mediaDOMException=DOMException;
   const apply = Reflect.apply, slice = Array.prototype.slice, __mediaLists = [], __MediaEvent = Event;
   // The rendering update's resize steps, then media query evaluation (HTML "update the
@@ -12099,53 +12485,12 @@ globalThis.fetch = async (input, init = undefined) => {
       for (let i = 0; i < listeners.length; i++) { try { apply(listeners[i], list.mql, [event]); } catch (e) { ops.op_report_exception(__document, e); } }
     }
   });
-  const __mqLen = (tok, basis) => {
-    // A CSS length in a media feature → px. Supports px and em/rem (16px root).
-    const m = String(tok).match(/([\d.]+)\s*(px|r?em)?/);
-    if (!m) return NaN;
-    const n = parseFloat(m[1]);
-    return m[2] === "em" || m[2] === "rem" ? n * 16 : n;
-  };
-  const __mqClause = (clause) => {
-    if (clause.indexOf("print") >= 0) return false;
-    const w = typeof globalThis.innerWidth === "number" ? globalThis.innerWidth : 1280;
-    const h = typeof globalThis.innerHeight === "number" ? globalThis.innerHeight : 800;
-    let ok = true;
-    for (const feat of clause.split(/\band\b/)) {
-      let m;
-      if ((m = feat.match(/min-width\s*:\s*([^)]+)/)) && w < __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/max-width\s*:\s*([^)]+)/)) && w > __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/min-height\s*:\s*([^)]+)/)) && h < __mqLen(m[1])) ok = false;
-      if ((m = feat.match(/max-height\s*:\s*([^)]+)/)) && h > __mqLen(m[1])) ok = false;
-      // Desktop defaults: light scheme, landscape, fine pointer + hover available.
-      if (/prefers-color-scheme\s*:\s*dark/.test(feat)) ok = false;
-      if (/orientation\s*:\s*portrait/.test(feat) && w >= h) ok = false;
-      if (/orientation\s*:\s*landscape/.test(feat) && w < h) ok = false;
-      if (/hover\s*:\s*none/.test(feat)) ok = false;
-      if (/pointer\s*:\s*coarse/.test(feat)) ok = false;
-      if (/any-pointer\s*:\s*coarse/.test(feat)) ok = false;
-      // Accessibility features all default OFF in a stock Chrome, so their "active"
-      // queries must NOT match (a true here reads as a non-default a11y env — a tell).
-      if (/prefers-reduced-motion\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-reduced-transparency\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-reduced-data\s*:\s*reduce/.test(feat)) ok = false;
-      if (/prefers-contrast\s*:\s*(more|less|custom)/.test(feat)) ok = false;
-      if (/forced-colors\s*:\s*active/.test(feat)) ok = false;
-      if (/inverted-colors\s*:\s*inverted/.test(feat)) ok = false;
-    }
-    return ok;
-  };
-  const __evalMedia = (q, owner) => {
-    if (/(?:forced-colors|prefers-contrast|prefers-color-scheme|prefers-reduced-motion|prefers-reduced-transparency|(?:any-)?pointer|(?:any-)?hover|\b(?:min-|max-)?(?:width|height)\b|aspect-ratio|orientation)/i.test(String(q || ""))) return ops.op_live_media_match(owner, String(q || ""));
-    const query = String(q || "").toLowerCase().trim();
-    if (!query || query === "all") return true;
-    return query.split(",").some((c) => __mqClause(c.trim()));
-  };
+  const __evalMedia = (query,owner) => __privateMediaProvider(query,owner);
   globalThis.matchMedia = ({ matchMedia(q) {
     const owner=this==null?__mediaWindow:this;
     if(!ops.op_surf_is_window(owner))throw new __mediaTypeError("Illegal invocation");
     if(!ops.op_windows_same_origin(owner))throw new __mediaDOMException("Cross-origin Window access","SecurityError");
-    const media = String(q == null ? "" : q);
+    const media = __mediaString(q == null ? "" : q);
     if(ops.op_window_media_state(owner)===0)return null;
     const listeners = [];
     let handler = null, slot = null, watched = false, last = false;
@@ -12170,8 +12515,8 @@ globalThis.fetch = async (input, init = undefined) => {
       },
       addListener(fn) { add(fn); },
       removeListener(fn) { remove(fn); },
-      addEventListener(type, fn) { if (String(type) === "change") add(fn); },
-      removeEventListener(type, fn) { if (String(type) === "change") remove(fn); },
+      addEventListener(type, fn) { if (__mediaString(type) === "change") add(fn); },
+      removeEventListener(type, fn) { if (__mediaString(type) === "change") remove(fn); },
       dispatchEvent() { return false; },
     };
     Object.defineProperty(mql, "matches", { get: matches, enumerable: true });
@@ -12965,11 +13310,15 @@ let __resourceTimingBufferSize=250,__resourceBufferFullHandler=null;
   Object.defineProperty(P,'navigation',{value:navigation,configurable:true,enumerable:true});
   Object.defineProperty(P,'memory',{get(){return ops.op_heap_statistics();},configurable:true,enumerable:true});
   __G.recordResourceTiming=(name,initiatorType,startTime,endTime,encodedSize=0)=>{
+    __performanceHostResource(name,initiatorType,startTime,endTime);
     const count=__performanceTimeline.filter(entry=>entry.entryType==='resource').length;
     if(count>=__resourceTimingBufferSize){if(__resourceBufferFullHandler)__resourceBufferFullHandler.call(P,new __hostEvent('resourcetimingbufferfull'));return;}
     const entry=Object.create(PerformanceEntry.prototype);__performanceEntries.set(entry,{name:String(name),navigationId:__navigationId,entryType:'resource',startTime,duration:Math.max(0,endTime-startTime)});Object.defineProperties(entry,{initiatorType:{value:String(initiatorType),enumerable:true},encodedBodySize:{value:encodedSize,enumerable:true},decodedBodySize:{value:encodedSize,enumerable:true}});__performanceTimeline.push(entry);
   };
 }
+"##,
+    include_str!("performance_snapshot.js"),
+    r##"
 // A quirks document scrolls through its body unless that body is itself a
 // scroll container (CSSOM View), decided by the native layout. Like the Window
 // offsets, this getter never throws: a document native layout rejects keeps the
@@ -13063,18 +13412,24 @@ if (typeof globalThis.CSS === "undefined") {
   }
 }
 // Encoding/crypto/base64 web globals deno_core doesn't ship but app bundles use.
+// Keep SDK codecs; older bindings need the host fallback.
 // WHATWG encodings use a native incremental decoder, including BOM/fatal state.
-{
+if (typeof globalThis.TextEncoder === "undefined" || typeof globalThis.TextDecoder === "undefined") {
+ const legacyCodecs=[];
  const encoders=new WeakSet(),decoders=new WeakMap();
  const record=receiver=>{const value=decoders.get(receiver);if(!value)throw new TypeError("Illegal invocation");return value;};
  const cleanup=typeof FinalizationRegistry==="function"?new FinalizationRegistry(id=>ops.op_text_decoder_drop(id)):null;
  const text=value=>{if(typeof value==="symbol")throw new TypeError("A Symbol cannot be converted to a string");return String(value);};
+ if(typeof globalThis.TextEncoder === "undefined") {
  globalThis.TextEncoder=class TextEncoder {
   constructor(){encoders.add(this);}
   get encoding(){if(!encoders.has(this))throw new TypeError("Illegal invocation");return "utf-8";}
   encode(input=""){if(!encoders.has(this))throw new TypeError("Illegal invocation");return ops.op_text_encode(text(input));}
   encodeInto(input,destination){if(!encoders.has(this))throw new TypeError("Illegal invocation");if(arguments.length<2)throw new TypeError("Two arguments required");const getter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),Symbol.toStringTag).get;if(getter.call(destination)!=="Uint8Array")throw new TypeError("Destination must be a Uint8Array");input=text(input);let read=0,written=0;for(const char of input){const bytes=ops.op_text_encode(char);if(written+bytes.length>destination.length)break;destination.set(bytes,written);written+=bytes.length;read+=char.length;}return {read,written};}
  };
+ legacyCodecs.push([TextEncoder,"TextEncoder"]);
+ }
+ if(typeof globalThis.TextDecoder === "undefined") {
  globalThis.TextDecoder=class TextDecoder {
   constructor(label="utf-8",options={}){const value=ops.op_text_decoder_new(text(label),!!options.fatal,!!options.ignoreBOM);Object.assign(value,{fatal:!!options.fatal,ignoreBOM:!!options.ignoreBOM});decoders.set(this,value);cleanup?.register(this,value.id);}
   get encoding(){return record(this).encoding;}
@@ -13082,7 +13437,9 @@ if (typeof globalThis.CSS === "undefined") {
   get ignoreBOM(){return record(this).ignoreBOM;}
   decode(input=undefined,options={}){const value=record(this);let bytes;if(input===undefined)bytes=new Uint8Array();else if(ArrayBuffer.isView(input))bytes=new Uint8Array(input.buffer,input.byteOffset,input.byteLength);else if(input instanceof ArrayBuffer || typeof SharedArrayBuffer==="function"&&input instanceof SharedArrayBuffer)bytes=new Uint8Array(input);else throw new TypeError("Input must be a BufferSource");return ops.op_text_decode(value.id,bytes,!!options.stream);}
  };
- for(const [ctor,name] of [[TextEncoder,"TextEncoder"],[TextDecoder,"TextDecoder"]])Object.defineProperty(ctor.prototype,Symbol.toStringTag,{value:name,configurable:true});
+ legacyCodecs.push([TextDecoder,"TextDecoder"]);
+ }
+ for(const [ctor,name] of legacyCodecs)Object.defineProperty(ctor.prototype,Symbol.toStringTag,{value:name,configurable:true});
 }
 // Bootstrap-captured UTF-8 decode for Blob#text and the Body readers: a
 // page-patched TextDecoder never sees their bytes.
@@ -13303,6 +13660,8 @@ if (typeof globalThis.URL === "undefined") {
 __BodyParamsString=URLSearchParams.prototype.toString;
 "##,
     include_str!("event_handler_attributes.js"),
+    include_str!("before_unload.js"),
+    include_str!("before_unload_install.js"),
     include_str!("xhr.js"),
     include_str!("file_reader.js"),
     include_str!("websocket.js"),
@@ -13413,6 +13772,7 @@ __BodyParamsString=URLSearchParams.prototype.toString;
 "##,
     include_str!("window_location.js"),
     include_str!("indexeddb.js"),
+    include_str!("storage_bridge.js"),
     r##"
 
 // Document metadata is live and owned by Document.prototype; native body/head
@@ -13589,7 +13949,16 @@ ops.op_set_host_capabilities({replaceDocumentContent:html=>{
   __orderedDynamicScripts=__initialDynamicScriptGate;
   __replacingDocumentContent=true;
   try{
+    // Spec document.open() clears document-level listeners (step 5); we need
+    // the parser retire + child swap + fresh parser semantics without that
+    // listener clear. op_replace_document_content (turbo-dom-browser-env)
+    // retires the parser, swaps children, and installs a fresh parser while
+    // preserving document identity, host policies, and existing listeners,
+    // so open() is redundant and harmful here (turbo-surf#658).
+    __beforeUnloadHost.reset();
     scripts=ops.op_replace_document_content(__document,html);
+    __beforeUnloadHost.reset();
+    __beforeUnloadHost.initialize();
     __resetParserResourceGates(scripts);
     // Native replacement bypasses the guest insertion delegates.
     ops.op_frame_host_helper(__document,"syncFrameConnections",[__document]);
@@ -13644,7 +14013,31 @@ const __elementFirstElementChild=Object.getOwnPropertyDescriptor(Element.prototy
 const __elementNextElementSibling=Object.getOwnPropertyDescriptor(Element.prototype,"nextElementSibling").get;
 "##,
     include_str!("compression_dictionary.js"),
+    include_str!("exact_canvas_assets.js"),
     include_str!("canvas_snapshot.js"),
+    include_str!("canvas_capture_host.js"),
+    include_str!("canvas_image_host.js"),
+    r##"
+const __canvasFrameClose = VideoFrame.prototype.close;
+const __canvasDocumentOrigin = ops.op_canvas_document_origin(__document);
+__canvasHost.setDocumentOrigin(__canvasDocumentOrigin);
+__canvasHost.setImagePixelResolver(__createCanvasImageResolver(
+  image => __intrinsicApply(__intrinsicWeakGet,__resources,[image]),
+  (image,token,source) => ops.op_canvas_image_pixels(image,token,source),
+  source => ops.op_canvas_data_image_pixels(source),
+  __canvasSnapshotBytes,
+));
+__canvasHost.surfCapturePump = __createCanvasCapturePump(
+  __canvasHost,
+  track => { const owner=__canvasHost.captureOwner(track); return owner ? ops.op_interface_record_get(owner).canvasHost : null; },
+  step => { __viewTransitionSteps[__viewTransitionSteps.length] = step; __scheduleFrame(); },
+  frame => __intrinsicApply(__canvasFrameClose, frame, []),
+  WeakRef,
+  error => __print("canvas capture: " + (typeof error === "string" ? error : "invalid source or sink") + "\n"),
+  __perfNow,
+);
+__canvasHost.setCanvasCaptureObserver(__canvasHost.surfCapturePump.notify);
+"##,
     r##"
 function __cssHost(doc) {let host=__intrinsicApply(__intrinsicWeakGet,__resourceCSSHosts,[doc]);if(!host){host=ops.op_interface_record_get(doc).cssHost;__intrinsicApply(__intrinsicWeakSet,__resourceCSSHosts,[doc,host]);}return host;}
 function __cssOriginClean(response) {return response.originClean===true;}
@@ -13708,7 +14101,12 @@ function __imageLoaded(el, choice, result, url) {
   const size = loaded ? __imageHost.naturalSize(result.width, result.height, choice.density) : null;
   const width = size ? size.naturalWidth : 0, height = size ? size.naturalHeight : 0;
   ops.op_live_image_loaded(el,choice.key,width,height,loaded&&result.ratio>0?result.ratio:0);
+  const state=__intrinsicApply(__intrinsicWeakGet,__resources,[el]);
+  if(state)state.currentSrc=loaded?result.url:null;
   __imageHost.setState(el,loaded?{complete:true,naturalWidth:width,naturalHeight:height,currentSrc:result.url}:{complete:true,naturalWidth:0,naturalHeight:0,currentSrc:url});
+  if (loaded) {
+    __canvasHost.setOriginClean(el,result.origin_clean===true);
+  }
   return loaded;
 }
 // `parser`: a document-scan (parser) image, whose broken data: source is already
@@ -13721,8 +14119,9 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   const selection = src + "\n" + choice.density;
   const previous = __resources.get(el);
   if (previous && previous.src === selection && !restart) return previous.promise;
-  const state = {src:selection,promise:null};
+  const state = {__proto__:null,src:selection,promise:null,currentSrc:null,dataSource:null,assetToken:0};
   __resources.set(el,state);
+  __canvasHost.clearImageSourcePixels(el);
   if (!src) {__imageHost.setState(el,null);return state.promise=Promise.resolve();}
   const doc = __resourceNativeOwner(el);
   const source = __resourceNativeBase(el);
@@ -13731,6 +14130,7 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
   // turbo-surf#38: a data: image is decoded synchronously, as Chrome loads it the moment
   // its source is set; its load/error event still fires as a later task.
   const data = /^data:/i.test(currentSrc);
+  state.dataSource = data ? currentSrc : null;
   const decoded = data && ops.op_csp_request(doc,currentSrc,"img-src","") ? ops.op_decode_data_image(currentSrc) : null;
   if (!parserGate && (decoded && decoded.ok || data && parser)) __imageLoaded(el,choice,decoded,currentSrc);
   else __imageHost.setState(el,{complete:false,naturalWidth:0,naturalHeight:0,currentSrc});
@@ -13742,7 +14142,8 @@ function __loadImage(el, win = globalThis, parser = false, restart = false) {
       await 0;
       if (!data && ops.op_csp_request(doc,url,"img-src","")) {
         assetToken = ops.op_begin_image_asset(el,choice.key,url);
-        result = await ops.op_load_image(url, source,ops.op_csp_context(doc),JSON.stringify({...ops.op_document_cookie_site(doc),opaque_origin:ops.op_window_opaque(doc),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(doc):undefined}),assetToken);
+        state.assetToken=assetToken;
+        result = await ops.op_load_image(url, __intrinsicApply(__documentURL,doc,[]),ops.op_csp_context(doc),__stringify({...ops.op_document_cookie_site(doc),crossorigin:__intrinsicApply(__resourceAttribute,el,["crossorigin"]),canvas_origin:__canvasDocumentOrigin,opaque_origin:ops.op_window_opaque(doc),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(doc):undefined}),assetToken);
       }
     } catch (_) {}
     __recordResource(win, url, "img", start);
@@ -13953,20 +14354,24 @@ const __executeResourceScript = async function (el, preparation = null, executio
     }
   }
   if(generation!==__resourceDocumentGeneration)return;
-  let absoluteSource="";
+  let absoluteSource="",sourceURLUnavailable=false;
   try { if(get("src"))absoluteSource=new URL(get("src"),__baseApply(__resourceBaseURL,__document,[])).href; }
-  catch (_) { __fireScriptEvent(el,"error"); return; }
+  catch (_) {
+    if(!ops.op_diagnostic_enabled()){__fireScriptEvent(el,"error");return;}
+    sourceURLUnavailable=true;
+  }
   const parserScripts=__intrinsicApply(__resourceDocumentQuery,__document,["script"]);
   let parserIndex=-1;
   for(let index=0,count=__intrinsicApply(__resourceListLength,parserScripts,[]);index<count;index++)if(__intrinsicApply(__resourceListItem,parserScripts,[index])===el){parserIndex=index;break;}
   if(!ops.op_csp_script(__document,el,parserIndex<0?4294967295:parserIndex,absoluteSource,prepared.source)){
-    if(absoluteSource)__fireScriptEvent(el,"error");return;
+    if(absoluteSource||sourceURLUnavailable)__fireScriptEvent(el,"error");return;
   }
   // ES modules (`<script type="module">`) run through the Rust module pump (a real
   // module graph + loader), with concurrent graph loading rather than classic eval.
   if (prepared.kind === "module") {
     const src = get("src");
-    const specifier = src ? new URL(src, __baseApply(__resourceBaseURL,__document,[])).href
+    if(src&&!absoluteSource){__fireScriptEvent(el,"error");return;}
+    const specifier = src ? absoluteSource
       : ops.op_inline_module(el, prepared.source, __baseApply(__resourceBaseURL,__document,[]), document.URL);
     ops.op_module_credentials(el,specifier);
     // Graph admission releases script lifecycle independently of import(),
@@ -13993,7 +14398,8 @@ const __executeResourceScript = async function (el, preparation = null, executio
   try {
     let code, sourceURL=__intrinsicApply(__documentURL,__document,[]);
     if (src) {
-      const abs = new URL(src, globalThis.location.href).href;
+      const abs = absoluteSource;
+      if(!abs){__fireScriptEvent(el,"error");return;}
       const start = __resourceNow(globalThis);
       try {
         const cross=get("crossorigin");
@@ -14019,7 +14425,7 @@ const __executeResourceScript = async function (el, preparation = null, executio
     // currentScript makes every chunk look identical and the module graph never
     // resolves. Restore the prior value after (nested injects during eval).
     try {
-      await ops.op_queue_classic_script(__document, code, sourceURL, !src, mutedErrors, el, prepared.inShadowTree);
+      await ops.op_queue_classic_script(__document, code, sourceURL, !src, mutedErrors, el, prepared.inShadowTree, __orig);
     } catch (e) {
       // A genuine ES module? Classic V8 throws a module-syntax SyntaxError at PARSE time —
       // before ANY code runs — so it's safe to re-run through the module pump (a real module
@@ -14072,7 +14478,7 @@ function __startResourceScript(element, prepared) {
     __trackResource(next);
   } else __trackResource(__G.execScriptEl(element, prepared));
 }
-ops.op_set_host_capabilities({retireResourceDocument:()=>{__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
+ops.op_set_host_capabilities({retireResourceDocument:()=>{__canvasHost.setImagePixelResolver(null);__canvasHost.setCanvasCaptureObserver(null);__finishParserResourcePass(true);__initialResourceScripts.length=0;__frameScriptElements.length=0;__retireCspViolationTasks();__dictionaryRetireTasks();ops.op_retire_resource_document(__document,event=>__documentBaseMutation(event,()=>{}));}});
 const __cspStyleSheetGetter=(()=>{
   for(let prototype=HTMLStyleElement.prototype;prototype;prototype=Object.getPrototypeOf(prototype)){
     const descriptor=Object.getOwnPropertyDescriptor(prototype,"sheet");
@@ -14108,7 +14514,7 @@ function __containsInsertedResource(node) {
   return kind === "LINK" || kind === "IMG" || kind === "STYLE" ||
     kind !== "" && __resourceApply(__resourceElementQuery,node,["link,img,style"]) !== null;
 }
-const __imageMutationAttributes = {__proto__: null, src:true, srcset:true, sizes:true};
+const __imageMutationAttributes = {__proto__: null, src:true, srcset:true, sizes:true, crossorigin:true};
 const __resourceElementQueryAll = Element.prototype.querySelectorAll;
 const __resourceFragmentQueryAll = DocumentFragment.prototype.querySelectorAll;
 // An <img> this document owns starts (or restarts) its load when its src or srcset
@@ -14999,26 +15405,31 @@ __G.domSig = (() => {
       // Publish the initial realm synchronously; authored child work still waits
       // until trusted bootstrap has finished installing the owner's geometry.
       let window = frameRealm(el, attempt);
+      const metadata = record.metadata;
+      const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
+      const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
+      const requestedURL = record.navigationURL || (srcdoc === null ? resolveFrameUrl(el) : "");
+      const navigationSource = record.navigationSource;
+      const request = record.navigationRequest, capturedResponse = record.navigationResponse;
+      const replacing = record.navigation;
+      record.navigationRequest = ""; record.navigationResponse = "";
       const parserGate = __parserElementResourceGate(el);
       await undefined;
       if (parserGate) await parserGate;
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (!window) { fireIframeLoad(el, epoch); return; }
-      let frameUrl = record.metadata.url;
+      let frameUrl = metadata.url;
       let html = "", responseId = 0, historyAction = 0;
-      const srcdoc = record.navigationURL ? null : frameSrcdocOf(el);
-      const blank = srcdoc === null && (record.navigationURL ? record.navigationURL === "about:blank" : !frameSrcOf(el) || frameSrcOf(el) === "about:blank");
       if (srcdoc !== null) html = srcdoc;
       else {
-        const url = record.navigationURL || resolveFrameUrl(el);
+        const url = requestedURL;
         if (url && url !== "about:blank") {
           const cancelId = /^https?:/.test(url) ? ops.op_fetch_prepare_frame(__document,el) : 0;
-          const init = __stringify({__proto__:null,cancel_id:cancelId,destination: "iframe", referrerPolicy:ops.op_frame_referrer_policy(el), partition:ops.op_frame_request_partition(__document,el), source: record.navigationSource || ops.op_document_request_url(),csp:ops.op_csp_context(__document),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(__document):undefined});
-          const request = record.navigationRequest; record.navigationRequest = "";
+          const init = __stringify({__proto__:null,cancel_id:cancelId,destination: "iframe", referrerPolicy:ops.op_frame_referrer_policy(el), partition:ops.op_frame_request_partition(__document,el), source: navigationSource || ops.op_document_request_url(),csp:ops.op_csp_context(__document),blob_key:url.startsWith("blob:")?ops.op_blob_url_key(__document):undefined});
           let response;
           // The iframe request belongs to this captured parent document, not the
           // private realm that owns the native op wrapper.
-          try { response = record.navigationResponse ? frameParseResponse(record.navigationResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); record.navigationResponse = ""; }
+          try { response = capturedResponse ? frameParseResponse(capturedResponse) : await __boundary.invoke(() => ops.op_fetch(url, request ? init.slice(0, -1) + "," + request.slice(1) : init)); }
           finally { if (cancelId) ops.op_fetch_release(cancelId); }
           if (request && ops.op_form_navigation_blocked(request) && record.epoch === epoch) { record.loaded = true; return; }
           if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
@@ -15029,10 +15440,10 @@ __G.domSig = (() => {
       }
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
       if (frameAttemptCancelled(el, record, epoch, attempt)) { cancelled = true; return; }
-      if (!blank || record.navigation) {
+      if (!blank || replacing) {
         window = ops.op_frame_set_document(window, record.owner, el,
           html || "<!DOCTYPE html><html><head></head><body></body></html>",
-          __stringify({__proto__:null,...record.metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
+          __stringify({__proto__:null,...metadata, url: frameUrl, frame_history_action: historyAction || undefined}), responseId, attempt);
         record.realm = window; record.navigation = false;
         refreshFrameTree();
       }
@@ -15095,9 +15506,12 @@ __G.domSig = (() => {
     };
     Object.defineProperty(Document.prototype, "adoptNode", {value: __documentFunction(delegate, "adoptNode", 1), writable: true, configurable: true, enumerable: true});
   }
-  const changedSource = (el) => {
+  const changedSource = (el, attribute) => {
     const record = recordFor(el);
     if (!record) return;
+    const srcdoc = frameSrcdocOf(el);
+    if (attribute === "src" && srcdoc !== null) return;
+    if (record.realm && !ops.op_before_unload_frame(record.owner, el, srcdoc === null ? resolveFrameUrl(el) : null)) return;
     record.navigationURL = null; record.navigationSource = null;
     if (!frameConnected(el)) return;
     if (ops.op_native_window_proxy()) {
@@ -15172,7 +15586,7 @@ __G.domSig = (() => {
         if (originalSetter) {
           frameApply(originalSetter, this, [value]);
           const owner=frameOwner(this);
-          if(owner)ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this]);
+          if(owner)ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this, name]);
         } else this.setAttribute(name, String(value));
       }}, name).set;
       descriptor.set = __documentFunction(setter, "set " + name, 1);
@@ -15251,7 +15665,7 @@ __G.domSig = (() => {
       const attribute = __lower(String(args[__intrinsicApply(__intrinsicEndsWith, name, ["NS"]) ? 1 : 0]));
       if (frameApply(iframeTag, this, []) === "IFRAME" && (attribute === "src" || attribute === "srcdoc")) {
         const owner = frameOwner(this);
-        if (owner) ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this]);
+        if (owner) ops.op_frame_host_helper(frameDocument(this), "frameSourceChanged", [this, attribute]);
       }
       return result;
     };
@@ -15261,6 +15675,7 @@ __G.domSig = (() => {
   const navigateFrame = (el,url,source,request,response) => {
     const record = recordFor(el);
     if (!record || !frameConnected(el) || !record.realm) return;
+    if (!ops.op_before_unload_frame(record.owner, el)) return;
     record.navigationURL = url; record.navigationSource = source; record.navigationRequest = request || ""; record.navigationResponse = response || "";
     record.started = false; record.loaded = false; record.epoch++; record.navigation = true;
     record.metadata = frameMetadata(el);
@@ -16690,7 +17105,7 @@ pub fn ensure_platform() {
     use std::sync::OnceLock;
     static KEEPER: OnceLock<()> = OnceLock::new();
     KEEPER.get_or_init(|| {
-        pin_timezone();
+        let _ = timezone::freeze_startup();
         let (ready_tx, ready_rx) = channel::<()>();
         std::thread::Builder::new()
             .name("v8-platform".into())
@@ -16707,27 +17122,6 @@ pub fn ensure_platform() {
     });
 }
 
-// Pin a coherent timezone for the synthetic browser — OPT-IN via `TURBO_SURF_TZ`. An isolate that
-// reports the host machine's zone (leaked via `Intl.DateTimeFormat().resolvedOptions().timeZone` +
-// `Date.getTimezoneOffset`, incoherent with the en-US identity) is a fingerprint tell, but ICU
-// reads the timezone from the `TZ` env, and mutating a process-global env var is a data race with
-// other threads + would silently change the HOST process's timezone when this crate is embedded in
-// the napi addon / PyO3 wheel. So we set `TZ` ONLY when the operator explicitly opts in with
-// `TURBO_SURF_TZ` (e.g. `America/New_York`), once, before the platform initializes; we never touch
-// it by default. The per-isolate `date_time_configuration_change_notification(Redetect)` (see
-// make_runtime) then re-reads it. Without the opt-in, the isolate uses the host zone.
-fn pin_timezone() {
-    use std::sync::Once;
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        if let Ok(tz) = std::env::var("TURBO_SURF_TZ") {
-            if !tz.is_empty() {
-                std::env::set_var("TZ", tz);
-            }
-        }
-    });
-}
-
 // Deno supplies its template argument, but the producer constructor owns the
 // native Window layout and access checks required by canonical auxiliary roots.
 fn auxiliary_root_template<'s>(
@@ -16737,7 +17131,7 @@ fn auxiliary_root_template<'s>(
     turbo_dom_browser_env::host_internals::auxiliary_window_template(scope)
 }
 
-fn make_runtime(base: &str, cookies: &str, ua: &str) -> OwnedRuntime {
+fn make_runtime(base: &str, cookies: &str, ua: &str) -> Result<OwnedRuntime, String> {
     make_runtime_with_hints(base, cookies, ua, ClientHints::default())
 }
 
@@ -16746,7 +17140,7 @@ fn make_runtime_with_hints(
     cookies: &str,
     ua: &str,
     client_hints: ClientHints,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
     make_runtime_with_storage(base, cookies, ua, client_hints, BrowserStorage::default())
 }
 fn make_runtime_with_storage(
@@ -16755,7 +17149,7 @@ fn make_runtime_with_storage(
     ua: &str,
     client_hints: ClientHints,
     storage: BrowserStorage,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
     make_runtime_with_storage_and_options(
         base,
         cookies,
@@ -16773,10 +17167,21 @@ fn make_runtime_with_storage_and_options(
     client_hints: ClientHints,
     storage: BrowserStorage,
     options: PageSessionOptions,
-) -> OwnedRuntime {
+) -> Result<OwnedRuntime, String> {
+    make_runtime_with_diagnostic(base, cookies, ua, client_hints, storage, options, None)
+}
+fn make_runtime_with_diagnostic(
+    base: &str,
+    cookies: &str,
+    ua: &str,
+    client_hints: ClientHints,
+    storage: BrowserStorage,
+    options: PageSessionOptions,
+    diagnostic: Option<diagnostic::Seed>,
+) -> Result<OwnedRuntime, String> {
     #[cfg(turbo_surf_native_proxy)]
     assert_eq!(v8::V8::get_version(), env!("TURBO_SURF_EXPECTED_NATIVE_V8"), "the exact-engine runtime requires its verified native SDK; use the matching engine build helper");
-    pin_timezone();
+    let _ = timezone::freeze_startup();
     let client_hints = storage.client_hints(client_hints);
     // Build the shared cookie jar first so it backs BOTH page `fetch` (op_state) and the
     // ES-module loader (`<script type=module>` import graphs) — same session, one jar.
@@ -16810,6 +17215,7 @@ fn make_runtime_with_storage_and_options(
             extensions.push(crate::audio_backend::extension());
             extensions.push(crate::geometry_backend::extension());
             extensions.push(crate::remote_handles::extension());
+            extensions.push(session_init::extension());
             extensions.push(extension);
             extensions
         },
@@ -16837,6 +17243,7 @@ fn make_runtime_with_storage_and_options(
             }
         })),
         module_loader: Some(Rc::new(NetModuleLoader {
+            diagnostic: diagnostic.clone(),
             network: module_network.clone(),
             max_resource_bytes: options.max_resource_bytes,
             base: base.to_string(),
@@ -16860,10 +17267,7 @@ fn make_runtime_with_storage_and_options(
         })),
         ..Default::default()
     });
-    // Force ICU to re-detect the timezone from the (now-pinned) TZ env for THIS isolate, so
-    // Date/Intl report the coherent zone rather than a cached host default.
-    rt.v8_isolate()
-        .date_time_configuration_change_notification(v8::TimeZoneDetection::Redetect);
+    timezone::install(&mut rt, options.timezone.as_deref())?;
     rt.v8_isolate()
         .set_failed_access_check_callback(window_proxy::failed_access);
     // Install the JS wasm-streaming handler before we delete `Deno` from the
@@ -16902,7 +17306,16 @@ fn make_runtime_with_storage_and_options(
     }
     let state = rt.op_state();
     let mut state = state.borrow_mut();
+    state.put(RuntimeIdentity {
+        selected: options.identity.clone(),
+        initial_locale: None,
+        bootstrapped: false,
+    });
     state.put(ResourceBudget(options.max_resource_bytes));
+    if let Some(seed) = diagnostic {
+        diagnostic_ops::attach(&mut state, seed.reads().clone());
+        state.put(seed);
+    }
     let network = module_network.0.borrow().clone();
     state.put(module_network);
     state.put(network.own_world());
@@ -16952,7 +17365,7 @@ fn make_runtime_with_storage_and_options(
         crate::storage_gc::install(scope);
     }
     let key = ActivationKey::new(rt.v8_isolate());
-    OwnedRuntime(rt, false, key)
+    Ok(OwnedRuntime(rt, false, key))
 }
 
 /// Graft the native DOM binding onto the runtime's context (parsing `html` into the
@@ -17290,11 +17703,46 @@ fn read_json(rt: &mut JsRuntime, global: v8::Global<v8::Value>) -> Result<String
     Err("Expression result is not JSON serializable".into())
 }
 
+struct StaticEval {
+    rt: OwnedRuntime,
+    html: String,
+    options: PageSessionOptions,
+    access: Option<turbo_surf_core::network_access::NetworkAccess>,
+}
+
+fn same_identity_owner(
+    previous: &Option<std::sync::Arc<RenderIdentity>>,
+    current: &Option<std::sync::Arc<RenderIdentity>>,
+) -> bool {
+    match (previous, current) {
+        (Some(previous), Some(current)) => std::sync::Arc::ptr_eq(previous, current),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+impl StaticEval {
+    fn matches(
+        &self,
+        html: &str,
+        options: &PageSessionOptions,
+        access: &Option<turbo_surf_core::network_access::NetworkAccess>,
+    ) -> bool {
+        self.html == html
+            && self.options == *options
+            && same_identity_owner(&self.options.identity, &options.identity)
+            && match (&self.access, access) {
+                (Some(previous), Some(current)) => previous.same_authority(current),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
 thread_local! {
-    /// A document's repeated evaluations retain its runtime and native DOM. Changing
-    /// the supplied HTML discards the isolate, including global lexical bindings and
-    /// mutated intrinsics that cannot be removed by deleting global-object properties.
-    static EVAL_RT: RefCell<Option<(OwnedRuntime, String)>> = const { RefCell::new(None) };
+    /// Reuse only the same document, options and host authority. Switching sessions
+    /// discards guest lexical bindings and intrinsics with the old isolate.
+    static EVAL_RT: RefCell<Option<StaticEval>> = const { RefCell::new(None) };
 }
 
 fn sync_task_runtime() -> &'static tokio::runtime::Runtime {
@@ -17321,24 +17769,73 @@ fn sync_task_runtime() -> &'static tokio::runtime::Runtime {
 /// and intrinsics. Same-HTML evaluates share the page's globals/DOM, which matches
 /// Playwright's page-scoped `evaluate` semantics.
 pub fn run_with_dom(html: &str, script: &str) -> Result<String, String> {
-    run_with_dom_in(html, script, false)
+    run_with_dom_and_options(html, script, PageSessionOptions::default())
+}
+
+/// Evaluate only the supplied script. Page-authored scripts remain inert.
+/// Changing options discards the cached isolate before installing the document.
+pub fn run_with_dom_and_options(
+    html: &str,
+    script: &str,
+    options: PageSessionOptions,
+) -> Result<String, String> {
+    run_with_dom_in(html, script, false, options)
+}
+
+/// Validate and read a real native timezone without a document or page scripts.
+/// None uses the frozen startup setting, or the host default when unset.
+pub fn validate_timezone(timezone: Option<&str>) -> Result<TimezoneStatus, String> {
+    let _task_context = sync_task_runtime().enter();
+    let mut rt = make_runtime_with_storage_and_options(
+        "about:blank",
+        "",
+        "",
+        ClientHints::default(),
+        BrowserStorage::default(),
+        PageSessionOptions {
+            timezone: timezone.map(str::to_owned),
+            ..Default::default()
+        },
+    )?;
+    let _activation = rt.activation_key().enter();
+    timezone::status(&mut rt)
 }
 
 /// [`run_with_dom`] for an embedder script that needs the engine namespace: `script` is a
 /// function body whose `__tsNs` parameter is the namespace; its `return` value is read.
 pub fn run_engine_with_dom(html: &str, script: &str) -> Result<String, String> {
-    run_with_dom_in(html, script, true)
+    run_with_dom_in(html, script, true, PageSessionOptions::default())
 }
 
-fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, String> {
+fn run_with_dom_in(
+    html: &str,
+    script: &str,
+    engine: bool,
+    options: PageSessionOptions,
+) -> Result<String, String> {
+    let access = turbo_surf_core::network_policy::current_access();
     let _task_context = sync_task_runtime().enter();
     EVAL_RT.with(|cell| {
         let mut slot = cell.borrow_mut();
-        if slot.as_ref().is_none_or(|(_, installed)| installed != html) {
-            if let Some((previous, _)) = slot.take() {
+        if slot
+            .as_ref()
+            .is_none_or(|cached| !cached.matches(html, &options, &access))
+        {
+            if let Some(previous) = slot.take() {
                 drop(previous);
             }
-            let mut rt = make_runtime("about:blank", "", "");
+            let hints = match access.clone() {
+                Some(authority) => ClientHints::default().with_network_access(authority),
+                None => ClientHints::default(),
+            };
+            let mut rt = make_runtime_with_storage_and_options(
+                "about:blank",
+                "",
+                "",
+                hints,
+                BrowserStorage::default(),
+                options.clone(),
+            )?;
             {
                 let _activation = rt.activation_key().enter();
                 if let Err(error) = install_dom(&mut rt, html, "about:blank") {
@@ -17348,9 +17845,14 @@ fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, Str
                 }
             }
             rt.park();
-            *slot = Some((rt, html.to_string()));
+            *slot = Some(StaticEval {
+                rt,
+                html: html.to_string(),
+                options,
+                access,
+            });
         }
-        let (rt, _) = slot.as_mut().expect("eval runtime present");
+        let rt = &mut slot.as_mut().expect("eval runtime present").rt;
         let _activation = rt.activation_key().enter();
         let global = if engine {
             execute_engine_script(rt, script)?
@@ -17369,7 +17871,7 @@ fn run_with_dom_in(html: &str, script: &str, engine: bool) -> Result<String, Str
 /// page's own scripts ran out. (Sync; no event loop — see [`render_page`].)
 pub fn render_html(html: &str, script: &str) -> Result<String, String> {
     let _task_context = sync_task_runtime().enter();
-    let mut rt = make_runtime("about:blank", "", "");
+    let mut rt = make_runtime("about:blank", "", "")?;
     let _activation = rt.activation_key().enter();
     let out = run_sync(&mut rt, html, script);
     crate::storage_gc::boundary(rt.v8_isolate());
@@ -17414,6 +17916,7 @@ fn execute_frame_script(
     context: v8::Global<v8::Context>,
     source_url: &str,
     code: &[u16],
+    diagnostic_ticket: Option<&crate::diagnostic_budget::SourceTicket>,
 ) -> Result<(), ClassicScriptFailure> {
     let scope = std::pin::pin!(v8::HandleScope::new(rt.v8_isolate()));
     let mut scope = scope.init();
@@ -17437,7 +17940,7 @@ fn execute_frame_script(
         }
     };
     let result = async_owner::with_document(&mut scope, context, |scope| {
-        execute_frame_script_active(scope, source_url, code)
+        execute_frame_script_active(scope, source_url, code, diagnostic_ticket)
     })
     .map_err(|error| ClassicScriptFailure::host(&error))
     .and_then(|result| result);
@@ -17470,6 +17973,7 @@ fn execute_frame_script_active(
     scope: &mut v8::PinScope,
     source_url: &str,
     code: &[u16],
+    diagnostic_ticket: Option<&crate::diagnostic_budget::SourceTicket>,
 ) -> Result<(), ClassicScriptFailure> {
     let scope = std::pin::pin!(v8::TryCatch::new(scope));
     let scope = &mut scope.init();
@@ -17491,7 +17995,17 @@ fn execute_frame_script_active(
         None,
     );
     if let Some(script) = v8::Script::compile(scope, source, Some(&origin)) {
+        if let Some(ticket) = diagnostic_ticket {
+            ticket
+                .mark_compiled(script.script_id())
+                .map_err(|error| ClassicScriptFailure::host(&error))?;
+        }
         if script.run(scope).is_some() {
+            if let Some(ticket) = diagnostic_ticket {
+                ticket
+                    .mark_evaluated()
+                    .map_err(|error| ClassicScriptFailure::host(&error))?;
+            }
             return Ok(());
         }
     }
@@ -17910,10 +18424,23 @@ fn run_pending_classic_script(rt: &mut JsRuntime, job: ClassicScriptJob) -> Resu
         waiter_context,
         document,
         muted_errors,
+        diagnostic_ticket,
         element,
     } = job;
     let previous_script = capture_current_script(rt, &script_context, &document, element.as_ref());
-    let result = execute_frame_script(rt, script_context.clone(), &source, &code);
+    let result = execute_frame_script(
+        rt,
+        script_context.clone(),
+        &source,
+        &code,
+        diagnostic_ticket.as_ref(),
+    );
+    if let Err(failure) = &result {
+        let diagnostic = diagnostic::from_state(&rt.op_state().borrow());
+        if let Some(seed) = diagnostic {
+            seed.note_error(&failure.message);
+        }
+    }
     if result
         .as_ref()
         .err()
@@ -18375,7 +18902,7 @@ pub async fn render_page_with_budget(
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    let mut rt = make_runtime(base, "", "");
+    let mut rt = make_runtime(base, "", "")?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -18417,33 +18944,6 @@ pub async fn render_page_with_budget(
     };
     crate::browser_env::reset_isolate(rt.v8_isolate());
     out
-}
-
-/// Full async render that ALSO returns the isolate's earned cookies (the shared jar
-/// as a storage_state JSON string). Seeds the jar from `cookies` (storage_state or
-/// "") and the navigator UA from `ua`, runs the page's own scripts to completion
-/// (dynamic `<script>` injection + `op_fetch` + timers), then reads the jar back —
-/// the in-isolate anti-bot recon path (did the page's integrity JS set a session
-/// cookie, e.g. google's `__Secure-ENID`, with no browser?). Cookie read-back
-/// happens even on a budget kill so a partial run's cookies aren't lost.
-pub async fn render_capture_cookies(
-    html: &str,
-    base: &str,
-    ua: &str,
-    cookies: &str,
-    script: &str,
-    budget_ms: u64,
-) -> Result<(String, String), String> {
-    render_capture_cookies_with_request_state(
-        html,
-        base,
-        ua,
-        cookies,
-        script,
-        budget_ms,
-        ClientHints::default(),
-    )
-    .await
 }
 
 /// Hydrate authored HTML under its actual response policy, then run an optional
@@ -18549,10 +19049,64 @@ pub async fn render_capture_cookies_with_request_state(
     budget_ms: u64,
     client_hints: ClientHints,
 ) -> Result<(String, String), String> {
+    render_capture_cookies_with_request_state_and_options(
+        html,
+        base,
+        ua,
+        cookies,
+        script,
+        budget_ms,
+        client_hints,
+        PageSessionOptions::default(),
+    )
+    .await
+}
+
+/// Existing cookie-capture execution with a frozen context identity.
+pub async fn render_capture_cookies_with_options(
+    html: &str,
+    base: &str,
+    ua: &str,
+    cookies: &str,
+    script: &str,
+    budget_ms: u64,
+    options: PageSessionOptions,
+) -> Result<(String, String), String> {
+    render_capture_cookies_with_request_state_and_options(
+        html,
+        base,
+        ua,
+        cookies,
+        script,
+        budget_ms,
+        ClientHints::default(),
+        options,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn render_capture_cookies_with_request_state_and_options(
+    html: &str,
+    base: &str,
+    ua: &str,
+    cookies: &str,
+    script: &str,
+    budget_ms: u64,
+    client_hints: ClientHints,
+    options: PageSessionOptions,
+) -> Result<(String, String), String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    let mut rt = make_runtime_with_hints(base, cookies, ua, client_hints);
+    let mut rt = make_runtime_with_storage_and_options(
+        base,
+        cookies,
+        ua,
+        client_hints,
+        BrowserStorage::default(),
+        options,
+    )?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -18916,7 +19470,7 @@ pub async fn render_hydrate_with_budget(
     ua: &str,
     budget_ms: u64,
 ) -> Result<String, String> {
-    let mut rt = make_runtime(base, cookies, ua);
+    let mut rt = make_runtime(base, cookies, ua)?;
     {
         let _activation = rt.activation_key().enter();
         prepare_hydration(&mut rt, html, base)?;
@@ -18981,9 +19535,26 @@ fn best_effort_on_budget(
 /// tool: the caller frames a program that runs a Playwright-style script and stashes
 /// a JSON result in `__RESULT`. Bounded by [`DEFAULT_RENDER_BUDGET_MS`].
 pub async fn eval_async(html: &str, base: &str, script: &str) -> Result<String, String> {
+    eval_async_with_options(html, base, script, PageSessionOptions::default()).await
+}
+
+/// Evaluate with an explicit context identity while preserving legacy callers.
+pub async fn eval_async_with_options(
+    html: &str,
+    base: &str,
+    script: &str,
+    options: PageSessionOptions,
+) -> Result<String, String> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    let mut rt = make_runtime(base, "", "");
+    let mut rt = make_runtime_with_storage_and_options(
+        base,
+        "",
+        "",
+        ClientHints::default(),
+        BrowserStorage::default(),
+        options,
+    )?;
     // Trusted DOM setup runs before the guest budget starts (as in
     // `prepare_hydration`): a terminate landing in bootstrap could be swallowed by
     // its native callbacks and leave the guest script unbounded.
@@ -19290,7 +19861,40 @@ async fn evaluate_loaded_module(
 // budget, and is cancelled (thread joined) on drop. Replaces the hand-rolled
 // done-flag + spawn + join that each one-shot entry point repeats.
 #[derive(Default)]
-struct ActiveWatchdogs(Vec<std::sync::Weak<std::sync::atomic::AtomicBool>>);
+struct ActiveWatchdogs(
+    Vec<(
+        std::sync::Weak<std::sync::atomic::AtomicBool>,
+        std::sync::Weak<std::sync::atomic::AtomicBool>,
+    )>,
+);
+impl ActiveWatchdogs {
+    fn live(done: &std::sync::Weak<std::sync::atomic::AtomicBool>) -> bool {
+        done.upgrade()
+            .is_some_and(|done| !done.load(std::sync::atomic::Ordering::Acquire))
+    }
+    fn register(
+        &mut self,
+        done: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        exceeded: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        self.0.retain(|(done, _)| Self::live(done));
+        self.0.push((
+            std::sync::Arc::downgrade(done),
+            std::sync::Arc::downgrade(exceeded),
+        ));
+    }
+    fn any_active(&self) -> bool {
+        self.0.iter().any(|(done, _)| Self::live(done))
+    }
+    fn has_exceeded(&self) -> bool {
+        self.0.iter().any(|(done, exceeded)| {
+            Self::live(done)
+                && exceeded
+                    .upgrade()
+                    .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        })
+    }
+}
 
 struct Watchdog {
     exceeded: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -19303,7 +19907,13 @@ impl Watchdog {
     fn any_active(isolate: &v8::Isolate) -> bool {
         isolate
             .get_slot::<ActiveWatchdogs>()
-            .is_some_and(|active| active.0.iter().any(|flag| flag.strong_count() > 0))
+            .is_some_and(ActiveWatchdogs::any_active)
+    }
+    // Native blocking ops cannot wait for V8 to reach a JavaScript safepoint.
+    fn has_exceeded(isolate: &v8::Isolate) -> bool {
+        isolate
+            .get_slot::<ActiveWatchdogs>()
+            .is_some_and(ActiveWatchdogs::has_exceeded)
     }
     fn start(isolate: &mut v8::Isolate, budget_ms: u64) -> Self {
         Self::start_clock(isolate, budget_ms, None)
@@ -19317,6 +19927,7 @@ impl Watchdog {
         absolute: Option<std::time::Instant>,
     ) -> Self {
         let handle = isolate.thread_safe_handle();
+        let cancellation = host_cancel::signal(isolate);
         use std::sync::atomic::Ordering;
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let watch = done.clone();
@@ -19325,8 +19936,7 @@ impl Watchdog {
             isolate.set_slot(ActiveWatchdogs::default());
         }
         let active = isolate.get_slot_mut::<ActiveWatchdogs>().unwrap();
-        active.0.retain(|flag| flag.strong_count() > 0);
-        active.0.push(std::sync::Arc::downgrade(&done));
+        active.register(&done, &exceeded);
         let timed_out = exceeded.clone();
         #[cfg(all(test, not(turbo_surf_native_proxy)))]
         let termination_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -19335,10 +19945,12 @@ impl Watchdog {
         let thread = std::thread::spawn(move || {
             let start = std::time::Instant::now();
             while !watch.load(Ordering::Relaxed) {
-                if absolute.map_or_else(
-                    || start.elapsed() >= std::time::Duration::from_millis(budget_ms),
-                    |deadline| std::time::Instant::now() >= deadline,
-                ) {
+                if host_cancel::canceled(&cancellation)
+                    || absolute.map_or_else(
+                        || start.elapsed() >= std::time::Duration::from_millis(budget_ms),
+                        |deadline| std::time::Instant::now() >= deadline,
+                    )
+                {
                     timed_out.store(true, Ordering::Relaxed);
                     // Nested native callbacks can clear V8's termination state.
                     // Keep the deadline enforced until the owner joins this guard.
@@ -19370,9 +19982,76 @@ impl Drop for Watchdog {
 
 #[cfg(test)]
 mod watchdog_cancellation_tests {
-    use super::Watchdog;
-    use std::sync::{atomic::AtomicBool, mpsc, Arc};
+    use super::{ActiveWatchdogs, Watchdog};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    };
     use std::time::Duration;
+
+    #[test]
+    fn live_registry_observes_deadline_atomic_and_ignores_finished_guard() {
+        let mut registry = ActiveWatchdogs::default();
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let done = Arc::new(AtomicBool::new(false));
+        let exceeded = Arc::new(AtomicBool::new(false));
+        registry.register(&done, &exceeded);
+        assert_eq!(Arc::strong_count(&done), 1);
+        assert_eq!(Arc::strong_count(&exceeded), 1);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        exceeded.store(true, Ordering::Release);
+        assert!(registry.has_exceeded());
+        done.store(true, Ordering::Release);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let next = Arc::new(AtomicBool::new(false));
+        registry.register(&next, &exceeded);
+        assert_eq!(registry.0.len(), 1);
+        assert!(registry.has_exceeded());
+    }
+
+    #[test]
+    fn registry_does_not_keep_dead_guards_or_missing_deadline_flags_alive() {
+        let mut registry = ActiveWatchdogs::default();
+        let done = Arc::new(AtomicBool::new(false));
+        let exceeded = Arc::new(AtomicBool::new(true));
+        registry.register(&done, &exceeded);
+        drop(exceeded);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        let live_exceeded = Arc::new(AtomicBool::new(true));
+        registry.register(&done, &live_exceeded);
+        assert!(registry.has_exceeded());
+        drop(done);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+        let next = Arc::new(AtomicBool::new(false));
+        registry.register(&next, &live_exceeded);
+        assert_eq!(registry.0.len(), 1);
+        assert!(registry.has_exceeded());
+    }
+
+    #[test]
+    fn nested_guard_completion_cannot_hide_a_live_parent_deadline() {
+        let mut registry = ActiveWatchdogs::default();
+        let parent = Arc::new(AtomicBool::new(false));
+        let parent_exceeded = Arc::new(AtomicBool::new(true));
+        let child = Arc::new(AtomicBool::new(false));
+        let child_exceeded = Arc::new(AtomicBool::new(false));
+        registry.register(&parent, &parent_exceeded);
+        registry.register(&child, &child_exceeded);
+        assert!(registry.has_exceeded());
+        parent.store(true, Ordering::Release);
+        assert!(registry.any_active());
+        assert!(!registry.has_exceeded());
+        child_exceeded.store(true, Ordering::Release);
+        assert!(registry.has_exceeded());
+        drop(child);
+        assert!(!registry.any_active());
+        assert!(!registry.has_exceeded());
+    }
 
     #[test]
     fn dropping_watchdog_wakes_its_waiting_thread() {
@@ -19410,7 +20089,7 @@ use execution_budget::PollExecutionBudget;
 mod async_entry_budget;
 #[path = "runtime/target_quiescence.rs"]
 mod target_quiescence;
-use async_entry_budget::AsyncEntryBudget;
+use async_entry_budget::{AsyncEntryBudget, EntryOutcome};
 
 // The V8 watchdog interrupts synchronous work; an opted-in async deadline also
 // wakes a session awaiting a timer or native I/O beyond that same budget.
@@ -20060,6 +20739,7 @@ impl PageSession {
             event_log,
             AuxiliaryHostServices::default(),
             true,
+            None,
         )
         .await?;
         session.follow_form_navigation().await?;
@@ -20105,11 +20785,28 @@ impl PageSession {
             event_log,
             auxiliary,
             false,
+            None,
         )
         .await?;
         session.follow_form_navigation().await?;
         session.schedule_favicon();
         Ok(session)
+    }
+
+    fn install_event_log(
+        rt: &mut JsRuntime,
+        event_log: Option<crate::NetworkEventLog>,
+    ) -> Result<(), String> {
+        if let Some(event_log) = event_log {
+            if event_log.is_closed() {
+                return Err("Page session closed".into());
+            }
+            let state = rt.op_state();
+            let mut state = state.borrow_mut();
+            state.put(event_log.own_world());
+            state.put(event_log);
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -20130,6 +20827,7 @@ impl PageSession {
         event_log: Option<crate::NetworkEventLog>,
         auxiliary: AuxiliaryHostServices,
         legacy_frame_bootstrap: bool,
+        diagnostic_seed: Option<diagnostic::Seed>,
     ) -> Result<Self, String> {
         let options = PageSessionOptions {
             animation_policy: Some(
@@ -20140,23 +20838,21 @@ impl PageSession {
             ..options
         };
         crate::live_layout_backend::initialize_system_fonts_async().await?;
-        let mut rt = make_runtime_with_storage_and_options(
+        session_init::validate_bounds(&options.init_scripts)?;
+        let mut rt = make_runtime_with_diagnostic(
             base,
             cookies,
             ua,
             client_hints,
             storage,
             options.clone(),
-        );
-        if let Some(event_log) = event_log {
-            if event_log.is_closed() {
-                return Err("Page session closed".into());
-            }
-            let state = rt.op_state();
-            let mut state = state.borrow_mut();
-            state.put(event_log.own_world());
-            state.put(event_log);
-        }
+            diagnostic_seed,
+        )?;
+        host_cancel::install_initial(&mut rt, auxiliary.initial_cancel.clone());
+        rt.op_state()
+            .borrow_mut()
+            .put(session_init::Scripts(options.init_scripts.clone()));
+        Self::install_event_log(&mut rt, event_log)?;
         rt.op_state()
             .borrow_mut()
             .put(initial_document_images::PromotionImages::new(
@@ -20222,23 +20918,17 @@ impl PageSession {
             .engine_init_script = engine_init_script.to_owned();
         rt.op_state().borrow_mut().put(response_metadata);
         rt.op_state().borrow_mut().borrow_mut::<ResponseHeaders>().0 = response_headers.to_vec();
-        {
-            let _activation = rt.activation_key().enter();
-            private_infrastructure::prepare(&mut rt, html, base)?;
-        }
-        let enforce_initial_deadline = options.window_timer_mode == WindowTimerMode::RealTime
-            || options.initial_hydration_budget_ms.is_some();
-        let initial_budget_ms = options
-            .initial_hydration_budget_ms
-            .map_or(budget_ms, |limit| limit.min(budget_ms));
-        let initial_goal = options.initial_hydration_goal;
-        let caller_deadline = options.initial_hydration_deadline;
-        initial_hydration::begin(
-            &mut rt,
-            initial_goal,
-            options.initial_hydration_deadline,
-            options.initial_hydration_budget_ms,
-        )?;
+        session_init::prepare_legacy_document(&mut rt, html, base, &options)?;
+        let (result, outcome, initial_budget_ms) =
+            Box::pin(session_init::hydrate_initial_document(
+                &mut rt,
+                html,
+                base,
+                init_script,
+                &options,
+                budget_ms,
+            ))
+            .await?;
         let options = PageSessionOptions {
             initial_hydration_budget_ms: None,
             initial_cursor: None,
@@ -20246,22 +20936,7 @@ impl PageSession {
             initial_hydration_deadline: None,
             ..options
         };
-        rt.op_state().borrow_mut().put(HydrationProgress::default());
-        let execution = AsyncEntryBudget::new(rt.v8_isolate(), initial_budget_ms, caller_deadline);
-        rt.park();
         let key = rt.activation_key();
-        let result = execution
-            .run(
-                enforce_initial_deadline,
-                key.during(hydrate_installed_document(
-                    &mut rt,
-                    base,
-                    init_script,
-                    initial_goal,
-                )),
-            )
-            .await;
-        let outcome = execution.finish();
         if let Some(inventory) = &mut script_inventory {
             let _activation = key.enter();
             inventory.stop_profile();
@@ -20353,6 +21028,27 @@ impl PageSession {
                 Err(e)
             }
         }
+    }
+
+    /// Change the owner isolate's default. Existing Intl formatters retain their zone.
+    /// None resets to the frozen startup setting; invalid settings leave it unchanged.
+    pub fn set_timezone(&mut self, timezone: Option<&str>) -> Result<TimezoneStatus, String> {
+        if self.closed {
+            return Err("Page session is closed".into());
+        }
+        let _activation = self.rt.activation_key().enter();
+        let status = timezone::set(&mut self.rt, timezone)?;
+        self.options.timezone = timezone.map(str::to_owned);
+        Ok(status)
+    }
+
+    /// Read the native default through private captured intrinsics, without page hooks.
+    pub fn timezone_status(&mut self) -> Result<TimezoneStatus, String> {
+        if self.closed {
+            return Err("Page session is closed".into());
+        }
+        let _activation = self.rt.activation_key().enter();
+        timezone::status(&mut self.rt)
     }
 
     /// Resize the trusted layout viewport without replacing the active document.
@@ -20678,6 +21374,21 @@ impl PageSession {
         }
     }
 
+    /// Observe the host cancel flag once and consume it if set, so a follow-up
+    /// command (a diagnostic eval of the canceled command's state, say) can
+    /// start with a fresh supervisor instead of inheriting the already-handled
+    /// cancellation.
+    fn consume_input_host_cancel(&mut self) -> bool {
+        let signal = host_cancel::signal(self.rt.v8_isolate());
+        let canceled = host_cancel::canceled(&signal);
+        if canceled {
+            if let Some(flag) = &signal {
+                flag.store(false, std::sync::atomic::Ordering::Release);
+            }
+        }
+        canceled
+    }
+
     /// Deliver embedder input through a private native dispatch capability.
     /// Guest dispatchEvent still creates untrusted input; this entry point is
     /// available only to the Rust session owner. Supports the harness step schema.
@@ -20769,10 +21480,18 @@ impl PageSession {
             )
             .await;
         let outcome = execution.finish();
+        let host_canceled = self.consume_input_host_cancel();
         self.rt.v8_isolate().cancel_terminate_execution();
         auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
+        let describe = |outcome: &EntryOutcome| -> String {
+            if host_canceled {
+                "Host input was canceled".into()
+            } else {
+                outcome.error("Host input exceeded the session execution budget".into())
+            }
+        };
         let result = if outcome.exceeded {
-            Err(outcome.error("Host input exceeded the session execution budget".into()))
+            Err(describe(&outcome))
         } else {
             result
         };
@@ -20783,7 +21502,7 @@ impl PageSession {
         input_runs::finish(&mut self.rt, run.key, result.is_err());
         let result = self.finish_history_command(result);
         if outcome.interrupted {
-            Err(outcome.error("Host input exceeded the session execution budget".into()))
+            Err(describe(&outcome))
         } else {
             result
         }
@@ -21171,6 +21890,23 @@ impl PageSession {
 
     /// Host-owned installed response state; guest URL/referrer getters are never read.
     /// The count includes same-URL form commits and initial-script submissions.
+    /// The first environment bootstrap's native identity record. Later realms may use
+    /// newer context preferences; this record does not read guest getters.
+    pub fn identity_provenance(&self) -> Result<Option<serde_json::Value>, String> {
+        if self.closed {
+            return Err("Page session closed".into());
+        }
+        let state = self.rt.op_state();
+        let state = state.borrow();
+        let identity = state.borrow::<RuntimeIdentity>();
+        Ok(identity.selected.as_ref().map(|selected| {
+            let mut provenance =
+                selected.provenance_with_locale(identity.initial_locale.as_deref());
+            provenance["binding"] = serde_json::json!("runtime-first-bootstrap");
+            provenance
+        }))
+    }
+
     pub fn navigation_snapshot(&self) -> (u64, String, crate::DocumentResponseMetadata) {
         let state = self.rt.op_state();
         let state = state.borrow();
@@ -21268,6 +22004,10 @@ impl PageSession {
 
     /// Tear down: reset the binding while the isolate is still alive, then drop it.
     pub fn close(mut self) {
+        self.close_in_place();
+    }
+
+    fn close_in_place(&mut self) {
         let _activation = self.rt.activation_key().enter();
         self.script_inventory.take();
         {
@@ -21757,3 +22497,14 @@ pub(crate) fn is_worker_context(context: v8::Local<v8::Context>) -> bool {
 #[cfg(test)]
 #[path = "host_input_registration_tests.rs"]
 mod host_input_registration_tests;
+
+#[cfg(test)]
+#[path = "fetch_failure_trace_tests.rs"]
+mod fetch_failure_trace_tests;
+
+#[path = "runtime_diagnostic.rs"]
+pub(crate) mod diagnostic;
+#[path = "runtime_diagnostic_ops.rs"]
+pub(crate) mod diagnostic_ops;
+#[path = "storage_snapshot.rs"]
+mod storage_snapshot;

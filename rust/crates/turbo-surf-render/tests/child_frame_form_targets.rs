@@ -231,7 +231,7 @@ async fn page(port: u16) -> PageSession {
         "",
         "",
         // Coverage instrumentation slows the ~20 frame loads on shared CI runners.
-        180000,
+        480000,
     )
     .await
     .unwrap()

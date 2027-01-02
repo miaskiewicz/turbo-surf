@@ -406,6 +406,7 @@ pub struct ClientHints(
     Arc<HintState>,
     crate::network_conditions::NetworkConditions,
     Option<Arc<dyn Fn() -> Option<bool> + Send + Sync>>,
+    Option<Arc<profile_overrides::Selection>>,
 );
 
 impl std::fmt::Debug for ClientHints {
@@ -427,13 +428,26 @@ struct HintState {
     // The DER anchor behind `builder`, for transports that build their own client
     // (`wss:` upgrades, #188).
     trust_anchor: Option<Vec<u8>>,
+    // Per-session proxy override (#628). None falls back to the process-wide
+    // `TURBO_SURF_PROXY`. Set through `ClientHints::set_proxy_override`,
+    // which also invalidates the cached pools so the next request rebuilds
+    // with the override applied.
+    proxy_override: Mutex<Option<Arc<crate::proxy_config::Setting>>>,
+    // Human-readable snapshot of the override for `stealth_status` reporting.
+    // Never carries credentials — the value is stored host-and-scheme only.
+    proxy_override_label: Mutex<Option<String>>,
 }
 
 impl ClientHints {
     /// A browser context owns connectivity; API contexts share transport identity
     /// and cookies while keeping an independent online state.
     pub fn with_independent_network_conditions(&self) -> Self {
-        Self(self.0.clone(), Default::default(), self.2.clone())
+        Self(
+            self.0.clone(),
+            self.1.independent(),
+            self.2.clone(),
+            self.3.clone(),
+        )
     }
     /// Read this owner's effective media override without sharing it with other
     /// owners of the origin opt-in store. True means dark, false means light,
@@ -445,6 +459,11 @@ impl ClientHints {
         self.2 = Some(Arc::new(read));
         self
     }
+    /// Replace this context's owned network authority before any page is opened.
+    pub fn with_network_access(mut self, access: crate::network_access::NetworkAccess) -> Self {
+        self.1 = self.1.with_access(access);
+        self
+    }
     pub fn network_conditions(&self) -> crate::network_conditions::NetworkConditions {
         self.1.clone()
     }
@@ -454,8 +473,73 @@ impl ClientHints {
     pub fn set_offline(&self, offline: bool) -> bool {
         self.1.set_offline(offline)
     }
+    fn proxy_override_snapshot(&self) -> Option<Arc<crate::proxy_config::Setting>> {
+        self.0
+            .proxy_override
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+    /// Report the active per-session proxy override as a host-only string,
+    /// never carrying credentials. `None` means "fall back to the process
+    /// `TURBO_SURF_PROXY` default".
+    pub fn proxy_override_label(&self) -> Option<String> {
+        self.0
+            .proxy_override_label
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+    /// Set a per-session proxy override. `value: None` clears it and returns
+    /// enforcement back to the process `TURBO_SURF_PROXY`. Validates the URL
+    /// shape with the same rules as the env var, stores a Setting that the
+    /// next HTTP client build consumes, and invalidates the cached pools so
+    /// the override takes effect without restart.
+    pub fn set_proxy_override(&self, value: Option<&str>) -> Result<(), String> {
+        let (setting, label) = match value {
+            None => (None, None),
+            Some(raw) => {
+                crate::proxy_config::validate_value(raw).map_err(|message| message.to_string())?;
+                let setting = crate::proxy_config::parsed_setting(raw)
+                    .map_err(|message| message.to_string())?;
+                // Credentials are stripped from the reported label.
+                let safe = url::Url::parse(raw)
+                    .ok()
+                    .and_then(|mut url| {
+                        url.set_username("").ok()?;
+                        url.set_password(None).ok()?;
+                        Some(url.to_string().trim_end_matches('/').to_owned())
+                    })
+                    .unwrap_or_else(|| raw.to_owned());
+                (Some(Arc::new(setting)), Some(safe))
+            }
+        };
+        *self
+            .0
+            .proxy_override
+            .lock()
+            .map_err(|_| "proxy override lock poisoned".to_string())? = setting;
+        *self
+            .0
+            .proxy_override_label
+            .lock()
+            .map_err(|_| "proxy override label lock poisoned".to_string())? = label;
+        // Invalidate the cached pools so the next request rebuilds with the
+        // new (or cleared) proxy.
+        if let Ok(mut client) = self.0.client.lock() {
+            *client = None;
+        }
+        if let Ok(mut upload) = self.0.upload_client.lock() {
+            *upload = None;
+        }
+        Ok(())
+    }
     /// Configure a trusted host transport while preserving native transport pools and hints.
-    /// Manual redirect admission is enforced after this builder factory returns.
+    /// Pass this owner in `FetchOptions::client_hints` with `client: None` for the
+    /// portable custom-client route. The configured host proxy wraps each factory
+    /// result without replacing caller trust, timeout or pool settings. Manual
+    /// redirect admission is enforced after the factory returns. The factory is
+    /// shared by clones and invoked separately for manual and upload pools.
     pub fn with_client_builder(
         builder: impl Fn() -> Result<crate::http_backend::ClientBuilder, crate::net::HttpError>
             + Send
@@ -468,6 +552,7 @@ impl ClientHints {
                 ..Default::default()
             }),
             Default::default(),
+            None,
             None,
         )
     }
@@ -486,6 +571,7 @@ impl ClientHints {
             }),
             Default::default(),
             None,
+            None,
         )
     }
     /// The session's extra DER trust anchor, when it was configured with one.
@@ -503,14 +589,21 @@ impl ClientHints {
         let runtime = tokio::runtime::Handle::current().id();
         let mut client = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
         if client.as_ref().is_none_or(|(owner, _)| *owner != runtime) {
+            let override_setting = self.proxy_override_snapshot();
             let created = if let Some(builder) = &self.0.builder {
-                builder()?
+                let builder = match &override_setting {
+                    Some(setting) => crate::proxy_config::apply_setting(builder()?, setting),
+                    None => crate::proxy_config::apply(builder()?),
+                };
+                builder
                     .redirect(crate::http_backend::redirect::Policy::none())
                     .build()
                     .map_err(|error| crate::net::HttpError {
                         message: error.to_string(),
                         code: crate::net::ErrorCode::Network,
                     })?
+            } else if let Some(setting) = &override_setting {
+                crate::net::build_browser_client_with_proxy(setting)
             } else {
                 crate::net::build_browser_client()
             };
@@ -533,13 +626,21 @@ impl ClientHints {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if client.as_ref().is_none_or(|(owner, _)| *owner != runtime) {
+            let override_setting = self.proxy_override_snapshot();
             let builder = if let Some(builder) = &self.0.builder {
                 builder()?
             } else {
-                crate::net::client_builder()
+                crate::net::client_builder_with_optional_proxy(override_setting.as_deref())
+            };
+            let proxied = match &override_setting {
+                Some(setting) if self.0.builder.is_some() => {
+                    crate::proxy_config::apply_setting(builder, setting)
+                }
+                Some(_) => builder,
+                None => crate::proxy_config::apply(builder),
             };
             let created = crate::upload_body::guard(
-                builder.redirect(crate::http_backend::redirect::Policy::none()),
+                proxied.redirect(crate::http_backend::redirect::Policy::none()),
             )
             .build()
             .map_err(|error| crate::net::HttpError {
@@ -1311,3 +1412,13 @@ mod configured_transport_tests {
         assert_eq!(format!("{stock:?}"), "ClientHints { .. }");
     }
 }
+
+#[path = "request_context_snapshot.rs"]
+mod diagnostic_snapshot;
+
+#[path = "profile_overrides.rs"]
+mod profile_overrides;
+pub use profile_overrides::{ProfileOverrides, ProfileSelection};
+
+#[path = "request_context_response.rs"]
+mod response_headers;

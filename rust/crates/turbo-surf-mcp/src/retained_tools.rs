@@ -10,11 +10,16 @@ impl Session {
     ) -> Result<Value, String> {
         let address = address(args)?;
         let timeout = timeout(args)?;
-        self.live
+        let actor = self
+            .live
             .as_ref()
-            .ok_or("No retained Page; call create_page first")?
-            .command(address, command, timeout)
-            .await
+            .ok_or("No retained Page; call create_page first")?;
+        if matches!(command, LiveCommand::NetworkEvents) {
+            let rows = actor.network_events()?;
+            self.capture_live_network(&rows)?;
+            return Ok(rows);
+        }
+        actor.command(address, command, timeout).await
     }
 
     pub(crate) async fn refresh_live_state(&mut self) -> Result<(), String> {
@@ -33,7 +38,7 @@ impl Session {
         self.accept_live_snapshot(&snapshot)
     }
 
-    fn accept_live_snapshot(&mut self, snapshot: &Value) -> Result<(), String> {
+    pub(crate) fn accept_live_snapshot(&mut self, snapshot: &Value) -> Result<(), String> {
         let html = snapshot["html"]
             .as_str()
             .ok_or("Native snapshot is missing HTML")?;
@@ -141,7 +146,12 @@ async fn call_inner(
             return Some(Ok(json!({"cleared":true})));
         }
         "close_session" => {
+            session.background_tasks = crate::background_tasks::Registry::default();
+            session.sidecar = crate::sidecar_tools::State::default();
+            session.strategy = crate::strategy_tools::State::default();
             session.live.take();
+            let address_result = session.target_address.clear();
+            session.network_capture.clear();
             session.gesture_profile = None; // ===== mcp keyboard+gestures (#543) =====
             session.tree = None;
             session.live_paint_html = None;
@@ -149,7 +159,7 @@ async fn call_inner(
             session.canvas_history.clear();
             session.canvases = Arc::default();
             session.indeterminate_input_indices.clear();
-            return Some(Ok(json!({"closed":true})));
+            return Some(address_result.map(|_| json!({"closed":true})));
         }
         _ => {}
     }
@@ -223,7 +233,7 @@ async fn call_inner(
     Some(dispatch(session, name, args).await)
 }
 
-fn passive(name: &str) -> bool {
+pub(super) fn passive(name: &str) -> bool {
     matches!(
         name,
         "set_extra_headers"
@@ -251,6 +261,20 @@ fn passive(name: &str) -> bool {
 }
 
 async fn create_page(session: &mut Session, args: &Value) -> Result<Value, String> {
+    if session.live.as_ref().is_some_and(LiveActor::is_closed) {
+        session.live.take();
+        session.target_address.clear_frame()?;
+    }
+    let label = session.target_address.validate_label(args)?;
+    let (actor, snapshot) = open_page(session, args).await?;
+    session
+        .target_address
+        .attach(label.as_deref(), &actor.selected)?;
+    session.live = Some(actor);
+    Ok(public_snapshot(snapshot))
+}
+
+async fn open_page(session: &mut Session, args: &Value) -> Result<(LiveActor, Value), String> {
     if session.live.is_some() {
         return Err(
             "A retained Page owner already exists; use its popup targets or close_session first"
@@ -258,6 +282,7 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         );
     }
     let budget_ms = timeout(args)?;
+    let initial_hydration_budget_ms = crate::wait_tools::initial_budget(args, budget_ms)?;
     let initial_cursor = crate::retained_cursor::parse(
         args,
         [
@@ -265,6 +290,39 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
             f64::from(session.viewport.height),
         ],
     )?;
+    let html = prepare_page_content(session, args).await?;
+    session
+        .browsing_storage
+        .context_emulation_handle()
+        .set_extra_http_headers(session.headers.clone())?;
+    let (actor, snapshot) = LiveActor::open_with_controls(
+        Open {
+            init_scripts: session.init_scripts.scripts()?,
+            timezone: session.timezone.clone(),
+            identity: Some(session.render_identity()?),
+            html,
+            budget_ms,
+            initial_hydration_budget_ms,
+            url: session.url.clone(),
+            cookies: session.jar.storage_state(),
+            user_agent: session.ua.clone().unwrap_or_default(),
+            client_hints: session.profile_hints(),
+            headers: session.response_headers.clone(),
+            storage: session.browsing_storage.clone(),
+            response: session.response_metadata.clone(),
+            viewport: [session.viewport.width, session.viewport.height],
+            initial_cursor,
+        },
+        session.event_hub.clone(),
+        &session.opening_controls,
+    )
+    .await?;
+    session.accept_live_snapshot(&snapshot)?;
+    session.network_capture.clear();
+    Ok((actor, snapshot))
+}
+
+async fn prepare_page_content(session: &mut Session, args: &Value) -> Result<String, String> {
     let url = optional_string(args, "url", "about:blank")?;
     if let Some(html) = args.get("html") {
         let html = html.as_str().ok_or("html must be a string")?;
@@ -280,35 +338,14 @@ async fn create_page(session: &mut Session, args: &Value) -> Result<Value, Strin
         session.mode = mode;
         result?;
     }
-    let html = session
+    session
         .tree
         .as_ref()
         .map(serialize_doc)
-        .ok_or("Page has no HTML")?;
-    session
-        .browsing_storage
-        .context_emulation_handle()
-        .set_extra_http_headers(session.headers.clone())?;
-    let (actor, snapshot) = LiveActor::open(Open {
-        html,
-        budget_ms,
-        url: session.url.clone(),
-        cookies: session.jar.storage_state(),
-        user_agent: session.ua.clone().unwrap_or_default(),
-        client_hints: session.client_hints.clone(),
-        headers: session.response_headers.clone(),
-        storage: session.browsing_storage.clone(),
-        response: session.response_metadata.clone(),
-        viewport: [session.viewport.width, session.viewport.height],
-        initial_cursor,
-    })
-    .await?;
-    session.accept_live_snapshot(&snapshot)?;
-    session.live = Some(actor);
-    Ok(public_snapshot(snapshot))
+        .ok_or_else(|| "Page has no HTML".into())
 }
 
-fn public_snapshot(mut snapshot: Value) -> Value {
+pub(super) fn public_snapshot(mut snapshot: Value) -> Value {
     // Every caller supplies the host-built document snapshot, never guest JSON.
     let object = snapshot
         .as_object_mut()
@@ -321,18 +358,18 @@ fn public_snapshot(mut snapshot: Value) -> Value {
 
 async fn dispatch(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     match name {
-        "list_targets" => session.live_command(args,LiveCommand::List).await,
+        "list_targets" => {
+            let mut targets = session.live_command(args,LiveCommand::List).await?;
+            session.target_address.decorate(&mut targets)?;
+            Ok(targets)
+        },
         "set_cookie" => set_cookie(session,args).await,
         "get_cookies" => {
             session.refresh_live_state().await?;
             serde_json::from_str(&session.jar.storage_state()).map_err(|error|error.to_string())
         },
         "select_target" => select_target(session,args).await,
-        "close_target" => {
-            let mut args=args.clone();
-            args["target"]=args.get("id").cloned().ok_or("close_target: missing id")?;
-            session.live_command(&args,LiveCommand::Close).await
-        }
+        "close_target" => close_target(session, args).await,
         "eval_js"|"evaluate"|"inject_js" => session.live_command(args,LiveCommand::Eval(required(args,"script")?.into())).await,
         "goto" => navigate(session,args,required(args,"url")?,"push").await,
         "reload" => navigate(session,args,"","reload").await,
@@ -443,6 +480,16 @@ async fn set_cookie(session: &mut Session, args: &Value) -> Result<Value, String
     Ok(json!({"ok":true}))
 }
 
+async fn close_target(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let mut args = args.clone();
+    args["target"] = args.get("id").cloned().ok_or("close_target: missing id")?;
+    let result = session.live_command(&args, LiveCommand::Close).await?;
+    session
+        .target_address
+        .retire(args["target"].as_str().ok_or("Missing closed target")?)?;
+    Ok(result)
+}
+
 async fn select_target(session: &mut Session, args: &Value) -> Result<Value, String> {
     let id = required(args, "id")?;
     if args.get("frame").is_some() {
@@ -460,6 +507,7 @@ async fn select_target(session: &mut Session, args: &Value) -> Result<Value, Str
         .as_mut()
         .ok_or("Retained Page closed")?
         .selected = id.into();
+    session.target_address.clear_frame()?;
     Ok(public_snapshot(snapshot))
 }
 
@@ -478,7 +526,13 @@ async fn navigate(
             },
         )
         .await?;
-    session.accept_live_snapshot(&result)?;
+    // The native role, including an explicitly addressed main frame, owns cache admission.
+    if result["main"]
+        .as_bool()
+        .ok_or("Native snapshot is missing document role")?
+    {
+        session.accept_live_snapshot(&result)?;
+    }
     Ok(public_snapshot(result))
 }
 
@@ -718,7 +772,7 @@ async fn frame_read(session: &mut Session, name: &str, args: &Value) -> Result<V
 
 // The selected-page read state displaced while a frame read runs over the child
 // document, restored verbatim once the read returns (ok or err).
-struct ProjectedFrame {
+pub(super) struct ProjectedFrame {
     url: String,
     tree: Option<Tree>,
     live_paint_html: Option<String>,
@@ -727,7 +781,7 @@ struct ProjectedFrame {
 }
 
 impl ProjectedFrame {
-    fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
+    pub(super) fn enter(session: &mut Session, snapshot: &Value) -> Result<Self, String> {
         let html = snapshot["html"]
             .as_str()
             .ok_or("Frame snapshot is missing HTML")?;
@@ -755,7 +809,7 @@ impl ProjectedFrame {
         })
     }
 
-    fn restore(self, session: &mut Session) {
+    pub(super) fn restore(self, session: &mut Session) {
         session.url = self.url;
         session.tree = self.tree;
         session.live_paint_html = self.live_paint_html;
@@ -803,10 +857,10 @@ pub(super) fn schemas(list: &mut Vec<Value>) {
         tool["inputSchema"]["properties"] = address.clone();
     }
     for (name,description,extra,required) in [
-        ("create_page","Open an opt-in retained native Page. Scripts bootstrap once; calls share its live document. Owner idle limit 300 seconds.",json!({"url":{"type":"string"},"html":{"type":"string","maxLength":16777216},"initial_cursor":crate::retained_cursor::schema()}),json!([])),
+        ("create_page","Open an opt-in retained native Page. Scripts bootstrap once; calls share its live document. Owner idle limit 300 seconds.",json!({"url":{"type":"string"},"html":{"type":"string","maxLength":16777216},"initial_cursor":crate::retained_cursor::schema(),"label":{"type":"string","minLength":1,"maxLength":128}}),json!([])),
         ("clear_dom_history","Release retained HTML and canvas history without closing the live Page.",json!({}),json!([])),
         ("close_session","Close this retained owner and all its Pages; EOF does the same.",json!({}),json!([])),
-        ("select_target","Select one actual retained Page by opaque ID.",json!({"id":{"type":"string"}}),json!(["id"])),
+        ("select_target","Select one actual retained Page by opaque ID or caller label, returning to its main frame.",json!({"id":{"type":"string"}}),json!(["id"])),
         ("keyboard_press","Send a native key press to the focused element.",json!({"key":{"type":"string"}}),json!(["key"])),
         ("wait_for_selector","Wait in real time for a selector state; timeout rejects.",json!({"selector":{"type":"string"},"state":{"enum":["attached","detached","visible","hidden"]}}),json!(["selector"])),
         ("wait_for_url","Wait for the actual target URL to equal url.",json!({"url":{"type":"string"}}),json!(["url"])),

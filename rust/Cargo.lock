@@ -138,6 +138,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
+
+[[package]]
 name = "argon2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -340,6 +349,12 @@ name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+
+[[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "base64-simd"
@@ -1114,6 +1129,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "crunchy"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1465,6 +1486,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
 name = "derive_builder"
 version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1709,7 +1741,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2478,16 +2510,17 @@ dependencies = [
 
 [[package]]
 name = "hyper-util"
-version = "0.1.20"
+version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96547c2556ec9d12fb1578c4eaf448b04993e7fb79cbaad930a656880a6bdfa0"
+checksum = "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "bytes",
  "futures-channel",
  "futures-util",
  "http",
  "http-body",
+ "httparse",
  "hyper",
  "ipnet",
  "libc",
@@ -2783,7 +2816,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3795,7 +3828,7 @@ version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "serde_core",
 ]
 
@@ -4288,7 +4321,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4487,7 +4520,7 @@ version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "bytes",
  "futures-core",
  "futures-util",
@@ -4663,7 +4696,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4721,7 +4754,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4967,7 +5000,7 @@ version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "890ef0e5532daf21fdaa3dbaf991417187f3a87ab69231fe69be942495746480"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "indexmap",
  "ref-cast",
 ]
@@ -5564,7 +5597,7 @@ version = "50.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b687bdb5a08c62d320a6f94ca55348d1e7673fa59c8345294124c36c57aeeee8"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "bytes-str",
  "indexmap",
  "once_cell",
@@ -6035,6 +6068,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-socks"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615"
+dependencies = [
+ "either",
+ "futures-util",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6195,9 +6240,9 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom"
-version = "0.8.9"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1076cb0badc999a17b58cd34d22d220d0b44b5255a1bca1ebeb10174f1f4571e"
+checksum = "3e3361d70cd7737fb0388890773da3aa4e323729a08b144f1d4faf621a24de54"
 dependencies = [
  "cssparser 0.37.0",
  "html5ever",
@@ -6207,43 +6252,52 @@ dependencies = [
  "smallvec",
  "smol_str",
  "unicode-bidi",
+ "xml",
 ]
 
 [[package]]
 name = "turbo-dom-browser-env"
-version = "0.8.9"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fd4ab0267a1580ef8621b43aa3fba16fe6754468c6d78a9fa82379226b7bf5a"
+checksum = "cdacb6f4a2ab7f3ed7d4999aedd31d681d37da21064e78c6b6d2ce3d969cbf97"
 dependencies = [
  "cssparser 0.37.0",
+ "encoding_rs",
+ "kurbo",
  "lightningcss",
  "psl",
  "rustc-hash 2.1.2",
  "serde",
  "serde_json",
+ "svgtypes",
  "turbo-dom",
  "turbo-dom-layout",
  "turbo-dom-v8",
+ "unicode-bidi",
+ "unicode-properties",
+ "unicode-script",
  "url",
- "xml",
 ]
 
 [[package]]
 name = "turbo-dom-layout"
-version = "0.8.9"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1f2f1a0b9f94f41214d598a9eed422b31c1294c6fd5e90e6cb723b931dc2cee"
+checksum = "ac834b8ed720a84c8d45efb9e6dd1b81c875baaca54db8a84d42d9bdd6812896"
 dependencies = [
  "core-foundation 0.9.4",
  "core-text",
+ "cssparser 0.37.0",
  "encoding_rs",
  "hyphenation",
  "jpeg-decoder",
+ "kurbo",
  "png 0.18.1",
  "resvg",
  "rustybuzz",
  "self_cell",
  "serde",
+ "svgtypes",
  "taffy",
  "thiserror 2.0.18",
  "turbo-dom",
@@ -6253,11 +6307,11 @@ dependencies = [
 
 [[package]]
 name = "turbo-dom-raster"
-version = "0.8.9"
+version = "0.8.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8003ecdfa357e9216dff7b7955db3f4bf5c2999f5f2035a6a96c3e1029ed9a9"
+checksum = "abd6198fa4dfc419d1ff35e4d1acb13fb5a7efac8b0fecd27c03c366e03f7e3d"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "core-foundation 0.9.4",
  "core-graphics",
  "core-text",
@@ -6355,10 +6409,10 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-core"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "async-trait",
- "base64",
+ "base64 0.22.1",
  "brotli-decompressor 6.0.1",
  "bytes",
  "encoding_rs",
@@ -6371,6 +6425,8 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "libc",
+ "percent-encoding",
  "psl",
  "regex",
  "reqwest",
@@ -6389,6 +6445,8 @@ dependencies = [
  "url",
  "urlpattern",
  "webpki-roots",
+ "windows-sys 0.61.2",
+ "zip",
  "zstd",
 ]
 
@@ -6399,7 +6457,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "404513c45cc9109d7f0d9488eaa13f3253f910c6bc5a37ace769e5ee4ef80efd"
 dependencies = [
  "anyhow",
- "base64",
+ "base64 0.22.1",
  "bit-set 0.8.0",
  "bit-vec 0.8.0",
  "boxed_error",
@@ -6445,7 +6503,7 @@ dependencies = [
  "aes-kw",
  "argon2",
  "aws-lc-rs",
- "base64",
+ "base64 0.22.1",
  "cbc",
  "const-oid 0.9.6",
  "ctr",
@@ -6544,10 +6602,10 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-mcp"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "async-trait",
- "base64",
+ "base64 0.22.1",
  "futures-util",
  "getrandom 0.4.3",
  "mime_guess",
@@ -6573,7 +6631,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-napi"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "image",
  "mime_guess",
@@ -6595,11 +6653,12 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-page"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "async-trait",
  "futures-util",
  "reqwest",
+ "serde",
  "tokio",
  "turbo-dom",
  "turbo-dom-layout",
@@ -6608,7 +6667,7 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-py"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "pyo3",
  "serde",
@@ -6623,10 +6682,10 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-render"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "async-trait",
- "base64",
+ "base64 0.22.1",
  "cc",
  "cssparser 0.37.0",
  "deno_error",
@@ -6653,6 +6712,7 @@ dependencies = [
  "turbo-dom",
  "turbo-dom-browser-env",
  "turbo-dom-layout",
+ "turbo-dom-raster",
  "turbo-surf-core",
  "turbo-surf-deno-core",
  "turbo-surf-deno-crypto",
@@ -6695,14 +6755,14 @@ dependencies = [
 
 [[package]]
 name = "turbo-surf-transform"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "swc_core",
 ]
 
 [[package]]
 name = "turbo-surf-view"
-version = "0.8.9"
+version = "0.8.11"
 dependencies = [
  "criterion",
  "regex",
@@ -6735,6 +6795,7 @@ dependencies = [
  "socket2",
  "sync_wrapper",
  "tokio",
+ "tokio-socks",
  "tokio-util",
  "tower",
  "tower-http",
@@ -6964,7 +7025,7 @@ version = "0.45.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "80be9b06fbae3b8b303400ab20778c80bbaf338f563afe567cf3c9eea17b47ef"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "data-url",
  "flate2",
  "imagesize",
@@ -7405,7 +7466,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7935,6 +7996,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
+]
+
+[[package]]
+name = "zip"
+version = "2.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "crossbeam-utils",
+ "displaydoc",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

@@ -53,12 +53,9 @@ async fn collect(session: &mut Session, args: &Value, owner: &Owner) -> Result<(
     let events = session
         .live_command(args, LiveCommand::NetworkEvents)
         .await?;
-    for event in events
+    events
         .as_array()
-        .ok_or("Native network log was not an array")?
-    {
-        session.download_captures.observe_network(event);
-    }
+        .ok_or("Native network log was not an array")?;
     let blobs = session
         .live_command(args, LiveCommand::DownloadEvents)
         .await?;

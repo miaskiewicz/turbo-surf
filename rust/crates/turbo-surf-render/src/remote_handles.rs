@@ -162,6 +162,40 @@ fn op_remote_handle_compile<'s>(
         .ok_or_else(error)
 }
 
+/// Shared producer source identity; public JS properties do not participate.
+pub(crate) fn native_source_id<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    node: v8::Local<'s, v8::Object>,
+) -> Result<String, String> {
+    use turbo_dom_browser_env::host_internals as host;
+    let context = node
+        .get_creation_context(scope)
+        .ok_or("Native source owner is unavailable")?;
+    if crate::runtime::native_frame_is_retired(context) {
+        return Err("Native source owner is retired".into());
+    }
+    let _owner = host::enter_document_of(scope, node);
+    let document = u32::try_from(host::document_id_of(scope, node))
+        .map_err(|_| "Native document identity exceeds source range")?;
+    let handle = host::handle_of(scope, node).ok_or("Native source node is unavailable")?;
+    if host::with_tree(|tree| host::is_connected(tree, handle)) != Some(true) {
+        return Err("Native source node is detached".into());
+    }
+    Ok(crate::live_layout::source_id(document, handle)
+        .0
+        .to_string())
+}
+
+/// Fixed host-only identity join for semantic and native layout captures.
+#[op2(reentrant)]
+#[string]
+fn op_remote_node_source_id<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    node: v8::Local<'s, v8::Object>,
+) -> Result<String, JsErrorBox> {
+    native_source_id(scope, node).map_err(JsErrorBox::generic)
+}
+
 pub(crate) fn extension() -> Extension {
     Extension {
         name: "turbo_surf_remote_handles",
@@ -171,6 +205,7 @@ pub(crate) fn extension() -> Extension {
             op_remote_handle_dispose(),
             op_remote_handle_count(),
             op_remote_handle_compile(),
+            op_remote_node_source_id(),
         ]),
         ..Default::default()
     }

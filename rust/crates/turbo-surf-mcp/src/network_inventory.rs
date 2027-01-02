@@ -249,7 +249,7 @@ pub(crate) fn build(
 /// `events_read`, so the inventory needs no page loaded and never drains.
 pub(crate) fn inventory(session: &crate::Session, args: &Value) -> Value {
     build(
-        &session.event_log,
+        &session.events_read(None).0.into(),
         args.get("target").and_then(Value::as_str),
         args.get("type").and_then(Value::as_str),
         args.get("frame").and_then(Value::as_str),

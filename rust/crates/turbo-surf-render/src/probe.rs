@@ -12,6 +12,12 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+#[path = "probe_context.rs"]
+mod context;
+pub use context::{
+    probe_document_with_context, probe_globals_with_context, DocumentProbeContext, ProbeContext,
+};
+
 /// What a script touched on the instrumented globals.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProbeAccess {
@@ -288,6 +294,28 @@ pub async fn probe_page_async(
     script: &str,
     budget_ms: u64,
 ) -> Result<(ProbeReport, String), String> {
+    probe_page_async_with_options(
+        html,
+        base,
+        ua,
+        cookies,
+        script,
+        budget_ms,
+        crate::PageSessionOptions::default(),
+    )
+    .await
+}
+
+/// The legacy async probe with a host-owned per-runtime identity/options snapshot.
+pub async fn probe_page_async_with_options(
+    html: &str,
+    base: &str,
+    ua: &str,
+    cookies: &str,
+    script: &str,
+    budget_ms: u64,
+    options: crate::PageSessionOptions,
+) -> Result<(ProbeReport, String), String> {
     // Assemble three programs joined by the render tier's SCRIPT_BOUNDARY so each runs as its own
     // top-level script (like a browser): (1) PROBE_INSTALL wraps the globals first; (2) the page's
     // own scripts — themselves boundary-delimited, each tolerated by `exec_page_scripts`; (3) a
@@ -311,9 +339,10 @@ pub async fn probe_page_async(
     );
     let boundary = crate::runtime::SCRIPT_BOUNDARY;
     let wrapped = format!("{PROBE_INSTALL}{boundary}{script}{boundary}{sink_writer}");
-    let (doc, storage) =
-        crate::runtime::render_capture_cookies(html, base, ua, cookies, &wrapped, budget_ms)
-            .await?;
+    let (doc, storage) = crate::runtime::render_capture_cookies_with_options(
+        html, base, ua, cookies, &wrapped, budget_ms, options,
+    )
+    .await?;
     let raw: Vec<RawAccess> =
         serde_json::from_str(&extract_sink(&doc, PROBE_SINK)).unwrap_or_default();
     Ok((aggregate(raw), storage))

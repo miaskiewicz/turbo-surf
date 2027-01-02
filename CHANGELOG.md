@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.11] - Unreleased
+## [0.8.11] - 2027-01-02
 
 ### Automatic crawl strategy (#591, #649)
 
@@ -1028,8 +1028,6 @@ Pinned at `turbo-dom = "0.8.2"` on crates.io (all four turbo-dom crates: `turbo-
 
 - 8 Chrome-156 parity oracles diverge against turbo-dom release/0.8.1 with an event double-dispatch pattern (classic_script_errors x2, csp_directives, event_contracts abort bridge, font_face embedded-range x2, message_transfer_contracts port handler, shadow_layout css supports). Tracked in [#287](https://github.com/miaskiewicz/turbo-surf/issues/287).
 - `#193 item 4` (registry roots the first-opener realm) + `#253` (compression-dictionary publish on body-reader resolve) + `#278 /timeoutNestedAbort` carry-over + the shim Frame-missing-methods / page.route handler-at-registration / FrameLocator fill revert / module-level activeT race / iframe binding drain / #184 remaining cc backlog cards: [#280-#285](https://github.com/miaskiewicz/turbo-surf/issues/280).
-
-## Unreleased
 
 ## [0.8.0] — 2026-11-07
 

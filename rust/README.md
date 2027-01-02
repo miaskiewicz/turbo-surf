@@ -172,7 +172,7 @@ and actual-archive/registry consumer procedures are in
 [DENO_CRYPTO.md](release-deps/deno/DENO_CRYPTO.md); the V8 fork's patches, pins and
 generator live in turbo-dom (`crates/turbo-dom-v8`).
 
-The release/0.8.10 graph selects V8 158 and requires its matching patched SDK
+The release/0.8.11 graph selects V8 158 and requires its matching patched SDK
 archive and binding, each with a verified SHA-256. Deno enables the `simdutf`
 variant. See [SDK inputs](release-deps/deno/README.md#v8-158-candidates).
 Earlier native154/155 profile results do not validate this new graph. Source,

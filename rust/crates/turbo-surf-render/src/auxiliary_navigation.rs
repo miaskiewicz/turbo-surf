@@ -1430,6 +1430,7 @@ impl PageSession {
             .map_err(|error| format!("Invalid target navigation options: {error}"))
     }
 
+    /// Navigate and return once the requested `waitUntil` lifecycle goal settles.
     pub async fn navigate_target_with_options(
         &mut self,
         target: u64,
@@ -1437,84 +1438,34 @@ impl PageSession {
         history: &str,
         options: &str,
     ) -> Result<String, String> {
-        let options = self.parse_target_navigation_options(target, options)?;
-        if options.wait_until.as_deref().is_some_and(|value| {
-            !matches!(
-                value,
-                "commit" | "domcontentloaded" | "load" | "networkidle"
-            )
-        }) {
-            return Err("Unsupported target navigation waitUntil".into());
-        }
-        let goal = navigation_deadline::ExecutionGoal::requested(options.wait_until.as_deref());
-        let budget = options
-            .timeout_ms
-            .filter(|value| *value > 0)
-            .unwrap_or(self.budget_ms);
-        let (navigation, mode) = {
-            let _activation = self.rt.activation_key().enter();
-            deno_core::scope!(scope, self.rt);
-            let context = auxiliary_pages::context(scope, AuxiliaryContextId(target))?;
-            let source = binding::auxiliary_context_identity(context)
-                .ok_or("Target identity is unavailable")?
-                .id;
-            let mut snapshot = SourceSnapshot::capture(scope, context, source)?;
-            let reload = options.reload;
-            snapshot.request = options.into_request_plan();
-            let mode = native_history::resolve_mode(
-                &JsRuntime::op_state_from(scope).borrow(),
-                target,
-                history,
-                reload,
-            )?;
-            let resolved = if let HistoryMode::Traverse(row) = mode {
-                native_history::traversal_url(
-                    &JsRuntime::op_state_from(scope).borrow(),
-                    target,
-                    row,
-                )?
-            } else {
-                resolve(&snapshot.source, url).ok_or("Invalid target navigation URL")?
-            };
-            (
-                auxiliary_pages::Navigation {
-                    leave_permit: None,
-                    target: source,
-                    url: resolved,
-                    noreferrer: false,
-                    replace: false,
-                    history_mode: None,
-                    snapshot,
-                    activity: None,
-                },
-                mode,
-            )
-        };
-        if let Some(receipt) = self.same_document_history_receipt(target, mode, budget)? {
-            return Ok(receipt);
-        }
-        if let Some(receipt) = self.same_document_fragment_receipt(&navigation, mode, budget)? {
-            return Ok(receipt);
-        }
-        let generation = start(&mut self.rt, navigation, mode, budget)?;
-        self.wait_target_navigation(target, generation, budget, None, goal)
+        self.navigate_target_returning(target, url, history, options, NavigationReturn::Goal)
             .await
     }
 
-    /// Like [`Self::navigate_target_with_options`], but returns at commit
-    /// without awaiting the lifecycle goal. The requested `waitUntil` still
-    /// sets the source lease's goal (so a `Complete` clock is installed and
-    /// drives the source budget), and control returns as soon as the
-    /// navigation commits. Tests use this to observe in-flight loading
-    /// sources — e.g. module scripts whose top-level await never settles
-    /// on its own.
-    #[cfg(test)]
-    pub(crate) async fn navigate_target_at_commit(
+    /// Like [`Self::navigate_target_with_options`], but return the receipt at commit.
+    /// `waitUntil` still selects the goal whose source lease bounds guest execution.
+    ///
+    /// Hosts that observe lifecycle events themselves need this: a goal wait holds the
+    /// actor for the whole load, so any host read made at commit blocks behind it. When
+    /// that host also serves the page's resources, the load can then never finish.
+    pub async fn navigate_target_at_commit(
         &mut self,
         target: u64,
         url: &str,
         history: &str,
         options: &str,
+    ) -> Result<String, String> {
+        self.navigate_target_returning(target, url, history, options, NavigationReturn::Commit)
+            .await
+    }
+
+    async fn navigate_target_returning(
+        &mut self,
+        target: u64,
+        url: &str,
+        history: &str,
+        options: &str,
+        returns: NavigationReturn,
     ) -> Result<String, String> {
         let options = self.parse_target_navigation_options(target, options)?;
         if options.wait_until.as_deref().is_some_and(|value| {
@@ -1576,8 +1527,14 @@ impl PageSession {
             return Ok(receipt);
         }
         let generation = start(&mut self.rt, navigation, mode, budget)?;
-        self.wait_target_navigation_commit(target, generation, budget, goal)
-            .await
+        self.wait_target_navigation(
+            target,
+            generation,
+            budget,
+            None,
+            NavigationWait { goal, returns },
+        )
+        .await
     }
 
     fn same_document_fragment_receipt(
@@ -1659,7 +1616,7 @@ impl PageSession {
                 generation,
                 self.budget_ms,
                 owned_completion.then_some(target),
-                navigation_deadline::ExecutionGoal::Commit,
+                NavigationWait::until(navigation_deadline::ExecutionGoal::Commit),
             )
             .await?;
         while !owned_completion
@@ -1764,87 +1721,15 @@ impl PageSession {
         generation: u64,
         budget: u64,
         owner: Option<u64>,
-        goal: navigation_deadline::ExecutionGoal,
+        wait: NavigationWait,
     ) -> Result<String, String> {
-        self.wait_target_navigation_classified(target, generation, budget, owner, None, goal)
+        self.wait_target_navigation_classified(target, generation, budget, owner, None, wait)
             .await
             .map_err(|error| match error {
                 NavigationWaitError::Navigation(error) | NavigationWaitError::Driver(error) => {
                     error
                 }
             })
-    }
-
-    /// Drive a target navigation only until commit (the receipt appears) and
-    /// return it, without entering the lifecycle-goal wait. The driver's
-    /// [`DriverDeadline`] still installs under the requested goal so the
-    /// source lease carries the right goal and clock. Test-only.
-    #[cfg(test)]
-    async fn wait_target_navigation_commit(
-        &mut self,
-        target: u64,
-        generation: u64,
-        budget: u64,
-        goal: navigation_deadline::ExecutionGoal,
-    ) -> Result<String, String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(budget);
-        let shared = self.rt.op_state();
-        self::state(&mut shared.borrow_mut())
-            .waiters
-            .insert(generation);
-        let mut waiter = NavigationWaiter {
-            state: shared,
-            generation,
-            completed: false,
-        };
-        let key = self.rt.activation_key();
-        let watchdog = navigation_deadline::DriverDeadline::start(
-            &mut self.rt,
-            budget,
-            generation,
-            target,
-            goal,
-        );
-        let result = key
-            .during(tokio::time::timeout_at(
-                tokio::time::Instant::from_std(deadline),
-                async {
-                    loop {
-                        let result = {
-                            let shared = self.rt.op_state();
-                            let mut shared = shared.borrow_mut();
-                            self::state(&mut shared).results.remove(&generation)
-                        };
-                        if let Some(result) = result {
-                            return result.map(|receipt| receipt.to_string());
-                        }
-                        self.service_auxiliary_navigation_scoped(None, Some(generation))
-                            .await?;
-                    }
-                },
-            ))
-            .await;
-        let exceeded = watchdog.exceeded();
-        drop(watchdog);
-        self.rt.v8_isolate().cancel_terminate_execution();
-        auxiliary_navigation::retire_interrupted_frames(&mut self.rt);
-        let caller_expired = exceeded || result.is_err();
-        let result = if exceeded {
-            Err(format!("Target navigation timeout after {budget}ms"))
-        } else {
-            result.unwrap_or_else(|_| Err(format!("Target navigation timeout after {budget}ms")))
-        };
-        let cleanup = self.finish_history_command(Ok(()));
-        let classified = finish_navigation_wait(
-            result.map_err(NavigationWaitError::Driver),
-            cleanup,
-            caller_expired,
-        );
-        let result = classified.map_err(|error| match error {
-            NavigationWaitError::Navigation(error) | NavigationWaitError::Driver(error) => error,
-        });
-        waiter.completed = result.is_ok();
-        result
     }
 
     async fn await_navigation_goal(
@@ -1902,7 +1787,7 @@ impl PageSession {
         budget: u64,
         owner: Option<u64>,
         admission: Option<u64>,
-        goal: navigation_deadline::ExecutionGoal,
+        NavigationWait { goal, returns }: NavigationWait,
     ) -> Result<String, NavigationWaitError> {
         let deadline = {
             let shared = self.rt.op_state();
@@ -1931,6 +1816,8 @@ impl PageSession {
         }
         .unwrap_or_else(|| std::time::Instant::now() + std::time::Duration::from_millis(budget));
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        // Errors name the caller's budget, not what admission left of it.
+        let requested = budget;
         let budget = budget.min(u64::try_from(remaining.as_millis()).unwrap_or(u64::MAX));
         let shared = self.rt.op_state();
         self::state(&mut shared.borrow_mut())
@@ -1970,7 +1857,10 @@ impl PageSession {
                                 if navigation_failure { NavigationWaitError::Navigation(error) }
                                 else { NavigationWaitError::Driver(error) }
                             })?;
-                            return self.await_navigation_goal(target,generation,owner,goal,receipt).await;
+                            return match returns {
+                                NavigationReturn::Commit => Ok(receipt.to_string()),
+                                NavigationReturn::Goal => self.await_navigation_goal(target,generation,owner,goal,receipt).await,
+                            };
                         }
                         self.service_auxiliary_navigation_scoped(owner, Some(generation)).await.map_err(NavigationWaitError::Driver)?;
                     }
@@ -1989,12 +1879,12 @@ impl PageSession {
         let caller_expired = exceeded || result.is_err();
         let result = if exceeded {
             Err(NavigationWaitError::Driver(format!(
-                "Target navigation timeout after {budget}ms"
+                "Target navigation timeout after {requested}ms"
             )))
         } else {
             result.unwrap_or_else(|_| {
                 Err(NavigationWaitError::Driver(format!(
-                    "Target navigation timeout after {budget}ms"
+                    "Target navigation timeout after {requested}ms"
                 )))
             })
         };
@@ -2012,6 +1902,28 @@ fn receipt_needs_lifecycle_goal(
     goal != navigation_deadline::ExecutionGoal::Commit
         && receipt["attachment"] != true
         && !matches!(receipt["status"].as_u64(), Some(204 | 205))
+}
+
+/// When a driver navigation hands control back to its caller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NavigationReturn {
+    Commit,
+    Goal,
+}
+
+/// The execution goal a navigation's source lease enforces, and its return point.
+#[derive(Clone, Copy)]
+struct NavigationWait {
+    goal: navigation_deadline::ExecutionGoal,
+    returns: NavigationReturn,
+}
+impl NavigationWait {
+    fn until(goal: navigation_deadline::ExecutionGoal) -> Self {
+        Self {
+            goal,
+            returns: NavigationReturn::Goal,
+        }
+    }
 }
 
 struct NavigationWaiter {
@@ -2292,7 +2204,7 @@ impl PageSession {
                 self.budget_ms,
                 Some(target),
                 Some(revision),
-                navigation_deadline::ExecutionGoal::Commit,
+                NavigationWait::until(navigation_deadline::ExecutionGoal::Commit),
             )
             .await
         {
@@ -2594,7 +2506,7 @@ mod tests {
                     generation,
                     5000,
                     None,
-                    navigation_deadline::ExecutionGoal::Complete,
+                    NavigationWait::until(navigation_deadline::ExecutionGoal::Complete),
                 )
                 .await
                 .unwrap_err();

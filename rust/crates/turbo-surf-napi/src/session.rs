@@ -934,7 +934,9 @@ impl TargetWorker<'_> {
                     run_target_job(
                         self.rt,
                         self.cancellation.clone(),
-                        self.session.navigate_target_with_options(
+                        // The shim waits for lifecycle events itself and serializes at
+                        // commit; holding the actor longer would block that read.
+                        self.session.navigate_target_at_commit(
                             native_target,
                             &url,
                             &history,

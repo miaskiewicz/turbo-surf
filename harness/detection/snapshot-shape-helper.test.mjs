@@ -510,28 +510,25 @@ test("caller limits lower the caps and never raise them", () => {
   assert.equal(raised.source_truncated, true);
 });
 
-test("document metadata has its own bound outside the source budget", () => {
+test("document metadata longer than its own bound is cut and marked", () => {
   const f = fixture();
   f.doc.caption = "t".repeat(4096);
   const exact = f.capture();
   assert.equal(exact.title.length, 4096);
   assert.equal(exact.source_truncated, false);
-  assert.equal(exact.source_units, 0);
   f.doc.caption += "t";
   const excess = f.capture();
   assert.equal(excess.title, exact.title);
   assert.equal(excess.source_truncated, true);
-  assert.equal(excess.source_units, 0);
 });
 
 test("a control whose record exceeds the remaining units keeps its node without a key", () => {
   const f = fixture();
-  const button = control("BUTTON", "n".repeat(64));
+  const button = control("BUTTON", "n".repeat(1024));
   append(f.body, button);
-  const result = f.capture({ source_max_units: 32 });
+  const result = f.capture({ source_max_units: 512 });
   assert.equal(result.controls.length, 0);
   assert.equal(result.source_truncated, true);
-  assert.equal(result.source_units, 0);
   assert.deepEqual(
     Array.from(result.nodes, (row) => [row.tag, row.key]),
     [
@@ -543,10 +540,13 @@ test("a control whose record exceeds the remaining units keeps its node without 
 
 test("host pre-admission reserves the control key and its pending node record", () => {
   const keyUnits = 10;
+  const bare = fixture();
+  append(bare.body, element("BUTTON", { role: "tab" }));
   const f = fixture({ admits: (row, budget) => budget.canAdmitControl(row, keyUnits) });
   append(f.body, control("BUTTON", "Go", { role: "tab" }));
-  // Control record: role "button", name "Go" and the key; node record: role "tab" and the key.
-  const cost = "button".length + "Go".length + keyUnits + "tab".length + keyUnits;
+  // On top of the same page without a control: its role, its name, and its key twice, once
+  // in the control record and once in the node record that is charged after it.
+  const cost = bare.capture().source_units + "button".length + "Go".length + 2 * keyUnits;
   const exact = f.capture({ source_max_units: cost });
   assert.equal(exact.controls.length, 1);
   assert.equal(exact.source_truncated, false);

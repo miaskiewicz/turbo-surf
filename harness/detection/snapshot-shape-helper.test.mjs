@@ -192,7 +192,8 @@ const options = (extra = {}) => ({
   forms_only: false,
   ...extra,
 });
-function fixture() {
+// `admits` is the host's pre-admission check, `annotate` its hint pass over admitted records.
+function fixture({ admits = () => true, annotate = () => {} } = {}) {
   const doc = new Document();
   const html = element("HTML");
   const body = element("BODY");
@@ -202,14 +203,16 @@ function fixture() {
   const annotations = [];
   const capture = factory(
     doc,
-    (node, forms, admit) => {
+    (node, forms, admit, budget) => {
       calls.push(node);
       if (!node.record || (forms && node.record.form === null)) return null;
       if (!admit) return true;
+      if (!admits(node.record, budget)) return null;
       return Object.assign(Object.create(null), node.record);
     },
     (rows) => {
       annotations.push(Array.from(rows, (row) => row.key));
+      annotate(rows);
     },
     () => null,
   );
@@ -478,6 +481,95 @@ test("adoption between captures moves records to the actual new document without
   assert.equal(button.owner, second.doc);
   assert.equal(first.capture().controls.length, 0);
   assert.equal(second.capture().controls[0].key, button.record.key);
+});
+
+test("caller limits lower the caps and never raise them", () => {
+  const f = fixture();
+  append(f.body, control("BUTTON", "One"), control("BUTTON", "Two"), text("Tail"));
+  const keys = (result) => Array.from(result.controls, (row) => row.name);
+  const controls = f.capture({ source_max_controls: 1 });
+  assert.deepEqual(keys(controls), ["One"]);
+  assert.equal(controls.source_truncated, true);
+  assert.deepEqual(texts(controls), ["Tail"]);
+  // The root's ancestor check visits BODY and HTML before the walk visits BODY again.
+  const nodes = f.capture({ source_max_nodes: 3 });
+  assert.equal(nodes.visited_nodes, 3);
+  assert.equal(nodes.source_truncated, true);
+  assert.deepEqual(
+    Array.from(nodes.nodes, (row) => row.tag),
+    ["BODY"],
+  );
+  const units = f.capture({ source_max_units: -1 });
+  assert.equal(units.source_units, 0);
+  assert.equal(units.source_truncated, true);
+  assert.deepEqual(keys(units), []);
+  assert.deepEqual(texts(units), []);
+  append(f.body, ...Array.from({ length: 1023 }, () => control()));
+  const raised = f.capture({ source_max_controls: 9999 });
+  assert.equal(raised.controls.length, 1024);
+  assert.equal(raised.source_truncated, true);
+});
+
+test("document metadata has its own bound outside the source budget", () => {
+  const f = fixture();
+  f.doc.caption = "t".repeat(4096);
+  const exact = f.capture();
+  assert.equal(exact.title.length, 4096);
+  assert.equal(exact.source_truncated, false);
+  assert.equal(exact.source_units, 0);
+  f.doc.caption += "t";
+  const excess = f.capture();
+  assert.equal(excess.title, exact.title);
+  assert.equal(excess.source_truncated, true);
+  assert.equal(excess.source_units, 0);
+});
+
+test("a control whose record exceeds the remaining units keeps its node without a key", () => {
+  const f = fixture();
+  const button = control("BUTTON", "n".repeat(64));
+  append(f.body, button);
+  const result = f.capture({ source_max_units: 32 });
+  assert.equal(result.controls.length, 0);
+  assert.equal(result.source_truncated, true);
+  assert.equal(result.source_units, 0);
+  assert.deepEqual(
+    Array.from(result.nodes, (row) => [row.tag, row.key]),
+    [
+      ["BODY", null],
+      ["BUTTON", null],
+    ],
+  );
+});
+
+test("host pre-admission reserves the control key and its pending node record", () => {
+  const keyUnits = 10;
+  const f = fixture({ admits: (row, budget) => budget.canAdmitControl(row, keyUnits) });
+  append(f.body, control("BUTTON", "Go", { role: "tab" }));
+  // Control record: role "button", name "Go" and the key; node record: role "tab" and the key.
+  const cost = "button".length + "Go".length + keyUnits + "tab".length + keyUnits;
+  const exact = f.capture({ source_max_units: cost });
+  assert.equal(exact.controls.length, 1);
+  assert.equal(exact.source_truncated, false);
+  const refused = f.capture({ source_max_units: cost - 1 });
+  assert.equal(refused.controls.length, 0);
+  assert.equal(refused.source_truncated, true);
+});
+
+test("hint signals are charged last and dropped without losing their control", () => {
+  const f = fixture({
+    annotate: (rows) => {
+      for (const row of Array.from(rows).slice(0, 2)) row._hint_signals = { data_icon: "gear" };
+    },
+  });
+  append(f.body, control("BUTTON", "One"), control("BUTTON", "Two"), control("BUTTON", "Plain"));
+  const hinted = (result) => Array.from(result.controls, (row) => "_hint_signals" in row);
+  const all = f.capture();
+  assert.deepEqual(hinted(all), [true, true, false]);
+  assert.equal(all.source_truncated, false);
+  const tight = f.capture({ source_max_units: all.source_units - 1 });
+  assert.deepEqual(hinted(tight), [true, false, false]);
+  assert.equal(tight.source_units, all.source_units - "gear".length);
+  assert.equal(tight.source_truncated, true);
 });
 
 test("captured intrinsics and null-prototype result records resist guest edits and toJSON hooks", () => {

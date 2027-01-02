@@ -76,8 +76,19 @@ export function syncNativeHistory(page, native) {
   return applyNativeHistory(page, native.liveTargetHistoryState(page._session));
 }
 
-function applyNativeHistory(page, encoded) {
+// A read that waited can settle after a concurrent read already mirrored a newer ledger.
+// It is late, not backwards: the ledger still moved forward from where this read began.
+function overtaken(page, snapshot, began) {
+  const mirrored = page._nativeHistory;
+  if (!mirrored || mirrored === began || mirrored.session !== String(page._session)) return false;
+  const revision = BigInt(snapshot.revision);
+  if (revision >= BigInt(mirrored.revision)) return false;
+  return began?.session !== mirrored.session || revision >= BigInt(began.revision);
+}
+
+function applyNativeHistory(page, encoded, began = page._nativeHistory) {
   const snapshot = validateHistorySnapshot(JSON.parse(encoded));
+  if (overtaken(page, snapshot, began)) return true;
   const previous = page._nativeHistory;
   const session = String(page._session);
   if (previous?.session === session && BigInt(snapshot.revision) < BigInt(previous.revision))
@@ -106,6 +117,7 @@ export async function syncNativeHistoryAcknowledged(page, native, deadline = Inf
   const session = page._session;
   const target = page._targetId;
   const owner = page._actorHub;
+  const began = page._nativeHistory;
   let encoded;
   try {
     try {
@@ -132,7 +144,7 @@ export async function syncNativeHistoryAcknowledged(page, native, deadline = Inf
     !hasNativeHistory(page)
   )
     throw new Error("Native history read target closed or superseded");
-  return applyNativeHistory(page, encoded);
+  return applyNativeHistory(page, encoded, began);
 }
 
 export function retiredNativeHistoryTarget(page) {

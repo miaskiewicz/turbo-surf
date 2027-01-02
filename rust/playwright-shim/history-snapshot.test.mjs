@@ -343,6 +343,46 @@ test("acknowledged history cannot apply a snapshot after its actual Page owner c
   assert.equal(f.page._url, "/raw");
 });
 
+test("a waiting history read keeps the newer ledger a concurrent read already mirrored", async () => {
+  const at = (revision, url) => {
+    const state = { ...snapshot(), revision };
+    state.entries = state.entries.map((entry) => (entry.row === "3" ? { ...entry, url } : entry));
+    return state;
+  };
+  const f = fixture();
+  const ready = f.native.liveTargetHistoryState;
+  f.set(at("9", "/nine"));
+  syncNativeHistory(f.page, f.native);
+  const waiting = () => {
+    f.native.liveTargetHistoryState = pendingFixture().native.liveTargetHistoryState;
+    let publish;
+    f.native.liveTargetHistoryStateAsync = () =>
+      new Promise((resolve) => {
+        publish = resolve;
+      });
+    const reading = syncNativeHistoryAcknowledged(f.page, f.native);
+    f.native.liveTargetHistoryState = ready;
+    return { reading, publish: (state) => publish(JSON.stringify(state)) };
+  };
+  const late = waiting();
+  f.set(at("11", "/eleven"));
+  syncNativeHistory(f.page, f.native);
+  late.publish(at("10", "/ten"));
+  assert.equal(await late.reading, true);
+  assert.equal(f.page._url, "/eleven");
+  assert.equal(f.page._nativeHistory.revision, "11");
+  // Older than the mirror this read began from: the ledger itself went backwards.
+  const backwards = waiting();
+  f.set(at("12", "/twelve"));
+  syncNativeHistory(f.page, f.native);
+  backwards.publish(at("10", "/ten"));
+  await assert.rejects(backwards.reading, /revision moved backwards/);
+  const alone = waiting();
+  alone.publish(at("10", "/ten"));
+  await assert.rejects(alone.reading, /revision moved backwards/);
+  assert.equal(f.page._url, "/twelve");
+});
+
 test("history notifications wait for acknowledgement before publishing ordered events", async () => {
   const f = pendingFixture();
   let publish;

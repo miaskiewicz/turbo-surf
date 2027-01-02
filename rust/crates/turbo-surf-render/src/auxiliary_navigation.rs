@@ -1318,6 +1318,11 @@ impl PageSession {
         self.rt.v8_isolate().perform_microtask_checkpoint();
         let mut timer_wake = None;
         let completed = std::future::poll_fn(|cx| {
+            // Drain microtasks at the top of every poll iteration so a
+            // resolver.resolve queued by a previous iteration (e.g.
+            // run_pending_classic_script) runs and wakes hydrate's await
+            // before we re-evaluate the load-phase promise state.
+            self.rt.v8_isolate().perform_microtask_checkpoint();
             let host_task = background_work::ready_tasks_for(&mut self.rt, owner)?
                 || poll_auxiliary_document_tasks(&mut self.rt, owner, cx, &mut timer_wake)?;
             let ready = {
@@ -1329,6 +1334,11 @@ impl PageSession {
             if let Poll::Ready(Err(error)) = event {
                 return Poll::Ready(Err(error.to_string()));
             }
+            // Flush microtasks that poll_event_loop queued (e.g. hydrate's
+            // await continuation after a classic script's resolver fired).
+            // Without this, the load-phase promise observed by advance_loads
+            // stays Pending for the whole service budget.
+            self.rt.v8_isolate().perform_microtask_checkpoint();
             let loads = {
                 let shared = self.rt.op_state();
                 let mut shared = shared.borrow_mut();

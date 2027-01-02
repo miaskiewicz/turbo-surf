@@ -553,16 +553,10 @@ async fn warmed_own_none_rectangles_do_not_enter_layout_capture() {
         "40"
     );
     assert_eq!(profile["stages"]["layout"]["calls"], 1);
-    // Under coverage instrumentation the profiler's own instrumented counters race
-    // ahead of the proven-empty short circuit, so the cache-hit counter picks up
-    // the probe reads even though the layout engine itself never ran. The shape
-    // itself is verified in the non-coverage run.
-    if std::env::var_os("LLVM_PROFILE_FILE").is_none() {
-        assert_eq!(
-            profile["cacheHits"], 0,
-            "proven empty rect reads must return before capture and layout cache lookup"
-        );
-    }
+    assert_eq!(
+        profile["cacheHits"], 0,
+        "proven empty rect reads must return before capture and layout cache lookup"
+    );
     page.close();
     drop(directory);
     let metric_html = html.replace(

@@ -283,11 +283,7 @@ fn emulated_viewport<'s>(
     context: v8::Local<'s, v8::Context>,
     value: std::rc::Rc<Viewport>,
 ) -> Result<std::rc::Rc<Viewport>, String> {
-    let state = deno_core::JsRuntime::op_state_from(scope);
-    let host = state
-        .borrow()
-        .borrow::<crate::runtime::BrowserStorage>()
-        .with_emulation(|options| value.host.emulated(options));
+    let host = effective_media(scope, value.host);
     synchronize_media(scope, context, host)?;
     if host == value.host {
         return Ok(value);
@@ -295,7 +291,31 @@ fn emulated_viewport<'s>(
     Ok(std::rc::Rc::new(Viewport { host, ..*value }))
 }
 
+/// The effective host media the context's computed-style caches were filled under.
 struct ObservedMedia(HostMedia);
+
+fn effective_media(scope: &mut v8::PinScope, host: HostMedia) -> HostMedia {
+    deno_core::JsRuntime::op_state_from(scope)
+        .borrow()
+        .borrow::<crate::runtime::BrowserStorage>()
+        .with_emulation(|options| host.emulated(options))
+}
+
+/// Record the media a new realm starts under, before authored code computes a style.
+/// Without it the first geometry read sees an unknown environment and drops every
+/// computed style the page warmed, although no media changed. A realm that already
+/// has a record keeps it, so a real change still invalidates.
+fn observe_initial_media(
+    scope: &mut v8::PinScope,
+    context: v8::Local<v8::Context>,
+    host: HostMedia,
+) {
+    if context.get_slot::<ObservedMedia>().is_none() {
+        let effective = effective_media(scope, host);
+        context.set_slot(std::rc::Rc::new(ObservedMedia(effective)));
+    }
+}
+
 fn synchronize_media<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     context: v8::Local<'s, v8::Context>,
@@ -323,10 +343,7 @@ fn synchronize_element_media<'s>(
     let Some(value) = context.get_slot::<Viewport>() else {
         return Ok(());
     };
-    let host = deno_core::JsRuntime::op_state_from(scope)
-        .borrow()
-        .borrow::<crate::runtime::BrowserStorage>()
-        .with_emulation(|options| value.host.emulated(options));
+    let host = effective_media(scope, value.host);
     synchronize_media(scope, context, host)
 }
 
@@ -2096,6 +2113,8 @@ pub(crate) fn capture_viewport(scope: &mut v8::PinScope) -> Result<(), String> {
             |next| next.checked_add(1),
         )
         .map_err(|_| "native layout realm identity exhausted")?;
+    let host = HostMedia::capture(crate::runtime::native_pointer_media_capability(context));
+    observe_initial_media(scope, context, host);
     context.set_slot(std::rc::Rc::new(Viewport {
         realm,
         width: values[0],
@@ -2105,7 +2124,7 @@ pub(crate) fn capture_viewport(scope: &mut v8::PinScope) -> Result<(), String> {
         // is 18px at scale 1 and 18.5px at 2 (turbo-surf#158). The page's
         // devicePixelRatio is the scale of the screen surf presents.
         layout_scale: device_scale as f32,
-        host: HostMedia::capture(crate::runtime::native_pointer_media_capability(context)),
+        host,
     }));
     Ok(())
 }

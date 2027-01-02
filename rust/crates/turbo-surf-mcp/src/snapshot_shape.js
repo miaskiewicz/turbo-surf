@@ -53,18 +53,10 @@
     return value === undefined ? cap : maximum(0, minimum(cap, value));
   };
   const stringUnits = (record) => {
-    // Charge only the source-content fields (text, key, role, url) against
-    // the UTF-16 budget. The tag name is structural metadata and counts
-    // against maxNodes, not the source-units cap: a page body whose text
-    // fills the whole 65536-unit cap must not become source_truncated
-    // because the "BODY"/"SECTION" element wrappers also cost a handful
-    // of UTF-16 units.
     const names = keys(record);
     let units = 0;
     for (let at = 0; at < names.length; at++) {
-      const name = names[at];
-      if (name === "tag") continue;
-      const value = record[name];
+      const value = record[names[at]];
       if (typeof value === "string") units += value.length;
     }
     return units;
@@ -78,13 +70,10 @@
     return true;
   };
   const metadata = (value, budget) => {
-    // Metadata (document url/title) has its own 4096-unit bound and does
-    // NOT consume the source_units budget: a body whose text fills maxUnits
-    // must not become source_truncated just because the document url/title
-    // happened to share that budget.
-    const size = 4096;
+    const size = minimum(4096, budget.maxUnits - budget.units);
     const result = apply(wellFormed, apply(slice, value, [0, size]), []);
     if (result.length < value.length) budget.source_truncated = true;
+    budget.units += result.length;
     return result;
   };
   const admitHints = (records, budget) => {
